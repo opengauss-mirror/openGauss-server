@@ -45,6 +45,7 @@
 #include "utils/rel.h"
 #include "utils/rel_gs.h"
 #include "storage/page_compression.h"
+#include "utils/evp_cipher.h"
 #include "tde_key_management/tde_key_manager.h"
 #include "tde_key_management/tde_key_storage.h"
 
@@ -1600,8 +1601,9 @@ void fillRelOptions(void *rdopts, Size basesize, relopt_value *options, int numo
  * @Description: fill options for TDE(Transparent Data Encryption) relations
  * @Param[IN] options: input user options.
  */
-void fillTdeRelOptions(List *options, char relkind)
+void fillTdeRelOptions(List *options, char relkind, TdeInfo *tde_info)
 {
+    const TDEData* tde_data = NULL;
     ListCell *listptr1 = NULL;
     bool spec_encrypt = false;
     bool algo_flag = false;
@@ -1610,6 +1612,10 @@ void fillTdeRelOptions(List *options, char relkind)
     DefElem *opt_dek = makeNode(DefElem);
     DefElem *opt_cmk = makeNode(DefElem);
     DefElem *opt_algo = makeNode(DefElem);
+
+    errno_t rc = 0;
+    rc = memset_s(tde_info, sizeof(TdeInfo), 0, sizeof(TdeInfo));
+    securec_check(rc, "\0", "\0");
 
     foreach(listptr1, options) {
         DefElem *defs = reinterpret_cast<DefElem *>(lfirst(listptr1));
@@ -1693,7 +1699,6 @@ void fillTdeRelOptions(List *options, char relkind)
 
     if (spec_encrypt) {
         if (!dek_flag && !cmk_flag) {
-            const TDEData* tde_data = NULL;
             TDEKeyManager* tde_key_manager = New(CurrentMemoryContext) TDEKeyManager();
             tde_key_manager->init();
             tde_data = tde_key_manager->create_dek();
@@ -1711,6 +1716,11 @@ void fillTdeRelOptions(List *options, char relkind)
             opt_dek->defaction = DEFELEM_UNSPEC;
             opt_dek->arg = reinterpret_cast<Node *>(makeString(dek_cipher));
             options = lappend(options, opt_dek);
+
+            rc = strcpy_s(tde_info->dek_cipher, DEK_CIPHER_LEN, dek_cipher);
+            securec_check(rc, "\0", "\0");
+            rc = strcpy_s(tde_info->cmk_id, CMK_ID_LEN, cmk_id);
+            securec_check(rc, "\0", "\0");
 
             opt_cmk->type = T_DefElem;
             opt_cmk->defnamespace = NULL;
@@ -1731,6 +1741,7 @@ void fillTdeRelOptions(List *options, char relkind)
             opt_algo->defaction = DEFELEM_UNSPEC;
             opt_algo->arg = reinterpret_cast<Node *>(makeString("AES_128_CTR"));
             options = lappend(options, opt_algo);
+            tde_info->algo = (uint8)TDE_ALGO_AES_128_CTR;
         }
     }
 }

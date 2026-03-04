@@ -2428,7 +2428,10 @@ ObjectAddress DefineRelation(CreateStmt* stmt, char relkind, Oid ownerId, Object
         (void)fill_relation_collation(stmt->collate, stmt->charset, &stmt->options, nspdefcoll);
     }
 
-    fillTdeRelOptions(stmt->options, relkind);
+    TdeInfo tde_info = {0};
+    if (g_instance.attr.attr_security.enable_tde) {
+        fillTdeRelOptions(stmt->options, relkind, &tde_info);
+    }    
 
     reloptions = transformRelOptions((Datum)0, stmt->options, NULL, validnsps, true, false);
 
@@ -3187,6 +3190,10 @@ ObjectAddress DefineRelation(CreateStmt* stmt, char relkind, Oid ownerId, Object
 
     ereport(DEBUG1, (errmsg("Define relation <%s.%s>, reloid: %u, relfilenode: %u", stmt->relation->schemaname,
         stmt->relation->relname, relationId, rel->rd_node.relNode)));
+
+    if (g_instance.attr.attr_security.enable_tde && IS_PGXC_DATANODE && strlen(tde_info.dek_cipher) > 0) {
+        InsertTdeInfoToCache(rel->rd_node, &tde_info);
+    }
 
     if (stmt->partTableState) {
         UpdatePartKeyExpr(rel, stmt->partTableState, InvalidOid);
@@ -32207,6 +32214,7 @@ static void ExecRewriteRowTable(AlteredTableInfo* tab, Oid NewTableSpace, LOCKMO
 {
     ForbidToRewriteOrTestCstoreIndex(tab);
     Oid OIDNewHeap = make_new_heap(tab->relid, NewTableSpace);
+    TdeInfo tde_info = {0};
 
     /*
      * Copy the heap data into the new table with the desired
@@ -32215,6 +32223,13 @@ static void ExecRewriteRowTable(AlteredTableInfo* tab, Oid NewTableSpace, LOCKMO
      */
     Relation oldRel = heap_open(tab->relid, NoLock);
     Relation newRel = heap_open(OIDNewHeap, lockmode);
+
+    if (g_instance.attr.attr_security.enable_tde && IS_PGXC_DATANODE && RelationisEncryptEnable(oldRel)) {
+        ereport(LOG,
+                (errmsg("[TDEBufferCache] rewrite table %u", (uint)tab->relid)));
+        GetTdeInfoFromRel(oldRel, &tde_info);
+        InsertTdeInfoToCache(newRel->rd_node, &tde_info);
+    }
 
     /*
      * Temporarily set the relOptions of the old rel to th ones before
@@ -32280,6 +32295,7 @@ static void ExecRewriteRowPartitionedTable(AlteredTableInfo* tab, Oid NewTableSp
     Datum partTabRelOptions = 0;
     int reindexFlags = 0;
     bool isNull = false;
+    TdeInfo tde_info = {0};
 
     ForbidToChangeTableSpaceOfPartitionedTable(tab);
     ForbidToRewriteOrTestCstoreIndex(tab);
@@ -32330,6 +32346,12 @@ static void ExecRewriteRowPartitionedTable(AlteredTableInfo* tab, Oid NewTableSp
                     partitionedTableRel->rd_rel->relfilenode);
 
                 Relation newRel = heap_open(OIDNewHeap, lockmode);
+                if (g_instance.attr.attr_security.enable_tde && IS_PGXC_DATANODE && RelationisEncryptEnable(partitionedTableRel)) {
+                    ereport(LOG,
+                            (errmsg("[TDEBufferCache] rewrite sub partition table %u", (uint)oldRel->rd_id)));
+                    GetTdeInfoFromRel(partitionedTableRel, &tde_info);
+                    InsertTdeInfoToCache(newRel->rd_node, &tde_info);
+                }
                 /* rewrite the temp table by partition */
                 ATRewriteTable(tab, oldRel, newRel);
                 heap_close(newRel, NoLock);
@@ -32371,6 +32393,12 @@ static void ExecRewriteRowPartitionedTable(AlteredTableInfo* tab, Oid NewTableSp
                 oldRel->rd_rel->reltablespace);
 
             Relation newRel = heap_open(OIDNewHeap, lockmode);
+            if (g_instance.attr.attr_security.enable_tde && IS_PGXC_DATANODE && RelationisEncryptEnable(partitionedTableRel)) {
+                ereport(LOG,
+                    (errmsg("[TDEBufferCache] rewrite partition table %u", (uint)oldRel->rd_id)));
+                GetTdeInfoFromRel(partitionedTableRel, &tde_info);
+                InsertTdeInfoToCache(newRel->rd_node, &tde_info);
+            }
             /* rewrite the temp table by partition */
             ATRewriteTable(tab, oldRel, newRel);
             heap_close(newRel, NoLock);
