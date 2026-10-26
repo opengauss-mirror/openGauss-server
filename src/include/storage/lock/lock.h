@@ -183,6 +183,7 @@ typedef enum LockTagType {
     LOCKTAG_UID,
     LOCKTAG_TABLESPACE,
     LOCKTAG_PLPY_GIL,
+    LOCKTAG_LOGICAL_APPLY, /* subscription + remote xid + stream/transaction kind */
     LOCK_EVENT_NUM
 } LockTagType;
 

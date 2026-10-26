@@ -294,6 +294,7 @@ typedef struct knl_session_attr_storage {
     knl_session_attr_dms dms_attr;
 #endif
     int catchup2normal_wait_time;
+    int max_parallel_apply_workers_per_subscription;
     int max_sync_workers_per_subscription;
 
     char* logical_decode_options_default_str;

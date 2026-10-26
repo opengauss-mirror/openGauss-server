@@ -58,13 +58,14 @@ CATALOG(pg_subscription,6126) BKI_SHARED_RELATION BKI_ROWTYPE_OID(6128) BKI_SCHE
                               * should match the original owner on the publisher */
     bool subsyncconninfo;    /* True if allow synchronization of connection info */
     bool substreaming;       /* True if in-progress transactions may be streamed */
+    bool subparallel;        /* Apply streamed transactions in parallel workers */
 #endif
 }
 FormData_pg_subscription;
 
 typedef FormData_pg_subscription *Form_pg_subscription;
 
-#define Natts_pg_subscription 13
+#define Natts_pg_subscription 14
 #define Anum_pg_subscription_subdbid 1
 #define Anum_pg_subscription_subname 2
 #define Anum_pg_subscription_subowner 3
@@ -78,6 +79,7 @@ typedef FormData_pg_subscription *Form_pg_subscription;
 #define Anum_pg_subscription_submatchddlowner 11
 #define Anum_pg_subscription_subsyncconninfo 12
 #define Anum_pg_subscription_substreaming 13
+#define Anum_pg_subscription_subparallel 14
 
 typedef struct Subscription {
     Oid oid;            /* Oid of the subscription */
@@ -96,6 +98,7 @@ typedef struct Subscription {
                          * shold match the original owner on th publisher */
     bool subsyncconninfo;
     bool streaming;
+    bool parallel;
 } Subscription;
 
 

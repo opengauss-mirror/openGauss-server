@@ -1005,7 +1005,7 @@ static void ReplicationOriginExitCleanup(int code, Datum arg)
  * cached value can only be set again after the previous value is torn down
  * with replorigin_session_reset().
  */
-void replorigin_session_setup(RepOriginId node)
+void replorigin_session_setup(RepOriginId node, ThreadId leaderPid)
 {
     int i;
     int free_slot = -1;
@@ -1041,13 +1041,19 @@ void replorigin_session_setup(RepOriginId node)
         if (curstate->roident != node)
             continue;
 
-        else if (curstate->acquired_by != 0) {
+        else if ((leaderPid == 0 && curstate->acquired_by != 0) ||
+            (leaderPid != 0 && curstate->acquired_by != leaderPid)) {
             ereport(ERROR, (errcode(ERRCODE_OBJECT_IN_USE), errmsg(
                 "replication identifier %d is already active for PID %lu", curstate->roident, curstate->acquired_by)));
         }
 
         /* ok, found slot */
         u_sess->reporigin_cxt.curRepState = curstate;
+    }
+
+    if (leaderPid != 0 && u_sess->reporigin_cxt.curRepState == NULL) {
+        ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+            errmsg("parallel apply leader no longer owns replication origin %u", node)));
     }
 
     if (u_sess->reporigin_cxt.curRepState == NULL && free_slot == -1)
@@ -1064,7 +1070,9 @@ void replorigin_session_setup(RepOriginId node)
 
     Assert(u_sess->reporigin_cxt.curRepState->roident != InvalidRepOriginId);
 
-    u_sess->reporigin_cxt.curRepState->acquired_by = t_thrd.proc_cxt.MyProcPid;
+    if (leaderPid == 0) {
+        u_sess->reporigin_cxt.curRepState->acquired_by = t_thrd.proc_cxt.MyProcPid;
+    }
 
     LWLockRelease(ReplicationOriginLock);
 

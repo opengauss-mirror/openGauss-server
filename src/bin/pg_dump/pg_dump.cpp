@@ -5476,6 +5476,7 @@ void getSubscriptions(Archive *fout)
     int i_subbinary;
     int i_submatchddlowner;
     int iSubstreaming;
+    int iSubparallel;
     int i;
     int ntups;
 
@@ -5515,6 +5516,17 @@ void getSubscriptions(Archive *fout)
         appendPQExpBuffer(query, ", false AS substreaming\n");
     }
 
+    /* Catalog presence also covers servers being upgraded in place. */
+    PGresult *parallelAttr = ExecuteSqlQuery(fout,
+        "SELECT 1 FROM pg_catalog.pg_attribute "
+        "WHERE attrelid = 'pg_catalog.pg_subscription'::regclass "
+        "AND attname = 'subparallel' AND NOT attisdropped", PGRES_TUPLES_OK);
+    if (PQntuples(parallelAttr) != 0)
+        appendPQExpBuffer(query, ", s.subparallel\n");
+    else
+        appendPQExpBuffer(query, ", false AS subparallel\n");
+    PQclear(parallelAttr);
+
     appendPQExpBuffer(query, "FROM pg_catalog.pg_subscription s "
         "WHERE s.subdbid = (SELECT oid FROM pg_catalog.pg_database"
         "                   WHERE datname = current_database())");
@@ -5539,6 +5551,7 @@ void getSubscriptions(Archive *fout)
     i_subbinary = PQfnumber(res, "subbinary");
     i_submatchddlowner = PQfnumber(res, "submatchddlowner");
     iSubstreaming = PQfnumber(res, "substreaming");
+    iSubparallel = PQfnumber(res, "subparallel");
 
     subinfo = (SubscriptionInfo *)pg_malloc(ntups * sizeof(SubscriptionInfo));
 
@@ -5560,6 +5573,7 @@ void getSubscriptions(Archive *fout)
         subinfo[i].subbinary = gs_strdup(PQgetvalue(res, i, i_subbinary));
         subinfo[i].submatchddlowner = gs_strdup(PQgetvalue(res, i, i_submatchddlowner));
         subinfo[i].substreaming = gs_strdup(PQgetvalue(res, i, iSubstreaming));
+        subinfo[i].subparallel = gs_strdup(PQgetvalue(res, i, iSubparallel));
 
         if (strlen(subinfo[i].rolname) == 0) {
             write_msg(NULL, "WARNING: owner of subscription \"%s\" appears to be invalid\n", subinfo[i].dobj.name);
@@ -5634,7 +5648,9 @@ static void dumpSubscription(Archive *fout, const SubscriptionInfo *subinfo)
         appendPQExpBuffer(query, ", matchddlowner = false");
     }
 
-    if (strcmp(subinfo->substreaming, "t") == 0) {
+    if (strcmp(subinfo->subparallel, "t") == 0) {
+        appendPQExpBuffer(query, ", streaming = parallel");
+    } else if (strcmp(subinfo->substreaming, "t") == 0) {
         appendPQExpBuffer(query, ", streaming = true");
     }
 

@@ -280,7 +280,7 @@ static bool wait_for_worker_state_change(char expected_state)
  */
 void invalidate_syncing_table_states(Datum arg, int cacheid, uint32 hashvalue)
 {
-    t_thrd.applyworker_cxt.tableStatesValid = false;
+    t_thrd.applyworker_cxt.tableStatesState = TABLESYNC_CACHE_INVALID;
 }
 
 /*
@@ -355,6 +355,44 @@ static void process_syncing_tables_for_sync(XLogRecPtr current_lsn)
         SpinLockRelease(&myWorker->relmutex);
 }
 
+/* Refresh the leader's list of non-ready tables. The caller ends any transaction started here. */
+bool RefreshSyncingTableStates()
+{
+    Assert(!IsTransactionState());
+    if (t_thrd.applyworker_cxt.tableStatesState == TABLESYNC_CACHE_VALID) {
+        return false;
+    }
+    MemoryContext oldctx;
+    List *rstates;
+    ListCell *lc;
+    SubscriptionRelState *rstate;
+
+    /* Clean the old list. */
+    list_free_deep(t_thrd.applyworker_cxt.tableStates);
+    t_thrd.applyworker_cxt.tableStates = NIL;
+
+    StartTransactionCommand();
+    t_thrd.applyworker_cxt.tableStatesState = TABLESYNC_CACHE_REBUILDING;
+
+    /* Fetch all non-ready tables. */
+    rstates = GetSubscriptionRelations(t_thrd.applyworker_cxt.mySubscription->oid, true);
+
+    /* Allocate the tracking info in a permanent memory context. */
+    oldctx = MemoryContextSwitchTo(t_thrd.applyworker_cxt.applyContext);
+    foreach (lc, rstates) {
+        rstate = (SubscriptionRelState *)palloc(sizeof(SubscriptionRelState));
+        *rstate = *(const SubscriptionRelState *)lfirst(lc);
+        t_thrd.applyworker_cxt.tableStates = lappend(t_thrd.applyworker_cxt.tableStates, rstate);
+    }
+    MemoryContextSwitchTo(oldctx);
+
+    /* An invalidation during the catalog scan must survive the rebuild. */
+    if (t_thrd.applyworker_cxt.tableStatesState == TABLESYNC_CACHE_REBUILDING) {
+        t_thrd.applyworker_cxt.tableStatesState = TABLESYNC_CACHE_VALID;
+    }
+    return true;
+}
+
 /*
  * Handle table synchronization cooperation from the apply worker.
  *
@@ -376,40 +414,7 @@ static void process_syncing_tables_for_sync(XLogRecPtr current_lsn)
 static void process_syncing_tables_for_apply(XLogRecPtr current_lsn)
 {
     ListCell *lc;
-    int rc;
-    bool started_tx = false;
-
-    Assert(!IsTransactionState());
-
-    /* We need up to date sync state info for subscription tables here. */
-    if (!t_thrd.applyworker_cxt.tableStatesValid) {
-        MemoryContext oldctx;
-        List *rstates;
-        ListCell *lc;
-        SubscriptionRelState *rstate;
-
-        /* Clean the old list. */
-        list_free_deep(t_thrd.applyworker_cxt.tableStates);
-        t_thrd.applyworker_cxt.tableStates = NIL;
-
-        StartTransactionCommand();
-        started_tx = true;
-
-        /* Fetch all non-ready tables. */
-        rstates = GetSubscriptionRelations(t_thrd.applyworker_cxt.mySubscription->oid, true);
-
-        /* Allocate the tracking info in a permanent memory context. */
-        oldctx = MemoryContextSwitchTo(t_thrd.applyworker_cxt.applyContext);
-        foreach (lc, rstates) {
-            rstate = (SubscriptionRelState *)palloc(sizeof(SubscriptionRelState));
-            rc = memcpy_s(rstate, sizeof(SubscriptionRelState), lfirst(lc), sizeof(SubscriptionRelState));
-            securec_check(rc, "\0", "\0");
-            t_thrd.applyworker_cxt.tableStates = lappend(t_thrd.applyworker_cxt.tableStates, rstate);
-        }
-        MemoryContextSwitchTo(oldctx);
-
-        t_thrd.applyworker_cxt.tableStatesValid = true;
-    }
+    bool startedTx = RefreshSyncingTableStates();
 
     /* Process all tables that are being synchronized. */
     foreach (lc, t_thrd.applyworker_cxt.tableStates) {
@@ -426,9 +431,9 @@ static void process_syncing_tables_for_apply(XLogRecPtr current_lsn)
 
                 rstate->state = SUBREL_STATE_READY;
                 rstate->lsn = current_lsn;
-                if (!started_tx) {
+                if (!startedTx) {
                     StartTransactionCommand();
-                    started_tx = true;
+                    startedTx = true;
                 }
 
                 /*
@@ -489,9 +494,9 @@ static void process_syncing_tables_for_apply(XLogRecPtr current_lsn)
                      * Enter busy loop and wait for synchronization worker to
                      * reach expected state (or die trying).
                      */
-                    if (!started_tx) {
+                    if (!startedTx) {
                         StartTransactionCommand();
-                        started_tx = true;
+                        startedTx = true;
                     }
 
                     wait_for_relation_state_change(rstate->relid, SUBREL_STATE_SYNCDONE);
@@ -524,7 +529,7 @@ static void process_syncing_tables_for_apply(XLogRecPtr current_lsn)
         }
     }
 
-    if (started_tx) {
+    if (startedTx) {
         CommitTransactionCommand();
         pgstat_report_stat(false);
     }

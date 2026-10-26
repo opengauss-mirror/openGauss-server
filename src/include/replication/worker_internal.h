@@ -48,6 +48,10 @@ typedef struct LogicalRepWorker
     TimestampTz reply_time;
 
     bool needCheckConflict;
+
+    /* Nonzero only for a parallel apply worker. Protected by LogicalRepWorkerLock. */
+    ThreadId leaderPid;
+    struct ParallelApplyShared *parallelShared;
 } LogicalRepWorker;
 
 typedef struct ApplyLauncherShmStruct {
@@ -59,9 +63,11 @@ typedef struct ApplyLauncherShmStruct {
 } ApplyLauncherShmStruct;
 
 extern void logicalrep_worker_attach();
+extern void logicalrep_cancel_starting_worker(LogicalRepWorker *worker);
 extern LogicalRepWorker *logicalrep_worker_find(Oid subid, Oid relid, bool only_running);
 extern List *logicalrep_workers_find(Oid subid, bool only_running);
-extern void logicalrep_worker_launch(Oid dbid, Oid subid, const char *subname, Oid userid, Oid relid);
+extern void logicalrep_worker_launch(Oid dbid, Oid subid, const char *subname, Oid userid, Oid relid,
+    struct ParallelApplyWorkerInfo *parallelInfo = NULL);
 extern void logicalrep_worker_stop(Oid subid, Oid relid);
 extern void logicalrep_worker_wakeup(Oid subid, Oid relid);
 extern void logicalrep_worker_wakeup_ptr(LogicalRepWorker *worker);
@@ -72,8 +78,11 @@ extern void ReplicationOriginNameForTablesync(Oid suboid, Oid relid, char *origi
 extern char* DefListToString(const List *defList);
 extern List* ConninfoToDefList(const char *conn);
 extern char *LogicalRepSyncTableStart(XLogRecPtr *origin_startpos);
+bool RefreshSyncingTableStates();
 void process_syncing_tables(XLogRecPtr current_lsn);
 void invalidate_syncing_table_states(Datum arg, int cacheid, uint32 hashvalue);
+
+#define AM_PARALLEL_APPLY_WORKER (t_thrd.applyworker_cxt.curWorker->leaderPid != 0)
 
 #define AM_TABLESYNC_WORKER (OidIsValid(t_thrd.applyworker_cxt.curWorker->relid))
 

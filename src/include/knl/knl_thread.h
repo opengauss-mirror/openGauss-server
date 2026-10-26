@@ -3390,6 +3390,8 @@ typedef struct knl_t_apply_launcher_context {
     ApplyLauncherShmStruct *applyLauncherShm;
 } knl_t_apply_launcher_context;
 
+enum TableSyncCacheState { TABLESYNC_CACHE_INVALID, TABLESYNC_CACHE_REBUILDING, TABLESYNC_CACHE_VALID };
+
 /* replication apply worker, for subscription */
 typedef struct knl_t_apply_worker_context {
     dlist_head lsnMapping;
@@ -3407,7 +3409,7 @@ typedef struct knl_t_apply_worker_context {
     MemoryContext logicalRepRelMapContext;
     MemoryContext applyContext;
     StringInfo copybuf;
-    bool tableStatesValid;
+    TableSyncCacheState tableStatesState;
     List *tableStates;
     XLogRecPtr remoteFinalLsn;
     CommitSeqNo curRemoteCsn;
@@ -3419,6 +3421,9 @@ typedef struct knl_t_apply_worker_context {
     HTAB *streamXidHash;
     MemoryContext logicalStreamingContext;
     bool streamCleanupRegistered;
+    List *parallelApplyWorkers;
+    void *parallelApplyCurrent;
+    List *parallelApplySubxacts;
 } knl_t_apply_worker_context;
 
 typedef struct knl_t_publication_context {
