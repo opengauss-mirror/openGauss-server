@@ -192,7 +192,7 @@ test: boolean name oid bit txid uuid numeric_hide_tailing_zero rawlike to_char d
 # ----------
 #test: lseg box path polygon circle date time timetz timestamptz abstime reltime inet
 #test: interval
-test: tinterval macaddr tstypes comments ignore_double_quotes
+test: tinterval macaddr tstypes comments ignore_double_quotes log10
 #test: point timestamp
 
 # ----------

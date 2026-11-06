@@ -4952,3 +4952,15 @@ BEGIN
     RETURN;
 END;
 $$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION pg_catalog.log10(double precision)
+    RETURNS double precision
+    LANGUAGE internal
+    IMMUTABLE STRICT NOT FENCED NOT SHIPPABLE
+AS $function$dlog10$function$;
+
+CREATE OR REPLACE FUNCTION pg_catalog.log10(numeric)
+    RETURNS numeric
+    LANGUAGE sql
+    IMMUTABLE STRICT NOT FENCED NOT SHIPPABLE COST 1
+AS $function$select pg_catalog.log(10, $1)$function$;
