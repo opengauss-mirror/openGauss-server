@@ -10621,6 +10621,12 @@ static void handle_begin_hot_standby()
 
         ereport(LOG, (errmsg("database system is ready to accept read only connections")));
         pmState = PM_HOT_STANDBY;
+#ifdef ENABLE_NEON
+        /* compute_ctl waits for this status before publishing the endpoint. */
+        if (NeonRecoveryRequested) {
+            AddToDataDirLockFile(LOCK_FILE_LINE_PM_STATUS, PM_STATUS_READY);
+        }
+#endif
     }
 }
 

@@ -194,6 +194,16 @@ static void bgwriter_handle_exceptions(WritebackContext *wb_context, MemoryConte
     return;
 }
 
+#ifdef ENABLE_NEON
+static void FlushNeonStandbySnapshot(XLogRecPtr snapshotLsn)
+{
+    /* Publish a partial WAL page to Safekeepers while idle. */
+    if (NeonRecoveryRequested) {
+        XLogWaitFlush(snapshotLsn);
+    }
+}
+#endif
+
 /*
  * Main entry point for bgwriter process
  *
@@ -371,8 +381,19 @@ void BackgroundWriterMain(void)
              * only log if enough time has passed and some xlog record has been
              * inserted.
              */
-            if (now >= timeout && !XLByteEQ(last_snapshot_lsn, GetXLogInsertRecPtr())) {
+            bool snapshotNeeded = !XLByteEQ(last_snapshot_lsn, GetXLogInsertRecPtr());
+#ifdef ENABLE_NEON
+            /* A new shared-storage replica starts after the last WAL record.
+             * Emit a fresh running-xacts snapshot even on an idle primary so
+             * it can establish its first hot-standby snapshot.
+             */
+            snapshotNeeded = snapshotNeeded || NeonRecoveryRequested;
+#endif
+            if (now >= timeout && snapshotNeeded) {
                 last_snapshot_lsn = LogStandbySnapshot();
+#ifdef ENABLE_NEON
+                FlushNeonStandbySnapshot(last_snapshot_lsn);
+#endif
                 last_snapshot_ts = now;
             }
             if (now >= timeout) {
@@ -414,12 +435,21 @@ void BackgroundWriterMain(void)
          * consequences of a missed wakeup by not hibernating forever.
          */
         if (rc == WL_TIMEOUT && can_hibernate && prev_hibernate) {
+            int hibernateMs = u_sess->attr.attr_storage.BgWriterDelay * HIBERNATE_FACTOR;
+#ifdef ENABLE_NEON
+            /* Shared-storage replicas need a fresh snapshot even after a
+             * long idle period. Do not sleep past the snapshot interval.
+             */
+            if (NeonRecoveryRequested && !RecoveryInProgress()) {
+                hibernateMs = Min(hibernateMs, LOG_SNAPSHOT_INTERVAL_MS);
+            }
+#endif
             /* Ask for notification at next buffer allocation */
             StrategyNotifyBgWriter(t_thrd.proc->pgprocno);
             /* Sleep ... */
             rc = WaitLatch(&t_thrd.proc->procLatch,
                 WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH,
-                u_sess->attr.attr_storage.BgWriterDelay * HIBERNATE_FACTOR);
+                hibernateMs);
             /* Reset the notification request in case we timed out */
             StrategyNotifyBgWriter(-1);
         }

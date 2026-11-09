@@ -961,7 +961,15 @@ static XLogRecPtr LogCurrentRunningXacts(RunningTransactions CurrRunningXacts)
     if (xlrec.xcnt > 0)
         XLogRegisterData((char*)CurrRunningXacts->xids, (xlrec.xcnt + xlrec.subxcnt) * sizeof(TransactionId));
 
+#ifdef ENABLE_NEON
+    /* Unlike asyncXactLSN, need_flush is consumed by openGauss's WAL writer.
+     * Idle Neon primaries must publish this snapshot without another commit.
+     */
+    recptr = XLogInsert(RM_STANDBY_ID, XLOG_RUNNING_XACTS, InvalidBktId, false,
+                       InvalidTransactionId, NeonRecoveryRequested);
+#else
     recptr = XLogInsert(RM_STANDBY_ID, XLOG_RUNNING_XACTS);
+#endif
 
     if (CurrRunningXacts->subxid_overflow)
         ereport(trace_recovery(DEBUG2),

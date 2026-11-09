@@ -1631,14 +1631,27 @@ static void SetupPageWriterSignalHook(void)
 
 static void logSnapshotForLogicalDecoding()
 {
-    if (!SS_SINGLE_CLUSTER && XLogLogicalInfoActive() && !RecoveryInProgress()) {
+    bool snapshotEnabled = XLogLogicalInfoActive();
+#ifdef ENABLE_NEON
+    snapshotEnabled = snapshotEnabled || (NeonRecoveryRequested && XLogStandbyInfoActive());
+#endif
+    if (!SS_SINGLE_CLUSTER && snapshotEnabled && !RecoveryInProgress()) {
         TimestampTz timeout = 0;
         TimestampTz currentTime = GetCurrentTimestamp();
         timeout = TimestampTzPlusMilliseconds(g_last_snapshot_ts, LOG_SNAPSHOT_INTERVAL_MS);
 
         /* Log a new xl_running_xacts every 15 seconds for logical replication */
-        if (currentTime >= timeout && !XLByteEQ(g_last_snapshot_lsn, GetXLogInsertRecPtr())) {
+        bool snapshotNeeded = !XLByteEQ(g_last_snapshot_lsn, GetXLogInsertRecPtr());
+#ifdef ENABLE_NEON
+        snapshotNeeded = snapshotNeeded || NeonRecoveryRequested;
+#endif
+        if (currentTime >= timeout && snapshotNeeded) {
             g_last_snapshot_lsn = LogStandbySnapshot();
+#ifdef ENABLE_NEON
+            if (NeonRecoveryRequested) {
+                XLogWaitFlush(g_last_snapshot_lsn);
+            }
+#endif
             g_last_snapshot_ts = currentTime;
         }
     }

@@ -291,6 +291,7 @@ THR_LOCAL ControlFileData *ControlFile = NULL;
 #ifdef ENABLE_NEON
 /* NEON: Hook to allow the neon extension to restore running-xacts from CLOG at replica startup */
 restore_running_xacts_callback_t restore_running_xacts_callback;
+XLogPageReadCB neon_replica_read_page_hook = NULL;
 
 /* NEON: Hook Definitions that enabled the moving of LastWrittenLSN Cache to the neon extension*/
 set_lwlsn_block_hook_type set_lwlsn_block_hook = NULL;
@@ -10150,6 +10151,10 @@ void StartupXLOG(void)
         /* make basebackup LSN available for walproposer */
         t_thrd.shemem_ptr_cxt.XLogCtl->RedoStartLSN = t_thrd.xlog_cxt.RedoStartLSN;
         RecPtr = t_thrd.shemem_ptr_cxt.ControlFile->checkPointCopy.redo;
+        t_thrd.xlog_cxt.ReadRecPtr = neonLastRec;
+        t_thrd.xlog_cxt.EndRecPtr = RecPtr;
+        t_thrd.shemem_ptr_cxt.XLogCtl->lastReplayedEndRecPtr = RecPtr;
+        t_thrd.shemem_ptr_cxt.XLogCtl->replayEndRecPtr = RecPtr;
         
         /*
          * LastRec should point to the previous record (neonLastRec), not the redo point.
@@ -10187,7 +10192,7 @@ void StartupXLOG(void)
          * the primary though, then it's OK, as we will never see the possible
          * commits of the in-progress transactions.
          */
-        if (t_thrd.xlog_cxt.StandbyModeRequested && neonWriteOk) {
+        if (t_thrd.xlog_cxt.StandbyModeRequested) {
             wasShutdown = false;
         } else {
             wasShutdown = true;
@@ -10508,6 +10513,44 @@ void StartupXLOG(void)
 
     StartupCSNLOG();
 
+#ifdef ENABLE_NEON
+    if (NeonRecoveryRequested && t_thrd.xlog_cxt.StandbyModeRequested) {
+        /* Pageserver maintains CLOG at the backup LSN, but does not ingest
+         * openGauss CSNLOG updates. Transactions already committed in that
+         * backup precede every snapshot this replica can take. Seed their
+         * CSNs as frozen, including commits newer than a still-running xid.
+         * Leave unfinished transactions for native commit/abort WAL replay.
+         * Start at oldestXid: a read-only primary transaction can retain a
+         * snapshot xmin older than oldestActiveXid without owning an xid.
+         */
+        /* The synthetic Neon checkpoint has no next_csn. Its rounded-up
+         * nextXid is not a CSN: using it could make a later commit visible
+         * to an earlier replica snapshot. Frozen backup commits need no
+         * CSN horizon; subsequent commit redo advances it from here.
+         */
+        t_thrd.xact_cxt.ShmemVariableCache->nextCommitSeqNo = COMMITSEQNO_FIRST_NORMAL;
+        t_thrd.xact_cxt.ShmemVariableCache->xlogMaxCSN = COMMITSEQNO_FIRST_NORMAL - 1;
+        TransactionId xid = checkPoint.oldestXid;
+        TransactionId committed[BLCKSZ / sizeof(CommitSeqNo)];
+        int ncommitted = 0;
+        while (TransactionIdPrecedes(xid, checkPoint.nextXid)) {
+            XLogRecPtr status_lsn;
+            if (CLogGetStatus(xid, &status_lsn) == CLOG_XID_STATUS_COMMITTED) {
+                committed[ncommitted++] = xid;
+                if (ncommitted == lengthof(committed)) {
+                    CSNLogSetCommitSeqNo(committed[0], ncommitted - 1, committed + 1, COMMITSEQNO_FROZEN);
+                    ncommitted = 0;
+                }
+            }
+            RedoInterruptCallBack();
+            TransactionIdAdvance(xid);
+        }
+        if (ncommitted > 0) {
+            CSNLogSetCommitSeqNo(committed[0], ncommitted - 1, committed + 1, COMMITSEQNO_FROZEN);
+        }
+    }
+#endif
+
     t_thrd.xlog_cxt.lastFullPageWrites = checkPoint.fullPageWrites;
     t_thrd.xlog_cxt.RedoRecPtr = t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr =
         t_thrd.shemem_ptr_cxt.XLogCtl->Insert.RedoRecPtr = checkPoint.redo;
@@ -10568,41 +10611,20 @@ void StartupXLOG(void)
     }
 
 #ifdef ENABLE_NEON
-    /*
-     * NEON: In Neon mode, page reconstruction is handled by the pageserver,
-     * so we don't need to replay WAL locally. However, for Neon hot standby
-     * (replica mode), we need to keep InRecovery=true and StandbyMode=true
-     * so that the WAL receiver can consume WAL from safekeepers to update
-     * our LSN position. This allows us to read pages at the latest LSN.
+    /* A streaming replica must remain in recovery for its entire lifetime.
+     * WAL replay maintains transaction state and cached pages; cold pages are
+     * fetched from the pageserver at the replay position.
      */
     if (NeonRecoveryRequested) {
         if (t_thrd.xlog_cxt.StandbyModeRequested) {
-            /*
-             * NEON HOT STANDBY REPLICA MODE:
-             * - Keep InRecovery=true (already set from recovery.conf)
-             * - Set NeonReplicaMode for buffer cache bypass (pages fetched from pageserver)
-             * - Activate hot standby immediately (no local WAL replay needed)
-             */
             NeonReplicaMode = true;
-            t_thrd.xlog_cxt.reachedConsistency = true;
-            
-            volatile XLogCtlData *xlogctl = t_thrd.shemem_ptr_cxt.XLogCtl;
-            SpinLockAcquire(&xlogctl->info_lck);
-            xlogctl->SharedHotStandbyActive = true;
-            xlogctl->NeonReplicaMode = true;
-            SpinLockRelease(&xlogctl->info_lck);
-            
-            t_thrd.xlog_cxt.LocalHotStandbyActive = true;
-            pg_atomic_write_u32(&(g_instance.comm_cxt.predo_cxt.hotStdby), ATOMIC_TRUE);
-            
-            ereport(LOG, (errmsg("Neon: Hot standby replica activated")));
-            
-            if (IsUnderPostmaster) {
-                SendPostmasterSignal(PMSIGNAL_BEGIN_HOT_STANDBY);
+            t_thrd.xlog_cxt.InRecovery = true;
+            t_thrd.xlog_cxt.InArchiveRecovery = true;
+            t_thrd.xlog_cxt.StandbyMode = true;
+            if (neon_replica_read_page_hook == NULL) {
+                ereport(FATAL, (errmsg("Neon replica WAL reader is not installed")));
             }
         } else {
-            /* Neon primary: no WAL replay needed */
-            ereport(LOG, (errmsg("Neon: Primary mode activated")));
             t_thrd.xlog_cxt.InRecovery = false;
         }
     }
@@ -10930,20 +10952,9 @@ void StartupXLOG(void)
          * In Neon mode, we don't have local WAL files, so skip reading WAL records entirely.
          */
 #ifdef ENABLE_NEON
-        if (NeonRecoveryRequested) {
-            /*
-             * Neon mode: In Neon, the pageserver handles page reconstruction from WAL.
-             * We don't have local WAL files to read.
-             * 
-             * For Neon replicas (hot standby), we skip WAL redo because:
-             * 1. Pageserver reconstructs pages from WAL
-             * 2. Replicas request the latest pages from pageserver using UINT64_MAX
-             * 3. No local WAL replay is needed
-             * 
-             * Buffer cache invalidation for replicas is handled differently:
-             * - We skip LFC and prefetch caches for replicas (in neon_read)
-             * - Replicas always request fresh pages from pageserver
-             */
+        if (NeonRecoveryRequested && t_thrd.xlog_cxt.StandbyModeRequested) {
+            record = ReadRecord(xlogreader, checkPoint.redo, LOG, false);
+        } else if (NeonRecoveryRequested) {
             record = NULL;
         } else if (XLByteLT(checkPoint.redo, RecPtr) || SS_STANDBY_PROMOTING ||
 #else
@@ -18210,6 +18221,12 @@ void rename_recovery_conf_for_roach() {
 int XLogPageRead(XLogReaderState *xlogreader, XLogRecPtr targetPagePtr, int reqLen, XLogRecPtr targetRecPtr,
                  char *readBuf, TimeLineID *readTLI, char* xlog_path)
 {
+#ifdef ENABLE_NEON
+    if (NeonReplicaMode && t_thrd.xlog_cxt.startup_processing) {
+        return neon_replica_read_page_hook(xlogreader, targetPagePtr, reqLen,
+            targetRecPtr, readBuf, readTLI, xlog_path);
+    }
+#endif
     /* Load reader private data */
     XLogPageReadPrivate *readprivate = (XLogPageReadPrivate *)xlogreader->private_data;
     int emode = readprivate->emode;
