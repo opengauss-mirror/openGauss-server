@@ -440,6 +440,16 @@ static StreamSharedContext* buildLocalStreamContext(Stream* streamNode, PlannedS
         for (int i = 0; i < consumerNum; i++) {
             sharedTuples[i] = (TupleVector**)palloc0(sizeof(TupleVector*) * producerNum);
         }
+
+        const int minimumBufferedConsumerDop = 1;
+        bool hasEligibleLocalConsumers = STREAM_IS_LOCAL_NODE(streamNode->smpDesc.distriType) &&
+            streamNode->smpDesc.consumerDop >= minimumBufferedConsumerDop && streamNode->smpDesc.producerDop > 0;
+        if (u_sess->attr.attr_sql.enable_stream_noblock_memcopy && hasEligibleLocalConsumers) {
+            sharedContext->tupleBufferSize =
+                (unsigned int)u_sess->attr.attr_sql.stream_noblock_memcopy_buffer_size;
+            sharedContext->sharedTupleBufferPools =
+                (StreamTupleBufferPool**)palloc0(sizeof(StreamTupleBufferPool*) * producerNum);
+        }
     }
 
     sharedContext->vectorized = IsA(&(streamNode->scan.plan), VecStream);

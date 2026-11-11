@@ -136,8 +136,11 @@ extern void DeinitStreamContext();
 extern void gs_memory_init_entry(StreamSharedContext* sharedContext, int consumerNum, int producerNum);
 extern bool ScanMemoryStream(StreamState* node);
 extern bool gs_memory_recv(StreamState* node);
-extern void gs_memory_send(
-    TupleTableSlot* tuple, VectorBatch* batchsrc, StreamSharedContext* sharedContext, int nthChannel, int nthRow);
+extern bool gs_memory_send(TupleTableSlot* tuple, VectorBatch* batchsrc, StreamSharedContext* sharedContext,
+    int nthChannel, int nthRow, bool wait = true, StreamTupleBufferPool* tupleBufferPool = NULL);
+extern bool sendByMemoryNonBlocking(TupleTableSlot* tuple, VectorBatch* batchsrc,
+    StreamSharedContext* sharedContext, int nthChannel, int nthRow, bool wait = true,
+    StreamTupleBufferPool* tupleBufferPool = NULL);
 extern void gs_memory_disconnect(StreamSharedContext* sharedContext, int nthChannel);
 extern void gs_message_by_memory(StringInfo buf, StreamSharedContext* sharedContext, int nthChannel);
 extern void gs_memory_send_finish(StreamSharedContext* sharedContext, int connNum);

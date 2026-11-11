@@ -926,3 +926,7 @@ dolphin.nulls_minimal_policy = on # the inverse of the default configuration val
 #wal_file_preinit_threshold = 100 # Threshold for pre-initializing xlogs, in percentages.
 #enable_parse_fusion = off # Enable parse fusion feature.
 #enable_internal_error_code = on # Enable internal error code.
+#enable_stream_noblock_memcopy = on
+#stream_noblock_memcopy_buffer_size = 128
+#enable_force_smp = off
+#enable_smp_dml = on

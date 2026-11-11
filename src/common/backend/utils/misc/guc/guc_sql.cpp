@@ -219,6 +219,7 @@ static bool check_restrict_nonsystem_relation_kind(char **newval, void **extra, 
 static void assign_restrict_nonsystem_relation_kind(const char *newval, void *extra);
 static bool check_mmap_set(bool* newval, void** extra, GucSource source);
 static bool check_bm25_global_stat(char** newval, void** extra, GucSource source);
+static bool check_stream_noblock_memcopy_buffer_size(int* newval, void** extra, GucSource source);
 
 #ifndef ENABLE_MULTIPLE_NODES
 static void set_parallel_dop(bool newval, void *extra);
@@ -753,6 +754,22 @@ static void InitSqlConfigureNamesBool()
             NULL},
             &u_sess->attr.attr_sql.enable_seqscan_dopcost,
             true,
+            NULL,
+            NULL,
+            NULL},
+        {{"enable_stream_noblock_memcopy",
+            PGC_USERSET,
+            NODE_ALL,
+            QUERY_TUNING_METHOD,
+            gettext_noop("Enables non-blocking tuple buffering for row-based local streams "
+                         "with one or more consumers."),
+            NULL},
+            &u_sess->attr.attr_sql.enable_stream_noblock_memcopy,
+#ifdef ENABLE_LITE_MODE
+            false,
+#else
+            true,
+#endif
             NULL,
             NULL,
             NULL},
@@ -2203,6 +2220,19 @@ static void InitSqlConfigureNamesBool()
 static void InitSqlConfigureNamesInt()
 {
     struct config_int localConfigureNamesInt[] = {
+        {{"stream_noblock_memcopy_buffer_size",
+            PGC_USERSET,
+            NODE_ALL,
+            QUERY_TUNING_OTHER,
+            gettext_noop("Sets the per-producer tuple buffer capacity for non-blocking local Stream sends."),
+            gettext_noop("The value must be a power of two.")},
+            &u_sess->attr.attr_sql.stream_noblock_memcopy_buffer_size,
+            128,
+            64,
+            8192,
+            check_stream_noblock_memcopy_buffer_size,
+            NULL,
+            NULL},
         {{"default_statistics_target",
             PGC_USERSET,
             NODE_ALL,
@@ -4213,6 +4243,16 @@ static bool check_bm25_global_stat(char** newval, void** extra, GucSource source
     }
 
     return ValidateBm25GlobalStat(*newval);
+}
+
+static bool check_stream_noblock_memcopy_buffer_size(int* newval, void** extra, GucSource source)
+{
+    if ((*newval & (*newval - 1)) != 0) {
+        GUC_check_errmsg("stream_noblock_memcopy_buffer_size must be a power of two");
+        return false;
+    }
+
+    return true;
 }
 
 static bool check_statement_max_mem(int* newval, void** extra, GucSource source)

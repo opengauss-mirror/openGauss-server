@@ -578,3 +578,6 @@ test: union_predpushforce_9
 test: predpush_multirel_ec
 
 test: partition_index_cost sampletable_mcv
+
+test: stream_noblock_memcopy
+
