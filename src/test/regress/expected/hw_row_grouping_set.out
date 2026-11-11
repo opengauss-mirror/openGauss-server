@@ -2702,28 +2702,29 @@ limit 100)
 group by 1) as v4
 where v1.location_id=v4.location_id
 group by 1, 2, cube(v1.location_id, v1.location_id+5);
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
  GroupAggregate
-   Group By Key: ((loc.location_id)::text), v4.location_id, ((((loc.location_id)::text)::bigint + 5))
-   Group By Key: ((loc.location_id)::text), v4.location_id, ((((loc.location_id)::text)::bigint + 5))
-   Group By Key: ((loc.location_id)::text), v4.location_id
-   Group By Key: ((loc.location_id)::text), v4.location_id
+   Group By Key: ((__unnamed_subquery__.location_id)::text), v4.location_id, (((((__unnamed_subquery__.location_id)::text))::bigint + 5))
+   Group By Key: ((__unnamed_subquery__.location_id)::text), v4.location_id, (((((__unnamed_subquery__.location_id)::text))::bigint + 5))
+   Group By Key: ((__unnamed_subquery__.location_id)::text), v4.location_id
+   Group By Key: ((__unnamed_subquery__.location_id)::text), v4.location_id
    ->  Sort
-         Sort Key: ((loc.location_id)::text), v4.location_id, ((((loc.location_id)::text)::bigint + 5))
+         Sort Key: ((__unnamed_subquery__.location_id)::text), v4.location_id, (((((__unnamed_subquery__.location_id)::text))::bigint + 5))
          ->  Hash Join
-               Hash Cond: (((loc.location_id)::text)::bigint = v4.location_id)
-               ->  Limit
-                     ->  Nested Loop
-                           ->  Seq Scan on location loc
-                           ->  Materialize
-                                 ->  Seq Scan on alert_emails ale
+               Hash Cond: ((((__unnamed_subquery__.location_id)::text))::bigint = v4.location_id)
+               ->  Subquery Scan on __unnamed_subquery__
+                     ->  Limit
+                           ->  Nested Loop
+                                 ->  Seq Scan on location loc
+                                 ->  Materialize
+                                       ->  Seq Scan on alert_emails ale
                ->  Hash
                      ->  Subquery Scan on v4
                            ->  HashAggregate
                                  Group By Key: location.location_id
                                  ->  Seq Scan on location
-(19 rows)
+(20 rows)
 
 explain (costs off)
 SELECT v1.location_id
@@ -2737,26 +2738,27 @@ group by 1)
 group by 1) as v4
 where v1.location_id=v4.location_id
 group by 1, cube(v1.location_id, v1.location_id+5); 
-                                                                QUERY PLAN                                                                
-------------------------------------------------------------------------------------------------------------------------------------------
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
  GroupAggregate
-   Group By Key: ((hw_row_groupingsets.location.location_id)::text), ((((hw_row_groupingsets.location.location_id)::text)::bigint + 5))
-   Group By Key: ((hw_row_groupingsets.location.location_id)::text), ((((hw_row_groupingsets.location.location_id)::text)::bigint + 5))
-   Group By Key: ((hw_row_groupingsets.location.location_id)::text)
-   Group By Key: ((hw_row_groupingsets.location.location_id)::text)
+   Group By Key: ((__unnamed_subquery__.location_id)::text), (((((__unnamed_subquery__.location_id)::text))::bigint + 5))
+   Group By Key: ((__unnamed_subquery__.location_id)::text), (((((__unnamed_subquery__.location_id)::text))::bigint + 5))
+   Group By Key: ((__unnamed_subquery__.location_id)::text)
+   Group By Key: ((__unnamed_subquery__.location_id)::text)
    ->  Sort
-         Sort Key: ((hw_row_groupingsets.location.location_id)::text), ((((hw_row_groupingsets.location.location_id)::text)::bigint + 5))
+         Sort Key: ((__unnamed_subquery__.location_id)::text), (((((__unnamed_subquery__.location_id)::text))::bigint + 5))
          ->  Hash Join
-               Hash Cond: (((hw_row_groupingsets.location.location_id)::text)::bigint = v4.location_id)
-               ->  HashAggregate
-                     Group By Key: hw_row_groupingsets.location.location_id
-                     ->  Seq Scan on location
+               Hash Cond: ((((__unnamed_subquery__.location_id)::text))::bigint = v4.location_id)
+               ->  Subquery Scan on __unnamed_subquery__
+                     ->  HashAggregate
+                           Group By Key: hw_row_groupingsets.location.location_id
+                           ->  Seq Scan on location
                ->  Hash
                      ->  Subquery Scan on v4
                            ->  HashAggregate
                                  Group By Key: hw_row_groupingsets.location.location_id
                                  ->  Seq Scan on location
-(17 rows)
+(18 rows)
 
 create table location_type
 (
@@ -2851,4 +2853,74 @@ order by 4,1;
 
 drop table t1;
 drop table t2;
+create table grouping_pullup(a int);
+insert into grouping_pullup values (2);
+select arr
+  from (select 1 as arr, a from grouping_pullup where a < 36) sub
+ group by rollup(arr)
+having arr < 2;
+ arr 
+-----
+   1
+(1 row)
+
+select arr
+  from (select arr
+          from (select 1 as arr, a from grouping_pullup where a < 36) sub
+         group by rollup(arr)) grouped
+ where arr < 2;
+ arr 
+-----
+   1
+(1 row)
+
+select arr, grouping(arr) as is_total
+  from (select 1 as arr, a from grouping_pullup where a < 36) sub
+ group by rollup(arr)
+having arr is null;
+ arr | is_total 
+-----+----------
+     |        1
+(1 row)
+
+select arr + 1 as next_arr, grouping(arr) as is_total
+  from (select a + 1 as arr from grouping_pullup) sub
+ group by grouping sets ((arr), ())
+ order by is_total;
+ next_arr | is_total 
+----------+----------
+        4 |        0
+          |        1
+(2 rows)
+
+select flag, not flag as not_flag, grouping(flag) as is_total
+  from (select a > 0 as flag from grouping_pullup) sub
+ group by rollup(flag)
+ order by is_total;
+ flag | not_flag | is_total 
+------+----------+----------
+ t    | f        |        0
+      |          |        1
+(2 rows)
+
+select coalesce(arr, 9) as display_arr, grouping(arr) as is_total
+  from (select 1 as arr from grouping_pullup) sub
+ group by rollup(arr)
+ order by is_total;
+ display_arr | is_total 
+-------------+----------
+           1 |        0
+           9 |        1
+(2 rows)
+
+select arr, grouping(arr) as is_total
+  from (select 1 as arr from grouping_pullup where a < 0) sub
+ group by rollup(arr)
+having arr is null;
+ arr | is_total 
+-----+----------
+     |        1
+(1 row)
+
+drop table grouping_pullup;
 drop schema hw_row_groupingsets cascade;

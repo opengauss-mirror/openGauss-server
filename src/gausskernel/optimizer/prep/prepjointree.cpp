@@ -1254,8 +1254,9 @@ static Node* pull_up_simple_subquery(PlannerInfo* root, Node* jtnode, RangeTblEn
         rvcontext.relids = NULL;
     rvcontext.outer_hasSubLinks = &parse->hasSubLinks;
     rvcontext.varno = varno;
-    rvcontext.need_phvs = (lowest_nulling_outer_join  != NULL || containing_appendrel != NULL);
-    rvcontext.wrap_non_vars = (containing_appendrel != NULL);
+    rvcontext.need_phvs =
+        (lowest_nulling_outer_join != NULL || containing_appendrel != NULL || parse->groupingSets != NIL);
+    rvcontext.wrap_non_vars = (containing_appendrel != NULL || parse->groupingSets != NIL);
     /* initialize cache array with indexes 0 .. length(tlist) */
     rvcontext.rv_cache = (Node**)palloc0((list_length(subquery->targetList) + 1) * sizeof(Node*));
 
