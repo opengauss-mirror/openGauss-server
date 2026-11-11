@@ -1520,7 +1520,7 @@ double index_pages_fetched(
      * fulfill the logic for ordinary table
      */
     if (ispartitionedindex) {
-        T = (T > total_pages ? T : total_pages);
+        total_pages = Max(T, total_pages);
     } else {
         AssertEreport(total_pages >= T,
             MOD_OPT,
@@ -1644,18 +1644,17 @@ bool has_lossy_pages(RelOptInfo *baserel, const double &pages_fetched, double &l
 
 double estimate_partition_pages(PlannerInfo* root, bool ispartitionedindex, double T)
 {
-    if (u_sess->attr.attr_sql.partition_page_estimation) {
-        /* Compute number of pages assumed to be competing for cache space */
-        double total_pages = root->total_table_pages;
-        total_pages = Max(total_pages, 1.0);
-
-        if (ispartitionedindex) {
-            T = (T > total_pages ? T : total_pages);
-        } else {
-            AssertEreport(total_pages >= T, MOD_OPT,
-                          "The number of pages in table is larger than total_pages"
-                          "when estimating the number of pages actually fetched in PARTITION_PAGE_ESTIMATION.");
-        }
+    /*
+     * A single bitmap heap scan does not reread heap pages.  Keep the size
+     * of the scanned relation, including partition pruning; pages of other
+     * relations in the query must not enlarge this heap.  Repeated scans
+     * account for cache sharing separately in index_pages_fetched().
+     */
+    if (u_sess->attr.attr_sql.partition_page_estimation && !ispartitionedindex) {
+        double totalPages = Max(root->total_table_pages, 1.0);
+        AssertEreport(totalPages >= T, MOD_OPT,
+                      "The number of pages in table is larger than total_pages"
+                      "when estimating the number of pages actually fetched in PARTITION_PAGE_ESTIMATION.");
     }
     return T;
 }
@@ -1769,7 +1768,7 @@ void cost_bitmap_heap_scan(
 
         pages_fetched /= loop_count;
     } else {
-        /* For partition table, the pages needs to be adjusted like function index_pages_fetched. */
+        /* Validate the single-scan heap size without inflating it for cache competition. */
         T = estimate_partition_pages(root, ispartitionedindex, T);
         /*
          * For a single scan, the number of heap pages that need to be fetched

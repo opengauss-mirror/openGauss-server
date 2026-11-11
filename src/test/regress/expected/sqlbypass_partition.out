@@ -209,11 +209,11 @@ select col1,col2 from test_bypass_sql_partition where col1>10 and col1<20 and co
 (18 rows)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>10 and col1<20 and col2>0 order by col1,col2 limit 1;
-                                                          QUERY PLAN                                                           
--------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..6.17 rows=1 width=8)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..12.35 rows=2 width=8)
+ Limit  (cost=0.00..4.17 rows=1 width=8)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.35 rows=2 width=8)
          Index Cond: ((col1 > 10) AND (col1 < 20) AND (col2 > 0))
          Selected Partitions:  2
 (5 rows)
@@ -225,12 +225,12 @@ select col1,col2 from test_bypass_sql_partition where col1>10 and col1<20 and co
 (1 row)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>10 and col1<20 and col2>0 order by col1,col2 for update limit 1;
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..6.18 rows=1 width=18)
-   ->  LockRows  (cost=0.00..12.37 rows=2 width=18)
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..12.35 rows=2 width=18)
+ Limit  (cost=0.00..4.18 rows=1 width=18)
+   ->  LockRows  (cost=0.00..8.37 rows=2 width=18)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.35 rows=2 width=18)
                Index Cond: ((col1 > 10) AND (col1 < 20) AND (col2 > 0))
                Selected Partitions:  2
 (6 rows)
@@ -242,11 +242,11 @@ select col1,col2 from test_bypass_sql_partition where col1>10 and col1<20 and co
 (1 row)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>10 and col1<20 and col2>0 order by col1,col2 limit 0;
-                                                          QUERY PLAN                                                           
--------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..6.17 rows=1 width=8)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..12.35 rows=2 width=8)
+ Limit  (cost=0.00..4.17 rows=1 width=8)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.35 rows=2 width=8)
          Index Cond: ((col1 > 10) AND (col1 < 20) AND (col2 > 0))
          Selected Partitions:  2
 (5 rows)
@@ -276,9 +276,9 @@ explain select col1,col2 from test_bypass_sql_partition where col1 is not null a
                                                             QUERY PLAN                                                             
 -----------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Partition Iterator  (cost=0.00..191.41 rows=1155 width=8)
+ Partition Iterator  (cost=0.00..127.41 rows=1155 width=8)
    Iterations: 8
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..191.41 rows=1155 width=8)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..127.41 rows=1155 width=8)
          Index Cond: ((col1 IS NOT NULL) AND (col2 IS NOT NULL))
          Selected Partitions:  1..8
 (6 rows)
@@ -1172,9 +1172,9 @@ explain select * from test_bypass_sql_partition where col1 is not null and col2 
                                                            QUERY PLAN                                                           
 --------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Partition Iterator  (cost=0.00..99.92 rows=6 width=40)
+ Partition Iterator  (cost=0.00..95.92 rows=6 width=40)
    Iterations: 8
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..99.92 rows=6 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..95.92 rows=6 width=40)
          Index Cond: ((col1 IS NOT NULL) AND (col2 = 0))
          Selected Partitions:  1..8
 (6 rows)
@@ -1390,10 +1390,10 @@ explain select col1, col2 from test_bypass_sql_partition where col1 <= 30 and co
                                                                 QUERY PLAN                                                                
 ------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..28.37 rows=6 width=8)
-   ->  Partition Iterator  (cost=0.00..28.37 rows=6 width=8)
+ Limit  (cost=0.00..20.37 rows=6 width=8)
+   ->  Partition Iterator  (cost=0.00..20.37 rows=6 width=8)
          Iterations: 3
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..28.37 rows=6 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..20.37 rows=6 width=8)
                Index Cond: ((col1 <= 30) AND (col1 >= 10))
                Selected Partitions:  2..4
 (7 rows)
@@ -1417,10 +1417,10 @@ explain select col1, col2 from test_bypass_sql_partition order by col1 limit 10;
                                                                   QUERY PLAN                                                                  
 ----------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..1.59 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..185.76 rows=1167 width=8)
+ Limit  (cost=0.00..1.04 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..121.76 rows=1167 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..185.76 rows=1167 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..121.76 rows=1167 width=8)
                Selected Partitions:  1..8
 (6 rows)
 
@@ -1440,13 +1440,13 @@ select col1, col2 from test_bypass_sql_partition where col1 > 0 order by col1 li
 (10 rows)
 
 explain select col1, col2 from test_bypass_sql_partition where col1 > 0 order by col1 limit 10;
-                                                                 QUERY PLAN                                                                  
----------------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..3.47 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..135.06 rows=389 width=8)
+ Limit  (cost=0.00..1.83 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..71.06 rows=389 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..135.06 rows=389 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..71.06 rows=389 width=8)
                Index Cond: (col1 > 0)
                Selected Partitions:  1..8
 (7 rows)
@@ -1470,10 +1470,10 @@ explain select col1, col2 from test_bypass_sql_partition where col1 < 20 order b
                                                                  QUERY PLAN                                                                 
 --------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..1.83 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..71.06 rows=389 width=8)
+ Limit  (cost=0.00..0.59 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..23.06 rows=389 width=8)
          Iterations: 2
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..71.06 rows=389 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..23.06 rows=389 width=8)
                Index Cond: (col1 < 20)
                Selected Partitions:  1..2
 (7 rows)
@@ -1548,21 +1548,21 @@ explain update test_bypass_sql_partition set col3='test_null' where col1 is null
 update test_bypass_sql_partition set col3='test_null' where col1 is null and col2 is null;
 --bypass
 explain update test_bypass_sql_partition set col2=111,col3='test_update2' where  col1=0;
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Update on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=14)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=14)
+ Update on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=14)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=14)
          Index Cond: (col1 = 0)
          Selected Partitions:  1
 (5 rows)
 
 update test_bypass_sql_partition set col2=111,col3='test_update2' where  col1=0;
 explain select * from test_bypass_sql_partition where col1=0 order by col1;
-                                                        QUERY PLAN                                                        
---------------------------------------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=40)
+ Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=40)
    Index Cond: (col1 = 0)
    Selected Partitions:  1
 (4 rows)
@@ -1584,12 +1584,12 @@ select * from test_bypass_sql_partition where col1=0 order by col1;
 (11 rows)
 
 explain select * from test_bypass_sql_partition where col1=0 order by col1 for update limit 2;
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..8.14 rows=2 width=50)
-   ->  LockRows  (cost=0.00..24.42 rows=6 width=50)
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=50)
+ Limit  (cost=0.00..2.81 rows=2 width=50)
+   ->  LockRows  (cost=0.00..8.42 rows=6 width=50)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=50)
                Index Cond: (col1 = 0)
                Selected Partitions:  1
 (6 rows)
@@ -1623,9 +1623,9 @@ explain select * from test_bypass_sql_partition where col2=20 order by col1;
                                                            QUERY PLAN                                                           
 --------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Partition Iterator  (cost=0.00..97.06 rows=6 width=40)
+ Partition Iterator  (cost=0.00..93.06 rows=6 width=40)
    Iterations: 8
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..97.06 rows=6 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..93.06 rows=6 width=40)
          Index Cond: (col2 = 20)
          Selected Partitions:  1..8
 (6 rows)
@@ -1715,13 +1715,13 @@ select * from test_bypass_sql_partition where col2=20 order by col1;
 (79 rows)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>0 order by col1 limit 10;
-                                                                 QUERY PLAN                                                                  
----------------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..3.47 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..135.06 rows=389 width=8)
+ Limit  (cost=0.00..1.83 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..71.06 rows=389 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..135.06 rows=389 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..71.06 rows=389 width=8)
                Index Cond: (col1 > 0)
                Selected Partitions:  1..8
 (7 rows)
@@ -1742,13 +1742,13 @@ select col1,col2 from test_bypass_sql_partition where col1>0 order by col1 limit
 (10 rows)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>0 order by col1 limit 3;
-                                                                 QUERY PLAN                                                                  
----------------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..1.04 rows=3 width=8)
-   ->  Partition Iterator  (cost=0.00..135.06 rows=389 width=8)
+ Limit  (cost=0.00..0.55 rows=3 width=8)
+   ->  Partition Iterator  (cost=0.00..71.06 rows=389 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..135.06 rows=389 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..71.06 rows=389 width=8)
                Index Cond: (col1 > 0)
                Selected Partitions:  1..8
 (7 rows)
@@ -1765,10 +1765,10 @@ explain select col1,col2 from test_bypass_sql_partition where col2<50 order by c
                                                                  QUERY PLAN                                                                  
 ---------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..4.65 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..180.89 rows=389 width=8)
+ Limit  (cost=0.00..3.00 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..116.89 rows=389 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..180.89 rows=389 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..116.89 rows=389 width=8)
                Index Cond: (col2 < 50)
                Selected Partitions:  1..8
 (7 rows)
@@ -1789,13 +1789,13 @@ select col1,col2 from test_bypass_sql_partition where col2<50 order by col1 limi
 (10 rows)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>=0 and col2>0 order by col1 limit 10;
-                                                                 QUERY PLAN                                                                  
----------------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..10.26 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..133.44 rows=130 width=8)
+ Limit  (cost=0.00..5.34 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..69.44 rows=130 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..133.44 rows=130 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..69.44 rows=130 width=8)
                Index Cond: ((col1 >= 0) AND (col2 > 0))
                Selected Partitions:  1..8
 (7 rows)
@@ -1816,13 +1816,13 @@ select col1,col2 from test_bypass_sql_partition where col1>=0 and col2>0 order b
 (10 rows)
 
 explain select * from test_bypass_sql_partition where col1>=0 and col2>0 order by col1 limit 3;
-                                                               QUERY PLAN                                                                
------------------------------------------------------------------------------------------------------------------------------------------
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..3.08 rows=3 width=40)
-   ->  Partition Iterator  (cost=0.00..133.44 rows=130 width=40)
+ Limit  (cost=0.00..1.60 rows=3 width=40)
+   ->  Partition Iterator  (cost=0.00..69.44 rows=130 width=40)
          Iterations: 8
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..133.44 rows=130 width=40)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..69.44 rows=130 width=40)
                Index Cond: ((col1 >= 0) AND (col2 > 0))
                Selected Partitions:  1..8
 (7 rows)
@@ -1853,10 +1853,10 @@ insert into test_bypass_sql_partition select generate_series(0,79,1), generate_s
 --bypass though index only scan
 set enable_indexscan = off;
 explain select col1,col2 from  test_bypass_sql_partition where col1=0 order by col2;
-                                                          QUERY PLAN                                                          
-------------------------------------------------------------------------------------------------------------------------------
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=8)
+ Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=8)
    Index Cond: (col1 = 0)
    Selected Partitions:  1
 (4 rows)
@@ -1878,11 +1878,11 @@ select col1,col2 from  test_bypass_sql_partition where col1=0 order by col2;
 (11 rows)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>0 and col1<10 order by col1 limit 10;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..24.37 rows=6 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.37 rows=6 width=8)
+ Limit  (cost=0.00..8.37 rows=6 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.37 rows=6 width=8)
          Index Cond: ((col1 > 0) AND (col1 < 10))
          Selected Partitions:  1
 (5 rows)
@@ -1903,11 +1903,11 @@ select col1,col2 from test_bypass_sql_partition where col1>0 and col1<10 order b
 (10 rows)
 
 explain select col2,col1 from test_bypass_sql_partition where col1>0 and col1<10 order by col1 limit 3;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..12.19 rows=3 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.37 rows=6 width=8)
+ Limit  (cost=0.00..4.19 rows=3 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.37 rows=6 width=8)
          Index Cond: ((col1 > 0) AND (col1 < 10))
          Selected Partitions:  1
 (5 rows)
@@ -1921,11 +1921,11 @@ select col2,col1 from test_bypass_sql_partition where col1>0 and col1<10 order b
 (3 rows)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>=0 and col1<10 and col2>0 order by col1 limit 3;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..12.35 rows=2 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..12.35 rows=2 width=8)
+ Limit  (cost=0.00..8.35 rows=2 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.35 rows=2 width=8)
          Index Cond: ((col1 >= 0) AND (col1 < 10) AND (col2 > 0))
          Selected Partitions:  1
 (5 rows)
@@ -1939,11 +1939,11 @@ select col1,col2 from test_bypass_sql_partition where col1>=0 and col1<10 and co
 (3 rows)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>=0 and col1<10 and col2>0 order by col1 limit null;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..12.35 rows=2 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..12.35 rows=2 width=8)
+ Limit  (cost=0.00..8.35 rows=2 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.35 rows=2 width=8)
          Index Cond: ((col1 >= 0) AND (col1 < 10) AND (col2 > 0))
          Selected Partitions:  1
 (5 rows)
@@ -2058,10 +2058,10 @@ explain select col2,col1 from test_bypass_sql_partition where col2=2 order by co
                                                                 QUERY PLAN                                                                
 ------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..97.06 rows=6 width=8)
-   ->  Partition Iterator  (cost=0.00..97.06 rows=6 width=8)
+ Limit  (cost=0.00..93.06 rows=6 width=8)
+   ->  Partition Iterator  (cost=0.00..93.06 rows=6 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..97.06 rows=6 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..93.06 rows=6 width=8)
                Index Cond: (col2 = 2)
                Selected Partitions:  1..8
 (7 rows)
@@ -2092,10 +2092,10 @@ explain select col1,col2 from test_bypass_sql_partition where col2<5 order by co
                                                                  QUERY PLAN                                                                  
 ---------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..4.65 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..180.89 rows=389 width=8)
+ Limit  (cost=0.00..3.00 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..116.89 rows=389 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..180.89 rows=389 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..116.89 rows=389 width=8)
                Index Cond: (col2 < 5)
                Selected Partitions:  1..8
 (7 rows)
@@ -2183,11 +2183,11 @@ explain select * from test_bypass_sql_partition where col3='test_update2';
 (6 rows)
 
 explain select * from test_bypass_sql_partition where col1>0 and col1<10 and col2>0 order by col1 limit 3 offset 3;
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=12.35..12.35 rows=1 width=40)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..12.35 rows=2 width=40)
+ Limit  (cost=8.35..8.35 rows=1 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.35 rows=2 width=40)
          Index Cond: ((col1 > 0) AND (col1 < 10) AND (col2 > 0))
          Selected Partitions:  1
 (5 rows)
@@ -2201,33 +2201,33 @@ select * from test_bypass_sql_partition where col1>0 and col1<10 and col2>0 orde
 (3 rows)
 
 explain select * from test_bypass_sql_partition where col1>0 and col1<10 order by col1 for update limit 3 offset 3;
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=12.22..24.43 rows=3 width=50)
-   ->  LockRows  (cost=0.00..24.43 rows=6 width=50)
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.37 rows=6 width=50)
+ Limit  (cost=4.22..8.43 rows=3 width=50)
+   ->  LockRows  (cost=0.00..8.43 rows=6 width=50)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.37 rows=6 width=50)
                Index Cond: ((col1 > 0) AND (col1 < 10))
                Selected Partitions:  1
 (6 rows)
 
 explain select * from test_bypass_sql_partition where col1>0 and col1<10 order by col1 for update limit 3 offset null;
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..12.22 rows=3 width=50)
-   ->  LockRows  (cost=0.00..24.43 rows=6 width=50)
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.37 rows=6 width=50)
+ Limit  (cost=0.00..4.22 rows=3 width=50)
+   ->  LockRows  (cost=0.00..8.43 rows=6 width=50)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.37 rows=6 width=50)
                Index Cond: ((col1 > 0) AND (col1 < 10))
                Selected Partitions:  1
 (6 rows)
 
 explain select * from test_bypass_sql_partition where col1>0 and col1<10 and col2>0 order by col1 offset 3;
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=12.35..12.35 rows=1 width=40)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..12.35 rows=2 width=40)
+ Limit  (cost=8.35..8.35 rows=1 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.35 rows=2 width=40)
          Index Cond: ((col1 > 0) AND (col1 < 10) AND (col2 > 0))
          Selected Partitions:  1
 (5 rows)
@@ -2325,12 +2325,12 @@ select * from test_bypass_sql_partition where col1>0 and col1<10 and col2>0 orde
 (87 rows)
 
 explain select * from test_bypass_sql_partition where col1>0 and col1<10 order by col1 for update offset 3;
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=12.22..24.43 rows=3 width=50)
-   ->  LockRows  (cost=0.00..24.43 rows=6 width=50)
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.37 rows=6 width=50)
+ Limit  (cost=4.22..8.43 rows=3 width=50)
+   ->  LockRows  (cost=0.00..8.43 rows=6 width=50)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.37 rows=6 width=50)
                Index Cond: ((col1 > 0) AND (col1 < 10))
                Selected Partitions:  1
 (6 rows)
@@ -2399,10 +2399,10 @@ select * from test_bypass_sql_partition where col1=3;
 (11 rows)
 
 explain select col1,col2 from test_bypass_sql_partition where col1>0 and col1<10 order by col1 desc;
-                                                              QUERY PLAN                                                               
----------------------------------------------------------------------------------------------------------------------------------------
+                                                              QUERY PLAN                                                              
+--------------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Partitioned Index Only Scan Backward using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.37 rows=6 width=8)
+ Partitioned Index Only Scan Backward using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.37 rows=6 width=8)
    Index Cond: ((col1 > 0) AND (col1 < 10))
    Selected Partitions:  1
 (4 rows)
@@ -2424,10 +2424,10 @@ explain select col1,col2 from test_bypass_sql_partition order by col1,col2 limit
                                                                   QUERY PLAN                                                                  
 ----------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..1.59 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..185.76 rows=1167 width=8)
+ Limit  (cost=0.00..1.04 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..121.76 rows=1167 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..185.76 rows=1167 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..121.76 rows=1167 width=8)
                Selected Partitions:  1..8
 (6 rows)
 
@@ -2447,26 +2447,26 @@ select col1,col2 from test_bypass_sql_partition order by col1,col2 limit 10;
 (10 rows)
 
 explain select * from test_bypass_sql_partition where col1 > 0 order by col1,col2 desc limit 10;
-                                                                  QUERY PLAN                                                                   
------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                  QUERY PLAN                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not executed because query's scan operator is not index.
- Limit  (cost=143.46..143.49 rows=10 width=40)
-   ->  Sort  (cost=143.46..144.44 rows=389 width=40)
+ Limit  (cost=79.46..79.49 rows=10 width=40)
+   ->  Sort  (cost=79.46..80.44 rows=389 width=40)
          Sort Key: col1, col2 DESC
-         ->  Partition Iterator  (cost=0.00..135.06 rows=389 width=40)
+         ->  Partition Iterator  (cost=0.00..71.06 rows=389 width=40)
                Iterations: 8
-               ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..135.06 rows=389 width=40)
+               ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..71.06 rows=389 width=40)
                      Index Cond: (col1 > 0)
                      Selected Partitions:  1..8
 (9 rows)
 
 --bypass
 explain select col1,col2 from test_bypass_sql_partition where col1>0 and col1<10 order by col1,col2 limit 10 ;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..24.37 rows=6 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.37 rows=6 width=8)
+ Limit  (cost=0.00..8.37 rows=6 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.37 rows=6 width=8)
          Index Cond: ((col1 > 0) AND (col1 < 10))
          Selected Partitions:  1
 (5 rows)
@@ -2501,10 +2501,10 @@ explain select col1, col2 from test_bypass_sql_partition where true order by col
                                                                   QUERY PLAN                                                                  
 ----------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..1.59 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..185.76 rows=1167 width=8)
+ Limit  (cost=0.00..1.04 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..121.76 rows=1167 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..185.76 rows=1167 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..121.76 rows=1167 width=8)
                Selected Partitions:  1..8
 (6 rows)
 
@@ -2555,11 +2555,11 @@ select col1, col2 from test_bypass_sql_partition where col1>0 and col1<10 order 
 (10 rows)
 
 explain insert into test_bypass_sql_partition select * from test_bypass_sql_partition where col1=0;
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not executed because query combines insert operator with others.
- Insert (const partition key) on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=40)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=40)
+ Insert (const partition key) on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=40)
          Index Cond: (col1 = 0)
          Selected Partitions:  1
 (5 rows)

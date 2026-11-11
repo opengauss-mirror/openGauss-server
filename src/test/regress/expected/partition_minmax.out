@@ -1923,21 +1923,27 @@ select max(b) from test_range_pt where c = 1;
 
 create index idx_range_c on test_range_pt(c) local;
 explain(costs off, verbose on) select max(b) from test_range_pt where c = 1;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
- Aggregate
-   Output: max(b)
-   ->  Partition Iterator
-         Output: a, b, c
-         Iterations: 5
-         ->  Partitioned Bitmap Heap Scan on partition_minmax.test_range_pt
-               Output: a, b, c
-               Recheck Cond: (test_range_pt.c = 1)
-               Selected Partitions:  1..5
-               ->  Partitioned Bitmap Index Scan on idx_range_c
-                     Index Cond: (test_range_pt.c = 1)
-                     Selected Partitions:  1..5
-(12 rows)
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
+ Result
+   Output: $2
+   InitPlan 1 (returns $2)
+     ->  Limit
+           Output: partition_minmax.test_range_pt.b
+           ->  Sort
+                 Output: partition_minmax.test_range_pt.b
+                 Sort Key: partition_minmax.test_range_pt.b DESC
+                 ->  Partition Iterator
+                       Output: partition_minmax.test_range_pt.b
+                       Iterations: 5
+                       ->  Limit
+                             Output: partition_minmax.test_range_pt.b
+                             ->  Partitioned Index Scan Backward using idx_range_b on partition_minmax.test_range_pt
+                                   Output: partition_minmax.test_range_pt.b
+                                   Index Cond: (partition_minmax.test_range_pt.b IS NOT NULL)
+                                   Filter: (partition_minmax.test_range_pt.c = 1)
+                                   Selected Partitions:  1..5
+(18 rows)
 
 select max(b) from test_range_pt where c = 1;
  max 

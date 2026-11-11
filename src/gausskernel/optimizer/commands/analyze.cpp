@@ -5069,7 +5069,8 @@ static void analyze_compute_ndistinct(
 static void analyze_compute_correlation(
     int64 values_cnt, double corr_xysum, double corrs, VacAttrStatsP stats, int slot_idx);
 static void analyze_compute_mcv(
-    int* slot_idx, const char* tableName, AnalyzeSampleTableSpecInfo* spec, bool process_null = false);
+    int* slotIdx, const char* tableName, AnalyzeSampleTableSpecInfo* spec, int mincountTarget,
+    bool processNull = false);
 
 static double compute_mcv_mincount(int64 samplerows, double ndistinct, double num_bins);
 
@@ -8013,18 +8014,20 @@ static void analyze_distinct(const char* tableName, AnalyzeSampleTableSpecInfo* 
  * Description: Computes the most common values and their frequencies for relation.
  *
  * Parameters:
- *	@in slot_idx: index of statistic struct
+ *	@in slotIdx: index of statistic struct
  *	@in tableName: temp table name
  *	@in spec: the sample info of special attribute for compute statistic
+ *	@in mincountTarget: target used to compute the minimum MCV count
  *
  * Returns: void
  */
 static void analyze_compute_mcv(
-    int* slot_idx, const char* tableName, AnalyzeSampleTableSpecInfo* spec, bool process_null)
+    int* slotIdx, const char* tableName, AnalyzeSampleTableSpecInfo* spec, int mincountTarget,
+    bool processNull)
 {
-    if (process_null) {
+    if (processNull) {
         /* Check if there is no remaining slot to hold null-mcv */
-        if (*slot_idx >= STATISTIC_NUM_SLOTS) {
+        if (*slotIdx >= STATISTIC_NUM_SLOTS) {
             elog(WARNING, "statistics read max stavalue slot");
             return;
         }
@@ -8054,13 +8057,13 @@ static void analyze_compute_mcv(
 
     DEBUG_MOD_START_TIMER(MOD_AUTOVAC);
     /* Compute real mincount for all sample rows of 2%. */
-    mincount = compute_mcv_mincount(spec->samplerows, spec->ndistinct, spec->mcv_list.stattarget);
+    mincount = compute_mcv_mincount(spec->samplerows, spec->ndistinct, mincountTarget);
     /* We should restrict the minimum of mincount as MIN_MCV_COUNT. */
     mincount = Max(mincount, MIN_MCV_COUNT);
 
     initStringInfo(&str);
 
-    if (process_null) {
+    if (processNull) {
         appendStringInfo(&str,
             "select %s, v_count from %s where not (%s) and not (%s)"
             "and v_count >= %.0f order by v_count desc, %s limit 100;",
@@ -8145,24 +8148,24 @@ static void analyze_compute_mcv(
         }
         (void)MemoryContextSwitchTo(old_context);
 
-        if (process_null) {
-            spec->stats->stakind[*slot_idx] = STATISTIC_KIND_NULL_MCV;
+        if (processNull) {
+            spec->stats->stakind[*slotIdx] = STATISTIC_KIND_NULL_MCV;
         } else {
-            spec->stats->stakind[*slot_idx] = STATISTIC_KIND_MCV;
+            spec->stats->stakind[*slotIdx] = STATISTIC_KIND_MCV;
         }
-        spec->stats->staop[*slot_idx] =
+        spec->stats->staop[*slotIdx] =
             (1 == spec->stats->num_attrs) ? ((StdAnalyzeData*)spec->stats->extra_data)->eqopr : 0;
-        spec->stats->stanumbers[*slot_idx] = mcv_freqs;
-        spec->stats->numnumbers[*slot_idx] = result.num_rows;
-        spec->stats->stavalues[*slot_idx] = mcv_values;
-        spec->stats->stanulls[*slot_idx] = mcv_nulls;
-        spec->stats->numvalues[*slot_idx] = result.num_rows * spec->stats->num_attrs;
+        spec->stats->stanumbers[*slotIdx] = mcv_freqs;
+        spec->stats->numnumbers[*slotIdx] = result.num_rows;
+        spec->stats->stavalues[*slotIdx] = mcv_values;
+        spec->stats->stanulls[*slotIdx] = mcv_nulls;
+        spec->stats->numvalues[*slotIdx] = result.num_rows * spec->stats->num_attrs;
 
         /*
          * Accept the defaults for stats->statypid and others. They have
          * been set before we were called (see vacuum.h)
          */
-        (*slot_idx)++;
+        (*slotIdx)++;
 
         /*
          * Save the last mcv as the start of the histgram value.
@@ -8510,11 +8513,6 @@ static void do_analyze_compute_attr_stats(bool inh, Relation onerel, VacuumStmt*
         computeHist = false;
     }
 
-    if (computeMCV && !(u_sess->attr.attr_sql.enable_ai_stats &&
-                        u_sess->attr.attr_sql.multi_stats_type == BAYESNET_OPTION)) {
-        analyze_compute_mcv(&slot_idx, tableName, &spec);
-    }
-
     if (computeHist) {
         /* Do not collect histgram information for multi-column condition */
         if (spec.stats->num_attrs > 1) {
@@ -8527,6 +8525,12 @@ static void do_analyze_compute_attr_stats(bool inh, Relation onerel, VacuumStmt*
         if (!OidIsValid(ltopr)) {
             computeHist = false;
         }
+    }
+
+    if (computeMCV && !(u_sess->attr.attr_sql.enable_ai_stats &&
+                        u_sess->attr.attr_sql.multi_stats_type == BAYESNET_OPTION)) {
+        int mincountTarget = computeHist ? spec.hist_list.stattarget : spec.mcv_list.stattarget;
+        analyze_compute_mcv(&slot_idx, tableName, &spec, mincountTarget);
     }
 
     if (computeHist) {
@@ -8550,7 +8554,7 @@ static void do_analyze_compute_attr_stats(bool inh, Relation onerel, VacuumStmt*
      */
     if (computeMCV && spec.stats->num_attrs > 1 && !(u_sess->attr.attr_sql.enable_ai_stats &&
                                                      u_sess->attr.attr_sql.multi_stats_type == BAYESNET_OPTION)) {
-        analyze_compute_mcv(&slot_idx, tableName, &spec, true);
+        analyze_compute_mcv(&slot_idx, tableName, &spec, spec.mcv_list.stattarget, true);
     }
 
     if (spec.stats->num_attrs > 1 && u_sess->attr.attr_sql.enable_ai_stats &&
