@@ -2428,6 +2428,31 @@ static char* str_numth(char* dest, char* num, int type)
  * a platform would have the latter without the former.
  */
 
+static inline size_t c_casefold_multibyte_len(const char* p, size_t remaining)
+{
+    size_t len = (size_t)pg_mblen(p);
+    return Min(len, remaining);
+}
+
+static char* str_tolower_c_encode(const char* buff, size_t nbytes)
+{
+    char* result = pnstrdup(buff, nbytes);
+    char* p = result;
+
+    for (;;) {
+        /* pnstrdup appends a terminator, so the ASCII run ends within the buffer. */
+        while (*p && !IS_HIGHBIT_SET(*p)) {
+            *p = pg_ascii_tolower((unsigned char)*p);
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        p += c_casefold_multibyte_len(p, nbytes - (size_t)(p - result));
+    }
+    return result;
+}
+
 /*
  * collation-aware, wide-character-aware lower function
  *
@@ -2442,13 +2467,17 @@ char* str_tolower(const char* buff, size_t nbytes, Oid collid)
         return NULL;
 
     /* C/POSIX collations use this path regardless of database encoding */
-    if (lc_ctype_is_c(collid) || COLLATION_IN_B_FORMAT(collid)) {
+    bool is_b_collation = COLLATION_IN_B_FORMAT(collid);
+    bool is_c_collation = !is_b_collation && lc_ctype_is_c(collid);
+    if (is_b_collation || (is_c_collation && pg_database_encoding_max_length() == 1)) {
         char* p = NULL;
 
         result = pnstrdup(buff, nbytes);
 
         for (p = result; *p; p++)
             *p = pg_ascii_tolower((unsigned char)*p);
+    } else if (is_c_collation) {
+        result = str_tolower_c_encode(buff, nbytes);
     }
 #ifdef USE_WIDE_UPPER_LOWER
     else if (pg_database_encoding_max_length() > 1) {
@@ -2555,7 +2584,16 @@ char* str_toupper(const char* buff, size_t nbytes, Oid collid)
         return NULL;
 
     /* C/POSIX collations use this path regardless of database encoding */
-    if (lc_ctype_is_c(collid) || COLLATION_IN_B_FORMAT(collid)) {
+    bool is_b_collation = COLLATION_IN_B_FORMAT(collid);
+    bool is_c_collation = !is_b_collation && lc_ctype_is_c(collid);
+    if (is_b_collation || (is_c_collation && pg_database_encoding_max_length() == 1)) {
+        char* p = NULL;
+
+        result = pnstrdup(buff, nbytes);
+
+        for (p = result; *p; p++)
+            *p = pg_ascii_toupper((unsigned char)*p);
+    } else if (is_c_collation) {
         result = str_toupper_c_encode(buff, nbytes);
     }
 #ifdef USE_WIDE_UPPER_LOWER
@@ -2581,7 +2619,12 @@ char* str_toupper_for_raw(const char* buff, size_t nbytes, Oid collid)
 
     /* C/POSIX collations use this path regardless of database encoding */
     if (lc_ctype_is_c(collid) || COLLATION_IN_B_FORMAT(collid)) {
-        result = str_toupper_c_encode(buff, nbytes);
+        char* p = NULL;
+
+        result = pnstrdup(buff, nbytes);
+
+        for (p = result; *p; p++)
+            *p = pg_ascii_toupper((unsigned char)*p);
     } else {
         result = str_toupper_locale_encode(buff, nbytes, collid);
     }
@@ -2591,11 +2634,20 @@ char* str_toupper_for_raw(const char* buff, size_t nbytes, Oid collid)
 
 static char* str_toupper_c_encode(const char* buff, size_t nbytes)
 {
-    char* p = NULL;
     char* result = pnstrdup(buff, nbytes);
+    char* p = result;
 
-    for (p = result; *p; p++)
-        *p = pg_ascii_toupper((unsigned char)*p);
+    for (;;) {
+        /* pnstrdup appends a terminator, so the ASCII run ends within the buffer. */
+        while (*p && !IS_HIGHBIT_SET(*p)) {
+            *p = pg_ascii_toupper((unsigned char)*p);
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        p += c_casefold_multibyte_len(p, nbytes - (size_t)(p - result));
+    }
     return result;
 }
 
@@ -2693,6 +2745,13 @@ static char* str_toupper_locale_encode(const char* buff, size_t nbytes, Oid coll
     return result;
 }
 
+static inline bool ascii_initcap_char(char* p, bool wasalnum)
+{
+    *p = wasalnum ? pg_ascii_tolower((unsigned char)*p) : pg_ascii_toupper((unsigned char)*p);
+    /* We don't trust isalnum() here. */
+    return (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9');
+}
+
 /*
  * collation-aware, wide-character-aware initcap function
  *
@@ -2701,27 +2760,36 @@ static char* str_toupper_locale_encode(const char* buff, size_t nbytes, Oid coll
  */
 char* str_initcap(const char* buff, size_t nbytes, Oid collid)
 {
+    if (NULL == buff) {
+        return NULL;
+    }
+
     char* result = NULL;
     int wasalnum = false;
-
-    if (NULL == buff)
-        return NULL;
-
     /* C/POSIX collations use this path regardless of database encoding */
-    if (lc_ctype_is_c(collid) || COLLATION_IN_B_FORMAT(collid)) {
+    bool is_b_collation = COLLATION_IN_B_FORMAT(collid);
+    if (lc_ctype_is_c(collid) || is_b_collation) {
         char* p = NULL;
 
         result = pnstrdup(buff, nbytes);
+        if (is_b_collation || pg_database_encoding_max_length() == 1) {
+            for (p = result; *p; p++) {
+                wasalnum = ascii_initcap_char(p, wasalnum);
+            }
+            return result;
+        }
 
-        for (p = result; *p; p++) {
-            char c;
-
-            if (wasalnum)
-                *p = c = pg_ascii_tolower((unsigned char)*p);
-            else
-                *p = c = pg_ascii_toupper((unsigned char)*p);
-            /* we don't trust isalnum() here */
-            wasalnum = ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'));
+        p = result;
+        for (;;) {
+            while (*p && !IS_HIGHBIT_SET(*p)) {
+                wasalnum = ascii_initcap_char(p, wasalnum);
+                p++;
+            }
+            if (*p == '\0') {
+                break;
+            }
+            wasalnum = false;
+            p += c_casefold_multibyte_len(p, nbytes - (size_t)(p - result));
         }
     }
 #ifdef USE_WIDE_UPPER_LOWER
