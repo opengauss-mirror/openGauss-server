@@ -708,7 +708,7 @@ static Plan* make_agg_subplan(PlannerInfo* root, MinMaxAggInfo* mminfo)
                   errdetail("N/A."), errcause("System error."), erraction("Contact engineer to support."))));
         }
         PartIteratorPath* itrpath = (PartIteratorPath*)mminfo->path;
-        if (itrpath->needSortNode) {
+        if (partItr != NULL && itrpath->needSortNode) {
             Node *limitCount =
                 (Node *)makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(1), false, FLOAT8PASSBYVAL);
             Plan *limit_plan = (Plan *)make_limit(subroot, partItr->plan.lefttree, NULL, limitCount, 0, 1);
