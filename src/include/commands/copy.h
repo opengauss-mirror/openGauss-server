@@ -383,6 +383,9 @@ typedef struct CopyStateData {
     char* enclosed;
     char* line_start;
     uint64  bytes_processed;    /* number of bytes processed so far */
+    int* attnums;               /* flattened attnumlist, 1-based */
+    int attnums_count;          /* length of attnums */
+    FunctionCallInfo in_fcinfo; /* reused by InputFunctionCallForBulkload */
 } CopyStateData;
 
 typedef struct InsertCopyLogInfoData {
@@ -402,6 +405,8 @@ typedef struct InsertCopyLogInfoData* LogInsertState;
 #define IS_FIXED(cstate) ((cstate)->fileformat == FORMAT_FIXED)
 
 #define COPY_MAX_LINE_SIZE (64 * 1024 * 1024)
+/* value, typioparam, typmod, and an optional datetime format argument */
+#define COPY_INPUT_FCINFO_NARGS 4
 
 extern void CopyAppendLineData(CopyState cstate, const char* data, int len);
 #define IS_TEXT(cstate) ((cstate)->fileformat == FORMAT_TEXT)
