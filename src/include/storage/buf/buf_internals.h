@@ -406,5 +406,5 @@ extern char* PageDataEncryptForBuffer(Page page, BufferDesc *bufdesc, bool is_se
 extern void FlushBuffer(void* buf, SMgrRelation reln, ReadBufferMethod flushmethod = WITH_NORMAL_CACHE, bool skipFsync = false);
 extern void LocalBufferFlushAllBuffer();
 extern BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, uint32 flags, uint32 extend_by,
-                                          Buffer* buffers, uint32* extended_by);
+                                          uint32 pin_by, Buffer* buffers, uint32* extended_by);
 #endif /* BUFMGR_INTERNALS_H */

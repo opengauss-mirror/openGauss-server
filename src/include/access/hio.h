@@ -43,9 +43,10 @@ typedef struct BulkInsertStateData {
     /*
      * State for bulk extensions.
      *
-     * last_free..next_free are further pages that were unused at the time of
-     * the last extension. They might be in use by the time we use them
-     * though, so rechecks are needed.
+     * next_free..last_free are further pages reserved for this bulk insert.
+     * Pages added for other waiters are recorded in the FSM instead, so this
+     * range must not cover them. The pages may already be in use by the time
+     * we read them, so rechecks are needed.
      *
      * XXX: Eventually these should probably live in RelationData instead,
      * alongside targetblock.

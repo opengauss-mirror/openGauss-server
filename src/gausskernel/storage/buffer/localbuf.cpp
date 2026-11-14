@@ -341,7 +341,7 @@ void LimitAdditionalLocalPins(uint32* additional_pins)
  * Implementation of ExtendBufferedRelBy() for temporary buffers.
  */
 BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, uint32 flags, uint32 extend_by,
-                                   Buffer* buffers, uint32* extended_by)
+                                   uint32 pin_by, Buffer* buffers, uint32* extended_by)
 {
     BlockNumber first_block;
     instr_time io_start;
@@ -352,8 +352,16 @@ BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, u
         InitLocalBuffers();
     }
 
-    LimitAdditionalLocalPins(&extend_by);
-    for (uint32 i = 0; i < extend_by; i++) {
+    Assert(pin_by > 0 && pin_by <= extend_by);
+    /* flags is part of the shared-buffer API; local buffers have no extension lock. */
+    (void)flags;
+    if (pin_by == extend_by) {
+        LimitAdditionalLocalPins(&extend_by);
+    }
+    if (pin_by > extend_by) {
+        pin_by = extend_by;
+    }
+    for (uint32 i = 0; i < pin_by; i++) {
         BufferDesc* buf_hdr;
         Block buf_block;
 
@@ -373,7 +381,7 @@ BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, u
                                relpath(BMR_GET_SMGR(bmr)->smgr_rnode, fork), MaxBlockNumber)));
     }
 
-    for (uint32 i = 0; i < extend_by; i++) {
+    for (uint32 i = 0; i < pin_by; i++) {
         int victim_buf_id;
         BufferDesc* victim_buf_hdr;
         BufferTag tag;
@@ -432,7 +440,7 @@ BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, u
     }
     pgstatCountBlocksWriteTime4SessionLevel(INSTR_TIME_GET_MICROSEC(io_time));
 
-    for (uint32 i = 0; i < extend_by; i++) {
+    for (uint32 i = 0; i < pin_by; i++) {
         Buffer buf = buffers[i];
         BufferDesc* buf_hdr;
         uint64 buf_state;
