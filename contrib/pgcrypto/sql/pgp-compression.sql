@@ -47,3 +47,28 @@ select pgp_sym_decrypt_bytea(
 select length(pgp_sym_decrypt_bytea(
 	pgp_sym_encrypt_bytea(repeat('x', 100000), 'key'),
 	'key', 'max-decompressed-size=0'));
+
+-- malformed max-decompressed-size values are rejected, not taken as 0 (no limit)
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=invalid');
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=16junk');
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=-1');
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=+16');
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=2147483648');
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=2147483647');

@@ -265,6 +265,31 @@ static int SetDebugArg(struct debug_expect* ex, char* key, char* val)
     return SetDebugExpect(ex, key, val);
 }
 
+#define PGP_DECIMAL_BASE 10
+
+/*
+ * A size limit of 0 means "no limit", so a value that is not a plain
+ * non-negative integer must be rejected instead of falling back to 0
+ * the way atoi() would.
+ */
+static int SetMaxDecompressedSizeArg(PGP_Context* ctx, const char* val)
+{
+    char* end = NULL;
+    long size;
+
+    if (val[0] < '0' || val[0] > '9') {
+        return PXE_ARGUMENT_ERROR;
+    }
+
+    errno = 0;
+    size = strtol(val, &end, PGP_DECIMAL_BASE);
+    if (errno != 0 || end == val || *end != '\0' || size < 0 || size > PG_INT32_MAX) {
+        return PXE_ARGUMENT_ERROR;
+    }
+
+    return PgpSetMaxDecompressedSize(ctx, (int)size);
+}
+
 static int set_arg(PGP_Context* ctx, char* key, char* val, struct debug_expect* ex)
 {
     int res = 0;
@@ -290,7 +315,7 @@ static int set_arg(PGP_Context* ctx, char* key, char* val, struct debug_expect* 
     } else if (strcmp(key, "unicode-mode") == 0) {
         res = pgp_set_unicode_mode(ctx, atoi(val));
     } else if (strcmp(key, "max-decompressed-size") == 0) {
-        res = PgpSetMaxDecompressedSize(ctx, atoi(val));
+        res = SetMaxDecompressedSizeArg(ctx, val);
     } else if (ex != NULL) {
         res = SetDebugArg(ex, key, val);
     } else {
