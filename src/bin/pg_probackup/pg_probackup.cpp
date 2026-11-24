@@ -682,6 +682,96 @@ static int do_validate_operate()
     }
 }
 
+static pgBackup *ChainRootOf(pgBackup *backup)
+{
+    while (backup->parent_backup_link != NULL) {
+        backup = backup->parent_backup_link;
+    }
+    return backup;
+}
+
+/*
+ * Lock and collect the encrypted backups of the chain starting at chainRoot,
+ * on every branch, oldest first. Returns their number.
+ */
+static int CollectRekeyChain(parray *backups, pgBackup *chainRoot, char **roots, char **ids)
+{
+    int count = 0;
+
+    for (int i = (int) parray_num(backups) - 1; i >= 0; i--) {
+        pgBackup *backup = (pgBackup *) parray_get(backups, i);
+
+        if (ChainRootOf(backup) != chainRoot) {
+            continue;
+        }
+        if (!EncryptDirIsEncrypted(backup->root_dir)) {
+            elog(WARNING, "Backup %s of this backup chain is not encrypted, skipped",
+                 base36enc(backup->start_time));
+            continue;
+        }
+        if (!lock_backup(backup, true, true)) {
+            elog(ERROR, "Cannot lock backup %s for rekey", base36enc(backup->start_time));
+        }
+        roots[count] = backup->root_dir;
+        ids[count] = base36enc_dup(backup->start_time);
+        count++;
+    }
+    return count;
+}
+
+/*
+ * Change the passphrase of the backup chain the given backup belongs to.
+ * The chain is restored with one key, so every encrypted backup that
+ * descends from the same FULL backup, on every branch, is rekeyed together.
+ */
+static void DoRekey(time_t backupId)
+{
+    parray   *backups = catalog_get_backup_list(instance_name, INVALID_BACKUP_ID);
+    pgBackup *target = NULL;
+    pgBackup *chainRoot = NULL;
+    char    **roots = NULL;
+    char    **ids = NULL;
+    int       count = 0;
+    int       i;
+
+    for (i = 0; i < (int) parray_num(backups); i++) {
+        pgBackup *backup = (pgBackup *) parray_get(backups, i);
+        if (backup->start_time == backupId) {
+            target = backup;
+            break;
+        }
+    }
+    if (target == NULL) {
+        elog(ERROR, "Failed to find backup %s", base36enc(backupId));
+    }
+    if (!EncryptDirIsEncrypted(target->root_dir)) {
+        elog(ERROR, "Backup %s is not encrypted with the streaming format", base36enc(backupId));
+    }
+
+    chainRoot = ChainRootOf(target);
+    roots = (char **) pgut_malloc(sizeof(char *) * parray_num(backups));
+    ids = (char **) pgut_malloc(sizeof(char *) * parray_num(backups));
+    count = CollectRekeyChain(backups, chainRoot, roots, ids);
+    if (count > 1) {
+        char *rootId = base36enc_dup(chainRoot->start_time);
+        elog(INFO, "Backup %s belongs to the backup chain of backup %s, "
+             "the encryption key of all %d encrypted backups of the chain will be changed",
+             base36enc(backupId), rootId, count);
+        pg_free(rootId);
+    }
+
+    EncryptRekeyBackups(roots, ids, count);
+    elog(INFO, "Encryption key of %d backup(s) was changed without rewriting data files", count);
+
+    for (i = 0; i < count; i++) {
+        pg_free(ids[i]);
+    }
+    pg_free(ids);
+    pg_free(roots);
+    parray_walk(backups, pgBackupFree);
+    parray_free(backups);
+}
+
 static int do_actual_operate()
 {
     int res = 0;
@@ -765,20 +855,7 @@ static int do_actual_operate()
                 elog(ERROR, "rekey requires --instance and --backup-id");
             }
 
-            parray *backups = catalog_get_backup_list(instance_name, current.backup_id);
-            if (parray_num(backups) != 1) {
-                elog(ERROR, "Failed to find backup %s", base36enc(current.backup_id));
-            }
-
-            pgBackup *backup = (pgBackup *) parray_get(backups, 0);
-            if (!lock_backup(backup, true, true)) {
-                elog(ERROR, "Cannot lock backup %s for rekey", base36enc(current.backup_id));
-            }
-            EncryptRekeyBackup(backup->root_dir);
-            elog(INFO, "Encryption key of backup %s was changed without rewriting data files",
-                 base36enc(current.backup_id));
-            parray_walk(backups, pgBackupFree);
-            parray_free(backups);
+            DoRekey(current.backup_id);
             break;
         }
         case SHOW_CONFIG_CMD:

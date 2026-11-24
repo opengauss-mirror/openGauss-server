@@ -659,35 +659,18 @@ bool EncryptDirIsEncrypted(const char *backupRoot)
     return stat(path, &st) == 0;
 }
 
-static void WriteKeyinfo(const char *backupRoot, BackupEncKey *key,
+static bool PrintKeyinfo(FILE *fp, BackupEncKey *key,
               const unsigned char *salt, uint32 iterations,
               const unsigned char *wrapped, size_t wrappedLen,
               const char *kekSource)
 {
-    char          path[MAXPGPATH];
-    char          pathTmp[MAXPGPATH];
-    FILE         *fp;
     char         *saltB64 = EncBase64Encode(salt, GSPB_ENC_SALT_LEN);
     char         *wrappedB64 = EncBase64Encode(wrapped, wrappedLen);
     unsigned char check[GSPB_ENC_KEKCHECK_LEN];
     char         *checkB64;
-    errno_t       rc;
 
     ComputeKekCheck(key, check);
     checkB64 = EncBase64Encode(check, sizeof(check));
-
-    KeyinfoPath(backupRoot, path, sizeof(path));
-    rc = snprintf_s(pathTmp, sizeof(pathTmp), sizeof(pathTmp) - 1, "%s.tmp", path);
-    securec_check_ss_c(rc, "", "");
-
-    fp = fopen(pathTmp, PG_BINARY_W);
-    if (fp == NULL) {
-        elog(ERROR, "Cannot create \"%s\": %s", pathTmp, gs_strerror(errno));
-    }
-
-    if (chmod(pathTmp, S_IRUSR | S_IWUSR) != 0) {
-        elog(ERROR, "Cannot set permissions of \"%s\": %s", pathTmp, gs_strerror(errno));
-    }
 
     (void) fprintf(fp, "keyinfo-version = %d\n", GSPB_ENC_FORMAT_VERSION);
     (void) fprintf(fp, "encrypt-algorithm = AES128\n");
@@ -699,20 +682,68 @@ static void WriteKeyinfo(const char *backupRoot, BackupEncKey *key,
     (void) fprintf(fp, "wrapped-dek = %s\n", wrappedB64);
     (void) fprintf(fp, "kek-check = %s\n", checkB64);
 
-    if (fflush(fp) != 0 || fsync(fileno(fp)) != 0) {
-        elog(ERROR, "Cannot flush \"%s\": %s", pathTmp, gs_strerror(errno));
-    }
-    if (fclose(fp) != 0) {
-        elog(ERROR, "Cannot close \"%s\": %s", pathTmp, gs_strerror(errno));
-    }
-
-    if (rename(pathTmp, path) != 0) {
-        elog(ERROR, "Cannot rename \"%s\" to \"%s\": %s", pathTmp, path, gs_strerror(errno));
-    }
-
     pg_free(saltB64);
     pg_free(wrappedB64);
     pg_free(checkB64);
+    return ferror(fp) == 0;
+}
+
+/*
+ * Write key information to path, going through path.tmp so it never
+ * appears half written. Failures are reported as a warning.
+ */
+static bool WriteKeyinfoTo(const char *path, BackupEncKey *key,
+              const unsigned char *salt, uint32 iterations,
+              const unsigned char *wrapped, size_t wrappedLen,
+              const char *kekSource)
+{
+    char  pathTmp[MAXPGPATH];
+    FILE *fp;
+    bool  ok;
+    int   savedErrno;
+
+    if (snprintf_s(pathTmp, sizeof(pathTmp), sizeof(pathTmp) - 1, "%s.tmp", path) < 0) {
+        elog(WARNING, "Path \"%s\" is too long", path);
+        return false;
+    }
+
+    fp = fopen(pathTmp, PG_BINARY_W);
+    if (fp == NULL) {
+        elog(WARNING, "Cannot create \"%s\": %s", pathTmp, gs_strerror(errno));
+        return false;
+    }
+
+    ok = chmod(pathTmp, S_IRUSR | S_IWUSR) == 0 &&
+         PrintKeyinfo(fp, key, salt, iterations, wrapped, wrappedLen, kekSource) &&
+         fflush(fp) == 0 && fsync(fileno(fp)) == 0;
+    savedErrno = errno;
+    if (fclose(fp) != 0 && ok) {
+        ok = false;
+        savedErrno = errno;
+    }
+    if (ok && rename(pathTmp, path) != 0) {
+        ok = false;
+        savedErrno = errno;
+    }
+
+    if (!ok) {
+        elog(WARNING, "Cannot write \"%s\": %s", path, gs_strerror(savedErrno));
+        (void) unlink(pathTmp);
+    }
+    return ok;
+}
+
+static void WriteKeyinfo(const char *backupRoot, BackupEncKey *key,
+              const unsigned char *salt, uint32 iterations,
+              const unsigned char *wrapped, size_t wrappedLen,
+              const char *kekSource)
+{
+    char path[MAXPGPATH];
+
+    KeyinfoPath(backupRoot, path, sizeof(path));
+    if (!WriteKeyinfoTo(path, key, salt, iterations, wrapped, wrappedLen, kekSource)) {
+        elog(ERROR, "Cannot store the key information of backup \"%s\"", backupRoot);
+    }
 }
 
 /* strip leading and trailing blanks in place */
@@ -794,34 +825,29 @@ static void ReadKeyinfoFields(const char *path, BackupEncKey *key, KeyinfoFields
     (void) fclose(fp);
 }
 
-static void LoadKeyinfo(const char *backupRoot, BackupEncKey *key)
+/* read and validate backup.keyinfo, decoding its salt and wrapped data key */
+static void DecodeKeyinfo(const char *backupRoot, BackupEncKey *key, KeyinfoFields *f,
+                 unsigned char *salt, unsigned char *wrapped)
 {
-    char          path[MAXPGPATH];
-    KeyinfoFields f;
-    unsigned char salt[GSPB_ENC_SALT_LEN];
-    unsigned char wrapped[GSPB_ENC_NONCE_LEN + GSPB_ENC_DEK_LEN + GSPB_ENC_TAG_LEN];
-    unsigned char storedCheck[GSPB_ENC_KEKCHECK_LEN * 2];
-    unsigned char expectedCheck[GSPB_ENC_KEKCHECK_LEN];
-    unsigned char kek[GSPB_ENC_DEK_LEN];
-    int           len;
-    errno_t       rc;
+    char path[MAXPGPATH];
 
-    rc = memset_s(&f, sizeof(f), 0, sizeof(f));
-    securec_check_c(rc, "", "");
+    if (memset_s(f, sizeof(KeyinfoFields), 0, sizeof(KeyinfoFields)) != EOK) {
+        elog(ERROR, "Cannot initialize the key information of backup \"%s\"", backupRoot);
+    }
 
     KeyinfoPath(backupRoot, path, sizeof(path));
-    ReadKeyinfoFields(path, key, &f);
+    ReadKeyinfoFields(path, key, f);
 
-    if (f.version != GSPB_ENC_FORMAT_VERSION) {
+    if (f->version != GSPB_ENC_FORMAT_VERSION) {
         elog(ERROR, "Unsupported keyinfo version %d in \"%s\", this gs_probackup "
-             "supports version %d", f.version, path, GSPB_ENC_FORMAT_VERSION);
+             "supports version %d", f->version, path, GSPB_ENC_FORMAT_VERSION);
     }
 
-    if (f.algorithm[0] != '\0' && pg_strcasecmp(f.algorithm, "AES128") != 0) {
-        elog(ERROR, "Unsupported encryption algorithm \"%s\" in \"%s\"", f.algorithm, path);
+    if (f->algorithm[0] != '\0' && pg_strcasecmp(f->algorithm, "AES128") != 0) {
+        elog(ERROR, "Unsupported encryption algorithm \"%s\" in \"%s\"", f->algorithm, path);
     }
 
-    if (f.iterations == 0 || f.saltB64[0] == '\0' || f.wrappedB64[0] == '\0') {
+    if (f->iterations == 0 || f->saltB64[0] == '\0' || f->wrappedB64[0] == '\0') {
         elog(ERROR, "Key information file \"%s\" is incomplete", path);
     }
 
@@ -829,15 +855,30 @@ static void LoadKeyinfo(const char *backupRoot, BackupEncKey *key)
         elog(ERROR, "Invalid chunk size %u in \"%s\"", key->chunkSize, path);
     }
 
-    if (EncBase64Decode(f.saltB64, salt, sizeof(salt)) != GSPB_ENC_SALT_LEN) {
+    if (EncBase64Decode(f->saltB64, salt, GSPB_ENC_SALT_LEN) != GSPB_ENC_SALT_LEN) {
         elog(ERROR, "Malformed kdf-salt in \"%s\"", path);
     }
 
-    len = EncBase64Decode(f.wrappedB64, wrapped, sizeof(wrapped));
-    if (len != (int) sizeof(wrapped)) {
+    if (EncBase64Decode(f->wrappedB64, wrapped, GSPB_ENC_WRAPPED_LEN) != GSPB_ENC_WRAPPED_LEN) {
         elog(ERROR, "Malformed wrapped-dek in \"%s\"", path);
     }
+}
 
+/*
+ * Unwrap the data key of a backup with the current passphrase. A wrong
+ * passphrase is reported through the return value when raiseOnWrongKey is
+ * false; damaged or unsupported key information is always an error.
+ */
+static bool LoadKeyinfoExt(const char *backupRoot, BackupEncKey *key, bool raiseOnWrongKey)
+{
+    KeyinfoFields f;
+    unsigned char salt[GSPB_ENC_SALT_LEN];
+    unsigned char wrapped[GSPB_ENC_WRAPPED_LEN];
+    unsigned char storedCheck[GSPB_ENC_KEKCHECK_LEN * 2];
+    unsigned char expectedCheck[GSPB_ENC_KEKCHECK_LEN];
+    unsigned char kek[GSPB_ENC_DEK_LEN];
+
+    DecodeKeyinfo(backupRoot, key, &f, salt, wrapped);
     DeriveKek(salt, f.iterations, kek);
 
     if (!AesGcmCrypt(false, kek, sizeof(kek), wrapped, NULL, 0,
@@ -845,6 +886,10 @@ static void LoadKeyinfo(const char *backupRoot, BackupEncKey *key)
                        key->dek,
                        wrapped + GSPB_ENC_NONCE_LEN + GSPB_ENC_DEK_LEN)) {
         EncWipe(kek, sizeof(kek));
+        EncWipe(key->dek, sizeof(key->dek));
+        if (!raiseOnWrongKey) {
+            return false;
+        }
         elog(ERROR, "Cannot unwrap the data key of backup \"%s\": "
              "the encryption key is wrong or the key information file is damaged",
              backupRoot);
@@ -857,12 +902,24 @@ static void LoadKeyinfo(const char *backupRoot, BackupEncKey *key)
         ComputeKekCheck(key, expectedCheck);
         if (EncBase64Decode(f.checkB64, storedCheck, sizeof(storedCheck)) != GSPB_ENC_KEKCHECK_LEN ||
             memcmp(storedCheck, expectedCheck, GSPB_ENC_KEKCHECK_LEN) != 0) {
+            EncWipe(key->dek, sizeof(key->dek));
+            EncWipe(key->kData, sizeof(key->kData));
+            EncWipe(key->kMac, sizeof(key->kMac));
+            if (!raiseOnWrongKey) {
+                return false;
+            }
             elog(ERROR, "Key check of backup \"%s\" failed", backupRoot);
         }
     }
 
     key->alg = GSPB_ENC_ALG_AES128_GCM;
     key->encrypted = true;
+    return true;
+}
+
+static void LoadKeyinfo(const char *backupRoot, BackupEncKey *key)
+{
+    (void) LoadKeyinfoExt(backupRoot, key, true);
 }
 
 /*-------------------------------------------------------------------------
@@ -1045,6 +1102,57 @@ static BackupEncKey *KeyForBackupRoot(const char *backupRoot)
                             "%s/%s", backupRoot, DATABASE_FILE_LIST);
     securec_check_ss_c(rc, "", "");
     return KeyForPath(probe);
+}
+
+/*
+ * Tell whether the current key material opens the given encrypted backup.
+ * Unlike KeyForBackupRoot() a wrong key is not an error, so callers can
+ * report it in their own terms. A key that works is cached for later use.
+ */
+bool EncryptBackupKeyMatches(const char *backupRoot)
+{
+    BackupEncKey *key;
+    BackupEncKey *probe;
+    bool          matches;
+    errno_t       rc;
+
+    pthread_mutex_lock(&g_keyCacheMutex);
+    key = KeyCacheLookup(backupRoot);
+    while (key != NULL && key->loading) {
+        pthread_cond_wait(&g_keyCacheCond, &g_keyCacheMutex);
+    }
+    pthread_mutex_unlock(&g_keyCacheMutex);
+    if (key != NULL) {
+        return key->encrypted;
+    }
+
+    probe = (BackupEncKey *) pgut_malloc(sizeof(BackupEncKey));
+    if (memset_s(probe, sizeof(BackupEncKey), 0, sizeof(BackupEncKey)) != EOK) {
+        elog(ERROR, "Cannot initialize the key of backup \"%s\"", backupRoot);
+    }
+    probe->chunkSize = GSPB_ENC_DEFAULT_CHUNK;
+
+    matches = LoadKeyinfoExt(backupRoot, probe, false);
+    if (matches) {
+        pthread_mutex_lock(&g_keyCacheMutex);
+        if (KeyCacheLookup(backupRoot) == NULL) {
+            key = KeyCacheAdd(backupRoot);
+            key->encrypted = true;
+            key->alg = probe->alg;
+            key->chunkSize = probe->chunkSize;
+            rc = memcpy_s(key->dek, sizeof(key->dek), probe->dek, sizeof(probe->dek));
+            securec_check_c(rc, "", "");
+            rc = memcpy_s(key->kData, sizeof(key->kData), probe->kData, sizeof(probe->kData));
+            securec_check_c(rc, "", "");
+            rc = memcpy_s(key->kMac, sizeof(key->kMac), probe->kMac, sizeof(probe->kMac));
+            securec_check_c(rc, "", "");
+        }
+        pthread_mutex_unlock(&g_keyCacheMutex);
+    }
+
+    EncWipe(probe, sizeof(BackupEncKey));
+    pg_free(probe);
+    return matches;
 }
 
 static void ControlMacPaths(const char *backupRoot, char *controlPath,
@@ -1242,39 +1350,174 @@ void EncryptSetupBackup(const char *backupRoot)
          key->chunkSize);
 }
 
-void EncryptRekeyBackup(const char *backupRoot)
+/* backup.keyinfo of a backup, and the two side files used while rekeying it */
+static void RekeyPaths(const char *backupRoot, char *keyinfo, char *staged, char *saved)
+{
+    KeyinfoPath(backupRoot, keyinfo, MAXPGPATH);
+    if (snprintf_s(staged, MAXPGPATH, MAXPGPATH - 1, "%s.rekey", keyinfo) < 0 ||
+        snprintf_s(saved, MAXPGPATH, MAXPGPATH - 1, "%s.old", keyinfo) < 0) {
+        elog(ERROR, "Path of the key information of backup \"%s\" is too long", backupRoot);
+    }
+}
+
+/* wrap the data key of one backup with the new passphrase into backup.keyinfo.rekey */
+static bool StageRekey(const char *backupRoot, const char *staged, const char *newPassphrase)
 {
     BackupEncKey *key = KeyForBackupRoot(backupRoot);
     unsigned char salt[GSPB_ENC_SALT_LEN];
-    unsigned char wrapped[GSPB_ENC_NONCE_LEN + GSPB_ENC_DEK_LEN + GSPB_ENC_TAG_LEN];
+    unsigned char wrapped[GSPB_ENC_WRAPPED_LEN];
     unsigned char kek[GSPB_ENC_DEK_LEN];
-    char         *newPassphrase;
 
     if (key == NULL) {
         elog(ERROR, "Backup \"%s\" is not encrypted with the streaming format", backupRoot);
     }
 
-    newPassphrase = GetNewPassphrase();
     EncRandomBytes(salt, sizeof(salt));
     EncRandomBytes(wrapped, GSPB_ENC_NONCE_LEN);
-    DeriveKekFromPassphrase(newPassphrase, salt,
-                               GSPB_KDF_DEFAULT_ITERATIONS, kek);
+    DeriveKekFromPassphrase(newPassphrase, salt, GSPB_KDF_DEFAULT_ITERATIONS, kek);
 
     if (!AesGcmCrypt(true, kek, sizeof(kek), wrapped, NULL, 0,
                        key->dek, GSPB_ENC_DEK_LEN,
                        wrapped + GSPB_ENC_NONCE_LEN,
                        wrapped + GSPB_ENC_NONCE_LEN + GSPB_ENC_DEK_LEN)) {
+        EncWipe(kek, sizeof(kek));
         elog(ERROR, "Cannot wrap the data key with the new encryption key");
     }
-
     EncWipe(kek, sizeof(kek));
+
+    return WriteKeyinfoTo(staged, key, salt, GSPB_KDF_DEFAULT_ITERATIONS,
+                          wrapped, sizeof(wrapped),
+                          g_newEncryptKeyFile != NULL ? "keyfile" : "passphrase");
+}
+
+static void UnlinkStagedRekeys(char **roots, int count)
+{
+    char keyinfo[MAXPGPATH];
+    char staged[MAXPGPATH];
+    char saved[MAXPGPATH];
+
+    for (int i = 0; i < count; i++) {
+        RekeyPaths(roots[i], keyinfo, staged, saved);
+        (void) unlink(staged);
+    }
+}
+
+/*
+ * Write the new key information of every backup aside. Fails, before any
+ * backup is switched and without leaving staged files behind, when the
+ * current key does not open all of them or a file cannot be written.
+ * Keys are dropped once staged, so that chains with many backups do not
+ * exhaust the key cache.
+ */
+static void StageRekeys(char **roots, char **ids, int count)
+{
+    char           *newPassphrase = GetNewPassphrase();
+    char            keyinfo[MAXPGPATH];
+    char            staged[MAXPGPATH];
+    char            saved[MAXPGPATH];
+    bool            written = true;
+    PQExpBufferData badList;
+
+    initPQExpBuffer(&badList);
+    for (int i = 0; i < count && written; i++) {
+        if (!EncryptBackupKeyMatches(roots[i])) {
+            appendPQExpBuffer(&badList, "%s%s", badList.len > 0 ? ", " : "", ids[i]);
+            continue;
+        }
+        RekeyPaths(roots[i], keyinfo, staged, saved);
+        written = StageRekey(roots[i], staged, newPassphrase);
+        EncryptForgetBackup(roots[i]);
+    }
+
     EncWipe(newPassphrase, strlen(newPassphrase));
     pg_free(newPassphrase);
 
-    WriteKeyinfo(backupRoot, key, salt, GSPB_KDF_DEFAULT_ITERATIONS,
-                  wrapped, sizeof(wrapped),
-                  g_newEncryptKeyFile != NULL ? "keyfile" : "passphrase");
-    EncryptRefreshControlMac(backupRoot);
+    if (!written || badList.len > 0) {
+        UnlinkStagedRekeys(roots, count);
+    }
+    if (!written) {
+        elog(ERROR, "Cannot write the new key information, no backup was changed");
+    }
+    if (badList.len > 0) {
+        elog(ERROR, "The given encryption key does not open backup %s of this backup chain, "
+             "no backup was changed", badList.data);
+    }
+    termPQExpBuffer(&badList);
+}
+
+/*
+ * Switch every backup to its staged key information, one rename each. If a
+ * switch fails, the backups already switched get their previous key back.
+ */
+static bool SwitchRekeys(char **roots, char **ids, int count)
+{
+    char keyinfo[MAXPGPATH];
+    char staged[MAXPGPATH];
+    char saved[MAXPGPATH];
+    int  committed = 0;
+
+    for (; committed < count; committed++) {
+        RekeyPaths(roots[committed], keyinfo, staged, saved);
+        if (link(keyinfo, saved) != 0) {
+            elog(WARNING, "Cannot keep the previous key information of backup %s: %s",
+                 ids[committed], gs_strerror(errno));
+            break;
+        }
+        if (rename(staged, keyinfo) != 0) {
+            elog(WARNING, "Cannot switch backup %s to the new encryption key: %s",
+                 ids[committed], gs_strerror(errno));
+            (void) unlink(saved);
+            break;
+        }
+    }
+
+    if (committed == count) {
+        return true;
+    }
+
+    for (int i = 0; i < committed; i++) {
+        RekeyPaths(roots[i], keyinfo, staged, saved);
+        if (rename(saved, keyinfo) != 0) {
+            elog(WARNING, "Cannot restore the previous key of backup %s, "
+                 "its previous key information is kept in \"%s\": %s",
+                 ids[i], saved, gs_strerror(errno));
+        }
+    }
+    return false;
+}
+
+/*
+ * Give every backup of a backup chain the new passphrase.
+ *
+ * A chain is restored with a single key, so its backups must never end up
+ * with different passphrases: either all of them are switched or none is.
+ * The data key, and so the backup.control MAC derived from it, does not
+ * change.
+ */
+void EncryptRekeyBackups(char **roots, char **ids, int count)
+{
+    char keyinfo[MAXPGPATH];
+    char staged[MAXPGPATH];
+    char saved[MAXPGPATH];
+
+    /* side files left by an interrupted rekey */
+    for (int i = 0; i < count; i++) {
+        RekeyPaths(roots[i], keyinfo, staged, saved);
+        (void) unlink(staged);
+        (void) unlink(saved);
+    }
+
+    StageRekeys(roots, ids, count);
+    if (!SwitchRekeys(roots, ids, count)) {
+        UnlinkStagedRekeys(roots, count);
+        elog(ERROR, "rekey of the backup chain failed, the backups keep their previous encryption key");
+    }
+
+    for (int i = 0; i < count; i++) {
+        RekeyPaths(roots[i], keyinfo, staged, saved);
+        (void) unlink(saved);
+        elog(INFO, "Encryption key of backup %s was changed", ids[i]);
+    }
 }
 
 void EncryptForgetBackup(const char *backupRoot)
@@ -2314,7 +2557,8 @@ void EncryptValidateOptions(const char *commandName)
         if (current.media_type == MEDIA_TYPE_OSS) {
             elog(ERROR, "Backup encryption is not supported together with S3 storage");
         }
-        if (IsDssMode()) {
+        /* a volume group name turns resource pooling on even without --enable-dss */
+        if (IsDssMode() || instance_config.dss.vgname != NULL) {
             elog(ERROR, "Backup encryption with DSS requires a dedicated deployment "
                  "implementation and is not supported in this version");
         }

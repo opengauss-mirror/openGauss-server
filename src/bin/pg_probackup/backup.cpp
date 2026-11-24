@@ -503,6 +503,103 @@ static void LockParentChain(pgBackup *parentBackup)
 }
 
 /*
+ * An incremental backup must be protected the same way as the chain it is
+ * added to: restoring it reads every backup of the chain with one key. So
+ * an encrypted chain only accepts encrypted backups made with the same key,
+ * and an unencrypted chain only accepts unencrypted ones.
+ */
+static time_t g_encryptionCheckedParentId = INVALID_BACKUP_ID;
+
+static void CheckBackupChainEncryption(pgBackup *parent)
+{
+    bool      parentEncrypted;
+    char     *parentId;
+    pgBackup *backup;
+
+    if (parent->start_time == g_encryptionCheckedParentId) {
+        return;
+    }
+
+    parentEncrypted = EncryptDirIsEncrypted(parent->root_dir);
+    parentId = base36enc_dup(parent->start_time);
+
+    for (backup = parent->parent_backup_link; backup != NULL; backup = backup->parent_backup_link) {
+        if (EncryptDirIsEncrypted(backup->root_dir) != parentEncrypted) {
+            elog(ERROR, "The backup chain of parent backup %s mixes encrypted and unencrypted "
+                 "backups, take a new FULL backup before an incremental one", parentId);
+        }
+    }
+
+    if (parentEncrypted && !g_encryptEnabled) {
+        elog(ERROR, "Parent backup %s is encrypted, an incremental backup based on it must be "
+             "encrypted as well. Specify --encrypt with the encryption key of the backup chain",
+             parentId);
+    }
+    if (!parentEncrypted && g_encryptEnabled) {
+        elog(ERROR, "Parent backup %s is not encrypted, an encrypted incremental backup cannot "
+             "be based on it. Take a new FULL backup with --encrypt instead", parentId);
+    }
+
+    if (parentEncrypted) {
+        for (backup = parent; backup != NULL; backup = backup->parent_backup_link) {
+            if (!EncryptBackupKeyMatches(backup->root_dir)) {
+                elog(ERROR, "The given encryption key does not open backup %s of the backup chain, "
+                     "an incremental backup must use the encryption key of its backup chain",
+                     base36enc(backup->start_time));
+            }
+            /* only the key of the parent itself is needed to take the backup */
+            if (backup != parent) {
+                EncryptForgetBackup(backup->root_dir);
+            }
+        }
+    }
+
+    g_encryptionCheckedParentId = parent->start_time;
+    pg_free(parentId);
+}
+
+/*
+ * Check the encryption of the chain an incremental backup will join before
+ * its directory is created, so that a mismatch leaves nothing behind. The
+ * parent is predicted from the timeline in the control file; the parent
+ * actually chosen later is checked again by get_prev_backup_info().
+ */
+static void PrecheckBackupChainEncryption(void)
+{
+    parray     *backupList = NULL;
+    pgBackup   *parent = NULL;
+    TimeLineID  tli;
+
+    if (current.backup_mode != BACKUP_MODE_DIFF_PTRACK) {
+        return;
+    }
+
+    tli = get_current_timeline_from_control(true);
+    if (tli == 0) {
+        return;
+    }
+
+    backupList = catalog_get_backup_list(instance_name, INVALID_BACKUP_ID);
+    if (g_requestedParentBackupId != INVALID_BACKUP_ID) {
+        parent = FindBackupById(backupList, g_requestedParentBackupId);
+    } else {
+        parent = catalog_get_last_data_backup(backupList, tli, current.start_time);
+        if (parent != NULL && g_incrementalType == INCR_TYPE_CUMULATIVE) {
+            while (parent->parent_backup_link != NULL) {
+                parent = parent->parent_backup_link;
+            }
+        }
+    }
+
+    if (parent != NULL) {
+        CheckBackupChainEncryption(parent);
+    }
+
+    parray_walk(backupList, pgBackupFree);
+    parray_free(backupList);
+}
+
+/*
  * Resolve and fully validate the parent backup before pg_start_backup is
  * issued, so that invalid combinations fail before a checkpoint is forced
  * on the server. Runs only when --parent-backup-id or a cumulative
@@ -675,6 +772,8 @@ static void get_prev_backup_info(parray **backup_list, pgBackup **prev_back, par
                         PROGRAM_VERSION, base36enc(prev_backup->start_time), prev_backup->program_version);
 
         elog(INFO, "Parent backup: %s", base36enc(prev_backup->start_time));
+
+        CheckBackupChainEncryption(prev_backup);
 
         /* Files of previous backup needed by DELTA backup */
         *prev_backup_filelist = get_backup_filelist(prev_backup, true);
@@ -1407,6 +1506,8 @@ do_backup(time_t start_time, pgSetBackupParams *set_backup_params,
             PROGRAM_VERSION, instance_name, base36enc(start_time), pgBackupGetBackupMode(&current),
             current.stream ? "STREAM" : "ARCHIVE", IsSshProtocol()  ? "true" : "false",
             deparse_compress_alg(current.compress_alg), current.compress_level);
+
+    PrecheckBackupChainEncryption();
 
     /* Create backup directory and BACKUP_CONTROL_FILE */
     if (pgBackupCreateDir(&current)) {
