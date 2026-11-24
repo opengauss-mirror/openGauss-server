@@ -257,7 +257,7 @@ bool VerifyPasswdDigest(const char* rolename, char* passwd, char* passDigest)
             str_reset(passDigest);
             ereport(ERROR, (errcode(ERRCODE_INVALID_PASSWORD), errmsg("md5-password encryption failed.")));
         }
-        if (strncmp(passDigest, encrypted_md5_password, MD5_PASSWD_LEN + 1) == 0) {
+        if (timingsafe_bcmp(passDigest, encrypted_md5_password, MD5_PASSWD_LEN + 1) == 0) {
             rc = memset_s(encrypted_md5_password, MD5_PASSWD_LEN + 1, 0, MD5_PASSWD_LEN + 1);
             securec_check(rc, "\0", "\0");
             return true;
@@ -279,9 +279,10 @@ bool VerifyPasswdDigest(const char* rolename, char* passwd, char* passDigest)
             ereport(ERROR, (errcode(ERRCODE_INVALID_PASSWORD), errmsg("sha256-password encryption failed.")));
         }
 
-        if (strncmp(passDigest, encrypted_sha256_password, SHA256_LENGTH + SALT_STRING_LENGTH) == 0 && 
-            strncmp(passDigest + (SHA256_PASSWD_LEN - STORED_KEY_STRING_LENGTH), encrypted_sha256_password + 
-                (SHA256_PASSWD_LEN - STORED_KEY_STRING_LENGTH), STORED_KEY_STRING_LENGTH) == 0) {
+        if (timingsafe_bcmp(passDigest, encrypted_sha256_password, SHA256_LENGTH + SALT_STRING_LENGTH) == 0 &&
+            timingsafe_bcmp(passDigest + (SHA256_PASSWD_LEN - STORED_KEY_STRING_LENGTH),
+                encrypted_sha256_password + (SHA256_PASSWD_LEN - STORED_KEY_STRING_LENGTH),
+                STORED_KEY_STRING_LENGTH) == 0) {
             rc = memset_s(encrypted_sha256_password, SHA256_PASSWD_LEN + 1, 0, SHA256_PASSWD_LEN + 1);
             securec_check(rc, "\0", "\0");
             return true;
@@ -298,7 +299,7 @@ bool VerifyPasswdDigest(const char* rolename, char* passwd, char* passDigest)
             ereport(ERROR, (errcode(ERRCODE_INVALID_PASSWORD), errmsg("sm3-password encryption failed.")));
         }
 
-        if (strncmp(passDigest, encryptedSm3Password, SM3_PASSWD_LEN) == 0) {
+        if (timingsafe_bcmp(passDigest, encryptedSm3Password, SM3_PASSWD_LEN) == 0) {
             rc = memset_s(encryptedSm3Password, SM3_PASSWD_LEN + 1, 0, SM3_PASSWD_LEN + 1);
             securec_check(rc, "\0", "\0");
             return true;
@@ -340,9 +341,10 @@ bool VerifyPasswdDigest(const char* rolename, char* passwd, char* passDigest)
          * 1. No need to compare the new iteration and old iteration.
          * 2. No need to compare MD5 password, just compare SHA256 is enough.
          */
-        if (strncmp(passDigest, encrypted_combined_password, SHA256_LENGTH + SALT_STRING_LENGTH) == 0 && 
-            strncmp(passDigest + (SHA256_PASSWD_LEN - STORED_KEY_STRING_LENGTH), encrypted_combined_password + 
-                (SHA256_PASSWD_LEN - STORED_KEY_STRING_LENGTH), STORED_KEY_STRING_LENGTH) == 0) {
+        if (timingsafe_bcmp(passDigest, encrypted_combined_password, SHA256_LENGTH + SALT_STRING_LENGTH) == 0 &&
+            timingsafe_bcmp(passDigest + (SHA256_PASSWD_LEN - STORED_KEY_STRING_LENGTH),
+                encrypted_combined_password + (SHA256_PASSWD_LEN - STORED_KEY_STRING_LENGTH),
+                STORED_KEY_STRING_LENGTH) == 0) {
             /* clear the sensitive messages in the stack. */
             rc = memset_s(encrypted_md5_password, MD5_PASSWD_LEN + 1, 0, MD5_PASSWD_LEN + 1);
             securec_check(rc, "\0", "\0");
@@ -356,7 +358,8 @@ bool VerifyPasswdDigest(const char* rolename, char* passwd, char* passDigest)
             return true;
         }
     } else {
-        if (strcmp(passwd, passDigest) == 0) {
+        if (strlen(passwd) == strlen(passDigest) &&
+            timingsafe_bcmp(passwd, passDigest, strlen(passDigest)) == 0) {
             return true;
         }
     }
@@ -571,7 +574,7 @@ int crypt_verify(const Port* port, const char* role, char* client_pass)
                 }
 
                 sha_bytes_to_hex64((uint8*)hash_result, hash_result_string);
-                if (strncmp(hash_result_string, stored_key_string, HMAC_LENGTH * 2) == 0) {
+                if (timingsafe_bcmp(hash_result_string, stored_key_string, HMAC_LENGTH * 2) == 0) {
                     RFC5802_pass = true;
                 } else {
                     pfree_ext(crypt_pwd);
@@ -642,7 +645,7 @@ int crypt_verify(const Port* port, const char* role, char* client_pass)
             }
 
             sha_bytes_to_hex64((uint8*)hash_result_sm3, hash_result_string_sm3);
-            if (strncmp(hash_result_string_sm3, stored_key_string_sm3, HMAC_LENGTH * 2) == 0) {
+            if (timingsafe_bcmp(hash_result_string_sm3, stored_key_string_sm3, HMAC_LENGTH * 2) == 0) {
                 RFC5802_pass = true;
             } else {
                 pfree_ext(pass_info.shadow_pass);
@@ -701,7 +704,9 @@ int crypt_verify(const Port* port, const char* role, char* client_pass)
             break;
     }
 
-    if (RFC5802_pass || strcmp(crypt_client_pass, crypt_pwd) == 0) {
+    if (RFC5802_pass ||
+        (strlen(crypt_client_pass) == strlen(crypt_pwd) &&
+            timingsafe_bcmp(crypt_client_pass, crypt_pwd, strlen(crypt_pwd)) == 0)) {
         retval = STATUS_OK;
     } else {
         retval = STATUS_WRONG_PASSWORD;

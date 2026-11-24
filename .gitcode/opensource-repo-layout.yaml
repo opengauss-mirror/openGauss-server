@@ -1,0 +1,6 @@
+project: openGauss/openGauss-server
+version: "1.0"
+
+files:
+  - path: "./src/common/port/timingsafe_bcmp.cpp"
+    type: upstream
