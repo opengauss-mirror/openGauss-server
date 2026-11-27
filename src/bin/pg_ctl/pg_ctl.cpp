@@ -7133,7 +7133,16 @@ int main(int argc, char** argv)
                 }
                 ctl_command = KILL_COMMAND;
                 set_sig(argv[++optind]);
-                killproc = atol(argv[++optind]);
+                const char* pidarg = argv[++optind];
+                char* endptr = NULL;
+                errno = 0;
+                killproc = strtol(pidarg, &endptr, 10);
+                if (*pidarg < '0' || *pidarg > '9' || *endptr != '\0' || errno == ERANGE ||
+                    killproc <= 0 || killproc > INT_MAX) {
+                    pg_log(PG_WARNING, _(" invalid PID \"%s\"\n"), pidarg);
+                    do_advice();
+                    goto Error;
+                }
             }
 #if defined(WIN32) || defined(__CYGWIN__)
             else if (strcmp(argv[optind], "register") == 0)
