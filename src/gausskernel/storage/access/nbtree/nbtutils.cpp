@@ -1407,6 +1407,9 @@ IndexTuple _bt_checkkeys(IndexScanDesc scan, Page page, OffsetNumber offnum, Sca
             case F_INT4EQ:
                 test = (int32)datum == (int32)key->sk_argument;
                 break;
+            case F_INT4NE:
+                test = (int32)datum != (int32)key->sk_argument;
+                break;
             case F_INT4GT:
                 test = (int32)datum > (int32)key->sk_argument;
                 break;
@@ -1427,6 +1430,114 @@ IndexTuple _bt_checkkeys(IndexScanDesc scan, Page page, OffsetNumber offnum, Sca
                 break;
             case F_DATE_EQ:
                 test = (int32)datum == (int32)key->sk_argument;
+                break;
+            case F_DATE_LT:
+                test = (int32)datum < (int32)key->sk_argument;
+                break;
+            case F_DATE_GT:
+                test = (int32)datum > (int32)key->sk_argument;
+                break;
+            case F_DATE_NE:
+                test = (int32)datum != (int32)key->sk_argument;
+                break;
+            /* int8 (bigint) same-type comparisons */
+            case F_INT8GT:
+                test = (int64)datum > (int64)key->sk_argument;
+                break;
+            case F_INT8LT:
+                test = (int64)datum < (int64)key->sk_argument;
+                break;
+            case F_INT8LE:
+                test = (int64)datum <= (int64)key->sk_argument;
+                break;
+            case F_INT8GE:
+                test = (int64)datum >= (int64)key->sk_argument;
+                break;
+            case F_INT8NE:
+                test = (int64)datum != (int64)key->sk_argument;
+                break;
+            /* int4 column vs int8 constant */
+            case F_INT48NE:
+                test = (int64)(int32)datum != (int64)key->sk_argument;
+                break;
+            case F_INT48GT:
+                test = (int64)(int32)datum > (int64)key->sk_argument;
+                break;
+            case F_INT48LT:
+                test = (int64)(int32)datum < (int64)key->sk_argument;
+                break;
+            case F_INT48LE:
+                test = (int64)(int32)datum <= (int64)key->sk_argument;
+                break;
+            case F_INT48GE:
+                test = (int64)(int32)datum >= (int64)key->sk_argument;
+                break;
+            /* int8 column vs int4 constant */
+            case F_INT84NE:
+                test = (int64)datum != (int64)(int32)key->sk_argument;
+                break;
+            case F_INT84GT:
+                test = (int64)datum > (int64)(int32)key->sk_argument;
+                break;
+            case F_INT84LT:
+                test = (int64)datum < (int64)(int32)key->sk_argument;
+                break;
+            /* int2 column vs int8 constant */
+            case F_INT28EQ:
+                test = (int64)(int16)datum == (int64)key->sk_argument;
+                break;
+            case F_INT28NE:
+                test = (int64)(int16)datum != (int64)key->sk_argument;
+                break;
+            case F_INT28GT:
+                test = (int64)(int16)datum > (int64)key->sk_argument;
+                break;
+            case F_INT28LT:
+                test = (int64)(int16)datum < (int64)key->sk_argument;
+                break;
+            case F_INT28LE:
+                test = (int64)(int16)datum <= (int64)key->sk_argument;
+                break;
+            case F_INT28GE:
+                test = (int64)(int16)datum >= (int64)key->sk_argument;
+                break;
+            /* int8 column vs int2 constant */
+            case F_INT82EQ:
+                test = (int64)datum == (int64)(int16)key->sk_argument;
+                break;
+            case F_INT82NE:
+                test = (int64)datum != (int64)(int16)key->sk_argument;
+                break;
+            case F_INT82GT:
+                test = (int64)datum > (int64)(int16)key->sk_argument;
+                break;
+            case F_INT82LT:
+                test = (int64)datum < (int64)(int16)key->sk_argument;
+                break;
+            case F_INT82LE:
+                test = (int64)datum <= (int64)(int16)key->sk_argument;
+                break;
+            case F_INT82GE:
+                test = (int64)datum >= (int64)(int16)key->sk_argument;
+                break;
+            /* timestamp comparisons (int64 internally, no collation) */
+            case F_TIMESTAMP_GT:
+                test = (int64)datum > (int64)key->sk_argument;
+                break;
+            case F_TIMESTAMP_LT:
+                test = (int64)datum < (int64)key->sk_argument;
+                break;
+            case F_TIMESTAMP_LE:
+                test = (int64)datum <= (int64)key->sk_argument;
+                break;
+            case F_TIMESTAMP_GE:
+                test = (int64)datum >= (int64)key->sk_argument;
+                break;
+            case F_TIMESTAMP_EQ:
+                test = (int64)datum == (int64)key->sk_argument;
+                break;
+            case F_TIMESTAMP_NE:
+                test = (int64)datum != (int64)key->sk_argument;
                 break;
             
             default:
