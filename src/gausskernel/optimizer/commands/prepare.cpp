@@ -1,11 +1,4 @@
-/* -------------------------------------------------------------------------
- *
- * prepare.cpp
- *	  Prepareable SQL statements via PREPARE, EXECUTE and DEALLOCATE
- *
- * This module also implements storage of prepared statements that are
- * accessed via the extended FE/BE query protocol.
- *
+/*
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -15,6 +8,15 @@
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ */
+/* -------------------------------------------------------------------------
+ *
+ * prepare.cpp
+ *	  Prepareable SQL statements via PREPARE, EXECUTE and DEALLOCATE
+ *
+ * This module also implements storage of prepared statements that are
+ * accessed via the extended FE/BE query protocol.
+ *
  * Copyright (c) 2002-2012, PostgreSQL Global Development Group
  *
  * IDENTIFICATION

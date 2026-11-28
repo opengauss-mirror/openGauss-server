@@ -1,4 +1,3 @@
-/* index only scan section */
 /*
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * openGauss-server is licensed under Mulan PSL v2.
@@ -9,7 +8,9 @@
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
- *
+ */
+/* index only scan section */
+/*
  * ---------------------------------------------------------------------------------------
  *
  * opfusion_indexonlyscan.cpp

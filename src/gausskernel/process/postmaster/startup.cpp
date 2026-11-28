@@ -1,12 +1,4 @@
 /*
- *
- * startup.cpp
- *
- * The Startup process initialises the server and performs any recovery
- * actions that have been specified. Notice that there is no "main loop"
- * since the Startup process ends as soon as initialisation is complete.
- *
- *
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -16,6 +8,16 @@
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ */
+/*
+ *
+ * startup.cpp
+ *
+ * The Startup process initialises the server and performs any recovery
+ * actions that have been specified. Notice that there is no "main loop"
+ * since the Startup process ends as soon as initialisation is complete.
+ *
+ *
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  *
  *

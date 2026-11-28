@@ -1,7 +1,4 @@
-/* ------------------------------------------------------------------------
- *
- * geqo_cx.cpp
- *
+/*
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -11,6 +8,11 @@
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ */
+/* ------------------------------------------------------------------------
+ *
+ * geqo_cx.cpp
+ *
  *	 cycle crossover [CX] routines;
  *	 CX operator according to Oliver et al
  *	 (Proc 2nd Int'l Conf on GA's)

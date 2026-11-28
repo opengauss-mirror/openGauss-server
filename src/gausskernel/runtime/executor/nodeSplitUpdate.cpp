@@ -1,10 +1,4 @@
-/*-------------------------------------------------------------------------
- *
- * nodeSplitUpdate.cpp
- *	  Implementation of nodeSplitUpdate.
- *
- * Portions Copyright (c) 2012, EMC Corp.
- * Portions Copyright (c) 2012-2022 VMware, Inc. or its affiliates.
+/*
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -14,6 +8,14 @@
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ */
+/*-------------------------------------------------------------------------
+ *
+ * nodeSplitUpdate.cpp
+ *	  Implementation of nodeSplitUpdate.
+ *
+ * Portions Copyright (c) 2012, EMC Corp.
+ * Portions Copyright (c) 2012-2022 VMware, Inc. or its affiliates.
  *
  * IDENTIFICATION
  *	    src/gausskernel/runtime/executor/nodeSplitUpdate.cpp
