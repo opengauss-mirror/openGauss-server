@@ -1,4 +1,4 @@
-name: openGauss_server_PR
+name: PR-pipeline_server
 
 on:
   pull_request_target:
@@ -41,7 +41,7 @@ concurrency:
 
 env:
   pr_id: ${{ atomgit.event.pull_request.number }}
-  GITCODE_REPO: openGauss/openGauss-server
+  GITCODE_REPO: opengauss/openGauss-server
   GITCODE_EVENT_NAME: ${{ atomgit.event_name }}
   GITCODE_RUN_ID: ${{ atomgit.workflow_run_id }}
   GITCODE_ACTIONS_RUN_ID: ${{ atomgit.run_id }}
@@ -87,7 +87,7 @@ stages:
                   exit 1
                   ;;
               esac
-              repo="${GITCODE_REPO:-openGauss/openGauss-server}"
+              repo="${GITCODE_REPO:-opengauss/openGauss-server}"
               server="${ATOMGIT_SERVER_URL:-}"
               if [ -z "${server}" ]; then
                 server="${GITCODE_SERVER_URL:-}"
@@ -117,53 +117,17 @@ stages:
         outputs:
           need_run_ut: ${{ steps.set-skip.outputs.need_run_ut }}
         steps:
-          - name: checkout
-            uses: checkout
-            with:
-              ref: refs/merge-requests/${{ env.pr_id }}/head
-              fetch-depth: 0
-              allow-unsafe-pr-checkout: true
-          - name: Only_doc_commit
-            id: filter
-            uses: paths-changes-filter
-            with:
-              event-name: 'pull_request'
-              base: ${{ atomgit.event.pull_request.base.ref }}
-              repo: ${{ atomgit.repository }}
-              number: ${{ env.pr_id }}
-              token: ${{ secrets.GIT_TOKEN }}
-              list-files: json
-              predicate-quantifier: every
-              filters: |
-                changed:
-                  - '**'
-                non-doc:
-                  - '**'
-                  - '!**/*.md'
-                  - '!**/*.rst'
-                  - '!**/*.log'
-                  - '!**/*.png'
-                  - '!**/*.jpg'
-                  - '!**/*.doc'
-                  - '!**/*.eddx'
-                  - '!**/*.svg'
-                  - '!.gitcode/**'
-                  - '!**/*.yml'
-                  - '!**/*.yaml'
-
           - name: set build skip flag
             id: set-skip
             env:
-              CHANGED_FILES: ${{ steps.filter.outputs.changed_files }}
-              NON_DOC: ${{ steps.filter.outputs.non-doc }}
+              PR_LABEL_TOKEN: ${{ secrets.PR_LABEL_TOKEN }}
             run: |
-              echo "changed: $CHANGED_FILES"
-              echo "non-doc: $NON_DOC"
-              if [ "$NON_DOC" = "true" ]; then
-                echo "need_run_ut=yes" >> "$ATOMGIT_OUTPUT"
-              else
-                echo "need_run_ut=no" >> "$ATOMGIT_OUTPUT"
-              fi
+              set -eu
+              umask 077
+              src="$(mktemp -d)"
+              trap 'rm -rf "${src}"' EXIT
+              timeout 300 git clone --depth=1 --branch master "https://gitcode.com/${GITCODE_REPO}.git" "${src}"
+              bash "${src}/.gitcode/scripts/detect_need_compile.sh"
 
   test_case:
     name: running test case
@@ -495,7 +459,7 @@ stages:
                 pipeline_success=0
               fi
 
-              repo="${GITCODE_REPO:-openGauss/openGauss-server}"
+              repo="${GITCODE_REPO:-opengauss/openGauss-server}"
               server="${ATOMGIT_SERVER_URL:-}"
               if [ -z "${server}" ]; then
                 server="${GITCODE_SERVER_URL:-}"
