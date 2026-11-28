@@ -563,6 +563,8 @@ test: pg_indexes_verbose wdr_enhance
 #test: session_sequence_cache
 #test: global_sequence_cache
 
+test: param_path_gen_phv
+
 test: union_predpushforce_1
 test: union_predpushforce_2
 test: union_predpushforce_3
@@ -572,3 +574,7 @@ test: union_predpushforce_6
 test: union_predpushforce_7
 test: union_predpushforce_8
 test: union_predpushforce_9
+
+test: predpush_multirel_ec
+
+test: partition_index_cost sampletable_mcv
