@@ -30,6 +30,7 @@
 
 #include "nodes/execnodes.h"
 
+extern Relation ExecGetInitialPartitionRelation(ScanState* scan, Relation relation);
 extern void SetPartitionIteratorParamter(PartIteratorState* node, List* subPartLengthList);
 extern PartIteratorState* ExecInitPartIterator(PartIterator* node, EState* estate, int eflags);
 extern void ExecEndPartIterator(PartIteratorState* node);

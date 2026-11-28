@@ -320,6 +320,10 @@ VectorBatch* ExecCStoreScan(CStoreScanState* node)
     VectorBatch* p_out_batch = NULL;
     VectorBatch* p_scan_batch = NULL;
 
+    if (node->isPartTbl && node->ss_currentRelation == NULL) {
+        return NULL;
+    }
+
     // If we have runtime keys and they've not already been set up, do it now.
     //
     // evaluate the runtime key
@@ -560,25 +564,24 @@ void InitCStoreRelation(CStoreScanState* node, EState* estate, bool idx_flag, Re
         }
         node->lockMode = lock_mode;
 
+        /* A generic plan can have candidates at plan time and none after Bind. */
+        PruningResult* resultPlan = NULL;
         if (plan->itrs > 0) {
+            Assert(!idx_flag || parent_rel != NULL);
+            resultPlan = plan->pruningInfo;
+            if (resultPlan->expr != NULL) {
+                resultPlan = GetPartitionInfo(resultPlan, estate, idx_flag ? parent_rel : curr_rel);
+            }
+        }
+        node->part_id = resultPlan == NULL ? 0 : list_length(resultPlan->ls_rangeSelectedPartitions);
+        if (node->part_id > 0) {
             Partition part = NULL;
             Partition curr_part = NULL;
             ListCell* cell = NULL;
-            PruningResult* resultPlan = NULL;
 
             if (!idx_flag) {
-                if (plan->pruningInfo->expr != NULL) {
-                    resultPlan = GetPartitionInfo(plan->pruningInfo, estate, curr_rel);
-                } else {
-                    resultPlan = plan->pruningInfo;
-                }
                 InitNodePartitions(node, resultPlan, curr_rel, lock_mode);
 
-                if (resultPlan->ls_rangeSelectedPartitions != NULL) {
-                    node->part_id = resultPlan->ls_rangeSelectedPartitions->length;
-                } else {
-                    node->part_id = 0;
-                }
                 if (node->partitions == NULL)
                     ereport(ERROR,
                         (errmodule(MOD_VEC_EXECUTOR),
@@ -606,17 +609,11 @@ void InitCStoreRelation(CStoreScanState* node, EState* estate, bool idx_flag, Re
                     curr_scan_desc = (TableScanDesc)InitSampleScanDesc((ScanState*)node, curr_part_rel);
                 }
             } else {
-                Assert(parent_rel);
                 Assert(!node->m_isImcstore);
 
                 // Now curr_rel is the index relation of logical table (parent relation)
                 // parent_rel is the logical heap relation
                 //
-                if (plan->pruningInfo->expr != NULL) {
-                    resultPlan = GetPartitionInfo(plan->pruningInfo, estate, parent_rel);
-                } else {
-                    resultPlan = plan->pruningInfo;
-                }
                 List* part_seqs = resultPlan->ls_rangeSelectedPartitions;
                 foreach (cell, part_seqs) {
                     Oid tbl_part_id = InvalidOid;
@@ -636,11 +633,6 @@ void InitCStoreRelation(CStoreScanState* node, EState* estate, bool idx_flag, Re
                     node->partitions = lappend(node->partitions, idx_rel);
                 }
 
-                if (resultPlan->ls_rangeSelectedPartitions != NULL) {
-                    node->part_id = resultPlan->ls_rangeSelectedPartitions->length;
-                } else {
-                    node->part_id = 0;
-                }
                 curr_part_rel = (Relation)list_nth(node->partitions, 0);
                 /* add qual for redis */
                 if (u_sess->attr.attr_sql.enable_cluster_resize && RelationInRedistribute(curr_part_rel)) {
@@ -1239,6 +1231,10 @@ void ExecReSetRuntimeKeys(CStoreScanState* node)
 void ExecReScanCStoreScan(CStoreScanState* node)
 {
     TableScanDesc scan;
+
+    if (node->isPartTbl && node->ss_currentRelation == NULL) {
+        return;
+    }
 
     if (node->isSampleScan) {
         /* Remember we need to do BeginSampleScan again (if we did it at all) */

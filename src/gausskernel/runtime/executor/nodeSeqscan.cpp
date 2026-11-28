@@ -39,6 +39,7 @@
 #include "access/relscan.h"
 #include "access/tableam.h"
 #include "catalog/pg_partition_fn.h"
+#include "executor/node/nodePartIterator.h"
 #include "commands/cluster.h"
 #include "executor/exec/execdebug.h"
 #include "executor/node/nodeModifyTable.h"
@@ -702,12 +703,13 @@ void InitScanRelation(SeqScanState* node, EState* estate, int eflags)
                     continue;
                 }
 
-                node->partitions = lappend(node->partitions, part);
                 if (resultPlan->ls_selectedSubPartitions != NIL) {
                     Relation partRelation = partitionGetRelation(current_relation, part);
                     SubPartitionPruningResult *subPartPruningResult =
                         GetSubPartitionPruningResult(resultPlan->ls_selectedSubPartitions, partSeq, partitionno);
                     if (subPartPruningResult == NULL) {
+                        releaseDummyRelation(&partRelation);
+                        partitionClose(current_relation, part, NoLock);
                         continue;
                     }
                     List *subpart_seqs = subPartPruningResult->ls_selectedSubPartitions;
@@ -715,9 +717,14 @@ void InitScanRelation(SeqScanState* node, EState* estate, int eflags)
                     Assert(list_length(subpart_seqs) == list_length(subpartitionnos));
                     TraverseSubpartitions(partRelation, lockmode, &subpartition, subpart_seqs, subpartitionnos);
                     releaseDummyRelation(&(partRelation));
+                    if (subpartition == NIL) {
+                        partitionClose(current_relation, part, NoLock);
+                        continue;
+                    }
                     node->subPartLengthList = lappend_int(node->subPartLengthList, list_length(subpartition));
                     node->subpartitions = lappend(node->subpartitions, subpartition);
                 }
+                node->partitions = lappend(node->partitions, part);
             }
             /*
              * Set the total scaned num of partition from level 1 partition, subpartition
@@ -736,8 +743,7 @@ void InitScanRelation(SeqScanState* node, EState* estate, int eflags)
 
         if (node->partitions != NIL) {
             /* construct HeapScanDesc for first partition */
-            Partition currentPart = (Partition)list_nth(node->partitions, 0);
-            current_part_rel = partitionGetRelation(current_relation, currentPart);
+            current_part_rel = ExecGetInitialPartitionRelation(node, current_relation);
             node->ss_currentPartition = current_part_rel;
             if (((Scan *)node->ps.plan)->partition_iterator_elimination) {
                 if (node->ps.state->es_is_flt_frame) {
@@ -1351,27 +1357,31 @@ void ExecReScanSeqScan(SeqScanState* node)
     scan = node->ss_currentScanDesc;
     if (node->isPartTbl && !(((Scan *)node->ps.plan)->partition_iterator_elimination)) {
         if (PointerIsValid(node->partitions)) {
-            /* end scan the prev partition first, */
-            scan_handler_tbl_endscan(scan);
+            if (scan != NULL) {
+                scan_handler_tbl_endscan(scan);
+            }
 
             /* finally init Scan for the next partition */
             ExecInitNextPartitionForSeqScan(node);
             scan = node->ss_currentScanDesc;
         }
-    } else {
+    } else if (scan != NULL) {
         scan_handler_tbl_rescan(scan, NULL, node->ss_currentRelation);
     }
 
-    if ((scan != NULL) && (scan->rs_rd->rd_tam_ops == TableAmUstore)) {
-        scan->lastVar = -1;
-        scan->boolArr = NULL;
-    }
-    scan_handler_tbl_init_parallel_seqscan(scan, node->ps.plan->dop, node->partScanDirection);
+    /* Runtime pruning can leave no physical scan, but the executor state still needs resetting. */
+    if (scan != NULL) {
+        if (scan->rs_rd->rd_tam_ops == TableAmUstore) {
+            scan->lastVar = -1;
+            scan->boolArr = NULL;
+        }
+        scan_handler_tbl_init_parallel_seqscan(scan, node->ps.plan->dop, node->partScanDirection);
 #ifdef ENABLE_NEON
-    if (SeqScan_Neon_Prefetch_Enabled() && node->ss_scanaccessor != NULL) {
-        SeqScan_Init(scan, node->ss_scanaccessor, node->ss_currentRelation);
-    }
+        if (SeqScan_Neon_Prefetch_Enabled() && node->ss_scanaccessor != NULL) {
+            SeqScan_Init(scan, node->ss_scanaccessor, node->ss_currentRelation);
+        }
 #endif
+    }
     ExecScanReScan((ScanState*)node);
 }
 

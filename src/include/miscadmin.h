@@ -38,6 +38,7 @@
 /*****************************************************************************
  *	  Backend version and inplace upgrade staffs
  *****************************************************************************/
+extern const uint32 PARTITION_SCAN_OPTIMIZATION_VERSION_NUM;
 extern const uint32 BATCH_INSERT_VERSION_NUM;
 
 extern const uint32 STREAMABLE_DECODE_VERSION_NUM;

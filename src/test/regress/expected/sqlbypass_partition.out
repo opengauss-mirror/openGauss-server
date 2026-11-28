@@ -1470,10 +1470,10 @@ explain select col1, col2 from test_bypass_sql_partition where col1 < 20 order b
                                                                  QUERY PLAN                                                                 
 --------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..0.59 rows=10 width=8)
-   ->  Partition Iterator  (cost=0.00..23.06 rows=389 width=8)
+ Limit  (cost=0.00..0.80 rows=10 width=8)
+   ->  Partition Iterator  (cost=0.00..31.06 rows=389 width=8)
          Iterations: 2
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..23.06 rows=389 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..31.06 rows=389 width=8)
                Index Cond: (col1 < 20)
                Selected Partitions:  1..2
 (7 rows)

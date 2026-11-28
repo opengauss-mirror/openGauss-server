@@ -2373,16 +2373,14 @@ create index tbl_idx_t_multi_parts_order3 on t_multi_parts_order(col1,col) local
 insert into t_multi_parts_order select generate_series(0,31), generate_series(0,31) % 4;
 -- Local index can eliminate order by when equivalence conditions exist
 explain delete from t_multi_parts_order where col=1 and col1=1  order by col,col1 limit 10;
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
-   ->  Partition Iterator  (cost=0.00..8.27 rows=1 width=18)
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
-               Index Cond: ((col1 = 1) AND (col = 1))
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
+         Index Cond: ((col1 = 1) AND (col = 1))
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 explain delete from t_multi_parts_order partition(p1) as t where col=1 and col1=1  order by col,col1 limit 10;
                                                             QUERY PLAN                                                             
@@ -2409,28 +2407,24 @@ explain delete from t_multi_parts_order as t partition(p1) where col=1 and col1=
 (7 rows)
 
 explain delete from t_multi_parts_order subpartition(subp_max_1) where col=1 and col1=1  order by col,col1 limit 10;
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
-   ->  Partition Iterator  (cost=0.00..8.27 rows=1 width=18)
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
-               Index Cond: ((col1 = 1) AND (col = 1))
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
+         Index Cond: ((col1 = 1) AND (col = 1))
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1) where col=1 and col1=1  order by col,col1 limit 10;
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
-   ->  Partition Iterator  (cost=0.00..8.27 rows=1 width=18)
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
-               Index Cond: ((col1 = 1) AND (col = 1))
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.27 rows=1 width=18)
+         Index Cond: ((col1 = 1) AND (col = 1))
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1, p1) where col=1 and col1=1  order by col,col1 limit 10;
                                                            QUERY PLAN                                                            
@@ -2511,28 +2505,24 @@ explain delete from t_multi_parts_order as t partition(p1) where col=1 order by 
 (7 rows)
 
 explain delete from t_multi_parts_order subpartition(subp_max_1) where col=1 order by col limit 10;
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=0.00..8.44 rows=1 width=14)
-   ->  Partition Iterator  (cost=0.00..8.44 rows=1 width=14)
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order2 on t_multi_parts_order  (cost=0.00..8.44 rows=1 width=14)
-               Index Cond: (col = 1)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order2 on t_multi_parts_order  (cost=0.00..8.44 rows=1 width=14)
+         Index Cond: (col = 1)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1) where col=1 order by col limit 10;
-                                                            QUERY PLAN                                                            
-----------------------------------------------------------------------------------------------------------------------------------
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=0.00..7.67 rows=10 width=14)
-   ->  Partition Iterator  (cost=0.00..8.44 rows=11 width=14)
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order2 on t_multi_parts_order  (cost=0.00..8.44 rows=11 width=14)
-               Index Cond: (col = 1)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order2 on t_multi_parts_order  (cost=0.00..8.44 rows=11 width=14)
+         Index Cond: (col = 1)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1, p1) where col=1 order by col limit 10;
                                                             QUERY PLAN                                                             
@@ -2596,28 +2586,24 @@ explain delete from t_multi_parts_order as t partition(p1) where col1=1 order by
 (7 rows)
 
 explain delete from t_multi_parts_order subpartition(subp_max_1) where col1=1 order by col1 limit 10;
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=0.00..8.44 rows=4 width=14)
-   ->  Partition Iterator  (cost=0.00..8.44 rows=4 width=14)
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.44 rows=4 width=14)
-               Index Cond: (col1 = 1)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.44 rows=4 width=14)
+         Index Cond: (col1 = 1)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1) where col1=1 order by col1 limit 10;
-                                                            QUERY PLAN                                                            
-----------------------------------------------------------------------------------------------------------------------------------
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=0.00..7.67 rows=10 width=14)
-   ->  Partition Iterator  (cost=0.00..8.44 rows=11 width=14)
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.44 rows=11 width=14)
-               Index Cond: (col1 = 1)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..8.44 rows=11 width=14)
+         Index Cond: (col1 = 1)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1, p1) where col1=1 order by col1 limit 10;
                                                             QUERY PLAN                                                             
@@ -2684,30 +2670,24 @@ explain delete from t_multi_parts_order as t partition(p1) order by col,col1 lim
 (8 rows)
 
 explain delete from t_multi_parts_order subpartition(subp_max_1) order by col,col1 limit 10;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=22.53..22.54 rows=4 width=18)
    ->  Sort  (cost=22.53..22.54 rows=4 width=18)
          Sort Key: col, col1
-         ->  Partition Iterator  (cost=0.00..22.49 rows=4 width=18)
-               Iterations: 1, Sub Iterations: 1
-               ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=4 width=18)
-                     Selected Partitions:  2
-                     Selected Subpartitions:  2:1
-(8 rows)
+         ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=4 width=18)
+               Selected Partitions:  2
+               Selected Subpartitions:  2:1
+(6 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1) order by col,col1 limit 10;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Delete on t_multi_parts_order  (cost=68.93..68.95 rows=10 width=18)
-   ->  Sort  (cost=68.93..74.30 rows=2149 width=18)
-         Sort Key: col, col1
-         ->  Partition Iterator  (cost=0.00..22.49 rows=2149 width=18)
-               Iterations: 1, Sub Iterations: 1
-               ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=2149 width=18)
-                     Selected Partitions:  2
-                     Selected Subpartitions:  2:1
-(8 rows)
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Delete on t_multi_parts_order  (cost=0.00..0.21 rows=10 width=18)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order2 on t_multi_parts_order  (cost=0.00..44.48 rows=2149 width=18)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(4 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1, p1) order by col,col1 limit 10;
                                               QUERY PLAN                                              
@@ -2775,30 +2755,24 @@ explain delete from t_multi_parts_order as t partition(p1) order by col limit 10
 (8 rows)
 
 explain delete from t_multi_parts_order subpartition(subp_max_1) order by col limit 10;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=22.53..22.54 rows=4 width=14)
    ->  Sort  (cost=22.53..22.54 rows=4 width=14)
          Sort Key: col
-         ->  Partition Iterator  (cost=0.00..22.49 rows=4 width=14)
-               Iterations: 1, Sub Iterations: 1
-               ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=4 width=14)
-                     Selected Partitions:  2
-                     Selected Subpartitions:  2:1
-(8 rows)
+         ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=4 width=14)
+               Selected Partitions:  2
+               Selected Subpartitions:  2:1
+(6 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1) order by col limit 10;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Delete on t_multi_parts_order  (cost=68.93..68.95 rows=10 width=14)
-   ->  Sort  (cost=68.93..74.30 rows=2149 width=14)
-         Sort Key: col
-         ->  Partition Iterator  (cost=0.00..22.49 rows=2149 width=14)
-               Iterations: 1, Sub Iterations: 1
-               ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=2149 width=14)
-                     Selected Partitions:  2
-                     Selected Subpartitions:  2:1
-(8 rows)
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Delete on t_multi_parts_order  (cost=0.00..0.21 rows=10 width=14)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order2 on t_multi_parts_order  (cost=0.00..44.48 rows=2149 width=14)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(4 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1, p1) order by col limit 10;
                                               QUERY PLAN                                              
@@ -2866,30 +2840,24 @@ explain delete from t_multi_parts_order as t partition(p1) order by col1 limit 1
 (8 rows)
 
 explain delete from t_multi_parts_order subpartition(subp_max_1) order by col1 limit 10;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Delete on t_multi_parts_order  (cost=22.53..22.54 rows=4 width=14)
    ->  Sort  (cost=22.53..22.54 rows=4 width=14)
          Sort Key: col1
-         ->  Partition Iterator  (cost=0.00..22.49 rows=4 width=14)
-               Iterations: 1, Sub Iterations: 1
-               ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=4 width=14)
-                     Selected Partitions:  2
-                     Selected Subpartitions:  2:1
-(8 rows)
+         ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=4 width=14)
+               Selected Partitions:  2
+               Selected Subpartitions:  2:1
+(6 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1) order by col1 limit 10;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Delete on t_multi_parts_order  (cost=68.93..68.95 rows=10 width=14)
-   ->  Sort  (cost=68.93..74.30 rows=2149 width=14)
-         Sort Key: col1
-         ->  Partition Iterator  (cost=0.00..22.49 rows=2149 width=14)
-               Iterations: 1, Sub Iterations: 1
-               ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=2149 width=14)
-                     Selected Partitions:  2
-                     Selected Subpartitions:  2:1
-(8 rows)
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Delete on t_multi_parts_order  (cost=0.00..0.21 rows=10 width=14)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..44.48 rows=2149 width=14)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(4 rows)
 
 explain delete from t_multi_parts_order partition(subp_max_1, p1) order by col1 limit 10;
                                               QUERY PLAN                                              
@@ -2950,17 +2918,13 @@ select count(*) from t_multi_parts_order subpartition (subp_max_0) as t;
 
 rollback;
 explain delete from t_multi_parts_order partition(subp_max_0) order by col1 limit 6;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Delete on t_multi_parts_order  (cost=61.01..61.03 rows=6 width=14)
-   ->  Sort  (cost=61.01..66.38 rows=2149 width=14)
-         Sort Key: col1
-         ->  Partition Iterator  (cost=0.00..22.49 rows=2149 width=14)
-               Iterations: 1, Sub Iterations: 1
-               ->  Partitioned Seq Scan on t_multi_parts_order  (cost=0.00..22.49 rows=2149 width=14)
-                     Selected Partitions:  2
-                     Selected Subpartitions:  2:1
-(8 rows)
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Delete on t_multi_parts_order  (cost=0.00..0.12 rows=6 width=14)
+   ->  Partitioned Index Scan using tbl_idx_t_multi_parts_order3 on t_multi_parts_order  (cost=0.00..44.48 rows=2149 width=14)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(4 rows)
 
 begin;
 delete from t_multi_parts_order partition(subp_max_0, subp_max_3) order by col1 limit 6;

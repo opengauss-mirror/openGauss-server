@@ -153,23 +153,29 @@ explain (costs off) select * from partition_reindex_table3 where c3 = TO_DATE('2
 (4 rows)
 
 explain (costs off) select /*+ set(partition_page_estimation on)*/* from partition_reindex_table3 where c3 = TO_DATE('2020-04-21', 'YYYY-MM-DD') and c2 = 8;
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
- Partitioned Index Scan using partition_reindex_table3_ind3 on partition_reindex_table3
-   Index Cond: (c3 = to_date('2020-04-21'::text, 'YYYY-MM-DD'::text))
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Partitioned Bitmap Heap Scan on partition_reindex_table3
+   Recheck Cond: (c3 = to_date('2020-04-21'::text, 'YYYY-MM-DD'::text))
    Filter: (c2 = 8)
    Selected Partitions:  2
-(4 rows)
+   ->  Partitioned Bitmap Index Scan on partition_reindex_table3_ind3
+         Index Cond: (c3 = to_date('2020-04-21'::text, 'YYYY-MM-DD'::text))
+         Selected Partitions:  2
+(7 rows)
 
 set partition_page_estimation = on;
 explain (costs off) select * from partition_reindex_table3 where c3 = TO_DATE('2020-04-21', 'YYYY-MM-DD') and c2 = 8;
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
- Partitioned Index Scan using partition_reindex_table3_ind3 on partition_reindex_table3
-   Index Cond: (c3 = to_date('2020-04-21'::text, 'YYYY-MM-DD'::text))
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Partitioned Bitmap Heap Scan on partition_reindex_table3
+   Recheck Cond: (c3 = to_date('2020-04-21'::text, 'YYYY-MM-DD'::text))
    Filter: (c2 = 8)
    Selected Partitions:  2
-(4 rows)
+   ->  Partitioned Bitmap Index Scan on partition_reindex_table3_ind3
+         Index Cond: (c3 = to_date('2020-04-21'::text, 'YYYY-MM-DD'::text))
+         Selected Partitions:  2
+(7 rows)
 
 drop table partition_reindex_table3;
 drop table range_list;
@@ -238,27 +244,35 @@ explain (costs off) select * from range_list where month_code = '201902';
 (10 rows)
 
 explain (costs off) select /*+ set(partition_page_estimation on)*/* from range_list where month_code = '201902';
-                      QUERY PLAN                       
--------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Partition Iterator
    Iterations: 1, Sub Iterations: 2
-   ->  Partitioned Seq Scan on range_list
-         Filter: ((month_code)::text = '201902'::text)
+   ->  Partitioned Bitmap Heap Scan on range_list
+         Recheck Cond: ((month_code)::text = '201902'::text)
          Selected Partitions:  1
          Selected Subpartitions:  ALL
-(6 rows)
+         ->  Partitioned Bitmap Index Scan on range_list_idx
+               Index Cond: ((month_code)::text = '201902'::text)
+               Selected Partitions:  1
+               Selected Subpartitions:  ALL
+(10 rows)
 
 set partition_page_estimation = on;
 explain (costs off) select * from range_list where month_code = '201902';
-                      QUERY PLAN                       
--------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Partition Iterator
    Iterations: 1, Sub Iterations: 2
-   ->  Partitioned Seq Scan on range_list
-         Filter: ((month_code)::text = '201902'::text)
+   ->  Partitioned Bitmap Heap Scan on range_list
+         Recheck Cond: ((month_code)::text = '201902'::text)
          Selected Partitions:  1
          Selected Subpartitions:  ALL
-(6 rows)
+         ->  Partitioned Bitmap Index Scan on range_list_idx
+               Index Cond: ((month_code)::text = '201902'::text)
+               Selected Partitions:  1
+               Selected Subpartitions:  ALL
+(10 rows)
 
 drop table range_list;
 DROP SCHEMA partition_cost_model CASCADE;

@@ -50,6 +50,7 @@
 #include "optimizer/paths.h"
 #include "optimizer/planmain.h"
 #include "optimizer/planner.h"
+#include "optimizer/pruning.h"
 #include "optimizer/subselect.h"
 #include "parser/parsetree.h"
 #include "parser/parse_clause.h"
@@ -502,6 +503,116 @@ static void get_pathkeys_for_partiteratorpath(RelOptInfo *final_rel, Expr* mminf
 #endif
 }
 
+/* Physical leaves visited by the local LIMITs below a partition iterator. */
+static int minmax_leaf_count(const RelOptInfo* rel)
+{
+    const PruningResult* pruning = rel->pruning_result;
+    if (pruning == NULL || pruning->expr != NULL) {
+        return 0;
+    }
+    if (pruning->ls_selectedSubPartitions == NIL) {
+        return rel->partItrs;
+    }
+    int leaves = 0;
+    ListCell* lc = NULL;
+    foreach (lc, pruning->ls_selectedSubPartitions) {
+        SubPartitionPruningResult* sub = (SubPartitionPruningResult*)lfirst(lc);
+        leaves += bms_num_members(sub->bm_selectedSubPartitions);
+    }
+    return leaves;
+}
+
+/* Only a static, pruned multi-leaf probe can have its first-row cost raised. */
+bool needs_partition_minmax_cost(const RelOptInfo* rel)
+{
+    const PruningResult* pruning = rel->pruning_result;
+    return rel->isPartitionedTable && rel->statisticFlag == TABLE_LEVEL_STATISTIC &&
+        rel->orientation == REL_ROW_ORIENTED && pruning != NULL && pruning->expr == NULL &&
+        pruning->pageRatio != 0.0 && pruning->pageRatio < 1.0 &&
+        (rel->partItrs > 1 || (pruning->ls_selectedSubPartitions != NIL && !PrunesToSingleSubpartition(rel)));
+}
+
+/* Only unbounded local index scans can incur the additional per-leaf probe cost. */
+bool is_unbounded_partition_indexscan(const Path* candidate)
+{
+    if ((candidate->pathtype != T_IndexScan && candidate->pathtype != T_IndexOnlyScan) ||
+        candidate->dop > 1 || candidate->param_info != NULL) {
+        return false;
+    }
+    const IndexPath* path = (const IndexPath*)candidate;
+    const IndexOptInfo* index = path->indexinfo;
+    if (!index->ispartitionedindex || index->isGlobal || index->crossbucket || index->relam != BTREE_AM_OID ||
+        index->indpred != NIL || index->indexprs != NIL || list_length(path->indexquals) > 1) {
+        return false;
+    }
+    if (path->indexquals == NIL) {
+        return true;
+    }
+    Expr* qual = ((RestrictInfo*)linitial(path->indexquals))->clause;
+    return IsA(qual, NullTest) && ((NullTest*)qual)->nulltesttype == IS_NOT_NULL;
+}
+
+/* The final sort reads a local LIMIT from every leaf, including leaves with no match. */
+static Cost minmax_first_row_cost(PlannerInfo* root, Path* candidate, double rows, int leaves)
+{
+    Cost firstCost = candidate->startup_cost + (candidate->total_cost - candidate->startup_cost) / Max(rows, 1.0);
+    if (leaves <= 1 || !IsA(candidate, PartIteratorPath)) {
+        return firstCost;
+    }
+    PartIteratorPath* itr = (PartIteratorPath*)candidate;
+    if (!itr->needSortNode || itr->path.dop > 1 || itr->path.param_info != NULL ||
+        !is_unbounded_partition_indexscan(itr->subPath)) {
+        return firstCost;
+    }
+    const IndexPath* path = (const IndexPath*)itr->subPath;
+    RelOptInfo* rel = itr->path.parent;
+    double ratio = rel->pruning_result->pageRatio;
+    if (ratio < 0.0) {
+        RangeTblEntry* rte = planner_rt_fetch(rel->relid, root);
+        Relation relation = relation_open(rte->relid, NoLock);
+        ratio = get_partition_page_ratio(relation, rel);
+        relation_close(relation, NoLock);
+    }
+    if (ratio <= 0 || ratio >= 1 || path->indexselectivity <= ratio) {
+        return firstCost;
+    }
+    double tuples = RELOPTINFO_LOCAL_FIELD(root, rel, tuples);
+    /* Remove base CPU charges for more entries than the selected leaves can contain. */
+    double excess = tuples * (path->indexselectivity - ratio);
+    Cost visitCost = u_sess->attr.attr_sql.cpu_tuple_cost + u_sess->attr.attr_sql.cpu_index_tuple_cost;
+    Cost runCost = itr->path.total_cost - itr->path.startup_cost -
+        excess * visitCost * u_sess->attr.attr_sql.cost_weight_index;
+    double perLeaf = rows / leaves;
+    /*
+     * For k uniformly placed matches the expected first position is 1/(k+1).
+     * Below one match per leaf, interpolate between an empty leaf and a leaf
+     * with one match. A local LIMIT on an empty leaf must scan to the end.
+     */
+    double fraction = perLeaf < 1.0 ? 1.0 - perLeaf / 2.0 : 1.0 / (perLeaf + 1.0);
+    return Max(firstCost, itr->path.startup_cost + Max(0.0, runCost) * fraction);
+}
+
+Path* get_cheapest_partition_minmax_path(PlannerInfo* root, RelOptInfo* rel)
+{
+    double rows = RELOPTINFO_LOCAL_FIELD(root, rel, rows);
+    int leaves = minmax_leaf_count(rel);
+    Path* best = NULL;
+    Cost bestCost = 0.0;
+    ListCell* lc = NULL;
+    foreach (lc, rel->pathlist) {
+        Path* path = (Path*)lfirst(lc);
+        if (!bms_is_empty(PATH_REQ_OUTER(path)) || !pathkeys_contained_in(root->query_pathkeys, path->pathkeys)) {
+            continue;
+        }
+        Cost cost = minmax_first_row_cost(root, path, rows, leaves);
+        if (best == NULL || cost < bestCost) {
+            best = path;
+            bestCost = cost;
+        }
+    }
+    return best;
+}
+
 /*
  * build_minmax_path
  *		Given a MIN/MAX aggregate, try to build an indexscan Path it can be
@@ -521,7 +632,6 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
     Path* sorted_path = NULL;
     double dNumGroups[2] = {1, 1};
     Cost path_cost;
-    double path_fraction;
     errno_t errorno = EOK;
     RelOptInfo* final_rel = NULL;
     standard_qp_extra qp_extra;
@@ -598,6 +708,7 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
     /* Make tuple_fraction, limit_tuples accessible to lower-level routines */
     subroot->tuple_fraction = 1.0;
     subroot->limit_tuples = 1.0;
+    subroot->cost_partition_minmax = u_sess->attr.attr_sql.partition_page_estimation;
 
     /* 
      * Generate pathlist by query_planner for final_rel and canonicalize 
@@ -627,9 +738,10 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
         get_pathkeys_for_partiteratorpath(final_rel, (Expr*)mminfo->target);
     }
 
-    /* 
-     * Finally, generate the best unsorted and presorted paths for 
-     * this Query. 
+    /*
+     * Keep the ordered partition path for optimize_minmax_aggregates() to
+     * compare with the ordinary aggregate.  Sorting an unordered scan of
+     * this LIMIT subquery is not an alternative that MIN/MAX can use.
      */
     generate_cheapest_and_sorted_path(subroot, 
                                       final_rel,
@@ -637,7 +749,8 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
                                       &sorted_path, 
                                       dNumGroups, 
                                       has_groupby,
-                                      false);
+                                      false,
+                                      !final_rel->isPartitionedTable);
 
     /*
      * Fail if no presorted path.  However, if query_planner determines that
@@ -652,18 +765,10 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
             return false;
     }
 
-    /*
-     * Determine cost to get just the first row of the presorted path.
-     *
-     * Note: cost calculation here should
-     * match compare_fractional_path_costs().
-     */
-    if (RELOPTINFO_LOCAL_FIELD(subroot, sorted_path->parent, rows) > 1.0)
-        path_fraction = 1.0 / RELOPTINFO_LOCAL_FIELD(subroot, sorted_path->parent, rows);
-    else
-        path_fraction = 1.0;
-
-    path_cost = sorted_path->startup_cost + path_fraction * (sorted_path->total_cost - sorted_path->startup_cost);
+    double rows = RELOPTINFO_LOCAL_FIELD(subroot, sorted_path->parent, rows);
+    int leaves = subroot->cost_partition_minmax && needs_partition_minmax_cost(final_rel) ?
+        minmax_leaf_count(final_rel) : 0;
+    path_cost = minmax_first_row_cost(subroot, sorted_path, rows, leaves);
 
     /* Save state for further processing */
     mminfo->subroot = subroot;
@@ -696,13 +801,12 @@ static Plan* make_agg_subplan(PlannerInfo* root, MinMaxAggInfo* mminfo)
     }
     if (IsA(mminfo->path, PartIteratorPath)) {
         PartIterator *partItr = NULL;
+        Scan* scan = GetPartitionScan(plan);
         if (IsA(plan, BaseResult)) {
             partItr = (PartIterator *)((BaseResult*)plan)->plan.lefttree;
         } else if (IsA(plan, PartIterator)) {
             partItr = (PartIterator *)plan;
-        } else if (IsPlanForPartitionScan(plan) && ((Scan*)plan)->partition_iterator_elimination) {
-            plan = (Plan*)plan; //do nothing
-        } else {
+        } else if (scan == NULL || !scan->partition_iterator_elimination) {
             ereport(
                 ERROR,
                 (errmodule(MOD_OPT), errcode(ERRCODE_UNEXPECTED_NODE_STATE),
@@ -710,6 +814,7 @@ static Plan* make_agg_subplan(PlannerInfo* root, MinMaxAggInfo* mminfo)
                   errdetail("N/A."), errcause("System error."), erraction("Contact engineer to support."))));
         }
         PartIteratorPath* itrpath = (PartIteratorPath*)mminfo->path;
+        /* A single surviving leaf already has the index's ordering. */
         if (partItr != NULL && itrpath->needSortNode) {
             Node *limitCount =
                 (Node *)makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(1), false, FLOAT8PASSBYVAL);

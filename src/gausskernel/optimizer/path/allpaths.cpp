@@ -1042,21 +1042,40 @@ static void set_rel_pathlist(PlannerInfo* root, RelOptInfo* rel, Index rti, Rang
 #endif
 }
 
-static void SetPlainReSizeWithPruningRatio(RelOptInfo *rel, double pruningRatio, PlannerInfo* root)
+static RelPageType GetPrunedTablePages(Relation relation, RangeTblEntry* rte, RelOptInfo* rel, double pruningRatio)
 {
-    ListCell *cell = NULL;
-    IndexOptInfo *index = NULL;
-    RangeTblEntry *rte = root->simple_rte_array[rel->relid];
-
-    Assert(rel->isPartitionedTable);
+    if (u_sess->attr.attr_sql.partition_page_estimation &&
+        rte->isContainSubPartition && OidIsValid(rte->subpartitionOid)) {
+        RelPageType leafPages;
+        if (TryEstimateSubpartitionSize(relation, rte, &leafPages)) {
+            ereport(DEBUG2, (errmodule(MOD_OPT),
+                errmsg("Computing partition table relpages: %s, Subpartition %u, Pages: %lf",
+                    rte->relname, rte->subpartitionOid, leafPages)));
+            return leafPages;
+        }
+        if (rel->statisticFlag == PARTITION_LEVEL_STATISTIC) {
+            /* The available pages cover only the named leaf's parent. */
+            List* children = getPartitionObjectIdList(rte->partitionOid, PART_OBJ_TYPE_TABLE_SUB_PARTITION);
+            int childCount = list_length(children);
+            list_free(children);
+            pruningRatio = childCount > 0 ? 1.0 / childCount : 1.0;
+        }
+    }
     double pruningPages = clamp_row_est(rel->pages * pruningRatio);
 
     ereport(DEBUG2, (errmodule(MOD_OPT),
                      errmsg("Computing partition table relpages: %s, Pre-Pruning Pages: %lf,  pruningRatio: %lf, Pages "
                             "after pruning: %lf",
                             rte->relname, rel->pages, pruningRatio, pruningPages)));
+    return pruningPages;
+}
 
-    rel->pages = pruningPages;
+static void SetPlainReSizeWithPruningRatio(RelOptInfo *rel, double pruningRatio, Relation relation, RangeTblEntry* rte)
+{
+    ListCell *cell = NULL;
+    IndexOptInfo *index = NULL;
+    Assert(rel->isPartitionedTable);
+    rel->pages = GetPrunedTablePages(relation, rte, rel, pruningRatio);
 
     foreach (cell, rel->indexlist){
         index = (IndexOptInfo *) lfirst(cell);
@@ -1076,32 +1095,65 @@ static void SetPlainReSizeWithPruningRatio(RelOptInfo *rel, double pruningRatio,
     }
 }
 
-/*
- * This function applies only to single partition key of range partitioned tables in PBE mode.
- */
+/* Can partition pruning prove a single iteration before the external parameters are bound? */
 static bool IsPbeSinglePartition(Relation rel, RelOptInfo* relInfo)
 {
-    if (relInfo->pruning_result->paramArg == NULL || relInfo->pruning_result->paramArg->paramkind != PARAM_EXTERN) {
-        relInfo->pruning_result->isPbeSinlePartition = false;
-        return false;
-    }
+    PruningResult* pruning = relInfo->pruning_result;
     if (RelationIsSubPartitioned(rel)) {
-        relInfo->pruning_result->isPbeSinlePartition = false;
+        /* The pruning tree has checked both the parent and every candidate's children. */
+        return pruning->isPbeSinlePartition;
+    }
+    if ((PartitionMapIsRange(rel->partMap) || PartitionMapIsInterval(rel->partMap)) &&
+        GetPartitionKey(rel->partMap)->dim1 > 1) {
+        pruning->isPbeSinlePartition = false;
         return false;
     }
-    if (rel->partMap->type == PART_TYPE_RANGE || rel->partMap->type == PART_TYPE_INTERVAL) {
-        RangePartitionMap *partMap = (RangePartitionMap *)rel->partMap;
-        int partKeyNum = partMap->base.partitionKey->dim1;
-        if (partKeyNum > 1) {
-            relInfo->pruning_result->isPbeSinlePartition = false;
-            return false;
-        }
+    if (pruning->paramArg == NULL || pruning->paramArg->paramkind != PARAM_EXTERN) {
+        pruning->isPbeSinlePartition = false;
+    }
+    return pruning->isPbeSinlePartition;
+}
+
+/* Fraction of physical partitions used by the page estimates for this relation. */
+double get_partition_page_ratio(Relation relation, RelOptInfo* rel)
+{
+    PruningResult* pruning = rel->pruning_result;
+    if (relation->partMap == NULL || pruning == NULL) {
+        return 1.0;
     }
 
-    if (relInfo->pruning_result->isPbeSinlePartition) {
-        return true;
+    bool usePageEstimation = u_sess->attr.attr_sql.partition_page_estimation;
+    if (usePageEstimation && pruning->pageRatio >= 0.0) {
+        return pruning->pageRatio;
     }
-    return false;
+    int partItrs = rel->partItrs;
+    int nparts;
+    if (!usePageEstimation) {
+        if (!PartitionMapIsRange(relation->partMap)) {
+            return 1.0;
+        }
+        nparts = ((RangePartitionMap*)relation->partMap)->rangeElementsNum;
+    } else if (RelationIsSubPartitioned(relation)) {
+        /* A proven single leaf is visited once per binding. Otherwise count candidates. */
+        if (pruning->isPbeSinlePartition) {
+            partItrs = 1;
+        } else {
+            partItrs = 0;
+            ListCell* cell = NULL;
+            foreach (cell, pruning->ls_selectedSubPartitions) {
+                SubPartitionPruningResult* sub = (SubPartitionPruningResult*)lfirst(cell);
+                partItrs += bms_num_members(sub->bm_selectedSubPartitions);
+            }
+        }
+        nparts = GetSubPartitionNumber(relation);
+    } else {
+        nparts = getPartitionNumber(relation->partMap);
+    }
+    double ratio = nparts > 0 ? (double)partItrs / nparts : 1.0;
+    if (usePageEstimation) {
+        pruning->pageRatio = ratio;
+    }
+    return ratio;
 }
 
 /*
@@ -1119,7 +1171,6 @@ static void set_plain_rel_size(PlannerInfo* root, RelOptInfo* rel, RangeTblEntry
          * using partition level statistic.
          */
         bool needToAdjust = true;
-        double pruningRatio = 1.0;
 
         /* get pruning result */
         if (rte->partitionOidList == NIL) {
@@ -1129,6 +1180,7 @@ static void set_plain_rel_size(PlannerInfo* root, RelOptInfo* rel, RangeTblEntry
         }
 
         Assert(rel->pruning_result);
+        rel->pruning_result->pageRatio = -1.0;
 
         if (IsPbeSinglePartition(relation, rel)) {
             rel->partItrs = 1;
@@ -1149,42 +1201,14 @@ static void set_plain_rel_size(PlannerInfo* root, RelOptInfo* rel, RangeTblEntry
             }
         }
 
-        if (needToAdjust) {
-            if (u_sess->attr.attr_sql.partition_page_estimation) {
-                /* If pruning exists in the partition, estimate the number of pages in the partition after pruning. */
-                if (relation->partMap != NULL && rel->pruning_result != NULL) {
-                    int partItrs = 0;
-                    int nparts = 0;
-                    if (RelationIsSubPartitioned(relation)) {
-                        ListCell *cell = NULL;
-                        foreach (cell, rel->pruning_result->ls_selectedSubPartitions) {
-                            SubPartitionPruningResult *subPartPruningResult = (SubPartitionPruningResult *)lfirst(cell);
-                            partItrs += bms_num_members(subPartPruningResult->bm_selectedSubPartitions);
-                        }
-                        nparts = GetSubPartitionNumber(relation);
-                    } else {
-                        partItrs = rel->partItrs;
-                        nparts = getPartitionNumber(relation->partMap);
-                    }
-                    pruningRatio = 1.0 * partItrs / nparts;
-                }
-            } else {
-                if (relation->partMap != NULL && PartitionMapIsRange(relation->partMap)) {
-                    RangePartitionMap *partMmap = (RangePartitionMap *)relation->partMap;
-                    pruningRatio = (double)rel->partItrs / partMmap->rangeElementsNum;
-                }
-            }
-        }
-
-        heap_close(relation, NoLock);
-
         /*
          * refresh pages/tuples since executor will skip some page
          * scan with pruning info
          */
         if (needToAdjust) {
-            SetPlainReSizeWithPruningRatio(rel, pruningRatio, root);
+            SetPlainReSizeWithPruningRatio(rel, get_partition_page_ratio(relation, rel), relation, rte);
         }
+        heap_close(relation, NoLock);
     }
     /*
      * Test any partial indexes of rel for applicability.  We must do this
@@ -4529,8 +4553,9 @@ static void make_partiterator_pathkey(
     ListCell* pk_cell = NULL;
     ListCell* rt_ec_cell = NULL;
     IndexesUsableType usable_type;
-    Oid indexOid = ((IndexPath*)itrpath->subPath)->indexinfo->indexoid;
-    if (u_sess->attr.attr_sql.enable_hypo_index && ((IndexPath *)itrpath->subPath)->indexinfo->hypothetical) {
+    IndexPath* indexPath = (IndexPath*)itrpath->subPath;
+    Oid indexOid = indexPath->indexinfo->indexoid;
+    if (u_sess->attr.attr_sql.enable_hypo_index && indexPath->indexinfo->hypothetical) {
         /* hypothetical index does not support partition index unusable */
         usable_type = INDEXES_FULL_USABLE;
     } else {
@@ -4543,6 +4568,11 @@ static void make_partiterator_pathkey(
     }
 
     if (RelationIsSubPartitioned(relation)) {
+        /* A serial B-tree scan of one leaf delivers its index order directly. */
+        if (u_sess->attr.attr_sql.partition_iterator_elimination && indexPath->path.dop <= 1 &&
+            OID_IS_BTREE(indexPath->indexinfo->relam) && PrunesToSingleSubpartition(rel)) {
+            itrpath->path.pathkeys = pathkeys;
+        }
         return;
     }
 

@@ -2567,6 +2567,13 @@ static bool checkIndexPathForPWJ(PartIteratorPath* pIterpath)
 {
     bool result = false;
 
+    /* Partition-wise joins pair fixed boundaries. A single-leaf generic plan resolves them at execution. */
+    PruningResult* pruning = pIterpath->path.parent->pruning_result;
+    if (pruning != NULL && pruning->ls_selectedSubPartitions != NIL && pruning->expr != NULL &&
+        pruning->isPbeSinlePartition) {
+        return false;
+    }
+
     if (is_partitionIndex_Subpath(pIterpath->subPath)) {
         Path* index_path = pIterpath->subPath;
 

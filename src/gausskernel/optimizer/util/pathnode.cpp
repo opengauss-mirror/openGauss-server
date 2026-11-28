@@ -1771,6 +1771,10 @@ void add_path(PlannerInfo* root, RelOptInfo* parent_rel, Path* new_path)
 
     /* Pretend parameterized paths have no pathkeys, per comment above */
     new_path_pathkeys = new_path->param_info ? NIL : new_path->pathkeys;
+    /* Ordered indexes for local MIN/MAX probes will be priced after the iterator is built. */
+    bool keepMinmaxOrder = root != NULL && root->cost_partition_minmax && IsA(new_path, IndexPath) &&
+        root->query_pathkeys != NIL && new_path_pathkeys != NIL && needs_partition_minmax_cost(parent_rel) &&
+        pathkeys_contained_in(root->query_pathkeys, new_path_pathkeys);
 
     /*
      * Loop to check proposed new path against old paths.  Note it is possible
@@ -1799,6 +1803,13 @@ void add_path(PlannerInfo* root, RelOptInfo* parent_rel, Path* new_path)
          */
         costcmp = compare_path_costs_fuzzily(new_path, old_path, FUZZY_FACTOR);
         costcmp = compare_rescan_cost(root, new_path, old_path, costcmp);
+        if (keepMinmaxOrder && costcmp != COSTS_DIFFERENT && IsA(old_path, IndexPath) &&
+            old_path->param_info == NULL && old_path->hint_value == new_path->hint_value &&
+            pathkeys_contained_in(root->query_pathkeys, old_path->pathkeys) &&
+            ((costcmp != COSTS_BETTER2 && is_unbounded_partition_indexscan(new_path)) ||
+             (costcmp != COSTS_BETTER1 && is_unbounded_partition_indexscan(old_path)))) {
+            costcmp = COSTS_DIFFERENT;
+        }
 
         /*
          * If the two paths compare differently for startup and total cost,

@@ -35,10 +35,37 @@
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/partcache.h"
 #include "vecexecutor/vecnodes.h"
 
 static TupleTableSlot* ExecPartIterator(PlanState* state);
 static PlanState* GetPartIteratorScanState(PlanState* node);
+
+/* Without an iterator there is no first rescan to switch from the parent to its leaf. */
+Relation ExecGetInitialPartitionRelation(ScanState* scan, Relation relation)
+{
+    Partition subpartition = NULL;
+    if (((Scan*)scan->ps.plan)->partition_iterator_elimination && RelationIsSubPartitioned(relation)) {
+        List* children = scan->subpartitions == NIL ? NIL : (List*)linitial(scan->subpartitions);
+        if (list_length(scan->partitions) != 1 || list_length(scan->subpartitions) != 1 ||
+            list_length(children) != 1) {
+            ereport(ERROR,
+                (errmodule(MOD_EXECUTOR), errcode(ERRCODE_INTERNAL_ERROR),
+                    errmsg("expected a single subpartition for relation \"%s\" after partition iterator elimination",
+                        RelationGetRelationName(relation))));
+        }
+        subpartition = (Partition)linitial(children);
+    }
+
+    Partition first = (Partition)linitial(scan->partitions);
+    Relation partRel = partitionGetRelation(relation, first);
+    if (subpartition != NULL) {
+        Relation leaf = partitionGetRelation(partRel, subpartition);
+        releaseDummyRelation(&partRel);
+        return leaf;
+    }
+    return partRel;
+}
 
 /*
  * A global top N is contained in the union of each partition's top N. Only

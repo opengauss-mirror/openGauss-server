@@ -51,6 +51,7 @@
 #include "access/tableam.h"
 #include "access/transam.h"
 #include "catalog/pg_partition_fn.h"
+#include "executor/node/nodePartIterator.h"
 #include "commands/cluster.h"
 #include "executor/exec/execdebug.h"
 #include "executor/node/nodeBitmapHeapscan.h"
@@ -858,13 +859,11 @@ BitmapHeapScanState* ExecInitBitmapHeapScan(BitmapHeapScan* node, EState* estate
         ExecInitPartitionForBitmapHeapScan(scanstate, estate);
 
         if (node->scan.itrs > 0) {
-            Partition partition = NULL;
             Relation partitiontrel = NULL;
 
             if (scanstate->ss.partitions != NIL) {
                 /* construct a dummy table relation with the next table partition for scan */
-                partition = (Partition)list_nth(scanstate->ss.partitions, 0);
-                partitiontrel = partitionGetRelation(currentRelation, partition);
+                partitiontrel = ExecGetInitialPartitionRelation(&scanstate->ss, currentRelation);
                 scanstate->ss.ss_currentPartition = partitiontrel;
 
                 /*

@@ -634,8 +634,8 @@ create index index_01 on list_range_02(col_2) local ;
 explain (costs off)  select * from list_range_02 where col_2 in
           (select col_1 from list_range_02 subpartition(p_list_2_subpartdefault1)
            where col_1 >10 and col_1 <100) and col_1 +col_2 =50 and col_2 in  (100,200,300 );
-                                                 QUERY PLAN                                                  
--------------------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Nested Loop Semi Join
    Join Filter: (subpartition_scan.list_range_02.col_2 = subpartition_scan.list_range_02.col_1)
    ->  Partition Iterator
@@ -646,13 +646,11 @@ explain (costs off)  select * from list_range_02 where col_2 in
                Selected Partitions:  2..3,5,7
                Selected Subpartitions:  2:1, 3:1, 5:1, 7:1
    ->  Materialize
-         ->  Partition Iterator
-               Iterations: 1, Sub Iterations: 1
-               ->  Partitioned Seq Scan on list_range_02
-                     Filter: ((col_1 > 10) AND (col_1 < 100) AND (col_1 = ANY ('{100,200,300}'::integer[])))
-                     Selected Partitions:  2
-                     Selected Subpartitions:  ALL
-(16 rows)
+         ->  Partitioned Seq Scan on list_range_02
+               Filter: ((col_1 > 10) AND (col_1 < 100) AND (col_1 = ANY ('{100,200,300}'::integer[])))
+               Selected Partitions:  2
+               Selected Subpartitions:  ALL
+(14 rows)
 
 explain (format yaml, costs off)  select * from list_range_02 where col_2 in
           (select col_1 from list_range_02 subpartition(p_list_2_subpartdefault1)
@@ -683,18 +681,13 @@ explain (format yaml, costs off)  select * from list_range_02 where col_2 in
        - Node Type: "Materialize"                                                                         +
          Parent Relationship: "Inner"                                                                     +
          Plans:                                                                                           +
-           - Node Type: "Partition Iterator"                                                              +
+           - Node Type: "Partitioned Seq Scan"                                                            +
              Parent Relationship: "Outer"                                                                 +
-             Iterations: 1                                                                                +
-             Sub Iterations: 1                                                                            +
-             Plans:                                                                                       +
-               - Node Type: "Partitioned Seq Scan"                                                        +
-                 Parent Relationship: "Outer"                                                             +
-                 Relation Name: "list_range_02"                                                           +
-                 Alias: "list_range_02"                                                                   +
-                 Filter: "((col_1 > 10) AND (col_1 < 100) AND (col_1 = ANY ('{100,200,300}'::integer[])))"+
-                 Selected Partitions: "2"                                                                 +
-                 Selected Subpartitions: "ALL"
+             Relation Name: "list_range_02"                                                               +
+             Alias: "list_range_02"                                                                       +
+             Filter: "((col_1 > 10) AND (col_1 < 100) AND (col_1 = ANY ('{100,200,300}'::integer[])))"    +
+             Selected Partitions: "2"                                                                     +
+             Selected Subpartitions: "ALL"
 (1 row)
 
 explain (format json, costs off)  select * from list_range_02 where col_2 in
@@ -735,21 +728,13 @@ explain (format json, costs off)  select * from list_range_02 where col_2 in
            "Parent Relationship": "Inner",                                                                     +
            "Plans": [                                                                                          +
              {                                                                                                 +
-               "Node Type": "Partition Iterator",                                                              +
+               "Node Type": "Partitioned Seq Scan",                                                            +
                "Parent Relationship": "Outer",                                                                 +
-               "Iterations": 1,                                                                                +
-               "Sub Iterations": 1,                                                                            +
-               "Plans": [                                                                                      +
-                 {                                                                                             +
-                   "Node Type": "Partitioned Seq Scan",                                                        +
-                   "Parent Relationship": "Outer",                                                             +
-                   "Relation Name": "list_range_02",                                                           +
-                   "Alias": "list_range_02",                                                                   +
-                   "Filter": "((col_1 > 10) AND (col_1 < 100) AND (col_1 = ANY ('{100,200,300}'::integer[])))",+
-                   "Selected Partitions": "2",                                                                 +
-                   "Selected Subpartitions": "ALL"                                                             +
-                 }                                                                                             +
-               ]                                                                                               +
+               "Relation Name": "list_range_02",                                                               +
+               "Alias": "list_range_02",                                                                       +
+               "Filter": "((col_1 > 10) AND (col_1 < 100) AND (col_1 = ANY ('{100,200,300}'::integer[])))",    +
+               "Selected Partitions": "2",                                                                     +
+               "Selected Subpartitions": "ALL"                                                                 +
              }                                                                                                 +
            ]                                                                                                   +
          }                                                                                                     +

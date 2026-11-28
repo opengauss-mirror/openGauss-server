@@ -432,8 +432,10 @@ typedef struct PruningResult {
     Param* paramArg;
     OpExpr* exprPart;
     Expr* expr;
-    /* This variable applies only to single-partition key range partition tables in PBE mode. */
+    /* At the root of a subpartitioned table, the PBE proof must cover both partition levels. */
     bool isPbeSinlePartition = false;
+    /* Planner only: fraction used to estimate pages for this selection, or -1 if not computed. */
+    double pageRatio;
 } PruningResult;
 
 extern bool ValueSatisfyLowBoudary(Const** partKeyValue, RangeElement* partition, Interval* intervalValue,

@@ -1751,30 +1751,26 @@ insert into list_list values('2', '2', '1', 1);
 ERROR:  inserted partition key does not map to any table partition
 EXPLAIN (costs false)
 SELECT * FROM list_list SUBPARTITION FOR ('201902','201902') ORDER BY 1,2;
-                  QUERY PLAN                   
------------------------------------------------
+               QUERY PLAN                
+-----------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on list_list
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Seq Scan on list_list
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM list_list WHERE month_code = '201902' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on list_list
-               Filter: ((month_code)::text = '201902'::text)
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(8 rows)
+   ->  Partitioned Seq Scan on list_list
+         Filter: ((month_code)::text = '201902'::text)
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(6 rows)
 
 drop table list_list;
 CREATE TABLE list_hash
@@ -1815,30 +1811,26 @@ SELECT * FROM list_hash SUBPARTITION (p_201901_b) ORDER BY 1,2;
 
 EXPLAIN (costs false)
 SELECT * FROM list_hash SUBPARTITION FOR ('201902','201902') ORDER BY 1,2;
-                  QUERY PLAN                   
------------------------------------------------
+               QUERY PLAN                
+-----------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on list_hash
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Seq Scan on list_hash
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM list_hash WHERE month_code = '201903' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on list_hash
-               Filter: ((month_code)::text = '201903'::text)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(8 rows)
+   ->  Partitioned Seq Scan on list_hash
+         Filter: ((month_code)::text = '201903'::text)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(6 rows)
 
 drop table list_hash;
 CREATE TABLE list_range
@@ -1872,30 +1864,26 @@ SELECT * FROM list_range SUBPARTITION (p_201902_a) ORDER BY 1,2;
 
 EXPLAIN (costs false)
 SELECT * FROM list_range SUBPARTITION FOR ('201903','201903') ORDER BY 1,2;
-                   QUERY PLAN                   
-------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on list_range
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Seq Scan on list_range
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM list_range WHERE month_code = '201903' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on list_range
-               Filter: ((month_code)::text = '201903'::text)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(8 rows)
+   ->  Partitioned Seq Scan on list_range
+         Filter: ((month_code)::text = '201903'::text)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(6 rows)
 
 drop table list_range;
 CREATE TABLE range_list
@@ -1925,30 +1913,26 @@ insert into range_list values('201904', '2', '1', 1);
 ERROR:  inserted partition key does not map to any table partition
 EXPLAIN (costs false)
 SELECT * FROM range_list SUBPARTITION FOR ('201902','201902') ORDER BY 1,2;
-                   QUERY PLAN                   
-------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on range_list
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Seq Scan on range_list
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM range_list WHERE month_code = '201903' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on range_list
-               Filter: ((month_code)::text = '201903'::text)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(8 rows)
+   ->  Partitioned Seq Scan on range_list
+         Filter: ((month_code)::text = '201903'::text)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(6 rows)
 
 drop table range_list;
 CREATE TABLE range_hash
@@ -1989,30 +1973,26 @@ SELECT * FROM range_hash SUBPARTITION (p_201901_b) ORDER BY 1,2;
 
 EXPLAIN (costs false)
 SELECT * FROM range_hash SUBPARTITION FOR ('201902','201902') ORDER BY 1,2;
-                   QUERY PLAN                   
-------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on range_hash
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Seq Scan on range_hash
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM range_hash WHERE month_code = '201903' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on range_hash
-               Filter: ((month_code)::text = '201903'::text)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(8 rows)
+   ->  Partitioned Seq Scan on range_hash
+         Filter: ((month_code)::text = '201903'::text)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(6 rows)
 
 drop table range_hash;
 CREATE TABLE range_range
@@ -2043,30 +2023,26 @@ insert into range_range values('20190333', '2', '1', 1);
 ERROR:  inserted partition key does not map to any table partition
 EXPLAIN (costs false)
 SELECT * FROM range_range SUBPARTITION FOR ('201902','201902') ORDER BY 1,2;
-                   QUERY PLAN                    
--------------------------------------------------
+                QUERY PLAN                 
+-------------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on range_range
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Seq Scan on range_range
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM range_range WHERE month_code = '201903' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on range_range
-               Filter: ((month_code)::text = '201903'::text)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(8 rows)
+   ->  Partitioned Seq Scan on range_range
+         Filter: ((month_code)::text = '201903'::text)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(6 rows)
 
 drop table range_range;
 CREATE TABLE hash_list
@@ -2121,30 +2097,26 @@ SELECT * FROM hash_list SUBPARTITION (p_201902_b) ORDER BY 1,2;
 
 EXPLAIN (costs false)
 SELECT * FROM hash_list SUBPARTITION FOR ('201902','201902') ORDER BY 1,2;
-                  QUERY PLAN                   
------------------------------------------------
+               QUERY PLAN                
+-----------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on hash_list
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Seq Scan on hash_list
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM hash_list WHERE month_code = '201901' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on hash_list
-               Filter: ((month_code)::text = '201901'::text)
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(8 rows)
+   ->  Partitioned Seq Scan on hash_list
+         Filter: ((month_code)::text = '201901'::text)
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(6 rows)
 
 drop table hash_list;
 CREATE TABLE hash_hash
@@ -2173,30 +2145,26 @@ insert into hash_hash values('201903', '1', '1', 1);
 insert into hash_hash values('201903', '2', '1', 1);
 EXPLAIN (costs false)
 SELECT * FROM hash_hash SUBPARTITION FOR ('201901','201901') ORDER BY 1,2;
-                  QUERY PLAN                   
------------------------------------------------
+               QUERY PLAN                
+-----------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on hash_hash
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Seq Scan on hash_hash
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM hash_hash WHERE month_code = '201903' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on hash_hash
-               Filter: ((month_code)::text = '201903'::text)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(8 rows)
+   ->  Partitioned Seq Scan on hash_hash
+         Filter: ((month_code)::text = '201903'::text)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(6 rows)
 
 drop table hash_hash;
 CREATE TABLE hash_range
@@ -2251,30 +2219,26 @@ SELECT * FROM hash_range SUBPARTITION (p_201902_b) ORDER BY 1,2;
 
 EXPLAIN (costs false)
 SELECT * FROM hash_range SUBPARTITION FOR ('201901','201901') ORDER BY 1,2;
-                   QUERY PLAN                   
-------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Sort
    Sort Key: month_code, dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on hash_range
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Seq Scan on hash_range
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 EXPLAIN (costs false)
 SELECT * FROM hash_range WHERE month_code = '201902' ORDER BY 1,2;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Sort
    Sort Key: dept_code
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on hash_range
-               Filter: ((month_code)::text = '201902'::text)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(8 rows)
+   ->  Partitioned Seq Scan on hash_range
+         Filter: ((month_code)::text = '201902'::text)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(6 rows)
 
 drop table hash_range;
 --clean

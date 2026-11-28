@@ -108,6 +108,10 @@ VectorBatch* ExecCstoreIndexHeapScan(CStoreIndexHeapScanState* state)
     VectorBatch* pScanBatch = NULL;
     VectorBatch* pOutBatch = NULL;
 
+    if (state->isPartTbl && state->ss_currentRelation == NULL) {
+        return NULL;
+    }
+
     pOutBatch = state->m_pCurrentBatch;
     pScanBatch = state->m_pScanBatch;
 
@@ -195,6 +199,9 @@ void ExecEndCstoreIndexHeapScan(CStoreIndexHeapScanState* state)
  */
 void ExecReScanCstoreIndexHeapScan(CStoreIndexHeapScanState* state)
 {
+    if (state->isPartTbl && state->ss_currentRelation == NULL) {
+        return;
+    }
     VecExecReScan(outerPlanState(state));
     ExecReScanCStoreScan((CStoreScanState*)state);
 }

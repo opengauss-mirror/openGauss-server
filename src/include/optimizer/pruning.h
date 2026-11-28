@@ -90,6 +90,7 @@ PruningResult* partitionPruningForExpr(PlannerInfo* root, RangeTblEntry* rte, Re
 PruningResult* partitionPruningForRestrictInfo(
     PlannerInfo* root, RangeTblEntry* rte, Relation rel, List* restrictInfoList);
 PruningResult* PartitionPruningForPartitionList(RangeTblEntry* rte, Relation rel);
+extern bool PrunesToSingleSubpartition(const RelOptInfo* rel);
 extern PruningResult* copyPruningResult(PruningResult* srcPruningResult);
 extern Oid getPartitionOidFromSequence(Relation relation, int partSeq, int partitionno = 0);
 extern int varIsInPartitionKey(int attrNo, int2vector* partKeyAttrs, int partKeyNum);
@@ -104,4 +105,5 @@ extern SubPartitionPruningResult* GetSubPartitionPruningResult(List* selectedSub
     int partitionno);
 void MergePartitionListsForPruning(RangeTblEntry* rte, Relation rel, PruningResult* pruningRes);
 extern List* PartitionPseudoPredicate(PlannerInfo* root, RelOptInfo *rel, RangeTblEntry* rte);
+extern double get_partition_page_ratio(Relation relation, RelOptInfo* rel);
 #endif /* PRUNING_H_ */

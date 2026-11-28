@@ -401,13 +401,12 @@ BitmapIndexScanState* ExecInitBitmapIndexScan(BitmapIndexScan* node, EState* est
                 indexstate->biss_CurrentIndexPartition = 
                     partitionGetRelation(indexstate->biss_RelationDesc, currentindex);
 
-                ExecCloseScanRelation(currentrel);
-
                 indexstate->biss_ScanDesc = scan_handler_idx_beginscan_bitmap(indexstate->biss_CurrentIndexPartition,
                     scanSnap,
                     indexstate->biss_NumScanKeys,
                     (ScanState*)indexstate);
             }
+            ExecCloseScanRelation(currentrel);
         }
     } else {
         /*

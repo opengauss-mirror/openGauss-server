@@ -3995,6 +3995,7 @@ static PruningResult* _readPruningResult(PruningResult* local_node)
     READ_LOCALS_NULL(PruningResult);
     READ_TEMP_LOCALS();
 
+    local_node->pageRatio = -1.0;
     READ_ENUM_FIELD(state, PruningResultState);
     /* skip boundary info */
     READ_BITMAPSET_FIELD(bm_rangeSelectedPartitions);
