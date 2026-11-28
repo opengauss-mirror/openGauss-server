@@ -107,28 +107,6 @@ extern void BtRootbufCacheEndRevoke(const BufferTag *tag);
 #define LOCK_THREADID_MASK ((((uintptr_t)&t_thrd) >> 20) % 6)
 #define LOCK_REFCOUNT_ONE_BY_THREADID (1LU << (8 * LOCK_THREADID_MASK))
 
-#ifdef ENABLE_NEON
-/* Forward declaration for Neon replica mode check */
-static bool neon_is_replica_mode_bufmgr(void);
-
-/* 
- * Check if running in Neon replica mode.
- * In Neon replica mode, we need to bypass buffer cache hits to get fresh pages
- * because we don't do WAL replay to invalidate cached pages.
- * 
- * We read from XLogCtlData in shared memory, which is set during startup
- * and accessible from all backend processes.
- */
-static bool neon_is_replica_mode_bufmgr(void)
-{
-    volatile XLogCtlData *xlogctl = t_thrd.shemem_ptr_cxt.XLogCtl;
-    if (xlogctl == NULL) {
-        return false;
-    }
-    return xlogctl->NeonReplicaMode;
-}
-#endif
-
 const int ONE_MILLISECOND = 1;
 const int TEN_MICROSECOND = 10;
 const int MILLISECOND_TO_MICROSECOND = 1000;
@@ -2985,34 +2963,7 @@ found_branch:
      * if it was already in the buffer pool, we're done
      */
     if (found) {
-#ifdef ENABLE_NEON
-        /*
-         * NEON REPLICA MODE:
-         * In Neon replica mode, we cannot trust cached buffer contents because
-         * the primary may have written new data that we haven't seen via WAL replay.
-         * Since Neon replicas don't do WAL replay (pageserver handles that), we must
-         * re-read the page from pageserver to get the latest version.
-         *
-         * We invalidate the cached buffer and force a re-read from storage.
-         */
-        if (neon_is_replica_mode_bufmgr() && !isLocalBuf && !isExtend) {
-            /*
-             * NEON REPLICA MODE:
-             * Clear the BM_VALID flag so that the buffer contents are considered
-             * invalid and will be re-read from storage (pageserver).
-             */
-            do {
-                uint64 buf_state = LockBufHdr(bufHdr);
-                buf_state &= ~BM_VALID;
-                UnlockBufHdr(bufHdr, buf_state);
-            } while (!StartBufferIO(bufHdr, true));
 
-            u_sess->instr_cxt.pg_buffer_usage->shared_blks_read++;
-            pgstatCountSharedBlocksRead4SessionLevel();
-
-            goto neon_replica_read_page;
-        }
-#endif
         
         if (ENABLE_DMS && !isLocalBuf) {
             MarkReadPblk(bufHdr->buf_id, pblk);
@@ -3269,13 +3220,6 @@ found_branch:
      * it's not been recycled) but come right back here to try smgrextend
      * again.
      */
-#ifdef ENABLE_NEON
-neon_replica_read_page:
-    /*
-     * NEON REPLICA: We may jump here directly from a cache hit to force a re-read.
-     * In that case, we've already invalidated the buffer and started IO.
-     */
-#endif
     Assert(!(pg_atomic_read_u64(&bufHdr->state) & BM_VALID)); /* spinlock not needed */
 
     bufBlock = isLocalBuf ? LocalBufHdrGetBlock(bufHdr) : BufHdrGetBlock(bufHdr);

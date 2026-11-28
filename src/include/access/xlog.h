@@ -1073,5 +1073,7 @@ extern set_max_lwlsn_hook_type set_max_lwlsn_hook;
 /* NEON: Hook to allow the neon extension to restore running-xacts from CLOG at replica startup */
 typedef bool (*restore_running_xacts_callback_t) (CheckPoint *checkpoint, TransactionId **xids, int *nxids);
 extern restore_running_xacts_callback_t restore_running_xacts_callback;
+/* Committed WAL source for a Neon streaming replica's startup process. */
+extern XLogPageReadCB neon_replica_read_page_hook;
 #endif
 #endif /* XLOG_H */
