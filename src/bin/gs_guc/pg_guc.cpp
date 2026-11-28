@@ -1269,6 +1269,76 @@ transform_az_name(char *config_value, char *allAZString, int allAZStringBufLen, 
     return SUCCESS;
 }
 
+static int get_autovacuum_guc_int_value(const char* paraname, int default_val, int* result)
+{
+    int i = 0;
+    char* guc_value = NULL;
+    char* p = NULL;
+
+    for (i = 0; i < config_param_number; i++) {
+        if (NULL == config_param[i] || 0 != strcmp(config_param[i], paraname))
+            continue;
+        /* the parameter will be commented out when the value is NULL, the default value takes effect */
+        *result = (NULL == config_value[i]) ? default_val : (int)strtol(config_value[i], NULL, 10);
+        return SUCCESS;
+    }
+
+    guc_value = do_guccheck(paraname);
+    if (NULL == guc_value)
+        return FAILURE;
+
+    if (0 == strncmp(guc_value, "NoFound", strlen("NoFound"))) {
+        *result = default_val;
+    } else {
+        /* skip the leading spaces and single quotes */
+        p = guc_value;
+        while (*p == ' ' || *p == '\'')
+            p++;
+        *result = (int)strtol(p, NULL, 10);
+    }
+    GS_FREE(guc_value);
+    return SUCCESS;
+}
+
+/*
+ * Brief            : check_autovacuum_workers_relation
+ * Description      : check that autovacuum_max_freeze_workers must be less than
+ *                    autovacuum_max_workers before writing the configuration file.
+ * Return           : SUCCESS/FAILURE
+ */
+static int check_autovacuum_workers_relation(void)
+{
+    bool freeze_set = false;
+    bool workers_set = false;
+    int freeze_workers = 0;
+    int max_workers = 0;
+    int i = 0;
+
+    for (i = 0; i < config_param_number; i++) {
+        if (NULL == config_param[i])
+            continue;
+        if (0 == strcmp(config_param[i], "autovacuum_max_freeze_workers"))
+            freeze_set = true;
+        else if (0 == strcmp(config_param[i], "autovacuum_max_workers"))
+            workers_set = true;
+    }
+
+    if (!freeze_set && !workers_set)
+        return SUCCESS;
+
+    /* the default values are consistent with the boot_val defined in guc_storage.cpp */
+    if (SUCCESS != get_autovacuum_guc_int_value("autovacuum_max_freeze_workers", 0, &freeze_workers))
+        return FAILURE;
+    if (SUCCESS != get_autovacuum_guc_int_value("autovacuum_max_workers", 3, &max_workers))
+        return FAILURE;
+
+    if (freeze_workers > 0 && freeze_workers >= max_workers) {
+        write_stderr("ERROR: autovacuum_max_freeze_workers must be less than autovacuum_max_workers.\n");
+        return FAILURE;
+    }
+    return SUCCESS;
+}
+
 /*
  * @@GaussDB@@
  * Brief            :
@@ -1308,6 +1378,10 @@ do_gucset(const char *action_type, const char *data_dir)
 
     /* check the status of postgresql.conf and postgresql.conf.bak */
     if (SUCCESS != check_config_file_status())
+        return FAILURE;
+
+    /* check that autovacuum_max_freeze_workers must be less than autovacuum_max_workers */
+    if (SUCCESS != check_autovacuum_workers_relation())
         return FAILURE;
 
     if (lstat(gucconf_file, &statbuf) == 0 && statbuf.st_size == 0 &&
