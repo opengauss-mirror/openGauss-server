@@ -5620,8 +5620,38 @@ static bool add_guc_variable(struct config_generic* var, int elevel)
         u_sess->utils_cxt.size_guc_variables = size_vars;
     }
 
+#ifdef ENABLE_NEON
+    /* The existing entries are sorted; insert only the new pointer. */
+    int num_vars = u_sess->num_guc_variables;
+    int insert_at = num_vars;
+
+    /* Avoid both a search and a move when the new name belongs at the end. */
+    if (num_vars > 0 && guc_name_compare(u_sess->guc_variables[num_vars - 1]->name, var->name) >= 0) {
+        int low = 0;
+        int high = num_vars;
+        while (low < high) {
+            int mid = low + (high - low) / 2;
+            if (guc_name_compare(u_sess->guc_variables[mid]->name, var->name) < 0)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+        insert_at = low;
+    }
+
+    if (insert_at < num_vars) {
+        errno_t rc = memmove_s(u_sess->guc_variables + insert_at + 1,
+            (u_sess->utils_cxt.size_guc_variables - insert_at - 1) * sizeof(struct config_generic*),
+            u_sess->guc_variables + insert_at,
+            (num_vars - insert_at) * sizeof(struct config_generic*));
+        securec_check(rc, "\0", "\0");
+    }
+    u_sess->guc_variables[insert_at] = var;
+    u_sess->num_guc_variables = num_vars + 1;
+#else
     u_sess->guc_variables[u_sess->num_guc_variables++] = var;
     qsort((void*)u_sess->guc_variables, u_sess->num_guc_variables, sizeof(struct config_generic*), guc_var_compare);
+#endif
     return true;
 }
 

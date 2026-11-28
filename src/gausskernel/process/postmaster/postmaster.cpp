@@ -2460,6 +2460,12 @@ int PostmasterMain(int argc, char* argv[])
     bbox_initialize();
 #endif
 
+#ifdef ENABLE_NEON
+    /* The compute launcher can request FD pre-expansion before starting threads. */
+    if (output_config_variable == NULL && !FencedUDFMasterMode)
+        neon_preexpand_fds();
+#endif
+
     gs_signal_monitor_startup();
 
     t_thrd.myLogicTid = noProcLogicTid + POSTMASTER_LID;
