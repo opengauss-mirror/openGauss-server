@@ -57,8 +57,6 @@ extern XLogRecPtr FindMaxLSN(char* workingpath, char* returnmsg, pg_crc32 *maxLs
 BuildErrorCode findCommonCheckpoint(const char* datadir, TimeLineID tli, XLogRecPtr startrec, XLogRecPtr* lastchkptrec,
     TimeLineID* lastchkpttli, XLogRecPtr *lastchkptredo, uint32 term);
 
-extern bool TransLsn2XlogFileName(XLogRecPtr lsn, TimeLineID lastcommontli, char* xlogName);
-extern XLogRecPtr getValidCommonLSN(XLogRecPtr checkLsn, XLogRecPtr maxLsn);
 int gs_increment_build(const char* pgdata, char* sysidentifier, uint32 timeline, uint32 term);
 extern BuildErrorCode targetFileStatThread(void);
 extern BuildErrorCode waitEndTargetFileStatThread(void);
