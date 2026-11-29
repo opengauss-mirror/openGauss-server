@@ -1,8 +1,4 @@
-/* -------------------------------------------------------------------------
- *
- * nodeAnnIndexscan.cpp
- *	  Routines to support indexed scans of relations
- *
+/*
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -12,6 +8,11 @@
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ */
+/* -------------------------------------------------------------------------
+ *
+ * nodeAnnIndexscan.cpp
+ *	  Routines to support indexed scans of relations
  *
  *
  * IDENTIFICATION

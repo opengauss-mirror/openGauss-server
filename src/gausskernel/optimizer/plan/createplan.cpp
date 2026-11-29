@@ -1,10 +1,4 @@
-/* -------------------------------------------------------------------------
- *
- * createplan.cpp
- *	  Routines to create the desired plan for processing a query.
- *	  Planning is complete, we just need to convert the selected
- *	  Path into a Plan.
- *
+/*
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -14,6 +8,14 @@
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ */
+/* -------------------------------------------------------------------------
+ *
+ * createplan.cpp
+ *	  Routines to create the desired plan for processing a query.
+ *	  Planning is complete, we just need to convert the selected
+ *	  Path into a Plan.
+ *
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *

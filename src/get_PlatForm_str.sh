@@ -1,5 +1,4 @@
 #!/bin/bash
-# *************************************************************************
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
 # openGauss-server is licensed under Mulan PSL v2.
 # You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -9,6 +8,7 @@
 # EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
 # MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 # See the Mulan PSL v2 for more details.
+# *************************************************************************
 #
 # description: Acording plat form, get the string info, like "redhat6.4_x86_64".
 # return:  $plat_form_str : we support the platform and put out $plat_form_str
