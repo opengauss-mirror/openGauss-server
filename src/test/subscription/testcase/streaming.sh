@@ -166,6 +166,51 @@ function test_stream_error_recovery() {
     if tail -n +$location $logfile | grep -qE "nested stream start message|duplicate first segment"; then
         echo "$failed_keyword stale streaming state prevented apply worker recovery"; exit 1; fi
 }
+function test_nested_savepoint_rollback_across_segments() {
+    # Each batch exceeds logical_decoding_work_mem (64 kB).
+    if ! gsql -X -p "$pub_node1_port" -d "$case_db" -Atq -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+INSERT INTO stream_test(id, payload)
+    SELECT i, repeat('a', 256) FROM generate_series(30001, 31000) i;
+SAVEPOINT keep;
+INSERT INTO stream_test(id, payload)
+    SELECT i, repeat('b', 256) FROM generate_series(31001, 32000) i;
+SAVEPOINT cut;
+INSERT INTO stream_test(id, payload)
+    SELECT i, repeat('c', 256) FROM generate_series(32001, 33000) i;
+SAVEPOINT nested;
+INSERT INTO stream_test(id, payload)
+    SELECT i, repeat('d', 256) FROM generate_series(33001, 34000) i;
+ROLLBACK TO SAVEPOINT cut;
+INSERT INTO stream_test(id, payload)
+    SELECT i, repeat('e', 256) FROM generate_series(34001, 35000) i;
+COMMIT;
+INSERT INTO stream_test(id, payload) VALUES (36000, 'after commit');
+SQL
+    then
+        echo "$failed_keyword could not commit the streamed savepoint test"
+        exit 1
+    fi
+
+    wait_for_catchup "$case_db" "$pub_node1_port" stream_sub
+    local actual
+    if ! actual=$(gsql -X -p "$sub_node1_port" -d "$case_db" -Atq -v ON_ERROR_STOP=1 -c "
+        SELECT count(*),
+               count(CASE WHEN id BETWEEN 30001 AND 31000 AND payload = repeat('a', 256) THEN 1 END),
+               count(CASE WHEN id BETWEEN 31001 AND 32000 AND payload = repeat('b', 256) THEN 1 END),
+               count(CASE WHEN id BETWEEN 32001 AND 34000 THEN 1 END),
+               count(CASE WHEN id BETWEEN 34001 AND 35000 AND payload = repeat('e', 256) THEN 1 END),
+               count(CASE WHEN id = 36000 AND payload = 'after commit' THEN 1 END)
+        FROM stream_test WHERE id BETWEEN 30001 AND 36000"); then
+        echo "$failed_keyword could not check streamed savepoint rows on subscriber"
+        exit 1
+    fi
+    if [ "$actual" != "3001|1000|1000|0|1000|1" ]; then
+        echo "$failed_keyword unexpected streamed savepoint rows: $actual"
+        exit 1
+    fi
+    echo "nested savepoint rollback across stream segments passed: $actual"
+}
 function tear_down() {
     exec_sql $case_db $sub_node1_port "DROP SUBSCRIPTION IF EXISTS stream_sub"
     exec_sql $case_db $pub_node1_port "DROP PUBLICATION IF EXISTS stream_pub"
@@ -181,6 +226,7 @@ test_mixed_unpublished_ddl
 test_mixed_published_ddl
 test_reused_subtransaction_state
 test_stream_error_recovery
+test_nested_savepoint_rollback_across_segments
 test_stream_truncate
 test_stream_skiplsn
 tear_down

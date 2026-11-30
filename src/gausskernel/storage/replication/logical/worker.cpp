@@ -132,11 +132,13 @@ typedef struct StreamSubXactInfo {
     TransactionId xid;
     int fileno;
     off_t offset;
+    uint64 expectedBytes;
 } StreamSubXactInfo;
 
 typedef struct StreamXidHashEntry {
     TransactionId xid;
     SharedFileSet *fileset;
+    uint64 expectedBytes;
     StreamSubXactInfo *subxacts;
     int nsubxacts;
     int maxsubxacts;
@@ -1751,6 +1753,7 @@ static void stream_track_subxact(StreamXidHashEntry *entry, TransactionId xid)
     entry->subxacts[entry->nsubxacts].xid = xid;
     BufFileTell((BufFile *)t_thrd.applyworker_cxt.streamFile,
         &entry->subxacts[entry->nsubxacts].fileno, &entry->subxacts[entry->nsubxacts].offset);
+    entry->subxacts[entry->nsubxacts].expectedBytes = entry->expectedBytes;
     entry->nsubxacts++;
 }
 
@@ -1765,6 +1768,7 @@ static void stream_write_change(char action, TransactionId xid, StringInfo s)
         BufFileWrite(file, &action, sizeof(action)) != sizeof(action) ||
         BufFileWrite(file, &s->data[s->cursor], s->len - s->cursor) != (size_t)(s->len - s->cursor))
         ereport(ERROR, (errcode_for_file_access(), errmsg("could not write streamed transaction data: %m")));
+    entry->expectedBytes += sizeof(len) + (uint64)len;
 }
 
 static void apply_handle_stream_start(StringInfo s)
@@ -1790,6 +1794,7 @@ static void apply_handle_stream_start(StringInfo s)
             ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION),
                 errmsg("duplicate first segment for streamed transaction %lu", t_thrd.applyworker_cxt.streamXid)));
         entry->xid = t_thrd.applyworker_cxt.streamXid;
+        entry->expectedBytes = 0;
         entry->subxacts = NULL;
         entry->nsubxacts = 0;
         entry->maxsubxacts = 0;
@@ -1856,12 +1861,14 @@ static void apply_handle_stream_abort(StringInfo s)
             errmsg("streamed transaction file for %lu does not exist", abort_data.xid)));
     BufFileTruncate(file, entry->subxacts[i].fileno, entry->subxacts[i].offset);
     BufFileClose(file);
+    entry->expectedBytes = entry->subxacts[i].expectedBytes;
     entry->nsubxacts = i;
     entry->lastSubxid = InvalidTransactionId;
 }
 
-static void apply_streamed_changes(BufFile *file, char **data, int *bufferSize)
+static void apply_streamed_changes(BufFile *file, const StreamXidHashEntry *entry, char **data, int *bufferSize)
 {
+    uint64 remaining = entry->expectedBytes;
     bool hasMore = true;
 
     while (hasMore) {
@@ -1870,10 +1877,16 @@ static void apply_streamed_changes(BufFile *file, char **data, int *bufferSize)
         int len;
         size_t nread = BufFileRead(file, &len, sizeof(len));
         if (nread == 0) {
+            if (remaining != 0) {
+                ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+                    errmsg("unexpected end of streamed transaction %lu", entry->xid),
+                    errdetail("Expected %lu bytes, read %lu bytes.", entry->expectedBytes,
+                        entry->expectedBytes - remaining)));
+            }
             hasMore = false;
             continue;
         }
-        if (nread != sizeof(len) || len <= 0)
+        if (nread != sizeof(len) || len <= 0 || sizeof(len) + (uint64)len > remaining)
             ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("invalid streamed transaction record")));
         if (len > *bufferSize) {
             MemoryContext oldctx = MemoryContextSwitchTo(u_sess->top_transaction_mem_cxt);
@@ -1883,6 +1896,7 @@ static void apply_streamed_changes(BufFile *file, char **data, int *bufferSize)
         }
         if (BufFileRead(file, *data, len) != (size_t)len)
             ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("incomplete streamed transaction record")));
+        remaining -= sizeof(len) + (uint64)len;
         StringInfoData change = {*data, len, len, 0};
         MemoryContext oldctx = MemoryContextSwitchTo(t_thrd.applyworker_cxt.messageContext);
         apply_dispatch(&change);
@@ -1918,7 +1932,7 @@ static void apply_handle_stream_commit(StringInfo s)
         ereport(ERROR, (errcode_for_file_access(), errmsg("could not rewind streamed transaction file: %m")));
     data = (char *)palloc(bufferSize);
     MemoryContextSwitchTo(oldctx);
-    apply_streamed_changes(file, &data, &bufferSize);
+    apply_streamed_changes(file, entry, &data, &bufferSize);
     BufFileClose(file);
     pfree(data);
     apply_finish_commit(&commit_data);
