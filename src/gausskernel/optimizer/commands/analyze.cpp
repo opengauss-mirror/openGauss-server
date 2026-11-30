@@ -361,9 +361,7 @@ void analyze_rel(Oid relid, Oid grandparentOid, Oid parentOid, Oid tabOid,
      */
     Relation onerel = analyze_get_relation(relid, vacstmt);
 
-    if (STMT_RETRY_ENABLED) {
-        // do noting for now, if query retry is on, just to skip validateTempRelation here
-    } else if (onerel != NULL && onerel->rd_rel != NULL && 
+    if (onerel != NULL && onerel->rd_rel != NULL &&
         onerel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(onerel->rd_rel->relnamespace)) {
             relation_close(onerel, NEED_EST_TOTAL_ROWS_DN(vacstmt) ? AccessShareLock : ShareUpdateExclusiveLock);
             ereport(ERROR,

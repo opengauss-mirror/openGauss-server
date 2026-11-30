@@ -1343,10 +1343,7 @@ void InitPlan(QueryDesc *queryDesc, int eflags)
                 resultRelationOid = getrelid(resultRelationIndex, rangeTable);
                 resultRelation = heap_open(resultRelationOid, RowExclusiveLock);
                 /* check if modifytable's related temp table is valid */
-                if (STMT_RETRY_ENABLED) {
-                    // do noting for now, if query retry is on, just to skip validateTempRelation here
-                } else
-                    validateTempRelation(resultRelation);
+                validateTempRelation(resultRelation);
 
                 InitResultRelInfo(resultRelInfo, resultRelation, resultRelationIndex, estate->es_instrument);
                 resultRelInfo++;

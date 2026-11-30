@@ -2877,21 +2877,7 @@ static inline bool IgnoreTableSpaceCheck(Oid tableSpaceOid, uint64 requestSize, 
 
 DataSpaceType RelationUsesSpaceType(char relpersistence)
 {
-    if (u_sess->attr.attr_common.max_query_retry_times != 0) {
-        /* if cn_retry is turned on, the unlogged table will be defined as permanent table */
-        if (relpersistence == RELPERSISTENCE_TEMP) {
-            return SP_TEMP;
-        } else {
-            return SP_PERM;
-        }
-    } else {
-        /* if cn_retry is truned off, the unlogged table does't write xlog */
-        if (relpersistence == RELPERSISTENCE_PERMANENT) {
-            return SP_PERM;
-        } else {
-            return SP_TEMP;
-        }
-    }
+    return relpersistence == RELPERSISTENCE_PERMANENT ? SP_PERM : SP_TEMP;
 }
 
 /*
