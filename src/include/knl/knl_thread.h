@@ -1228,8 +1228,6 @@ typedef struct knl_t_log_context {
 
     char** thd_bt_symbol;
 
-    bool flush_message_immediately;
-
     int Log_destination;
 
     bool disable_log_output;
@@ -2193,10 +2191,7 @@ typedef struct knl_t_libpq_context {
     int UnBlockSig, BlockSig, StartupBlockSig;
 #endif
 
-    /* variables for save query results to temp file*/
-    bool save_query_result_to_disk;
     bool WorkerRecvStartupPacket;
-    struct TempFileContextInfo* PqTempFileContextInfo;
 
     /*
      * pre-parsed content of HBA config file: list of HbaLine structs.

@@ -692,15 +692,10 @@ extern void PartitionDecrementReferenceCount(Partition part);
  *
  * Beware of multiple eval of argument
  */
-#define RELATION_IS_OTHER_TEMP(relation)                                                                      \
-    (STMT_RETRY_ENABLED ? ((relation)->rd_rel->relpersistence == RELPERSISTENCE_TEMP &&                       \
-                              u_sess->catalog_cxt.myTempNamespace != (relation)->rd_rel->relnamespace &&      \
-                              u_sess->catalog_cxt.myTempToastNamespace != (relation)->rd_rel->relnamespace && \
-                              CSTORE_NAMESPACE != (relation)->rd_rel->relnamespace &&                         \
-                              PG_TOAST_NAMESPACE != (relation)->rd_rel->relnamespace)                         \
-                        : ((relation)->rd_rel->relpersistence == RELPERSISTENCE_TEMP &&                       \
-                              u_sess->catalog_cxt.myTempNamespace != (relation)->rd_rel->relnamespace &&      \
-                              u_sess->catalog_cxt.myTempToastNamespace != (relation)->rd_rel->relnamespace))
+#define RELATION_IS_OTHER_TEMP(relation) \
+    ((relation)->rd_rel->relpersistence == RELPERSISTENCE_TEMP && \
+     u_sess->catalog_cxt.myTempNamespace != (relation)->rd_rel->relnamespace && \
+     u_sess->catalog_cxt.myTempToastNamespace != (relation)->rd_rel->relnamespace)
 
 #define RELATION_IS_PARTITIONED(relation)                                  \
     ((PARTTYPE_PARTITIONED_RELATION == (relation)->rd_rel->parttype ||     \

@@ -701,9 +701,6 @@ void freeSecurityFuncSpace(const char* charList, ...);
 extern void ErrPlpgsqlProcedure(const char* plpgsqlProcedure);
 extern void ErrPlpgsqlLine(int plpgsqlLine);
 
-extern void SimpleLogToServer(int elevel, bool silent, const char* fmt, ...)
-    __attribute__((format(PG_PRINTF_ATTRIBUTE, 3, 4)));
-
 #define TRANSLATE_ERRNO (translate_errno(errno))
 
 /* helpful macro */

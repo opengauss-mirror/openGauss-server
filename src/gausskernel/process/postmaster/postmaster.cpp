@@ -254,7 +254,6 @@
 #endif
 #include "cjson/cJSON.h"
 
-#include "tcop/stmt_retry.h"
 #include "gaussdb_version.h"
 #include "hotpatch/hotpatch.h"
 #include "hotpatch/hotpatch_backend.h"
