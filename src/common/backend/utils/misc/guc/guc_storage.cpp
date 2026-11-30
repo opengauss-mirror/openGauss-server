@@ -5356,7 +5356,7 @@ static void InitStorageConfigureNamesString()
             LOCK_MANAGEMENT,
             gettext_noop("num of internal lwlock partitions."),
             NULL,
-            GUC_LIST_INPUT | GUC_LIST_QUOTE | GUC_SUPERUSER_ONLY},
+            GUC_LIST_INPUT | GUC_SUPERUSER_ONLY},
             &g_instance.attr.attr_storage.num_internal_lock_partitions_str,
             "CLOG_PART=256,CSNLOG_PART=512,LOG2_LOCKTABLE_PART=4,TWOPHASE_PART=1,FASTPATH_PART=20",
             NULL,
