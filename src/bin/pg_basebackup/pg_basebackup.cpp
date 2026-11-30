@@ -1042,11 +1042,8 @@ static void ReceiveAndUnpackTarFile(PGconn *conn, PGresult *res, int rownum)
             /*
              * First part of header is zero terminated filename
              */
-            if (check_input_path_relative_path(copybuf) || check_input_path_relative_path(current_path)) {
-                pg_log(stderr,
-                       _("%s: the copybuf/current_path file path including .. is unallowed: %s\n"),
-                       progname,
-                       strerror(errno));
+            if (!PathIsSafeForExtraction(copybuf) || check_input_path_relative_path(current_path)) {
+                pg_log(stderr, _("%s: the copybuf/current_path file path is unallowed: %s\n"), progname, copybuf);
                 disconnect_and_exit(1);
             }
             errorno = snprintf_s(filename, sizeof(filename), sizeof(filename) - 1, "%s/%s", current_path, copybuf);
@@ -1094,6 +1091,11 @@ static void ReceiveAndUnpackTarFile(PGconn *conn, PGresult *res, int rownum)
                      */
                     filename[strlen(filename) - 1] = '\0'; /* Remove trailing slash */
                     mapped_tblspc_path = get_tablespace_mapping(&copybuf[TAR_FILE_TYPE + 1]);
+                    if (!is_absolute_path(mapped_tblspc_path) &&
+                        !PathIsSafeForExtraction(&copybuf[TAR_FILE_TYPE + 1])) {
+                        pg_log(stderr, _("link target has unsafe path name: \"%s\"\n"), &copybuf[TAR_FILE_TYPE + 1]);
+                        disconnect_and_exit(1);
+                    }
                     if (symlink(mapped_tblspc_path, filename) != 0) {
                         if (IsXlogDir(filename)) {
                             pg_log(stderr, _("WARNING: could not create symbolic link for pg_xlog,"
@@ -1113,6 +1115,11 @@ static void ReceiveAndUnpackTarFile(PGconn *conn, PGresult *res, int rownum)
                      * Symbolic link for relative tablespace. please refer to function _tarWriteHeader
                      */
                     filename[strlen(filename) - 1] = '\0'; /* Remove trailing slash */
+
+                    if (!PathIsSafeForExtraction(&copybuf[TAR_FILE_TYPE + 1])) {
+                        pg_log(stderr, _("link target has unsafe path name: \"%s\"\n"), &copybuf[TAR_FILE_TYPE + 1]);
+                        disconnect_and_exit(1);
+                    }
 
                     errorno = snprintf_s(absolut_path,
                         sizeof(absolut_path),

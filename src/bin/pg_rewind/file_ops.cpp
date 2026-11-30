@@ -61,6 +61,11 @@ void open_target_file(const char* path, bool trunc)
     int mode;
     int ss_c = 0;
 
+    if (!PathIsSafeForExtraction(path)) {
+        pg_fatal("target file path is unsafe for open: \"%s\"\n", path ? path : "(null)");
+        return;
+    }
+
     if (dry_run)
         return;
 
@@ -230,6 +235,11 @@ void remove_target_file(const char* path, bool missingok)
     char destpath[MAXPGPATH];
     int ss_c = 0;
 
+    if (!PathIsSafeForExtraction(path)) {
+        pg_fatal("target file path is unsafe for removal: \"%s\"\n", path ? path : "(null)");
+        return;
+    }
+
     if (dry_run)
         return;
 
@@ -251,6 +261,11 @@ void truncate_target_file(const char* path, off_t newsize)
     char destpath[MAXPGPATH];
     int fd = -1;
     int ss_c = 0;
+
+    if (!PathIsSafeForExtraction(path)) {
+        pg_fatal("target file path is unsafe for truncation: \"%s\"\n", path ? path : "(null)");
+        return;
+    }
 
     if (dry_run)
         return;
@@ -281,6 +296,11 @@ static void create_target_dir(const char* path)
     char destpath[MAXPGPATH];
     int ss_c = 0;
 
+    if (!PathIsSafeForExtraction(path)) {
+        pg_fatal("target directory path is unsafe for creation: \"%s\"\n", path ? path : "(null)");
+        return;
+    }
+
     if (dry_run)
         return;
     if (tablespaceDataIsValid(path) == false) {
@@ -301,6 +321,11 @@ static void remove_target_dir(const char* path)
     char destpath[MAXPGPATH];
     int ss_c = 0;
 
+    if (!PathIsSafeForExtraction(path)) {
+        pg_fatal("target directory path is unsafe for removal: \"%s\"\n", path ? path : "(null)");
+        return;
+    }
+
     if (dry_run)
         return;
 
@@ -308,6 +333,19 @@ static void remove_target_dir(const char* path)
     securec_check_ss_c(ss_c, "\0", "\0");
     if (rmdir(destpath) != 0)
         pg_fatal("could not remove directory \"%s\": %s\n", destpath, strerror(errno));
+}
+
+/*
+ * Reject unsafe paths before creating a target symlink.
+ */
+static void CheckTargetSymlinkSafety(const char* path, const char* slink)
+{
+    if (!PathIsSafeForExtraction(path)) {
+        pg_fatal("target symlink path is unsafe for creation: \"%s\"\n", path ? path : "(null)");
+    }
+    if (slink != NULL && !is_absolute_path(slink) && !PathIsSafeForExtraction(slink)) {
+        pg_fatal("target symlink is unsafe for creation: \"%s\"\n", slink);
+    }
 }
 
 /*
@@ -320,6 +358,8 @@ static void create_target_symlink(const char* path, const char* slink)
     int ss_c = 0;
     int ret = 0;
     int error_num = 0;
+
+    CheckTargetSymlinkSafety(path, slink);
 
     if (dry_run)
         return;
@@ -373,6 +413,11 @@ static void remove_target_symlink(const char* path)
 {
     char destpath[MAXPGPATH];
     int ss_c = 0;
+
+    if (!PathIsSafeForExtraction(path)) {
+        pg_fatal("target symlink path is unsafe for removal: \"%s\"\n", path ? path : "(null)");
+        return;
+    }
 
     if (dry_run)
         return;
