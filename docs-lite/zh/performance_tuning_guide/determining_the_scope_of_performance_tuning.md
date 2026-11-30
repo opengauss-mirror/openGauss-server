@@ -35,7 +35,7 @@
     2. 通过查询最耗时的SQL语句、跑不出来的SQL语句，找出耗资源的SQL，进行[SQL调优指南](sql_optimization.md)。
 - 如果所有资源均未达瓶颈，则表明性能仍有提升潜力。可以查询最耗时的SQL语句，或者跑不出来的SQL语句，进行针对性的[SQL调优指南](sql_optimization.md)。
 - **[性能日志](performance_logs.md)**
-- **[硬件瓶颈点分析](CPU.md)**  
+- **[硬件瓶颈点分析](cpu.md)**  
 获取openGauss节点的CPU、内存、I/O和网络资源使用情况，确认这些资源是否已被充分利用，是否存在瓶颈点。
 - **[查询最耗性能的SQL](querying_sql_statements_that_affect_performance_most.md)**  
 - **[分析作业是否被阻塞](checking_blocked_statements.md)**  

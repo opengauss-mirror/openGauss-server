@@ -68,45 +68,45 @@ sections:
           - label: GUC Parameter Description
             href: ./shark_guc_parameters.md
           - label: CREATE INDEX
-            href: ./shark-CREATE-INDEX.md
+            href: ./shark_create_index.md
           - label: CREATE TABLE
-            href: ./shark-CREATE-TABLE.md
+            href: ./shark_create_table.md
           - label: ALTER TABLE
-            href: ./shark-ALTER-TABLE.md
+            href: ./shark_alter_table.md
           - label: INSERT
-            href: ./shark-INSERT.md
+            href: ./shark_insert.md
           - label: UPDATE
-            href: ./shark-UPDATE.md
+            href: ./shark_update.md
           - label: DELETE
-            href: ./shark-DELETE.md
+            href: ./shark_delete.md
           - label: SELECT
-            href: ./shark-SELECT.md
+            href: ./shark_select.md
           - label: SET
-            href: ./shark-SET.md
+            href: ./shark_set.md
           - label: EXEC
-            href: ./shark-EXEC.md
+            href: ./shark_exec.md
           - label: DBCC CHECKIDENT
-            href: ./shark-DBCC-CHECKIDENT.md
+            href: ./shark_dbcc_checkident.md
           - label: IDENTITY
             href: ./shark_constraints.md                            
           - label: MERGE INTO
-            href: ./shark-MERGE-INTO.md
+            href: ./shark_merge_into.md
           - label: TRY CATCH
-            href: ./shark-trycatch.md
+            href: ./shark_trycatch.md
           - label: CREATE PROC
-            href: ./shark-CREATE-PROC.md  
+            href: ./shark_create_proc.md  
           - label: ALTER PROC
-            href: ./shark-ALTER-PROC.md  
+            href: ./shark_alter_proc.md  
           - label: DROP PROC
-            href: ./shark-DROP-PROC.md  
+            href: ./shark_drop_proc.md  
           - label: USE DB_NAME
-            href: ./shark-USE-DB_NAME.md  
+            href: ./shark_use_db_name.md  
           - label: DROP TRIGGER
-            href: ./shark-DROP-TRIGGER.md         
+            href: ./shark_drop_trigger.md         
           - label: XACT_ABORT
             href: ./shark_xact_abort.md
           - label: ALIAS
-            href: ./shark_ALIAS.md
+            href: ./shark_alias.md
       - label: Transactions
         sections: 
           - label: Managing_Transactions
@@ -120,83 +120,83 @@ sections:
       - label: System Views
         sections: 
           - label: ALL_COLUMNS
-            href: ./shark-ALL_COLUMNS.md
+            href: ./shark_all_columns.md
           - label: ALL_OBJECTS
-            href: ./shark-ALL_OBJECTS.md
+            href: ./shark_all_objects.md
           - label: COLUMNS
-            href: ./shark-COLUMNS.md
+            href: ./shark_columns.md
           - label: IDENTITY_COLUMNS
-            href: ./shark-IDENTITY_COLUMNS.md                    
+            href: ./shark_identity_columns.md                    
           - label: DATABASES
-            href: ./shark-DATABASES.md
+            href: ./shark_databases.md
           - label: INDEXS
-            href: ./shark-INDEXS.md
+            href: ./shark_indexs.md
           - label: INFORMATION_SCHEMA_TSQL.CHECK_CONSTRAINTS
-            href: ./shark-INFORMATION_SCHEMA_TSQL.CHECK_CONSTRAINTS.md
+            href: ./shark_information_schema_tsql_check_constraints.md
           - label: INFORMATION_SCHEMA_TSQL.COLUMNS
-            href: ./shark-INFORMATION_SCHEMA_TSQL.COLUMNS.md
+            href: ./shark_information_schema_tsql_columns.md
           - label: INFORMATION_SCHEMA_TSQL.TABLES
-            href: ./shark-INFORMATION_SCHEMA_TSQL.TABLES.md
+            href: ./shark_information_schema_tsql_tables.md
           - label: INFORMATION_SCHEMA_TSQL.VIEWS
-            href: ./shark-INFORMATION_SCHEMA_TSQL.VIEWS.md
+            href: ./shark_information_schema_tsql_views.md
           - label: OBJECTS
-            href: ./shark-OBJECTS.md
+            href: ./shark_objects.md
           - label: PROCEDURES
-            href: ./shark-PROCEDURES.md
+            href: ./shark_procedures.md
           - label: SCHEMAS
-            href: ./shark-SCHEMAS.md
+            href: ./shark_schemas.md
           - label: SERVER_PRINCIPALS
-            href: ./shark-SERVER_PRINCIPALS.md
+            href: ./shark_server_principals.md
           - label: SYSDATABASES
-            href: ./shark-SYSDATABASES.md
+            href: ./shark_sysdatabases.md
           - label: SYSCOLUMNS
-            href: ./shark-SYSCOLUMNS.md
+            href: ./shark_syscolumns.md
           - label: SYSINDEXES
-            href: ./shark-SYSINDEXES.md
+            href: ./shark_sysindexes.md
           - label: SYSINDEXKEYS
-            href: ./shark-SYSINDEXKEYS.md
+            href: ./shark_sysindexkeys.md
           - label: SYSOBJECTS
-            href: ./shark-SYSOBJECTS.md
+            href: ./shark_sysobjects.md
           - label: SYSUSERS
-            href: ./shark-SYSUSERS.md
+            href: ./shark_sysusers.md
           - label: TABLES
-            href: ./shark-TABLES.md
+            href: ./shark_tables.md
           - label: VIEWS
-            href: ./shark-VIEWS.md
+            href: ./shark_views.md
           - label: DATABASE_PRINCIPALS
-            href: ./shark-DATABASE_PRINCIPALS.md
+            href: ./shark_database_principals.md
           - label: FOREIGN_KEY_COLUMNS
-            href: ./shark-FOREIGN_KEY_COLUMNS.md
+            href: ./shark_foreign_key_columns.md
           - label: FOREIGN_KEYS
-            href: ./shark-FOREIGN_KEYS.md
+            href: ./shark_foreign_keys.md
           - label: SYSFOREIGNKEYS
-            href: ./shark-SYSFOREIGNKEYS.md
+            href: ./shark_sysforeignkeys.md
           - label: KEY_CONSTRAINTS
-            href: ./shark-KEY_CONSTRAINTS.md
+            href: ./shark_key_constraints.md
           - label: CHECK_CONSTRAINTS
-            href: ./shark-CHECK_CONSTRAINTS.md
+            href: ./shark_check_constraints.md
           - label: INDEX_COLUMNS
-            href: ./shark-INDEX_COLUMNS.md
+            href: ./shark_index_columns.md
           - label: SYSPROCESSES
-            href: ./shark-SYSPROCESSES.md
+            href: ./shark_sysprocesses.md
           - label: SYNONYMS
-            href: ./shark-SYNONYMS.md
+            href: ./shark_synonyms.md
           - label: SYSTEM_OBJECTS
-            href: ./shark-SYSTEM_OBJECTS.md
+            href: ./shark_system_objects.md
           - label: ALL_VIEWS
-            href: ./shark-ALL_VIEWS.md
+            href: ./shark_all_views.md
           - label: SEQUENCES
-            href: ./shark-SEQUENCES.md
+            href: ./shark_sequences.md
           - label: TRIGGERS
-            href: ./shark-TRIGGERS.md
+            href: ./shark_triggers.md
           - label: TRIGGERS_EVENTS
-            href: ./shark-TRIGGERS_EVENTS.md
+            href: ./shark_triggers_events.md
           - label: CONFIGURATIONS
-            href: ./shark-CONFIGURATIONS.md
+            href: ./shark_configurations.md
           - label: SYSCURCONFIGS
-            href: ./shark-SYSCURCONFIGS.md
+            href: ./shark_syscurconfigs.md
           - label: SYSCONFIGURES
-            href: ./shark-SYSCONFIGURES.md
+            href: ./shark_sysconfigures.md
   - label: gms_lob Extension
     href: ./gms_lob.md
   - label: gms_debug Extension
