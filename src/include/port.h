@@ -47,6 +47,7 @@ extern void canonicalize_path(char* path);
 extern void make_native_path(char* path);
 extern bool path_contains_parent_reference(const char* path);
 extern bool path_is_relative_and_below_cwd(const char* path);
+extern bool PathIsSafeForExtraction(const char* path);
 extern bool path_is_prefix_of_path(const char* path1, const char* path2);
 extern void get_top_path(char *path);
 extern const char* get_progname(const char* argv0);

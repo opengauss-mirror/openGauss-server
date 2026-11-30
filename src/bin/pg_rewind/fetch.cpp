@@ -303,6 +303,10 @@ BuildErrorCode fetchSourceFileList()
     /* Read result to local variables */
     for (i = 0; i < PQntuples(res); i++) {
         char* path = PQgetvalue(res, i, 0);
+        if (!PathIsSafeForExtraction(path)) {
+            pg_fatal("file path received from source server is unsafe: \"%s\"\n", path);
+            PG_CHECKBUILD_AND_FREE_PGRESULT_RETURN(res);
+        }
         int64 filesize = _atoi64(PQgetvalue(res, i, 1));
         if (filesize > MAX_FILE_SIZE_LIMIT) {
             pg_log(PG_WARNING, "archive member \"%s\" (%ld) too large \n", path, filesize);
@@ -456,6 +460,13 @@ static BuildErrorCode receiveFileChunks(const char* sql, FILE* file)
         errorno = memcpy_s(filename, filenamelen + 1, PQgetvalue(res, 0, 0), filenamelen);
         securec_check_c(errorno, "\0", "\0");
         filename[filenamelen] = '\0';
+
+        if (!PathIsSafeForExtraction(filename)) {
+            pg_fatal("invalid file path received from source server: \"%s\"\n", filename);
+            pg_free(filename);
+            filename = NULL;
+            PG_CHECKBUILD_AND_FREE_PGRESULT_RETURN(res);
+        }
 
         chunk = PQgetvalue(res, 0, 2);
         errorno = memcpy_s(&chunkspace, sizeof(int32), PQgetvalue(res, 0, 3), sizeof(int32));
@@ -647,6 +658,11 @@ static void fetch_file_range(const char* path, unsigned int begin, unsigned int 
 {
     char linebuf[MAXPGPATH + 47];
     int ss_c = 0;
+
+    if (!PathIsSafeForExtraction(path)) {
+        pg_fatal("invalid file path sent to source server: \"%s\"\n", path ? path : "(null)");
+        return;
+    }
 
     /* Split the range into CHUNKSIZE chunks */
     while (end - begin > 0) {

@@ -415,6 +415,23 @@ bool path_is_relative_and_below_cwd(const char* path)
 }
 
 /*
+ * Detect whether a path is safe for use during archive extraction.
+ */
+bool PathIsSafeForExtraction(const char* path)
+{
+    char buf[MAXPGPATH];
+
+    if (path == NULL || path[0] == '\0' || strlen(path) >= sizeof(buf)) {
+        return false;
+    }
+
+    strlcpy(buf, path, sizeof(buf));
+    canonicalize_path(buf);
+
+    return path_is_relative_and_below_cwd(buf);
+}
+
+/*
  * Detect whether path1 is a prefix of path2 (including equality).
  *
  * This is pretty trivial, but it seems better to export a function than
