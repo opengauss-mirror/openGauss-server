@@ -7081,59 +7081,68 @@ bool ExecQual(List* qual, ExprContext* econtext, bool resultForNull){
 }
 bool ExecQualByRecursion(List* qual, ExprContext* econtext, bool resultForNull)
 {
-   bool result = false;
-   MemoryContext oldContext;
-   ListCell* l = NULL;
+    bool result = false;
+    MemoryContext oldContext;
+    ListCell* l = NULL;
 
-   /*
-    * debugging stuff
-    */
-   EV_printf("ExecQual: qual is ");
-   EV_nodeDisplay(qual);
-   EV_printf("\n");
+    /*
+     * debugging stuff
+     */
+    EV_printf("ExecQual: qual is ");
+    EV_nodeDisplay(qual);
+    EV_printf("\n");
 
-   /*
-    * Run in short-lived per-tuple context while computing expressions.
-    */
-   oldContext = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
+    /*
+     * Run in short-lived per-tuple context while computing expressions.
+     * Skip the switch (and the matching switch back below) when we are
+     * already in the per-tuple context: this function runs once per tuple
+     * scanned, so the redundant pair of switches is measurable on hot scans.
+     */
+    if (unlikely(CurrentMemoryContext != econtext->ecxt_per_tuple_memory)) {
+        oldContext = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
+    } else {
+        oldContext = NULL;
+    }
 
-   /*
-    * Evaluate the qual conditions one at a time.	If we find a FALSE result,
-    * we can stop evaluating and return FALSE --- the AND result must be
-    * FALSE.  Also, if we find a NULL result when resultForNull is FALSE, we
-    * can stop and return FALSE --- the AND result must be FALSE or NULL in
-    * that case, and the caller doesn't care which.
-    *
-    * If we get to the end of the list, we can return TRUE.  This will happen
-    * when the AND result is indeed TRUE, or when the AND result is NULL (one
-    * or more NULL subresult, with all the rest TRUE) and the caller has
-    * specified resultForNull = TRUE.
-    */
-   result = true;
+    /*
+     * Evaluate the qual conditions one at a time.	If we find a FALSE result,
+     * we can stop evaluating and return FALSE --- the AND result must be
+     * FALSE.  Also, if we find a NULL result when resultForNull is FALSE, we
+     * can stop and return FALSE --- the AND result must be FALSE or NULL in
+     * that case, and the caller doesn't care which.
+     *
+     * If we get to the end of the list, we can return TRUE.  This will happen
+     * when the AND result is indeed TRUE, or when the AND result is NULL (one
+     * or more NULL subresult, with all the rest TRUE) and the caller has
+     * specified resultForNull = TRUE.
+     */
+    result = true;
 
-   foreach (l, qual) {
-       ExprState* clause = (ExprState*)lfirst(l);
-       Datum expr_value;
-       bool isNull = false;
+    foreach (l, qual) {
+        ExprState* clause = (ExprState*)lfirst(l);
+        Datum expr_value;
+        bool isNull = false;
 
-       expr_value = ExecEvalExpr(clause, econtext, &isNull, NULL);
+        expr_value = ExecEvalExpr(clause, econtext, &isNull, NULL);
 
-       if (isNull) {
-           if (resultForNull == false) {
-               result = false; /* treat NULL as FALSE */
-               break;
-           }
-       } else {
-           if (!DatumGetBool(expr_value)) {
-               result = false; /* definitely FALSE */
-               break;
-           }
-       }
-   }
+        if (isNull) {
+            if (resultForNull == false) {
+                result = false; /* treat NULL as FALSE */
+                break;
+            }
+        } else {
+            if (!DatumGetBool(expr_value)) {
+                result = false; /* definitely FALSE */
+                break;
+            }
+        }
+    }
 
-   MemoryContextSwitchTo(oldContext);
+    if (unlikely(oldContext != NULL)) {
+        MemoryContextSwitchTo(oldContext);
+    }
 
-   return result;
+    return result;
 }
 
 template<bool resultForNull>

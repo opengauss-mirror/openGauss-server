@@ -3606,14 +3606,19 @@ void heap_slot_store_heap_tuple(Tuple tup, TupleTableSlot* slot, Buffer buffer, 
 #endif
 
     /*
-     * Store the new tuple into the specified slot.
+     * Store the new tuple into the specified slot.  Merge the flag updates
+     * into a single read-modify-write to avoid redundant tts_flags accesses.
      */
-    slot->tts_flags &= ~TTS_FLAG_EMPTY;
-    if (should_free)
-        slot->tts_flags |= TTS_FLAG_SHOULDFREE;
-    else
-        slot->tts_flags &= ~TTS_FLAG_SHOULDFREE;
-    slot->tts_flags &= ~TTS_FLAG_SHOULDFREEMIN;
+    {
+        uint16 flags = slot->tts_flags;
+
+        flags &= ~(TTS_FLAG_EMPTY | TTS_FLAG_SHOULDFREE | TTS_FLAG_SHOULDFREEMIN);
+        if (should_free) {
+            flags |= TTS_FLAG_SHOULDFREE;
+        }
+
+        slot->tts_flags = flags;
+    }
     slot->tts_tuple = tuple;
     slot->tts_mintuple = NULL;
 
