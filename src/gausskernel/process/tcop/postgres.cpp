@@ -2008,7 +2008,7 @@ void exec_simple_plan(PlannedStmt* plan)
     char msec_str[PRINTF_DST_MAX];
 
     if (plan == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invaild parameter.")));
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invalid parameter.")));
     }
 
     ChangeDMLPlanForRONode(plan);
@@ -2352,7 +2352,7 @@ static size_t split_querystring_sql_info(const char* query_string, char*& sql_qu
     constNodeString[iLen] = '\0';
     Const* n = (Const*)stringToNode(constNodeString);
     if (n == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invaild query string.")));
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invalid query string.")));
     }
     queryStringLen = DatumGetUInt32(n->constvalue);
 
@@ -2559,7 +2559,7 @@ static void attach_info_to_plantree_list(List* plantree_list, AttachInfoContext*
                         attachInfoCtx->info_node = n;
                     } else {
                         ereport(ERROR,
-                            (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invaild UUID Message for CREATE SEQUENCE.")));
+                            (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invalid UUID Message for CREATE SEQUENCE.")));
                     }
                 }
 
@@ -2599,7 +2599,7 @@ static void attach_info_to_plantree_list(List* plantree_list, AttachInfoContext*
                 } else {
                     ereport(ERROR,
                         (errcode(ERRCODE_DATA_CORRUPTED),
-                            errmsg("Invaild UUID Message while CREATE SEQUENCE by serial.")));
+                            errmsg("Invalid UUID Message while CREATE SEQUENCE by serial.")));
                 }
                 break;
             }
@@ -2612,7 +2612,7 @@ static void attach_info_to_plantree_list(List* plantree_list, AttachInfoContext*
                     csstmt->uuids = uuids;
                 } else {
                     ereport(
-                        ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invaild UUID Message while CREATE SCHEMA.")));
+                        ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invalid UUID Message while CREATE SCHEMA.")));
                 }
                 break;
             }
@@ -3673,7 +3673,7 @@ static void exec_plan_with_params(StringInfo input_message)
     InitGlobalNodeDefinition(planstmt);
 
     if (planstmt == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invaild parameter.")));
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invalid parameter.")));
     }
 
     ChangeDMLPlanForRONode(planstmt);

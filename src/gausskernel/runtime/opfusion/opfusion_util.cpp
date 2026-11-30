@@ -1534,7 +1534,7 @@ Relation InitBucketRelation(int2 bucketid, Relation rel, Partition part)
     } else {
         ereport(ERROR,
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                 errmsg("Invaild Oid when open hash bucket relation.")));
+                 errmsg("Invalid Oid when open hash bucket relation.")));
     }
     return bucketRel;
 }

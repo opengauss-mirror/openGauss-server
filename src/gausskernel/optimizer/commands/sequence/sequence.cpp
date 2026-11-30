@@ -993,7 +993,7 @@ static ObjectAddress DefineSequence(CreateSeqStmt* seq)
 #ifdef ENABLE_MULTIPLE_NODES
     if (!IS_SINGLE_NODE && seq->uuid == INVALIDSEQUUID)
         ereport(ERROR,
-            (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invaild UUID for CREATE SEQUENCE %s.", seq->sequence->relname)));
+            (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invalid UUID for CREATE SEQUENCE %s.", seq->sequence->relname)));
 #endif
 
     /* Check and set all option values */

@@ -2698,6 +2698,16 @@ bool heap_hot_search_buffer(ItemPointer tid, Relation relation, Buffer buffer, S
     Assert(TransactionIdIsValid(u_sess->utils_cxt.RecentGlobalXmin));
     Assert(BufferGetBlockNumber(buffer) == blkno);
 
+    /*
+     * Loop-invariant values: relation identity and snapshot type cannot
+     * change while walking one HOT chain.  Hoisting them out of the loop
+     * keeps the compiler from re-reading relation/snapshot fields after
+     * every store through heap_tuple (it cannot prove non-aliasing).
+     */
+    bool isMVCC = snapshot->satisfies == SNAPSHOT_MVCC;
+    Oid relid = RelationGetRelid(relation);
+    int2 bucketId = RelationGetBktid(relation);
+
     /* Scan through possible multiple members of HOT-chain */
     for (;;) {
         ItemId lp;
@@ -2728,9 +2738,9 @@ bool heap_hot_search_buffer(ItemPointer tid, Relation relation, Buffer buffer, S
          * MVCC snapshots need the correct tid to decide about the visibility.
          */
         heap_tuple->t_len = ItemIdGetLength(lp);
-        heap_tuple->t_bucketId = RelationGetBktid(relation);
+        heap_tuple->t_bucketId = bucketId;
         ItemPointerSet(&heap_tuple->t_self, blkno, offnum);
-        heap_tuple->t_tableOid = RelationGetRelid(relation);
+        heap_tuple->t_tableOid = relid;
         HeapTupleCopyBaseFromPage(heap_tuple, dp);
 #ifdef PGXC
         heap_tuple->t_xc_node_id = u_sess->pgxc_cxt.PGXCNodeIdentifier;
@@ -2762,7 +2772,7 @@ bool heap_hot_search_buffer(ItemPointer tid, Relation relation, Buffer buffer, S
          */
         if (!skip) {
             /* If it's visible per the snapshot, we must return it */
-            if (snapshot->satisfies == SNAPSHOT_MVCC) {
+            if (isMVCC) {
                 valid = HeapTupleSatisfiesMVCC(heap_tuple, snapshot, buffer, has_cur_xact_write);
             } else {
                 valid = HeapTupleSatisfiesVisibility(heap_tuple, snapshot, buffer, has_cur_xact_write);
@@ -10825,9 +10835,16 @@ HeapTuple heapam_index_fetch_tuple(IndexScanDesc scan, bool *all_dead, bool* has
         }
 
         /*
-         * Prune page, but only if we weren't already on this page
+         * Prune page, but only if we weren't already on this page and the
+         * page is not all-visible.  An all-visible page contains only
+         * tuples visible to everyone, so there is nothing prunable and
+         * heap_page_prune_opt would fall through all its checks anyway;
+         * skipping the call saves the function-call overhead on this
+         * index-scan hot path.  (Any update/delete that could create a
+         * prunable tuple clears PD_ALL_VISIBLE first, so the flag can
+         * never hide prunable content.)
          */
-        if (prev_buf != scan->xs_cbuf)
+        if (prev_buf != scan->xs_cbuf && !PageIsAllVisible(BufferGetPage(scan->xs_cbuf)))
             heap_page_prune_opt(scan->heapRelation, scan->xs_cbuf);
     }
 

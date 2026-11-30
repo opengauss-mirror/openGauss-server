@@ -55839,7 +55839,7 @@ msgstr "不支持临时序列"
 
 #: optimizer/commands/sequence/sequence.cpp:882
 #, c-format
-msgid "Invaild UUID for CREATE SEQUENCE %s."
+msgid "Invalid UUID for CREATE SEQUENCE %s."
 msgstr "创建序列的UUID无效%s。"
 
 #: optimizer/commands/sequence/sequence.cpp:1002
@@ -74180,7 +74180,7 @@ msgstr "无法识别的命令类型:%d"
 
 #: process/tcop/postgres.cpp:1652 process/tcop/postgres.cpp:3227
 #, c-format
-msgid "Invaild parameter."
+msgid "Invalid parameter."
 msgstr "无效参数."
 
 #: process/tcop/postgres.cpp:1948
@@ -74200,7 +74200,7 @@ msgstr "在查询字符串中找不到'}'."
 
 #: process/tcop/postgres.cpp:1996
 #, c-format
-msgid "Invaild query string."
+msgid "Invalid query string."
 msgstr "无效的查询字符串."
 
 #: process/tcop/postgres.cpp:2004
@@ -74225,7 +74225,7 @@ msgstr "节点n为空."
 
 #: process/tcop/postgres.cpp:2203
 #, c-format
-msgid "Invaild UUID Message for CREATE SEQUENCE."
+msgid "Invalid UUID Message for CREATE SEQUENCE."
 msgstr "创建序列时的无效UUID消息."
 
 #: process/tcop/postgres.cpp:2215
@@ -74240,12 +74240,12 @@ msgstr "创建序列时UUID不足(%d/%d)."
 
 #: process/tcop/postgres.cpp:2242
 #, c-format
-msgid "Invaild UUID Message while CREATE SEQUENCE by serial."
+msgid "Invalid UUID Message while CREATE SEQUENCE by serial."
 msgstr "serial创建序列时UUID消息无效."
 
 #: process/tcop/postgres.cpp:2255
 #, c-format
-msgid "Invaild UUID Message while CREATE SCHEMA."
+msgid "Invalid UUID Message while CREATE SCHEMA."
 msgstr "创建SCHEMA时UUID消息无效."
 
 #: process/tcop/postgres.cpp:2260
@@ -79179,7 +79179,7 @@ msgstr "%s: \"%s\"."
 
 #: runtime/opfusion/opfusion_util.cpp:1301
 #, c-format
-msgid "Invaild Oid when open hash bucket relation."
+msgid "Invalid Oid when open hash bucket relation."
 msgstr "当打开哈希桶关系时Oid无效."
 
 #: runtime/vecexecutor/vecexecutor.cpp:80
