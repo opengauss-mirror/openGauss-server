@@ -79,6 +79,10 @@
     #include <sys/resource.h> /* for getrlimit */
 #endif
 #include <poll.h>
+#ifdef ENABLE_NEON
+#include <dlfcn.h>
+#include <limits.h>
+#endif
 
 #include "miscadmin.h"
 #include "access/xact.h"
@@ -728,9 +732,92 @@ static void count_usable_fds(int max_to_probe, int* usable_fds, int* already_ope
     *already_open = highestfd + 1 - used;
 }
 
+#ifdef ENABLE_NEON
+static int neon_fd_probe_limit = -1;
+static DIR* neon_fd_probe_dir = NULL;
+
+void neon_preexpand_fds(void)
+{
+    const char* mode = getenv("NEON_COMPUTE_FD_PREEXPAND");
+    if (mode == NULL)
+        return;
+    bool restore_background_thread = strcmp(mode, "restore") == 0;
+    if (!restore_background_thread && strcmp(mode, "preserve") != 0)
+        return;
+    (void)unsetenv("NEON_COMPUTE_FD_PREEXPAND");
+
+    /*
+     * Open the directory before the probe so the later count needs no new FD.
+     * This handle belongs to Postmaster startup, before the VFD budget exists.
+     */
+    neon_fd_probe_dir = opendir("/proc/self/fd");
+
+    int usable_fds;
+    int already_open;
+    int max_files = g_instance.attr.attr_common.max_files_per_process;
+    count_usable_fds(max_files, &usable_fds, &already_open);
+    neon_fd_probe_limit = Min(max_files, usable_fds + already_open);
+
+    if (!restore_background_thread)
+        return;
+
+    typedef int (*MallctlFn)(const char*, void*, size_t*, void*, size_t);
+    MallctlFn ctl = reinterpret_cast<MallctlFn>(dlsym(RTLD_DEFAULT, "mallctl"));
+    if (ctl != NULL) {
+        bool enable = true;
+        if (ctl("background_thread", NULL, NULL, &enable, sizeof(enable)) != 0)
+            ereport(FATAL, (errmsg("could not enable jemalloc background_thread after FD preexpansion")));
+        bool current = false;
+        size_t size = sizeof(current);
+        if (ctl("background_thread", &current, &size, NULL, 0) != 0 || !current)
+            ereport(FATAL, (errmsg("jemalloc background_thread was not enabled after FD preexpansion")));
+    }
+}
+
+static void count_preexpanded_fds(int* usable_fds, int* already_open)
+{
+    int limit = neon_fd_probe_limit;
+    int scan_limit = limit;
+#if defined(HAVE_GETRLIMIT) && defined(RLIMIT_NOFILE)
+    struct rlimit rlim;
+    if (getrlimit(RLIMIT_NOFILE, &rlim) == 0 && rlim.rlim_cur < (rlim_t)INT_MAX) {
+        scan_limit = (int)rlim.rlim_cur;
+        limit = Min(limit, scan_limit);
+    }
+#endif
+
+    int opened = 0;
+    bool measured = false;
+    if (neon_fd_probe_dir != NULL) {
+        struct dirent* entry;
+        errno = 0;
+        while ((entry = readdir(neon_fd_probe_dir)) != NULL) {
+            if (entry->d_name[0] != '.')
+                opened++;
+        }
+        measured = errno == 0;
+        (void)closedir(neon_fd_probe_dir);
+        neon_fd_probe_dir = NULL;
+        opened = Max(0, opened - 1); /* Exclude the now-closed directory. */
+    }
+
+    /* A procfs-less environment can still count without allocating FDs. */
+    if (!measured) {
+        opened = 0;
+        for (int fd = 0; fd < scan_limit; fd++) {
+            if (fcntl(fd, F_GETFD) != -1 || errno != EBADF)
+                opened++;
+        }
+    }
+
+    *already_open = opened;
+    *usable_fds = Max(0, limit - opened);
+}
+#endif
+
 /*
  * set_max_safe_fds
- *		Determine number of filedescriptors that fd.c is allowed to use
+ *     Determine number of filedescriptors that fd.c is allowed to use
  */
 void set_max_safe_fds(void)
 {
@@ -744,7 +831,14 @@ void set_max_safe_fds(void)
      * or the experimentally-determined EMFILE limit.
      * ----------
      */
-    count_usable_fds(g_instance.attr.attr_common.max_files_per_process, &usable_fds, &already_open);
+#ifdef ENABLE_NEON
+    if (neon_fd_probe_limit >= 0) {
+        count_preexpanded_fds(&usable_fds, &already_open);
+    } else
+#endif
+    {
+        count_usable_fds(g_instance.attr.attr_common.max_files_per_process, &usable_fds, &already_open);
+    }
 
     t_thrd.storage_cxt.max_safe_fds = Min(usable_fds, g_instance.attr.attr_common.max_files_per_process - already_open);
 

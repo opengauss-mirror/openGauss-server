@@ -151,6 +151,9 @@ extern int BasicOpenFile(FileName fileName, int fileFlags, int fileMode);
 extern void InitFileAccess(void);
 extern void InitSessionFileAccess(void);
 extern void set_max_safe_fds(void);
+#ifdef ENABLE_NEON
+extern void neon_preexpand_fds(void);
+#endif
 extern void CloseGaussPidDir(void);
 extern void closeAllVfds(void);
 extern void SetTempTablespaces(Oid* tableSpaces, int numSpaces);
