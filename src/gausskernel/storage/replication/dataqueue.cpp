@@ -995,7 +995,7 @@ static void ClearBCMStatus(uint32 first, uint32 end)
 }
 
 /*
- * Invaild the dropnode relfilenode block in the bcm element array
+ * Invalidte the dropnode relfilenode block in the bcm element array
  */
 static void BCMArrayDropBlock(uint32 first, uint32 end, const RelFileNode &dropnode)
 {

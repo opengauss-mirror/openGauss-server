@@ -32153,7 +32153,7 @@ CAUSE: "invalid"
 ACTION: "invalid"
 
 
-GAUSS-06315: "Invaild UUID for CREATE SEQUENCE %s."
+GAUSS-06315: "Invalid UUID for CREATE SEQUENCE %s."
 SQLSTATE: XX001
 CAUSE: "invalid"
 ACTION: "invalid"
@@ -35699,7 +35699,7 @@ CAUSE: "invalid"
 ACTION: "invalid"
 
 
-GAUSS-06920: "Invaild parameter."
+GAUSS-06920: "Invalid parameter."
 SQLSTATE: XX005
 CAUSE: "invalid"
 ACTION: "invalid"
@@ -35711,7 +35711,7 @@ CAUSE: "invalid"
 ACTION: "invalid"
 
 
-GAUSS-06922: "Invaild query string."
+GAUSS-06922: "Invalid query string."
 SQLSTATE: XX005
 CAUSE: "invalid"
 ACTION: "invalid"
@@ -35741,7 +35741,7 @@ CAUSE: "invalid"
 ACTION: "invalid"
 
 
-GAUSS-06927: "Invaild UUID Message for CREATE SEQUENCE."
+GAUSS-06927: "Invalid UUID Message for CREATE SEQUENCE."
 SQLSTATE: XX001
 CAUSE: "invalid"
 ACTION: "invalid"
@@ -35753,7 +35753,7 @@ CAUSE: "invalid"
 ACTION: "invalid"
 
 
-GAUSS-06929: "Invaild UUID Message while CREATE SEQUENCE by serial."
+GAUSS-06929: "Invalid UUID Message while CREATE SEQUENCE by serial."
 SQLSTATE: XX001
 CAUSE: "invalid"
 ACTION: "invalid"
@@ -37601,7 +37601,7 @@ CAUSE: "invalid"
 ACTION: "invalid"
 
 
-GAUSS-07243: "Invaild Oid when open hash bucket relation."
+GAUSS-07243: "Invalid Oid when open hash bucket relation."
 SQLSTATE: 22023
 CAUSE: "invalid"
 ACTION: "invalid"

@@ -52,7 +52,7 @@ static const char* comlib_error[] = {
     "1025   Control message write error",
     "1026   Control message read error",
     "1027   Invalid stream index",
-    "1028   Invaild node index",
+    "1028   Invalid node index",
     "1029   Unexpected control message size",
     "1030   Condition variable signal error",
     "1031   Abnormal EPoller list",
