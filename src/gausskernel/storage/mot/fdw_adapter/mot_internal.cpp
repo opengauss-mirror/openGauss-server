@@ -44,6 +44,7 @@
 
 #include "mot_internal.h"
 #include "mot_fdw_helpers.h"
+#include "storage/mot/mot_fdw.h"
 #include "row.h"
 #include "log_statistics.h"
 #include "spin_lock.h"
@@ -76,6 +77,7 @@ DECLARE_LOGGER(InternalExecutor, FDW)
 // in a thread-pooled environment we need to ensure thread-locals are initialized properly
 static inline bool EnsureSafeThreadAccessInline(bool throwError = true)
 {
+    MOTCheckIsEnable();
     if (MOTCurrThreadId == INVALID_THREAD_ID) {
         MOT_LOG_DEBUG("Initializing safe thread access for current thread");
         if (MOT::AllocThreadId() == INVALID_THREAD_ID) {
@@ -274,6 +276,7 @@ MOT::TxnManager* MOTAdaptor::InitTxnManager(
         bool attachCleanFunc =
             (MOTCurrThreadId == INVALID_THREAD_ID ? true : !g_instance.attr.attr_common.enable_thread_pool);
 
+        MOTCheckIsEnable();
         // First time we handle this connection
         if (m_engine == nullptr) {
             elog(ERROR, "initTxnManager: MOT engine is not initialized");

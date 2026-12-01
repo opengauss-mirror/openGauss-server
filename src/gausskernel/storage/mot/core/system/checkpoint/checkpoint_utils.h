@@ -63,6 +63,8 @@ const char* const END_FILE_SUFFIX = ".end";
 // Max path length
 const size_t MAX_PATH = 1024;
 
+bool CheckMotTable();
+
 /**
  * @brief A wrapper function that checks if a file exists
  * @param fileName The file name to check

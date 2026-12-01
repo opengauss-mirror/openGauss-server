@@ -3071,7 +3071,9 @@ int PostmasterMain(int argc, char* argv[])
 
 #ifdef ENABLE_MOT
     /* Initialize the MOT engine */
-    InitMOT();
+    if (g_instance.attr.attr_common.enable_mot_server) {
+        InitMOT();
+    }
 #endif
 
     /*
@@ -9940,7 +9942,7 @@ void ExitPostmaster(int status)
     }
 
 #ifdef ENABLE_MOT
-    if (g_instance.status != ImmediateShutdown) {
+    if (g_instance.attr.attr_common.enable_mot_server && g_instance.status != ImmediateShutdown) {
         TermMOT();  /* shutdown memory engine before codegen is destroyed */
     }
 #endif
