@@ -227,3 +227,7 @@ sections:
         href: ./data_branch_lfc_prefetch.md
       - label: 并行回放
         href: ./data_branch_parallel_replay.md
+      - label: Supabase管理数据分支
+        href: ./data_branch_supabase.md
+      - label: Docker版数据分支 + MCP
+        href: ./data_branch_docker_mcp.md
