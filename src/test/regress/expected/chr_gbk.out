@@ -20,6 +20,25 @@ select chr(65278); --0xfefe
  
 (1 row)
 
+-- GBK range endpoints must keep their byte order (B1B1 through BEA9).
+SELECT regexp_split_to_array('南北南', '[北-京]') = ARRAY['南', '南'] AS split_ok;
+ split_ok 
+----------
+ t
+(1 row)
+
+-- Convert the exact regex prefix back to GBK for a B-tree lookup.
+CREATE TEMP TABLE gbk_prefix (word text COLLATE "C" PRIMARY KEY);
+NOTICE:  CREATE TABLE / PRIMARY KEY will create implicit index "gbk_prefix_pkey" for table "gbk_prefix"
+INSERT INTO gbk_prefix VALUES ('中A'), ('中B');
+SET enable_seqscan = off;
+SELECT count(*) FROM gbk_prefix WHERE word ~ '^中A$';
+ count 
+-------
+     1
+(1 row)
+
+RESET enable_seqscan;
 --error
 select chr(32146);
 ERROR:  invalid character length for encoding: 32146

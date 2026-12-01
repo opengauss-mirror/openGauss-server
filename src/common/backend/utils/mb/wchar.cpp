@@ -1018,15 +1018,15 @@ static int pg_gbk2wchar_with_len(const unsigned char* from, pg_wchar* to, int le
     int cnt = 0;
 
     while (len > 0 && *from) {
-        if (IS_HIGHBIT_SET(*from)) { // kanji?
-            *to = *(short*)from;
-            to++;
-            from += 2;
+        if (IS_HIGHBIT_SET(*from) && len >= 2) {
+            *to = *from++ << BITS_PER_BYTE;
+            *to |= *from++;
             len -= 2;
-        } else { // should be ASCII
-            *to++ = *from++;
+        } else {
+            *to = *from++;
             len--;
         }
+        to++;
         cnt++;
     }
     *to = 0;
@@ -1039,23 +1039,18 @@ static int pg_gbk2wchar_with_len(const unsigned char* from, pg_wchar* to, int le
 // "from" not necessarily null terminated.
 static int pg_wchar2gbk_with_len(const pg_wchar* from, unsigned char* to, int len)
 {
-    int cnt = 0;
+    unsigned char* start = to;
 
     while (len > 0 && *from) {
-        const unsigned char* wchar = (const unsigned char*)from;
-        if (IS_HIGHBIT_SET(*wchar)) { // kanji?
-            *to = *(char*)from;
-            from++;
-            to += 2;
-            len -= 2;
-        } else { // should be ASCII
-            *to++ = *from++;
-            len--;
+        pg_wchar c = *from++;
+        if (c > 0xff) {
+            *to++ = (unsigned char)(c >> BITS_PER_BYTE);
         }
-        cnt++;
+        *to++ = (unsigned char)c;
+        len--;
     }
     *to = 0;
-    return cnt;
+    return to - start;
 }
 
 static int pg_gbk_mblen(const unsigned char* s)
