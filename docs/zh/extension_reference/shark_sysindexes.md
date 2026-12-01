@@ -136,7 +136,7 @@ SYSINDEXES视图为当前数据库中的每个索引和表各对应一行。此�
         <tr>
             <td>keys</td>
             <td>bytea</td>
-            <td>组成索引键的列 ID 列表。<br> 返回 NULL。<br> 若要显示索引键列，请使用[sysindexkeys](shark-SYSINDEXKEYS.md)。</td>
+            <td>组成索引键的列 ID 列表。<br> 返回 NULL。<br> 若要显示索引键列，请使用[sysindexkeys](shark_sysindexkeys.md)。</td>
         </tr>
         <tr>
             <td>name</td>

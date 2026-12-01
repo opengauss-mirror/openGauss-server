@@ -138,7 +138,7 @@ Contains one index and one table in one row in the current database. This view d
         <tr>
             <td>keys</td>
             <td>bytea</td>
-            <td>List of IDs of the columns that constitute the index key.<br>Returns NULL.<br>To display the index key columns, use [sysindexkeys](shark-SYSINDEXKEYS.md).</td>
+            <td>List of IDs of the columns that constitute the index key.<br>Returns NULL.<br>To display the index key columns, use [sysindexkeys](shark_sysindexkeys.md).</td>
         </tr>
         <tr>
             <td>name</td>
