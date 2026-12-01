@@ -1076,6 +1076,12 @@ void DescribeLockTag(StringInfo buf, const LOCKTAG *tag)
                              tag->locktag_field2,
                              tag->locktag_field1);
             break;
+        case LOCKTAG_LOGICAL_APPLY:
+            appendStringInfo(buf, _("logical apply subscription %u transaction %lu kind %u"),
+                tag->locktag_field2,
+                ((uint64)tag->locktag_field3 << (sizeof(uint32) * BITS_PER_BYTE)) | tag->locktag_field4,
+                tag->locktag_field5);
+            break;
         case LOCKTAG_USERLOCK:
             /* reserved for old contrib code, now on pgfoundry */
             appendStringInfo(

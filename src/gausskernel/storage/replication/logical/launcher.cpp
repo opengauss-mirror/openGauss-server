@@ -52,6 +52,7 @@
 #include "replication/logicalworker.h"
 #include "replication/slot.h"
 #include "replication/worker_internal.h"
+#include "replication/applyparallelworker.h"
 #include "replication/walreceiver.h"
 
 #include "storage/ipc.h"
@@ -181,13 +182,26 @@ LogicalRepWorker *logicalrep_worker_find(Oid subid, Oid relid, bool only_running
     /* Search for attached worker for a given subscription id. */
     for (i = 0; i < g_instance.attr.attr_storage.max_logical_replication_workers; i++) {
         LogicalRepWorker *w = &t_thrd.applylauncher_cxt.applyLauncherShm->workers[i];
-        if (w->subid == subid && w->relid == relid && (!only_running || w->proc)) {
+        if (w->leaderPid == 0 && w->subid == subid && w->relid == relid && (!only_running || w->proc)) {
             res = w;
             break;
         }
     }
 
     return res;
+}
+
+/* Caller holds LogicalRepWorkerLock exclusively and has identified the pending launch. */
+void logicalrep_cancel_starting_worker(LogicalRepWorker *worker)
+{
+    worker->dbid = InvalidOid;
+    worker->userid = InvalidOid;
+    worker->subid = InvalidOid;
+    worker->proc = NULL;
+    worker->workerLaunchTime = 0;
+    t_thrd.applylauncher_cxt.applyLauncherShm->startingWorker = NULL;
+    worker->parallelShared = NULL;
+    worker->leaderPid = 0;
 }
 
 /*
@@ -202,14 +216,15 @@ LogicalRepWorker *logicalrep_worker_find(Oid subid, Oid relid, bool only_running
  * in the earlier sections of ApplyWorkerMain, before the worker
  * removes the LogicalRepWorker from the startingWorker pointer.
  */
-static void WaitForReplicationWorkerAttach()
+static void WaitForReplicationWorkerAttach(LogicalRepWorker *requestedWorker, uint16 generation)
 {
     int timeout = WAIT_SUB_WORKER_ATTACH_TIMEOUT;
     while (timeout > 0) {
         CHECK_FOR_INTERRUPTS();
         (void)LWLockAcquire(LogicalRepWorkerLock, LW_SHARED);
 
-        if (t_thrd.applylauncher_cxt.applyLauncherShm->startingWorker == NULL) {
+        if (t_thrd.applylauncher_cxt.applyLauncherShm->startingWorker != requestedWorker ||
+            requestedWorker->generation != generation) {
             /* worker has started, we are done */
             LWLockRelease(LogicalRepWorkerLock);
             break;
@@ -227,16 +242,12 @@ static void WaitForReplicationWorkerAttach()
         /*
          * There is a little chance that the startingWorker become NULL after timeout, so we need to check NULL again.
          */
-        if (t_thrd.applylauncher_cxt.applyLauncherShm->startingWorker != NULL) {
+        if (t_thrd.applylauncher_cxt.applyLauncherShm->startingWorker == requestedWorker &&
+            requestedWorker->generation == generation) {
             LogicalRepWorker *worker = t_thrd.applylauncher_cxt.applyLauncherShm->startingWorker;
             ereport(WARNING, (errmsg("Apply worker with sub id:%u took too long time to start, so canceled it",
                 worker->subid)));
-            worker->dbid = InvalidOid;
-            worker->userid = InvalidOid;
-            worker->subid = InvalidOid;
-            worker->proc = NULL;
-            worker->workerLaunchTime = 0;
-            t_thrd.applylauncher_cxt.applyLauncherShm->startingWorker = NULL;
+            logicalrep_cancel_starting_worker(worker);
         }
         LWLockRelease(LogicalRepWorkerLock);
     }
@@ -246,7 +257,8 @@ static void WaitForReplicationWorkerAttach()
 /*
  * Start new apply background worker.
  */
-void logicalrep_worker_launch(Oid dbid, Oid subid, const char *subname, Oid userid, Oid relid)
+void logicalrep_worker_launch(Oid dbid, Oid subid, const char *subname, Oid userid, Oid relid,
+    ParallelApplyWorkerInfo *parallelInfo)
 {
     int slot;
     LogicalRepWorker *worker = NULL;
@@ -264,9 +276,16 @@ void logicalrep_worker_launch(Oid dbid, Oid subid, const char *subname, Oid user
      */
     (void)LWLockAcquire(LogicalRepWorkerLock, LW_EXCLUSIVE);
 
+    /* A leader can request a PAW while the launcher is starting another worker. */
+    if (t_thrd.applylauncher_cxt.applyLauncherShm->startingWorker != NULL) {
+        LWLockRelease(LogicalRepWorkerLock);
+        return;
+    }
+
     /* Find unused worker slot. */
     for (slot = 0; slot < g_instance.attr.attr_storage.max_logical_replication_workers; slot++) {
-        if (!t_thrd.applylauncher_cxt.applyLauncherShm->workers[slot].proc) {
+        if (!t_thrd.applylauncher_cxt.applyLauncherShm->workers[slot].proc &&
+            t_thrd.applylauncher_cxt.applyLauncherShm->workers[slot].workerLaunchTime == 0) {
             worker = &t_thrd.applylauncher_cxt.applyLauncherShm->workers[slot];
             break;
         }
@@ -283,6 +302,13 @@ void logicalrep_worker_launch(Oid dbid, Oid subid, const char *subname, Oid user
 
     /* Prepare the worker info. */
     worker->generation++;
+    uint16 generation = worker->generation;
+    worker->leaderPid = parallelInfo != NULL ? t_thrd.proc_cxt.MyProcPid : 0;
+    worker->parallelShared = parallelInfo != NULL ? parallelInfo->shared : NULL;
+    if (parallelInfo != NULL) {
+        parallelInfo->worker = worker;
+        parallelInfo->generation = generation;
+    }
     worker->proc = NULL;
     worker->dbid = dbid;
     worker->userid = userid;
@@ -306,7 +332,7 @@ void logicalrep_worker_launch(Oid dbid, Oid subid, const char *subname, Oid user
     LWLockRelease(LogicalRepWorkerLock);
 
     SendPostmasterSignal(PMSIGNAL_START_APPLY_WORKER);
-    WaitForReplicationWorkerAttach();
+    WaitForReplicationWorkerAttach(worker, generation);
 }
 
 /*

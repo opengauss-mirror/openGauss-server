@@ -558,6 +558,7 @@ typedef struct _SubscriptionInfo {
     char *subbinary;
     char *submatchddlowner;
     char *substreaming;
+    char *subparallel;
 } SubscriptionInfo;
 
 /*

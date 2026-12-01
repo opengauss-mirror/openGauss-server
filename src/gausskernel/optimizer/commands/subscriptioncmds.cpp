@@ -100,6 +100,7 @@ typedef struct SubOpts
     bool matchddlowner;
     bool syncconninfo;
     bool streaming;
+    bool parallel;
     XLogRecPtr skiplsn;
 } SubOpts;
 
@@ -146,6 +147,7 @@ static void parse_subscription_options(const List *stmt_options, bits32 supporte
     }
     if (IsSet(supported_opts, SUBOPT_STREAMING)) {
         opts->streaming = false;
+        opts->parallel = false;
     }
 
     /* Parse options */
@@ -277,7 +279,12 @@ static void parse_subscription_options(const List *stmt_options, bits32 supporte
                     (errcode(ERRCODE_SYNTAX_ERROR), errmsg("conflicting or redundant options")));
             }
             opts->specified_opts |= SUBOPT_STREAMING;
-            opts->streaming = defGetBoolean(defel);
+            opts->parallel = defel->arg != NULL && pg_strcasecmp(defGetString(defel), "parallel") == 0;
+            opts->streaming = opts->parallel || defGetBoolean(defel);
+            if (opts->parallel && t_thrd.proc->workingVersionNum < SUBSCRIPTION_PARALLEL_APPLY_VERSION_NUM)
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    errmsg("parallel apply is not supported before working version %u",
+                        SUBSCRIPTION_PARALLEL_APPLY_VERSION_NUM)));
         } else {
             ereport(ERROR,
                 (errcode(ERRCODE_SYNTAX_ERROR), errmsg("unrecognized subscription parameter: %s", defel->defname)));
@@ -612,6 +619,7 @@ ObjectAddress CreateSubscription(CreateSubscriptionStmt *stmt, bool isTopLevel)
     values[Anum_pg_subscription_submatchddlowner - 1] = BoolGetDatum(opts.matchddlowner);
     values[Anum_pg_subscription_subsyncconninfo - 1] = BoolGetDatum(opts.syncconninfo);
     values[Anum_pg_subscription_substreaming - 1] = BoolGetDatum(opts.streaming);
+    values[Anum_pg_subscription_subparallel - 1] = BoolGetDatum(opts.parallel);
 
     /* encrypt conninfo */
     char *encryptConninfo = EncryptOrDecryptConninfo(stmt->conninfo, 'E');
@@ -1032,6 +1040,8 @@ ObjectAddress AlterSubscription(AlterSubscriptionStmt *stmt, bool isTopLevel)
     if (IsSet(opts.specified_opts, SUBOPT_STREAMING)) {
         values[Anum_pg_subscription_substreaming - 1] = BoolGetDatum(opts.streaming);
         replaces[Anum_pg_subscription_substreaming - 1] = true;
+        values[Anum_pg_subscription_subparallel - 1] = BoolGetDatum(opts.parallel);
+        replaces[Anum_pg_subscription_subparallel - 1] = true;
     }
 
     tup = heap_modify_tuple(tup, RelationGetDescr(rel), values, nulls, replaces);

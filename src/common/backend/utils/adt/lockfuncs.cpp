@@ -69,7 +69,8 @@ const char* const LockTagTypeNames[] = {"relation",
     "subtransactionid",
     "tuple_uid",
     "tablespace",
-    "plpytyhon_gil"};
+    "plpytyhon_gil",
+    "logical_apply"};
 
 /* This must match enum PredicateLockTargetType (predicate_internals.h) */
 static const char* const PredicateLockTagTypeNames[] = {"relation", "page", "tuple"};

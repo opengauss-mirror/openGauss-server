@@ -140,6 +140,11 @@ Subscription *GetSubscription(Oid subid, bool missing_ok)
 
     datum = SysCacheGetAttr(SUBSCRIPTIONOID, tup, Anum_pg_subscription_substreaming, &isnull);
     sub->streaming = isnull ? false : DatumGetBool(datum);
+    sub->parallel = false;
+    if (t_thrd.proc->workingVersionNum >= SUBSCRIPTION_PARALLEL_APPLY_VERSION_NUM) {
+        datum = SysCacheGetAttr(SUBSCRIPTIONOID, tup, Anum_pg_subscription_subparallel, &isnull);
+        sub->parallel = !isnull && DatumGetBool(datum);
+    }
 
     ReleaseSysCache(tup);
 
