@@ -207,6 +207,8 @@ typedef struct PortalData {
 	bool autoHeld;		/* was automatically converted from pinned to
 								 * held (see HoldPinnedPortals()) */
 
+    bool cursorLoopActive; /* PL/pgSQL is iterating this portal */
+
     /* If not NULL, Executor is active; call ExecutorEnd eventually: */
     QueryDesc* queryDesc; /* info needed for executor invocation */
 
