@@ -35,6 +35,9 @@ extern void InitMOT();
 /** @brief Shutdown the MOT engine. */
 extern void TermMOT();
 
+/** @brief Check if mot server is enable. */
+extern void MOTCheckIsEnable();
+
 /**
  * @brief Initializes the thread level and recovers the data from MOT checkpoint.
  * Should be called before XLOG recovery in the envelop.
