@@ -2177,21 +2177,24 @@ ObjectAddress AlterFunctionOwner(List* name, List* argtypes, Oid newOwnerId)
     TrForbidAccessRbObject(ProcedureRelationId, procOid);
 
     tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(procOid));
-
     if (!HeapTupleIsValid(tup)) /* should not happen */
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for function %u", procOid)));
     checkAllowAlter(tup);
 
-    if (((Form_pg_proc)GETSTRUCT(tup))->proisagg)
+    Form_pg_proc procForm = (Form_pg_proc)GETSTRUCT(tup);
+    if (procForm->proisagg)
         ereport(ERROR,
             (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                 errmsg("\"%s\" is an aggregate function", NameListToString(name)),
                 errhint("Use ALTER AGGREGATE to change owner of aggregate functions.")));
 
-    AlterFunctionOwner_internal(rel, tup, newOwnerId);
-
-    /* Recode time of change the funciton owner. */
-    UpdatePgObjectMtime(procOid, OBJECT_TYPE_PROC);
+    /* Restoring a security definer routine to the same owner is a no-op. */
+    if (procForm->prosecdef && procForm->proowner == newOwnerId) {
+        ReleaseSysCache(tup);
+    } else {
+        AlterFunctionOwner_internal(rel, tup, newOwnerId);
+        UpdatePgObjectMtime(procOid, OBJECT_TYPE_PROC);
+    }
 
     heap_close(rel, NoLock);
     ObjectAddressSet(address, ProcedureRelationId, procOid);
@@ -2400,6 +2403,36 @@ void AlterFunctionOwnerByPkg(Oid packageOid, Oid newOwnerId)
     heap_close(pg_proc_rel, NoLock);
 }
 
+static void CheckAlterFunctionPrivileges(Oid newOwnerId, Oid procOid, bool isSecdef)
+{
+    bool enablePrivilegesSeparate = g_instance.attr.attr_security.enablePrivilegesSeparate;
+
+    if (IsSystemObjOid(procOid) && u_sess->attr.attr_common.IsInplaceUpgrade == false) {
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                errmsg("ownerId change failed for function %u, because it is a builtin function.", procOid)));
+    }
+
+    if (!(superuser_arg(GetUserId())) && isSecdef && !enablePrivilegesSeparate ||
+        (enablePrivilegesSeparate && isSecdef)) {
+        ereport(ERROR,
+            (errmodule(MOD_PLSQL), errcode(ERRCODE_SYNTAX_ERROR),
+                errmsg("security definer function not allow alter owner"),
+                errdetail("please delete function and rebuild function"),
+                errcause("for security, not allow alter security definer function owner"),
+                erraction("delete and rebuild function")));
+    }
+
+    if (superuser_arg(GetUserId()) && isOperatoradmin(newOwnerId) && isSecdef) {
+        ereport(ERROR,
+            (errmodule(MOD_PLSQL), errcode(ERRCODE_SYNTAX_ERROR),
+                errmsg("sysadmin can not alter security definer function owner to opradmin"),
+                errdetail("please delete function and rebuild function"),
+                errcause("for security, not allow alter security definer function owner to opradmin"),
+                erraction("delete and rebuild function")));
+    }
+}
+
 /*
  * @Description: Alter function owner.
  * @in rel: pg_proc relation.
@@ -2419,11 +2452,7 @@ static void AlterFunctionOwner_internal(Relation rel, HeapTuple tup, Oid newOwne
     procForm = (Form_pg_proc)GETSTRUCT(tup);
     procOid = HeapTupleGetOid(tup);
 
-    if (IsSystemObjOid(procOid) && u_sess->attr.attr_common.IsInplaceUpgrade == false) {
-        ereport(ERROR,
-            (errcode(ERRCODE_INVALID_FUNCTION_DEFINITION),
-                errmsg("ownerId change failed for function %u, because it is a builtin function.", procOid)));
-    }
+    CheckAlterFunctionPrivileges(newOwnerId, procOid, procForm->prosecdef);
 
     /*
      * If the new owner is the same as the existing owner, consider the
@@ -3892,10 +3921,8 @@ Oid GetFunctionNodeGroup(AlterFunctionStmt* stmt)
 
 static void checkAllowAlter(HeapTuple tup) {
     Datum packageOidDatum;
-    Datum prosecdef_datum;
     Oid packageOid = InvalidOid;
     bool isnull = false;
-    bool prosecdef = false;
     packageOidDatum = SysCacheGetAttr(PROCOID, tup, Anum_pg_proc_packageid, &isnull);
     if (!isnull) {
         packageOid = DatumGetObjectId(packageOidDatum);
@@ -3907,16 +3934,6 @@ static void checkAllowAlter(HeapTuple tup) {
                 errdetail("please rebuild package"),
                 errcause("package is one object,not allow alter function in package"),
                 erraction("rebuild package")));
-    }
-    prosecdef_datum = SysCacheGetAttr(PROCOID, tup, Anum_pg_proc_prosecdef, &isnull);
-    prosecdef = DatumGetBool(prosecdef_datum);
-    if (prosecdef) {
-        ereport(ERROR,
-            (errmodule(MOD_PLSQL), errcode(ERRCODE_SYNTAX_ERROR),
-                errmsg("security definer function not allow alter owner"),
-                errdetail("please delete function and rebuild function"),
-                errcause("for security, not allow alter security definer function owner"),
-                erraction("delete and rebuild function")));
     }
 }
 
