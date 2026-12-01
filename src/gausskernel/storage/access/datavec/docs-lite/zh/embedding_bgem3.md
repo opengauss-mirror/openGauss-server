@@ -94,7 +94,7 @@ text : openGauss 是一款开源数据库, embedding dim : 768, enbedding : [-0.
 数据插入成功！
 ```
 
-openGauss DataVec的具体使用可以参考[Python SDK对接向量数据库](integrationpython.md)
+openGauss DataVec的具体使用可以参考[Python SDK对接向量数据库](integration_python.md)
 
 ## 案例二：ollama + openGauss DataVec
 
@@ -178,4 +178,4 @@ text : openGauss 是一款开源数据库, embedding dim : 768, enbedding : [-0.
 数据插入成功！
 ```
 
-openGauss DataVec的具体使用可以参考[Python SDK对接向量数据库](integrationpython.md)
+openGauss DataVec的具体使用可以参考[Python SDK对接向量数据库](integration_python.md)
