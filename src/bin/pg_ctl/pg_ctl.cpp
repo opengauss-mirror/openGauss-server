@@ -1715,6 +1715,30 @@ static void do_start_set_para(void)
         exec_path = find_other_exec_or_die(argv0, "gaussdb", PG_BACKEND_VERSIONSTR);
 }
 
+/*
+ * Check whether gaussdb.state reports COREDUMP_STATE without exiting on
+ * missing or unreadable state files (unlike ReadDBStateFile()).
+ */
+static bool IsServerInCoredump(void)
+{
+    if (gaussdb_state_file[0] == '\0') {
+        return false;
+    }
+
+    GaussState state = {};
+
+    FILE* stateFile = fopen(gaussdb_state_file, "rb");
+    if (stateFile == NULL) {
+        return false;
+    }
+
+    size_t nread = fread(&state, 1, sizeof(state), stateFile);
+    fclose(stateFile);
+
+    /* Accept both current GaussState and legacy layout without trailing current_connect_idx. */
+    return (nread == sizeof(state) || nread == sizeof(state) - sizeof(int)) && state.state == COREDUMP_STATE;
+}
+
 static void do_start(void)
 {
     pgpid_t old_pid = 0;
@@ -1733,10 +1757,23 @@ static void do_start(void)
             && IsMyPostmasterPid((pid_t)old_pid, pg_config)
 #endif
         ) {
-            pg_log(PG_WARNING,
-                _(" another server might be running; "
-                  "Please use the restart command\n"));
-            exit(0);
+            /*
+             * Do not treat a postmaster still exiting from a crash as a healthy
+             * running server; re-check liveness to avoid false failure if it just exited.
+             */
+            if (ctl_command == START_COMMAND && IsServerInCoredump()) {
+                if (postmaster_is_alive((pid_t)old_pid)) {
+                    pg_log(PG_WARNING,
+                        _(" cannot start server (%s): postmaster (PID: %ld) is still running in Coredump state\n"),
+                        pg_data, old_pid);
+                    exit(1);
+                }
+            } else {
+                pg_log(PG_WARNING,
+                    _(" another server might be running; "
+                      "Please use the restart command\n"));
+                exit(0);
+            }
         }
     }
 
