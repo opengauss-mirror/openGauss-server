@@ -12,7 +12,7 @@ openGauss的向量数据库组件DataVec，为高效管理与查询高维向量�
 [HNSW](./vector_index.md)| 基于分层导航小世界（HNSW）算法的图索引 | vector、halfvec、bit、sparsevec  |
 [DiskANN](./vector_index.md)| 基于磁盘的图索引 | vector  |
 [PQ](./pq.md)| 基于乘积量化的索引算法，支持结合IVFFLAT、HNSW、DiskANN使用 | vector  |
-[RabitQ](./RabitQ.md)| 基于1bit量化的索引算法，支持结合IVFFLAT、HNSW使用 | vector、halfvec  |
+[RabitQ](./rabitq.md)| 基于1bit量化的索引算法，支持结合IVFFLAT、HNSW使用 | vector、halfvec  |
 [超低内存磁盘检索](./low_memory_disk_retrieval.md)| 超低内存磁盘检索，索引不保存原始向量 | vector  |
 
 ## 向量索引详解

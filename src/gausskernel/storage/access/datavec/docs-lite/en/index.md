@@ -12,7 +12,7 @@ Index Type | Description | Supported Data Types
 [HNSW](./vector_index.md)| Graph index based on the Hierarchical Navigable Small World (HNSW) algorithm | vector, halfvec, bit, sparsevec |
 [DiskANN](./vector_index.md)| Disk-based graph index | vector |
 [PQ](./pq.md)| Index algorithm based on product quantization, supports use with IVFFLAT, HNSW, and DiskANN | vector |
-[RabitQ](./RabitQ.md)| Index algorithm based on 1-bit quantization, supports use with IVFFLAT and HNSW | vector, halfvec |
+[RabitQ](./rabitq.md)| Index algorithm based on 1-bit quantization, supports use with IVFFLAT and HNSW | vector, halfvec |
 
 ## Vector Index Details
 

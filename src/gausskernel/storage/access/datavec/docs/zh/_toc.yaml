@@ -22,7 +22,7 @@ sections:
       - label: 概述
         href: ./datavec_architecture.md
       - label: RABITQ
-        href: ./RabitQ.md        
+        href: ./rabitq.md        
       - label: PQ
         href: ./pq.md
       - label: IVFFLAT-NPU
