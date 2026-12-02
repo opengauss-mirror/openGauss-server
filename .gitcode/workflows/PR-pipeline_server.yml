@@ -185,7 +185,7 @@ stages:
         name: fastcheck_C_arm
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
-        continue-on-error: true
+        continue-on-error: false
         runs-on: [self-hosted, server_arm, cpu=16]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-arm:llt-1.0.1
