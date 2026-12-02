@@ -23,6 +23,8 @@ GV_GRAPH既可以用于ASTORE表，也可以用于USTORE表。索引默认在CPU
 
 ## 编译指南
 
+使用包含 NPU 组件的 GaussVector 软件包时，须在编译前安装 CANN Toolkit，推荐使用 8.5.2 或更高版本。
+
 1. 从[鲲鹏应用使能套件下载页面](https://www.hikunpeng.com/boostkit/download)下载与操作系统和硬件环境匹配的 `GaussVector_26.2.RC1***` 软件包，并解压。
 
 2. 将解压后包含 `include` 和 `lib` 目录的 GaussVector 组件目录设置为环境变量 `VECTOR_HOME`。该目录下需要包含 `lib/libannlite.so`。例如：
@@ -44,6 +46,8 @@ GV_GRAPH既可以用于ASTORE表，也可以用于USTORE表。索引默认在CPU
 >[!NOTE]说明
 >
 >编译前必须在当前终端中设置 `VECTOR_HOME`。未设置该变量或目录不存在时，CMake 会跳过 `gv_index`；目录中缺少 `lib/libannlite.so` 时，编译会报错。
+>
+>需要按合理的动态库加载顺序设置 `LD_LIBRARY_PATH` 环境变量，建议顺序为：系统库、openGauss 库、CANN 库。
 
 ## 开始之前
 
