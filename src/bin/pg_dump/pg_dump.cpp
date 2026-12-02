@@ -13895,7 +13895,7 @@ static void dumpFunc(Archive* fout, FuncInfo* finfo)
     parallelCursorStrategy = PQgetvalue(res, 0, PQfnumber(res, "parallelcursorstrategy"));
     parallelCursorPartKey = PQgetvalue(res, 0, PQfnumber(res, "parallelcursorpartkey"));
 
-    if ((gdatcompatibility != NULL) && strcmp(gdatcompatibility, B_FORMAT) == 0) {
+    if ((gdatcompatibility != NULL) && pg_strcasecmp(gdatcompatibility, B_FORMAT) == 0) {
         /* get definer user name */
         appendPQExpBuffer(definerquery, "SELECT  rolname from  pg_authid where oid=%s", PQgetvalue(res, 0, PQfnumber(res, "proowner")));
         defres = ExecuteSqlQueryForSingleRow(fout, definerquery->data);
@@ -13951,7 +13951,7 @@ static void dumpFunc(Archive* fout, FuncInfo* finfo)
      * cannot rely on per-line "delimiter //" recognition.
      */
     if (fout->encryptfile == true && isProcedure &&
-        (gdatcompatibility != NULL) && strcmp(gdatcompatibility, B_FORMAT) == 0 &&
+        (gdatcompatibility != NULL) && pg_strcasecmp(gdatcompatibility, B_FORMAT) == 0 &&
         hasSpecificExtension(fout, "dolphin")) {
         addDelimiter = true;
     }
@@ -14093,7 +14093,7 @@ static void dumpFunc(Archive* fout, FuncInfo* finfo)
             appendPQExpBuffer(headWithoutDefault, "delimiter //\n");
         }
 
-        if ((gdatcompatibility != NULL) && strcmp(gdatcompatibility, B_FORMAT) == 0) {
+        if ((gdatcompatibility != NULL) && pg_strcasecmp(gdatcompatibility, B_FORMAT) == 0) {
             appendPQExpBuffer(headWithoutDefault, "CREATE DEFINER = %s %s %s ", fmtBUserHostId(definer), funcKind, funcsig);
         } else {
             appendPQExpBuffer(headWithoutDefault, "CREATE %s %s ", funcKind, funcsig);
@@ -14104,7 +14104,7 @@ static void dumpFunc(Archive* fout, FuncInfo* finfo)
         appendPQExpBuffer(headWithDefault, "delimiter //\n");
     }
 
-    if ((gdatcompatibility != NULL) && strcmp(gdatcompatibility, B_FORMAT) == 0) {
+    if ((gdatcompatibility != NULL) && pg_strcasecmp(gdatcompatibility, B_FORMAT) == 0) {
         if (isNullSelfloop)
             appendPQExpBuffer(headWithDefault, "CREATE DEFINER = %s %s %s ", fmtBUserHostId(definer), funcKind, funcfullsig);
         else
@@ -22503,7 +22503,7 @@ static void appendBTriggerDef(PQExpBuffer query, const char* tgdef)
     PQExpBuffer name = NULL;
     const char* quoted = NULL;
 
-    if (gdatcompatibility == NULL || strcmp(gdatcompatibility, B_FORMAT) != 0 ||
+    if (gdatcompatibility == NULL || pg_strcasecmp(gdatcompatibility, B_FORMAT) != 0 ||
         tgdef == NULL || strncmp(tgdef, prefix, prefixLen) != 0) {
         appendPQExpBufferStr(query, tgdef);
         return;

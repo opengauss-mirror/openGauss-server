@@ -247,7 +247,7 @@ const char* fmtBUserHostId(const char* name)
     const char* second_at = NULL;
     const char* cp = NULL;
 
-    if (gdatcompatibility == NULL || strcmp(gdatcompatibility, B_FORMAT) != 0) {
+    if (gdatcompatibility == NULL || pg_strcasecmp(gdatcompatibility, B_FORMAT) != 0) {
         return fmtId(name);
     }
 
