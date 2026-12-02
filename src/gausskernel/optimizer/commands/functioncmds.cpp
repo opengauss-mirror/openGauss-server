@@ -2252,21 +2252,24 @@ ObjectAddress AlterFunctionOwner(List* name, List* argtypes, Oid newOwnerId)
     TrForbidAccessRbObject(ProcedureRelationId, procOid);
 
     tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(procOid));
-
     if (!HeapTupleIsValid(tup)) /* should not happen */
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for function %u", procOid)));
     checkAllowAlter(tup);
 
-    if (((Form_pg_proc)GETSTRUCT(tup))->proisagg)
+    Form_pg_proc procForm = (Form_pg_proc)GETSTRUCT(tup);
+    if (procForm->proisagg)
         ereport(ERROR,
             (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                 errmsg("\"%s\" is an aggregate function", NameListToString(name)),
                 errhint("Use ALTER AGGREGATE to change owner of aggregate functions.")));
 
-    AlterFunctionOwner_internal(rel, tup, newOwnerId);
-
-    /* Recode time of change the funciton owner. */
-    UpdatePgObjectMtime(procOid, OBJECT_TYPE_PROC);
+    /* Restoring a security definer routine to the same owner is a no-op. */
+    if (procForm->prosecdef && procForm->proowner == newOwnerId) {
+        ReleaseSysCache(tup);
+    } else {
+        AlterFunctionOwner_internal(rel, tup, newOwnerId);
+        UpdatePgObjectMtime(procOid, OBJECT_TYPE_PROC);
+    }
 
     heap_close(rel, NoLock);
     ObjectAddressSet(address, ProcedureRelationId, procOid);
