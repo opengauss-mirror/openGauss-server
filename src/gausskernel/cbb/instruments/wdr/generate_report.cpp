@@ -1260,9 +1260,10 @@ void GenReport::GetWaitEventsData(report_params* params)
     appendStringInfo(&query,
         "select t2.snap_type as \"Type\", t2.snap_event as \"Event\", "
         "(t2.snap_total_wait_time - coalesce(t1.snap_total_wait_time, 0)) as \"Total Wait Time (us)\","
-        " (t2.snap_wait - coalesce(t1.snap_wait, 0)) as \"Waits\", (t2.snap_failed_wait - "
-        "coalesce(t1.snap_failed_wait, 0)) as \"Failed Waits\", (case \"Waits\" when  0 then 0 else "
-        "pg_catalog.round(\"Total Wait Time (us)\" / \"Waits\", 2) end) as \"Avg Wait Time (us)\", "
+        "(t2.snap_wait - coalesce(t1.snap_wait, 0)) as \"Waits\", (t2.snap_failed_wait - "
+        "coalesce(t1.snap_failed_wait, 0)) as \"Failed Waits\", (case \"Waits\" + \"Failed Waits\" when 0 "
+        "then 0 else pg_catalog.round(\"Total Wait Time (us)\" / (\"Waits\" + \"Failed Waits\"), 2) end) "
+        "as \"Avg Wait Time (us)\", "
         "t2.snap_max_wait_time as \"Max Wait Time (us)\" from (select * from snapshot.snap_global_wait_events "
         "where snapshot_id = %ld and snap_nodename = '%s' and snap_event != 'unknown_lwlock_event' "
         "and snap_event != 'none') t1 right join "
@@ -1290,8 +1291,9 @@ void GenReport::GetWaitEventsData(report_params* params)
         "(t2.snap_wait - coalesce(t1.snap_wait, 0)) as \"Waits\","
         " (t2.snap_failed_wait - coalesce(t1.snap_failed_wait, 0)) "
         "as \"Failed Waits\", coalesce(t2.snap_total_wait_time - coalesce(t1.snap_total_wait_time, 0), 0) "
-        "as \"Total Wait Time (us)\", (case \"Waits\" when  0 then 0 else pg_catalog.round(\"Total Wait Time (us)\" "
-        "/ \"Waits\", 2) end) as \"Avg Wait Time (us)\", t2.snap_max_wait_time as \"Max Wait Time (us)\" "
+        "as \"Total Wait Time (us)\", (case \"Waits\" + \"Failed Waits\" when 0 then 0 else "
+        "pg_catalog.round(\"Total Wait Time (us)\" / (\"Waits\" + \"Failed Waits\"), 2) end) "
+        "as \"Avg Wait Time (us)\", t2.snap_max_wait_time as \"Max Wait Time (us)\" "
         " from (select * from snapshot.snap_global_wait_events where snapshot_id = %ld and snap_nodename = '%s' "
         "and snap_event != 'unknown_lwlock_event' and snap_event != 'none') t1 right join (select * from "
         "snapshot.snap_global_wait_events where snapshot_id = %ld and snap_nodename = '%s' and "
@@ -4236,24 +4238,28 @@ static void get_summary_top10event_waitevent(report_params* params)
         appendStringInfo(&query,
             "select snap_event as \"Event\", snap_wait as \"Waits\", "
             "       snap_total_wait_time as \"Total Wait Time(us)\", "
-            "       pg_catalog.round(snap_total_wait_time/snap_wait) as \"Avg Wait Time(us)\", "
+            "       pg_catalog.round(snap_total_wait_time/(snap_wait + snap_failed_wait)) "
+            "           as \"Avg Wait Time(us)\", "
             "       snap_type as \"Type\" "
             "from ("
             "  select snap_2.snap_event as snap_event, snap_2.snap_type snap_type, "
             "         snap_2.snap_wait - snap_1.snap_wait as snap_wait, "
+            "         snap_2.snap_failed_wait - snap_1.snap_failed_wait as snap_failed_wait, "
             "         snap_2.total_time - snap_1.total_time as snap_total_wait_time "
             "  from "
-            "     (select snap_event, snap_wait, snap_total_wait_time as total_time, snap_type "
+            "     (select snap_event, snap_wait, snap_failed_wait, "
+            "             snap_total_wait_time as total_time, snap_type "
             "        from snapshot.snap_global_wait_events "
             "        where snapshot_id = %ld and snap_event != 'none' and snap_event != 'wait cmd' "
             "              and snap_event != 'unknown_lwlock_event' and snap_nodename = '%s') snap_1, "
-            "     (select snap_event, snap_wait, snap_total_wait_time as total_time, snap_type "
+            "     (select snap_event, snap_wait, snap_failed_wait, "
+            "             snap_total_wait_time as total_time, snap_type "
             "        from snapshot.snap_global_wait_events "
             "        where snapshot_id = %ld and snap_event != 'none' and snap_event != 'wait cmd' "
             "              and snap_event != 'unknown_lwlock_event' and snap_nodename = '%s') snap_2 "
             "  where snap_2.snap_event = snap_1.snap_event "
             "  order by snap_total_wait_time desc limit 10) "
-            "where snap_wait != 0",
+            "where (snap_wait + snap_failed_wait) != 0",
             params->begin_snap_id,
             params->report_node,
             params->end_snap_id,
@@ -4300,12 +4306,14 @@ static void get_summary_wait_classes(report_params* params)
         "    (snap_2.total_wait_time - snap_1.total_wait_time) "
         "        as \"Total Wait Time(us)\", "
         "    pg_catalog.round((snap_2.total_wait_time - snap_1.total_wait_time) / "
-        "        greatest((snap_2.wait - snap_1.wait), 1)) as \"Avg Wait Time(us)\" "
+        "        greatest((snap_2.wait + snap_2.failed - snap_1.wait - snap_1.failed), 1)) "
+        "        as \"Avg Wait Time(us)\" "
         "from "
         "    (select "
         "        snap_type as type, "
         "        pg_catalog.sum(snap_total_wait_time) as total_wait_time, "
-        "        pg_catalog.sum(snap_wait) as wait from snapshot.snap_global_wait_events "
+        "        pg_catalog.sum(snap_wait) as wait, "
+        "        pg_catalog.sum(snap_failed_wait) as failed from snapshot.snap_global_wait_events "
         "    where snapshot_id = %ld and  snap_nodename = '%s' and"
         " snap_event != 'unknown_lwlock_event' and snap_event != 'none' "
         "    group by snap_type) snap_2 "
@@ -4313,7 +4321,8 @@ static void get_summary_wait_classes(report_params* params)
         "    (select "
         "        snap_type as type, "
         "        pg_catalog.sum(snap_total_wait_time) as total_wait_time, "
-        "        pg_catalog.sum(snap_wait) as wait from snapshot.snap_global_wait_events "
+        "        pg_catalog.sum(snap_wait) as wait, "
+        "        pg_catalog.sum(snap_failed_wait) as failed from snapshot.snap_global_wait_events "
         "    where snapshot_id = %ld and  snap_nodename = '%s' and"
         " snap_event != 'unknown_lwlock_event' and snap_event != 'none' "
         "    group by snap_type) snap_1 "
@@ -4621,7 +4630,8 @@ static void AppendQueryLockEventTopByCondition(StringInfoData& query, char* type
             delta_failed_wait AS "Failed Wait",
             ROUND(100.0 * delta_failed_wait / NULLIF(delta_request_count, 0), 2) AS "Pct Fail Wait",
             delta_total_wait_us AS "Total Wait us",
-            ROUND( delta_total_wait_us::NUMERIC / NULLIF(delta_wait, 0), 2) AS "Avg Wait us"
+            ROUND( delta_total_wait_us::NUMERIC /
+                NULLIF(delta_wait + delta_failed_wait, 0), 2) AS "Avg Wait us"
         FROM lock_delta
         WHERE delta_request_count > 0 OR delta_nw_acquired > 0 OR delta_nw_not_acquired > 0
             OR delta_wait > 0 OR delta_failed_wait > 0 OR delta_total_wait_us > 0

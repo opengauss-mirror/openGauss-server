@@ -341,7 +341,7 @@ void UpdateWaitEventStat(WaitInfo* instrWaitInfo, uint32 wait_event_info, int64 
     }
 }
 
-void UpdateWaitEventFaildStat(volatile WaitInfo* InstrWaitInfo, uint32 wait_event_info)
+void UpdateWaitEventFaildStat(volatile WaitInfo* InstrWaitInfo, uint32 wait_event_info, int64 duration)
 {
     uint32 classId = wait_event_info & MASK_CLASS_ID;
     uint32 eventId = get_event_id(wait_event_info);
@@ -352,10 +352,29 @@ void UpdateWaitEventFaildStat(volatile WaitInfo* InstrWaitInfo, uint32 wait_even
     switch (classId) {
         case PG_WAIT_LWLOCK:
             InstrWaitInfo->event_info.lwlock_info[eventId].failed_counter++;
+            /* A timed-out or cancelled wait is real waiting time and must be
+             * folded into total_wait_time, otherwise Total Wait us only
+             * reflects successful waits (issue #8779). duration == 0 means
+             * the caller has no anchored duration (e.g. conditional-acquire
+             * failure), skip the time accumulation then. */
+            if (duration > 0) {
+                InstrWaitInfo->event_info.lwlock_info[eventId].total_duration += duration;
+                updateMinValueForAtomicType(duration,
+                    &InstrWaitInfo->event_info.lwlock_info[eventId].min_duration);
+                updateMaxValueForAtomicType(duration,
+                    &InstrWaitInfo->event_info.lwlock_info[eventId].max_duration);
+            }
             instr_wait_event_report_last_updated(&InstrWaitInfo->event_info.lwlock_info[eventId]);
             break;
         case PG_WAIT_LOCK:
             InstrWaitInfo->event_info.lock_info[eventId].failed_counter++;
+            if (duration > 0) {
+                InstrWaitInfo->event_info.lock_info[eventId].total_duration += duration;
+                updateMinValueForAtomicType(duration,
+                    &InstrWaitInfo->event_info.lock_info[eventId].min_duration);
+                updateMaxValueForAtomicType(duration,
+                    &InstrWaitInfo->event_info.lock_info[eventId].max_duration);
+            }
             instr_wait_event_report_last_updated(&InstrWaitInfo->event_info.lock_info[eventId]);
             break;
         default:
@@ -404,24 +423,41 @@ void CollectWaitInfo(WaitInfo* gsInstrWaitInfo, WaitStatusInfo status_info, Wait
         LockStatisticsInfo *lock_info = &gsInstrWaitInfo->event_info.lock_info[i];
 
         update_lock_max_last_updated(lock_info, event_info.lock_info[i].last_updated);
-        if (event_info.lock_info[i].counter != 0) {
-            updateMinValueForAtomicType(event_info.lock_info[i].min_duration,
-                &lock_info->min_duration);
+        /* total_duration now also covers failed waits (timed-out/cancelled
+         * waits are real waiting time), so a pure-failed backend
+         * (counter == 0 but failed_counter != 0) must still contribute its
+         * duration, otherwise Total Wait us drops the whole timeout (issue
+         * #8779). */
+        if (event_info.lock_info[i].counter != 0 || event_info.lock_info[i].failed_counter != 0) {
+            /* merge the minimum only when this backend measured a real
+             * duration: a pure-failed backend (never successfully waited)
+             * keeps min_duration == 0, and merging that 0 would wipe an
+             * already aggregated positive minimum, making DBE_PERF.wait_events
+             * depend on backend slot order. */
+            if (event_info.lock_info[i].min_duration != 0) {
+                updateMinValueForAtomicType(event_info.lock_info[i].min_duration,
+                    &lock_info->min_duration);
+            }
             updateMaxValueForAtomicType(event_info.lock_info[i].max_duration, &lock_info->max_duration);
             lock_info->counter += event_info.lock_info[i].counter;
             lock_info->total_duration += event_info.lock_info[i].total_duration;
-            lock_info->avg_duration = lock_info->total_duration / lock_info->counter;
         }
-        /* failed waits carry no duration and are recorded even when the
-         * backend never succeeded in acquiring this lock type (counter == 0),
-         * they must be aggregated unconditionally, otherwise pure-failed
-         * backends' failed waits never show up in wait_events. */
+        /* failed waits now carry duration (timed-out/cancelled waits are real
+         * waiting time) and are recorded even when the backend never
+         * succeeded in acquiring this lock type (counter == 0), they must be
+         * aggregated unconditionally, otherwise pure-failed backends' failed
+         * waits never show up in wait_events. */
         lock_info->failed_counter += event_info.lock_info[i].failed_counter;
         /* no-wait acquisition counters are independent of the wait counter,
          * they must be aggregated even when the backend never waited on this
          * lock type, otherwise request_count/nw_* stay zero for such locks. */
         lock_info->nw_acquired += event_info.lock_info[i].nw_acquired;
         lock_info->nw_not_acquired += event_info.lock_info[i].nw_not_acquired;
+        /* avg over all waits, successful and failed */
+        if (lock_info->counter + lock_info->failed_counter != 0) {
+            lock_info->avg_duration =
+                lock_info->total_duration / (lock_info->counter + lock_info->failed_counter);
+        }
     }
 
     /* update LWLock Event wait info */
@@ -429,24 +465,37 @@ void CollectWaitInfo(WaitInfo* gsInstrWaitInfo, WaitStatusInfo status_info, Wait
         LockStatisticsInfo *lwlock_info = &gsInstrWaitInfo->event_info.lwlock_info[i];
 
         update_lock_max_last_updated(lwlock_info, event_info.lwlock_info[i].last_updated);
-        if (event_info.lwlock_info[i].counter != 0) {
-            updateMinValueForAtomicType(event_info.lwlock_info[i].min_duration,
-                &lwlock_info->min_duration);
+        /* same as lock_info: a pure-failed backend (counter == 0 but
+         * failed_counter != 0) still carries real waiting time in
+         * total_duration and must not be dropped by the aggregation. */
+        if (event_info.lwlock_info[i].counter != 0 || event_info.lwlock_info[i].failed_counter != 0) {
+            /* same as lock_info: merge the minimum only when this backend
+             * measured a real duration, a pure-failed backend's
+             * min_duration == 0 must not wipe the aggregated minimum. */
+            if (event_info.lwlock_info[i].min_duration != 0) {
+                updateMinValueForAtomicType(event_info.lwlock_info[i].min_duration,
+                    &lwlock_info->min_duration);
+            }
             updateMaxValueForAtomicType(event_info.lwlock_info[i].max_duration, &lwlock_info->max_duration);
             lwlock_info->counter += event_info.lwlock_info[i].counter;
             lwlock_info->total_duration += event_info.lwlock_info[i].total_duration;
-            lwlock_info->avg_duration = lwlock_info->total_duration / lwlock_info->counter;
         }
-        /* failed waits carry no duration and are recorded even when the
-         * backend never succeeded in acquiring this lwlock tranche
-         * (counter == 0), they must be aggregated unconditionally, otherwise
-         * pure-failed backends' failed waits never show up in wait_events. */
+        /* failed waits now carry duration (timed-out/cancelled waits are real
+         * waiting time) and are recorded even when the backend never
+         * succeeded in acquiring this lwlock tranche (counter == 0), they
+         * must be aggregated unconditionally, otherwise pure-failed backends'
+         * failed waits never show up in wait_events. */
         lwlock_info->failed_counter += event_info.lwlock_info[i].failed_counter;
         /* no-wait acquisition counters are independent of the wait counter,
          * they must be aggregated even when the backend never waited on this
          * lwlock tranche, otherwise request_count/nw_* stay zero for it. */
         lwlock_info->nw_acquired += event_info.lwlock_info[i].nw_acquired;
         lwlock_info->nw_not_acquired += event_info.lwlock_info[i].nw_not_acquired;
+        /* avg over all waits, successful and failed */
+        if (lwlock_info->counter + lwlock_info->failed_counter != 0) {
+            lwlock_info->avg_duration =
+                lwlock_info->total_duration / (lwlock_info->counter + lwlock_info->failed_counter);
+        }
     }
 }
 
