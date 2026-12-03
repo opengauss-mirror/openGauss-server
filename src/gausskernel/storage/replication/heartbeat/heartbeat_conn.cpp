@@ -30,8 +30,21 @@
 #include "utils/elog.h"
 #include "replication/heartbeat/libpq/libpq.h"
 #include "replication/heartbeat/libpq/libpq-be.h"
+#include "replication/replicainternal.h"
 #include "replication/walreceiver.h"
 #include "replication/heartbeat/heartbeat_conn.h"
+
+/*
+ * Old heartbeat peers ignore sendTime. Keep the original packet size and carry
+ * a marker, format version and peer role in its upper bits for compatibility.
+ */
+static const uint64 HEARTBEAT_ROLE_HEADER = UINT64CONST(0x4842010000000000);
+static const uint64 HEARTBEAT_ROLE_HEADER_MASK = UINT64CONST(0xffffff0000000000);
+static const uint64 HEARTBEAT_ROLE_MASK = UINT64CONST(0xff00000000);
+static const uint64 HEARTBEAT_TIMESTAMP_MASK = UINT64CONST(0xffffffff);
+static const int HEARTBEAT_ROLE_SHIFT = 32;
+
+static_assert(sizeof(HeartbeatPacket) == sizeof(TimestampTz), "HeartbeatPacket wire size changed");
 
 static char *GetIp(struct sockaddr *addr)
 {
@@ -181,11 +194,11 @@ void UpdateLastHeartbeatTime(const char *remoteHost, int remotePort, TimestampTz
 
     ReplConnInfo* replconninfo = NULL;
     SpinLockAcquire(&stat->mutex);
-    for (int i = 1; i < DOUBLE_MAX_REPLNODE_NUM; i++) {        
+    for (int i = 1; i < DOUBLE_MAX_REPLNODE_NUM; i++) {
         if (i >= MAX_REPLNODE_NUM)
             replconninfo = t_thrd.postmaster_cxt.CrossClusterReplConnArray[i - MAX_REPLNODE_NUM];
         else
-            replconninfo = t_thrd.postmaster_cxt.ReplConnArray[i]; 
+            replconninfo = t_thrd.postmaster_cxt.ReplConnArray[i];
         if (replconninfo == NULL) {
             continue;
         }
@@ -224,10 +237,68 @@ bool SendPacket(const HeartbeatConnection *con, const char *buf, size_t len)
 
 bool SendHeartbeatPacket(const HeartbeatConnection *con)
 {
-    HeartbeatPacket packet;
-    packet.sendTime = GetCurrentTimestamp();
+    HeartbeatPacket packet = {0};
+    int peerRole = UNKNOWN_MODE;
+    if (t_thrd.postmaster_cxt.HaShmData != NULL) {
+        peerRole = (int)t_thrd.postmaster_cxt.HaShmData->current_mode;
+        if (peerRole == STANDBY_MODE && t_thrd.postmaster_cxt.HaShmData->is_hadr_main_standby) {
+            peerRole = MAIN_STANDBY_MODE;
+        }
+    }
+
+    uint64 encodedPacket = HEARTBEAT_ROLE_HEADER | ((uint64)peerRole << HEARTBEAT_ROLE_SHIFT) |
+                           ((uint64)GetCurrentTimestamp() & HEARTBEAT_TIMESTAMP_MASK);
+    packet.sendTime = (TimestampTz)encodedPacket;
 
     return SendPacket(con, (char *)(&packet), sizeof(HeartbeatPacket));
+}
+
+int GetHeartbeatPeerRole(const HeartbeatPacket *packet)
+{
+    uint64 encodedPacket = (uint64)packet->sendTime;
+    if ((encodedPacket & HEARTBEAT_ROLE_HEADER_MASK) != HEARTBEAT_ROLE_HEADER) {
+        return UNKNOWN_MODE;
+    }
+
+    return (int)((encodedPacket & HEARTBEAT_ROLE_MASK) >> HEARTBEAT_ROLE_SHIFT);
+}
+
+/*
+ * Check whether the role of the heartbeat connection is correct.
+ * This is only invoked on the standby side: a standby must replicate from a
+ * primary while a cascade standby replicates from a standby.
+ */
+bool IsHeartbeatPeerRoleMatched(int peerRole)
+{
+    if (peerRole <= UNKNOWN_MODE || peerRole > MAIN_STANDBY_MODE ||
+        peerRole == PENDING_MODE || peerRole == RECOVERY_MODE) {
+        /* no valid role is carried, keep the original behavior */
+        return true;
+    }
+
+    bool peerIsPrimary = (peerRole == PRIMARY_MODE || peerRole == NORMAL_MODE || peerRole == MAIN_STANDBY_MODE);
+    bool peerIsStandby = (peerRole == STANDBY_MODE || peerRole == CASCADE_STANDBY_MODE ||
+                          peerRole == MAIN_STANDBY_MODE || peerRole == STANDBY_CLUSTER_MODE);
+
+    ServerMode localMode = UNKNOWN_MODE;
+    bool isCascadeStandby = false;
+    if (t_thrd.postmaster_cxt.HaShmData != NULL) {
+        localMode = t_thrd.postmaster_cxt.HaShmData->current_mode;
+        isCascadeStandby = t_thrd.postmaster_cxt.HaShmData->is_cascade_standby;
+    }
+
+    if (localMode == PRIMARY_MODE || localMode == NORMAL_MODE) {
+        /* a primary should not replicate from anybody, expect a standby peer */
+        return peerIsStandby;
+    }
+
+    /* a cascade standby replicates from a standby, which may also be promoted */
+    if (isCascadeStandby) {
+        return (peerIsStandby || peerIsPrimary);
+    }
+
+    /* a standby must replicate from a primary */
+    return peerIsPrimary;
 }
 
 /*
