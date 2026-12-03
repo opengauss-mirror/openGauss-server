@@ -178,6 +178,79 @@ bool gs_is_databuff_empty(StreamSharedContext* sharedContext, int nthChannel)
 }
 #endif
 
+static void flush_tuple_buffer(
+    StreamSharedContext* sharedContext, int nthChannel, bool waitUntilEmpty)
+{
+    Assert(sharedContext->sharedTupleBufferPools != NULL);
+    StreamTupleBufferPool* tupleBufferPool =
+        sharedContext->sharedTupleBufferPools[u_sess->stream_cxt.smp_id];
+    Assert(tupleBufferPool != NULL);
+
+    while (!tupleBufferPool->empty(nthChannel)) {
+        if (!gs_memory_send(NULL, NULL, sharedContext, nthChannel, -1, waitUntilEmpty, tupleBufferPool)) {
+            break;
+        }
+    }
+}
+
+static void flush_one_tuple_buffer_blocking(StreamSharedContext* sharedContext, int connNum)
+{
+    Assert(sharedContext->sharedTupleBufferPools != NULL);
+    StreamTupleBufferPool* tupleBufferPool =
+        sharedContext->sharedTupleBufferPools[u_sess->stream_cxt.smp_id];
+    Assert(tupleBufferPool != NULL);
+
+    for (int channel = 0; channel < connNum; channel++) {
+        if (!tupleBufferPool->empty(channel)) {
+            (void)gs_memory_send(NULL, NULL, sharedContext, channel, -1, false, tupleBufferPool);
+        }
+    }
+
+    if (!tupleBufferPool->full()) {
+        return;
+    }
+
+    /* Resume after the last channel visited in the blocking scan. */
+    for (int count = 0; count < connNum; count++) {
+        int channel = static_cast<int>(tupleBufferPool->nextBlockingChannel());
+        if (!tupleBufferPool->empty(channel)) {
+            for (int tupleCount = 0;
+                 tupleCount < TupleVectorMaxSize && !tupleBufferPool->empty(channel);
+                 tupleCount++) {
+                (void)gs_memory_send(NULL, NULL, sharedContext, channel, -1, true, tupleBufferPool);
+            }
+            return;
+        }
+    }
+}
+
+/* The unused trailing parameters keep this entry compatible with gs_memory_send. */
+bool sendByMemoryNonBlocking(TupleTableSlot* tuple, VectorBatch* batchsrc,
+    StreamSharedContext* sharedContext, int nthChannel, int nthRow, bool, StreamTupleBufferPool*)
+{
+    Assert(!sharedContext->vectorized && batchsrc == NULL);
+    Assert(tuple != NULL);
+    Assert(sharedContext->sharedTupleBufferPools != NULL);
+    StreamTupleBufferPool* tupleBufferPool =
+        sharedContext->sharedTupleBufferPools[u_sess->stream_cxt.smp_id];
+    Assert(tupleBufferPool != NULL);
+
+    flush_tuple_buffer(sharedContext, nthChannel, false);
+
+    if (tupleBufferPool->empty(nthChannel) &&
+        gs_memory_send(tuple, NULL, sharedContext, nthChannel, nthRow, false)) {
+        return true;
+    }
+
+    if (tupleBufferPool->full()) {
+        flush_one_tuple_buffer_blocking(sharedContext, u_sess->stream_cxt.producer_obj->getConnNum());
+    }
+
+    tupleBufferPool->putTuple(nthChannel, tuple);
+    flush_tuple_buffer(sharedContext, nthChannel, false);
+    return true;
+}
+
 /*
  * @Description: Send data to local consumer through shared memory
  *
@@ -186,9 +259,12 @@ bool gs_is_databuff_empty(StreamSharedContext* sharedContext, int nthChannel)
  * @param[IN] sharedContext: context for shared memory stream
  * @param[IN] nthChannel: destination consumer
  * @param[IN] nthRow: the Nth row to be sent in batch
+ * @param[IN] wait: whether to wait for send quota when none is available on nthChannel
+ * @param[IN] tupleBufferPool: optional producer-side buffer pool. For row-based sends,
+ *     if non-NULL, dequeue the oldest buffered tuple for nthChannel in place of using tuple.
  */
-void gs_memory_send(
-    TupleTableSlot* tuple, VectorBatch* batchsrc, StreamSharedContext* sharedContext, int nthChannel, int nthRow)
+bool gs_memory_send(TupleTableSlot* tuple, VectorBatch* batchsrc, StreamSharedContext* sharedContext, int nthChannel,
+    int nthRow, bool wait, StreamTupleBufferPool* tupleBufferPool)
 {
     VectorBatch* batch = NULL;
     TupleVector* tupleVec = NULL;
@@ -211,8 +287,11 @@ void gs_memory_send(
         /* Check if we should early stop. */
         /* Quit if the connection close, especially in a early close case. */
         if (executorEarlyStop() || sharedContext->is_connect_end[nthChannel][u_sess->stream_cxt.smp_id]) {
+            if (tupleBufferPool != NULL) {
+                tupleBufferPool->clear(nthChannel);
+            }
             (void)pgstat_report_waitstatus(oldStatus);
-            return;
+            return true;
         }
 
         dataStatus = sharedContext->dataStatus[nthChannel][u_sess->stream_cxt.smp_id];
@@ -224,6 +303,12 @@ void gs_memory_send(
              ) ||
             dataStatus == DATA_PREPARE) {
             break;
+        }
+
+        if (!wait) {
+            StreamTimeSendEnd(t_thrd.pgxc_cxt.GlobalNetInstr);
+            (void)pgstat_report_waitstatus(oldStatus);
+            return false;
         }
 
         StreamTimeWaitQuotaStart(t_thrd.pgxc_cxt.GlobalNetInstr);
@@ -252,7 +337,11 @@ void gs_memory_send(
         Assert(sharedContext->sharedTuples != NULL);
         tupleVec = sharedContext->sharedTuples[nthChannel][u_sess->stream_cxt.smp_id];
         int n = tupleVec->tuplePointer;
-        ExecCopySlot(tupleVec->tupleVector[n], tuple);
+        if (tupleBufferPool == NULL) {
+            (void)ExecCopySlot(tupleVec->tupleVector[n], tuple);
+        } else {
+            tupleBufferPool->swapFrontTuple(nthChannel, &tupleVec->tupleVector[n]);
+        }
         tupleVec->tuplePointer++;
         if (TupleVectorMaxSize == tupleVec->tuplePointer) {
             ready_to_send = true;
@@ -276,6 +365,7 @@ void gs_memory_send(
     StreamTimeSendEnd(t_thrd.pgxc_cxt.GlobalNetInstr);
 
     (void)pgstat_report_waitstatus(oldStatus);
+    return true;
 }
 
 /*
@@ -537,6 +627,13 @@ bool gs_memory_recv(StreamState* node)
 void gs_memory_send_finish(StreamSharedContext* sharedContext, int connNum)
 {
     struct hash_entry* entry = NULL;
+
+    /* Drain buffered tuples before publishing completion or end-of-connection. */
+    if (sharedContext->sharedTupleBufferPools != NULL) {
+        for (int i = 0; i < connNum; i++) {
+            flush_tuple_buffer(sharedContext, i, true);
+        }
+    }
 
     /* Only a producer may publish its own execution completion. */
     sharedContext->is_producer_complete[u_sess->stream_cxt.smp_id] = true;

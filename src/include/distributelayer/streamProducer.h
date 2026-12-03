@@ -537,6 +537,11 @@ private:
     int m_nth;
 
     bool m_sharedContextInit;
+
+    /* Bound once for the producer's fixed row/vectorized local Stream mode. */
+    bool (*m_memorySendFun)(TupleTableSlot* tuple, VectorBatch* batchSrc, StreamSharedContext* sharedContext,
+        int nthChannel, int nthRow, bool wait, StreamTupleBufferPool* tupleBufferPool);
+
     int64 m_broadcastSize;
 
     void* m_skewState;

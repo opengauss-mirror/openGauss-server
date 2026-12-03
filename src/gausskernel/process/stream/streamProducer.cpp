@@ -98,6 +98,7 @@ StreamProducer::StreamProducer(
     m_disQuickLocator = NULL;
     m_sharedContext = NULL;
     m_sharedContextInit = false;
+    m_memorySendFun = gs_memory_send;
     m_broadcastSize = 0;
     m_threadInit = false;
     m_uniqueSQLId = 0;
@@ -1913,7 +1914,7 @@ int StreamProducer::findLocalChannel()
 void StreamProducer::sendByMemory(TupleTableSlot* tuple, VectorBatch* batchSrc, int nthChannel, int nthRow)
 {
     if (m_sharedContextInit) {
-        gs_memory_send(tuple, batchSrc, m_sharedContext, nthChannel, nthRow);
+        (void)m_memorySendFun(tuple, batchSrc, m_sharedContext, nthChannel, nthRow, true, NULL);
 
         bool allInValid = true;
 
@@ -1973,6 +1974,13 @@ void StreamProducer::initSharedContext()
         }
     } else {
         /* Init tuples. */
+        unsigned int tupleBufferSize = m_sharedContext->tupleBufferSize;
+        if (m_sharedContext->sharedTupleBufferPools != NULL) {
+            Assert(tupleBufferSize > 0 && (tupleBufferSize & (tupleBufferSize - 1)) == 0);
+            m_sharedContext->sharedTupleBufferPools[u_sess->stream_cxt.smp_id] =
+                New(CurrentMemoryContext) StreamTupleBufferPool(tupleBufferSize, m_connNum, m_desc);
+        }
+
         for (int i = 0; i < m_connNum; i++) {
             TupleVector* TupleVec = (TupleVector*)palloc0(sizeof(TupleVector));
             TupleVec->tupleVector = (TupleTableSlot**)palloc(sizeof(TupleTableSlot*) * TupleVectorMaxSize);
@@ -1984,6 +1992,8 @@ void StreamProducer::initSharedContext()
             }
         }
     }
+    m_memorySendFun = (m_sharedContext->sharedTupleBufferPools != NULL && !m_sharedContext->vectorized)
+        ? sendByMemoryNonBlocking : gs_memory_send;
     m_sharedContextInit = true;
 }
 
