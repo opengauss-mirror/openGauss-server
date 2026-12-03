@@ -213,7 +213,8 @@ static Datum exec_eval_expr(PLpgSQL_execstate* estate, PLpgSQL_expr* expr, bool*
     HTAB** tableOfIndex = NULL, ExecTableOfIndexInfo* tableOfIndexInfo = NULL);
 static int exec_run_select(PLpgSQL_execstate* estate, PLpgSQL_expr* expr, long maxtuples,
                            Portal* portalP, bool isCollectParam = false);
-static int exec_for_query(PLpgSQL_execstate* estate, PLpgSQL_stmt_forq* stmt, Portal portal, bool prefetch_ok, int dno, bool resignal_in_handler = false, int* coverage = NULL);
+static int exec_for_query(PLpgSQL_execstate* estate, PLpgSQL_stmt_forq* stmt, Portal portal, bool prefetchOk,
+    int dno, bool resignalInHandler = false, int* coverage = NULL);
 static ParamListInfo setup_param_list(PLpgSQL_execstate* estate, PLpgSQL_expr* expr);
 static void exec_move_row(PLpgSQL_execstate* estate,
     PLpgSQL_rec* rec, PLpgSQL_row* row, HeapTuple tup, TupleDesc tupdesc, bool fromExecSql = false);
@@ -9373,6 +9374,15 @@ static void set_target_refcursor_var_state(PLpgSQL_execstate* estate, PLpgSQL_st
     }
 }
 
+static void check_cursor_not_in_loop(Portal portal)
+{
+    if (portal->cursorLoopActive) {
+        ereport(ERROR, (errcode(ERRCODE_OBJECT_IN_USE),
+            errmodule(MOD_PLSQL),
+            errmsg("cursor \"%s\" is in use by a FOR loop", portal->name)));
+    }
+}
+
 /* ----------
  * exec_stmt_open			Execute an OPEN cursor statement
  * ----------
@@ -9429,6 +9439,7 @@ static int exec_stmt_open(PLpgSQL_execstate* estate, PLpgSQL_stmt_open* stmt)
         }
         old_portal = SPI_cursor_find(curname);
         if (old_portal != NULL) {
+            check_cursor_not_in_loop(old_portal);
             SPI_cursor_close(old_portal);
             exec_set_isopen(estate, false, stmt->curvar + CURSOR_ISOPEN);
             exec_set_cursor_found(estate, PLPGSQL_NULL, stmt->curvar + CURSOR_FOUND);
@@ -9889,6 +9900,7 @@ static int exec_stmt_close(PLpgSQL_execstate* estate, PLpgSQL_stmt_close* stmt)
      * And close it.
      * ----------
      */
+    check_cursor_not_in_loop(portal);
     UnpinPortal(portal);
 #ifndef ENABLE_MULTIPLE_NODES
     if (portal->isAutoOutParam) {
@@ -12789,12 +12801,8 @@ static int exec_run_select(PLpgSQL_execstate* estate, PLpgSQL_expr* expr, long m
     return rc;
 }
 
-/*
- * exec_for_query --- execute body of FOR loop for each row from a portal
- *
- * Used by exec_stmt_fors, exec_stmt_forc and exec_stmt_dynfors
- */
-static int exec_for_query(PLpgSQL_execstate* estate, PLpgSQL_stmt_forq* stmt, Portal portal, bool prefetch_ok, int dno, bool resignal_in_handler, int* coverage)
+static int exec_for_query_body(PLpgSQL_execstate* estate, PLpgSQL_stmt_forq* stmt, Portal portal, bool prefetchOk,
+    int dno, bool resignalInHandler, int* coverage)
 {
     PLpgSQL_rec* rec = NULL;
     PLpgSQL_row* row = NULL;
@@ -12823,17 +12831,11 @@ static int exec_for_query(PLpgSQL_execstate* estate, PLpgSQL_stmt_forq* stmt, Po
     }
 
     /*
-     * Make sure the portal doesn't get closed by the user statements we
-     * execute.
-     */
-    PinPortal(portal);
-
-    /*
      * Fetch the initial tuple(s).	If prefetching is allowed then we grab a
      * few more rows to avoid multiple trips through executor startup
      * overhead.
      */
-    SPI_cursor_fetch(portal, true, prefetch_ok ? 10 : 1);
+    SPI_cursor_fetch(portal, true, prefetchOk ? 10 : 1);
     tuptab = SPI_tuptable;
     n = SPI_processed;
 
@@ -12881,7 +12883,7 @@ static int exec_for_query(PLpgSQL_execstate* estate, PLpgSQL_stmt_forq* stmt, Po
             /*
              * Execute the statements
              */
-            rc = exec_stmts(estate, stmt->body, resignal_in_handler, coverage);
+            rc = exec_stmts(estate, stmt->body, resignalInHandler, coverage);
 
             if (rc != PLPGSQL_RC_OK) {
                 if (rc == PLPGSQL_RC_EXIT) {
@@ -12932,7 +12934,7 @@ static int exec_for_query(PLpgSQL_execstate* estate, PLpgSQL_stmt_forq* stmt, Po
         /*
          * Fetch more tuples.  If prefetching is allowed, grab 50 at a time.
          */
-        SPI_cursor_fetch(portal, true, prefetch_ok ? 50 : 1);
+        SPI_cursor_fetch(portal, true, prefetchOk ? 50 : 1);
         tuptab = SPI_tuptable;
         n = SPI_processed;
     }
@@ -12944,8 +12946,6 @@ loop_exit:
      */
     SPI_freetuptable(tuptab);
 
-    UnpinPortal(portal);
-
     /*
      * Set the FOUND variable to indicate the result of executing the loop
      * (namely, whether we looped one or more times). This must be set last so
@@ -12954,6 +12954,38 @@ loop_exit:
      */
     exec_set_found(estate, found);
 
+    return rc;
+}
+
+/*
+ * exec_for_query --- execute body of FOR loop for each row from a portal
+ *
+ * Used by exec_stmt_fors, exec_stmt_forc and exec_stmt_dynfors
+ */
+static int exec_for_query(PLpgSQL_execstate* estate, PLpgSQL_stmt_forq* stmt, Portal portal, bool prefetchOk,
+    int dno, bool resignalInHandler, int* coverage)
+{
+    NameData portalName;
+    int rc;
+
+    namestrcpy(&portalName, portal->name);
+    PinPortal(portal);
+    portal->cursorLoopActive = true;
+    PG_TRY();
+    {
+        rc = exec_for_query_body(estate, stmt, portal, prefetchOk, dno, resignalInHandler, coverage);
+    }
+    PG_CATCH();
+    {
+        /* A cursor held across a transaction boundary can outlive the failed loop. */
+        if (GetPortalByName(NameStr(portalName)) == portal) {
+            portal->cursorLoopActive = false;
+        }
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    portal->cursorLoopActive = false;
+    UnpinPortal(portal);
     return rc;
 }
 
