@@ -309,7 +309,17 @@ static void graph_build_indexfile(Relation heap, Relation index, IndexInfo *inde
     IndexType* graph_index = CreateGraphIndex(&light_env_impl);
     // create_metapage 内部会先调用DocFactory::init初始化存储，再创建page0的metapage
     graph_index->create_metapage(build_options);
-    graph_index->train(&data_source, build_options);
+    PG_TRY();
+    {
+        graph_index->train(&data_source, build_options);
+    }
+    PG_CATCH();
+    {
+        light_env_impl.get_compute_task_runner()->destroy();
+        ereport(LOG, (errmsg("[gv-graph] exception occurs while diskann index is building.")));
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
     graph_index->close();
     DestroyGraphIndex(graph_index);
     *heapTuples = data_source.heap_tuples();
