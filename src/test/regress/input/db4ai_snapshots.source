@@ -12,3 +12,22 @@ create snapshot s1 as select * from t2;
 create snapshot s1@2.0.0 from@1.0.0 comment is 'inherits from@1.0' using (INSERT VALUES(6,6), (7,7); DELETE WHERE c1 = 1);
 create snapshot s1@3.0.0 from@1.0.0 comment is 'inherits from@1.0' using (UPDATE SET c2 = 6 WHERE c1 = 6;ALTER ADD COLUMN num int);
 \c regression
+
+-- A CSS child can update a shared column without changing its parent.
+CREATE DATABASE db4ai_css_update_8734 DBCOMPATIBILITY 'A';
+\c db4ai_css_update_8734
+
+SET db4ai_snapshot_mode = CSS;
+CREATE TABLE css_source (id int, name varchar);
+INSERT INTO css_source VALUES (4, 'lisa');
+
+CREATE SNAPSHOT css_update@1.0 AS SELECT * FROM css_source;
+CREATE SNAPSHOT css_update@2.0 FROM @1.0
+USING (UPDATE SET name = 'tom' WHERE id = 4);
+
+SELECT (SELECT count(*) FROM db4ai.snapshot WHERE schema = 'public' AND name = 'css_update@2.0') AS child_count,
+       (SELECT name FROM css_update@1.0 WHERE id = 4) AS parent_name,
+       (SELECT name FROM css_update@2.0 WHERE id = 4) AS child_name;
+
+\c regression
+DROP DATABASE db4ai_css_update_8734;
