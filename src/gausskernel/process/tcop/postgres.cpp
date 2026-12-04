@@ -180,6 +180,7 @@ extern int optreset; /* might not be declared by system headers */
 #include "parser/parser.h"
 #include "parser/parsetree.h"
 #include "pgxc/route.h"
+#include "tcop/stmt_retry.h"
 #include "threadpool/threadpool.h"
 #ifdef ENABLE_MULTIPLE_NODES
 #include "pgxc/pgFdwRemote.h"
@@ -3980,6 +3981,11 @@ static void GetParamOidFromName(char** paramTypeNames, Oid* paramTypes, int numP
 
 void exec_pre_parse_message()
 {
+#ifdef USE_RETRY_STUB
+    if (IsStmtRetryEnabled())
+        u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('P');
+#endif
+
     statement_init_metric_context();
     instr_stmt_report_trace_id(u_sess->trace_cxt.trace_id);
 }
@@ -3987,6 +3993,16 @@ void exec_pre_parse_message()
 void exec_after_parse_message(const char* stmt_name)
 {
     statement_commit_metirc_context();
+
+    /*
+     * since AbortTransaction can't clean named prepared statement, we need to
+     * cache prepared statement name here, and clean it later in long jump routine.
+     * only need to cache it if parse successfully, then cleaning is necessary if retry
+     * happens.
+     */
+    if (IsStmtRetryEnabled() && stmt_name[0] != '\0') {
+        u_sess->exec_cxt.RetryController->CacheStmtName(stmt_name);
+    }
 
     resetErrorDataArea(true, false);
 }
@@ -5243,6 +5259,12 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
 
 void exec_pre_bind_message()
 {
+#ifdef USE_RETRY_STUB
+    if (IsStmtRetryEnabled()) {
+        u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('B');
+    }
+#endif
+
     statement_init_metric_context();
     /*
      * this message is complex enough that it seems best to put
@@ -5739,6 +5761,10 @@ bool exec_pre_execute_message(const char* portal_name, long max_rows, bool send_
     SetCurrentStatementStartTimestamp();
 
     pgstatCountSQL4SessionLevel();
+#ifdef USE_RETRY_STUB
+    if (IsStmtRetryEnabled())
+        u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('E');
+#endif
     return false;
 }
 
@@ -6050,6 +6076,11 @@ void exec_execute_message(const char* portal_name, long max_rows, bool send_end_
 void exec_sync_message()
 {
     OgRecordAutoController _local_opt(SRT10_S);
+#ifdef USE_RETRY_STUB
+    if (IsStmtRetryEnabled()) {
+        u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('S');
+    }
+#endif
     if (u_sess->xact_cxt.pbe_execute_complete == true) {
         if (u_sess->attr.attr_common.enable_beta_features && GetTopTransactionIdIfAny() == InvalidTransactionId) {
             u_sess->xact_cxt.commit_pending = true;
@@ -6062,6 +6093,10 @@ void exec_sync_message()
     }
 
     u_sess->debug_query_id = 0;
+
+    if (IsStmtRetryEnabled()) {
+        t_thrd.log_cxt.flush_message_immediately = false;
+    }
 }
 
 /*
@@ -9227,12 +9262,37 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
             MyProcPort->protocol_config->fn_comm_reset();
         }
 
+#ifdef ENABLE_MULTIPLE_NODES
+        /* statement retry phase : long jump */
+        if (IsStmtRetryEnabled()) {
+            bool is_extended_query = u_sess->postgres_cxt.doing_extended_query_message;
+            if (!is_extended_query && (u_sess->exec_cxt.RetryController->MessageOnExecuting() == S_MESSAGE)) {
+                /*
+                 * if ereport error when processing a sync message, then doing_extended_query_message will be false,
+                 * but we want it to be retried as a pbe message.
+                 */
+                is_extended_query = true;
+            }
+
+            if (IsStmtRetryCapable(u_sess->exec_cxt.RetryController, is_extended_query)) {
+                u_sess->exec_cxt.RetryController->TriggerRetry(is_extended_query);
+            } else {
+                u_sess->exec_cxt.RetryController->DisableRetry();
+                if (!pq_disk_is_temp_file_created())
+                    pq_disk_disable_temp_file();
+            }
+        }
+#endif
         /* Report the error to the client and/or server log */
         EmitErrorReport();
 
         /* reset global values of perm space */
         perm_space_value_reset();
 
+#if defined(USE_RETRY_STUB) && defined(ENABLE_MULTIPLE_NODES)
+        if (IsStmtRetryEnabled())
+            u_sess->exec_cxt.RetryController->stub_.CloseOneStub();
+#endif
         /*
          * when clearing the BCM encounter ERROR, we should ResetBCMArray, or it
          * will enter ClearBCMArray infinite loop, then coredump.
@@ -9457,6 +9517,44 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
         send_ready_for_query = true; /* initially, or after error */
 
     t_thrd.proc_cxt.postgres_initialized = true;
+
+    PG_TRY();
+    {
+        pq_disk_discard_temp_file();
+    }
+    PG_CATCH();
+    {
+        elog(LOG, "catch error while discard temp file");
+        FlushErrorState();
+    }
+    PG_END_TRY();
+    /* statement retry phase : RI */
+#ifdef ENABLE_MULTIPLE_NODES
+    if (IsStmtRetryEnabled() && u_sess->exec_cxt.RetryController->IsQueryRetrying()) {
+        /*
+         * if stmt is retring, we can't send ready for query
+         * if we are retrying a extend query message, we can't ignore message before
+         * sync message is received
+         */
+        u_sess->debug_query_id = 0;
+        send_ready_for_query = false;
+        ++u_sess->exec_cxt.RetryController->retry_times;
+
+        /*
+         * here are some actions can't be done in long jump
+         */
+
+        /* clean send buffer and temp file */
+        pq_abandon_sendbuffer();
+
+        u_sess->exec_cxt.RetryController->cached_msg_context.Reset();
+
+        if (u_sess->exec_cxt.RetryController->IsExtendQueryRetrying()) {
+            u_sess->postgres_cxt.ignore_till_sync = false;
+            u_sess->exec_cxt.RetryController->CleanPreparedStmt();
+        }
+    }
+#endif
     bool template0_locked = false;
     OgRecordOperator _local_tmp_opt(false, SRT13_BEFORE_QUERY);
     OgRecordOperator _local_tmp_opt1(false, SRT14_AFTER_QUERY);
@@ -9469,6 +9567,13 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
         if (og_time_record_is_started()) {
             _local_tmp_opt.enter();
         }
+#ifdef ENABLE_MULTIPLE_NODES
+        /*
+         * Since max_query_rerty_times is a USERSET GUC, so must check Statement retry
+         * in each query loop here.
+         */
+        StmtRetryValidate(u_sess->exec_cxt.RetryController);
+#endif
         /* Add the pg_delete_audit operation to audit log */
         t_thrd.audit.Audit_delete = false;
 
@@ -9566,6 +9671,14 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
                 UniqueSQLStatCountResetReturnedRows();
                 UniqueSQLStatCountResetParseCounter();
             }
+#ifdef ENABLE_MULTIPLE_NODES
+            if (IsStmtRetryEnabled()) {
+#ifdef USE_RETRY_STUB
+                u_sess->exec_cxt.RetryController->stub_.FinishStubTest(u_sess->exec_cxt.RetryController->PBEFlowStr());
+#endif
+                u_sess->exec_cxt.RetryController->FinishRetry();
+            }
+#endif
             if (IsAbortedTransactionBlockState()) {
                 set_ps_display("idle in transaction (aborted)", false);
                 pgstat_report_activity(STATE_IDLEINTRANSACTION_ABORTED, NULL);
@@ -9667,6 +9780,10 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
          */
         if (IS_UNIQUE_SQL_TRACK_TOP)
             SetIsTopUniqueSQL(false);
+#ifdef ENABLE_MULTIPLE_NODES
+        /* disable tempfile anyway */
+        pq_disk_disable_temp_file();
+#endif
         if (IS_THREAD_POOL_WORKER) {
             t_thrd.threadpool_cxt.worker->WaitMission();
             Assert(CheckMyDatabaseMatch());
@@ -9762,6 +9879,23 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
         /* update our elapsed time statistics. */
         timeInfoRecordStart();
         _local_tmp_opt1.enter();
+#ifdef ENABLE_MULTIPLE_NODES
+        /* stmt retry routine phase : pack input_message */
+        if (IsStmtRetryEnabled()) {
+#ifdef USE_ASSERT_CHECKING
+            if (u_sess->exec_cxt.RetryController->IsExtendQueryRetrying()) {
+                u_sess->exec_cxt.RetryController->ValidateExecuting(firstchar);
+            }
+#endif
+            if (IsQueryMessage(firstchar)) {
+                u_sess->exec_cxt.RetryController->CacheCommand(firstchar, &input_message);
+                pq_disk_enable_temp_file();
+            }
+            u_sess->exec_cxt.RetryController->TrackMessageOnExecuting(firstchar);
+            u_sess->exec_cxt.RetryController->LogTraceInfo(MessageInfo(firstchar, input_message.len));
+            ereport(DEBUG2, (errmodule(MOD_CN_RETRY), errmsg("%s cache command.", PRINT_PREFIX_TYPE_PATH)));
+        }
+#endif
         /*
          * (4) disable async signal conditions again.
          */
@@ -10082,6 +10216,12 @@ static void ProcessCommandUpperQ(StringInfo input_message, volatile bool& send_r
         BEENTRY_STMEMENET_CXT.previous_stmt_flushed = true;
     }
     statement_init_metric_context();
+#ifdef USE_RETRY_STUB
+    if (IsStmtRetryEnabled()) {
+        u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('Q');
+        u_sess->exec_cxt.RetryController->stub_.ECodeStubTest();
+    }
+#endif
     detectForDBSD(query_string);
     exec_simple_query(query_string, QUERY_MESSAGE, input_message); /* @hdfs Add the second parameter */
 
@@ -10963,6 +11103,11 @@ static void ProcessCommandUpperD(StringInfo input_message, volatile bool& send_r
     describe_type = pq_getmsgbyte(input_message);
     describe_target = pq_getmsgstring(input_message);
     pq_getmsgend(input_message);
+#ifdef USE_RETRY_STUB
+    if (IsStmtRetryEnabled()) {
+        u_sess->exec_cxt.RetryController->stub_.StartOneStubTest(firstchar);
+    }
+#endif
     exec_init_poolhandles();
 
     switch (describe_type) {
@@ -10990,6 +11135,8 @@ static void ProcessCommandUpperH(StringInfo input_message, volatile bool& send_r
 {
     pq_getmsgend(input_message);
     if (t_thrd.postgres_cxt.whereToSendOutput == DestRemote) {
+        StmtRetrySetQuerytUnsupportedFlag();
+
         pq_flush();
     }
 }
@@ -11067,6 +11214,10 @@ static void ProcessCommandUpperU(StringInfo input_message, volatile bool& send_r
 
     pgstatCountSQL4SessionLevel();
     statement_init_metric_context();
+#ifdef USE_RETRY_STUB
+    if (IsStmtRetryEnabled())
+        u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('U');
+#endif
     exec_init_poolhandles();
 
     /*

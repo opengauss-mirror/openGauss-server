@@ -113,11 +113,13 @@
 #include "libpq/pqformat.h"
 #include "pgxc/nodemgr.h"
 #include "storage/lz4_file.h"
+#include "tcop/stmt_retry.h"
 #include "communication/commproxy_interface.h"
 #include "distributelayer/streamProducer.h"
 
 #define MAXLISTEN 64
 #define IP_LEN 64
+#define CRC_HEADER 12  // uint32 sequence number + uint32 data length + uint32 crc checksum.
 
 extern GlobalNodeDefinition* global_node_definition;
 
@@ -133,7 +135,11 @@ extern ProtocolExtensionConfig default_protocol_config;
 #define PQ_BUFFER_SIZE 8192
 #define PQ_SEND_BUFFER_SIZE PQ_BUFFER_SIZE
 
+#ifdef USE_RETRY_STUB
+#define PQ_RECV_BUFFER_SIZE 16
+#else
 #define PQ_RECV_BUFFER_SIZE PQ_BUFFER_SIZE
+#endif
 
 #define NAPTIME_PER_SEND_RETRY 100 /* max sleep between two send try (100ms) */
 #define NAPTIME_PER_SEND 10        /* max sleep before sending next batch of data (10ms) */
@@ -145,6 +151,10 @@ inline int internal_putbytes(const char* s, size_t len);
 int internal_flush(void);
 static pg_noinline int internal_flush_buffer(const char *buf, size_t *start, size_t *end);
 void pq_set_nonblocking(bool nonblocking);
+void pq_disk_generate_checking_header(const char *src_data, StringInfo dest_data, uint32 data_len, uint32 seq_num);
+static size_t pq_disk_read_data_block(
+    LZ4File* file_handle, char* src_data, char* dest_data, uint32 data_len, uint32 seq_num);
+
 static int libnet_flush(void);
 
 #ifdef HAVE_UNIX_SOCKETS
@@ -155,12 +165,294 @@ static int Setup_AF_UNIX(bool is_create_psql_sock);
 extern bool FencedUDFMasterMode;
 
 /* --------------------------------
+ *		usages for temp file operations
+ * --------------------------------
+ */
+typedef struct TempFileContextInfo {
+    LZ4File* file_handle;
+    TempFileState file_state;
+    size_t file_size;
+    uint32 seq_count;          /* count number of PqRecvBuffers */
+    StringInfoData crc_buffer; /* store stringinfo with crc header */
+} TempFileContextInfo;
+
+void temp_file_context_init(knl_t_libpq_context* libpq_cxt)
+{
+    libpq_cxt->PqTempFileContextInfo = (TempFileContextInfo*)palloc0(sizeof(TempFileContextInfo));
+}
+
+/*
+ * @Description: enable temp file for saving query result.
+ */
+void pq_disk_enable_temp_file(void)
+{
+    if ((u_sess->attr.attr_sql.max_cn_temp_file_size > 0) && IS_PGXC_COORDINATOR) {
+        t_thrd.libpq_cxt.save_query_result_to_disk = true;
+    }
+}
+
+/*
+ * @Description: disable temp file to saving query result.
+ */
+void pq_disk_disable_temp_file(void)
+{
+    t_thrd.libpq_cxt.save_query_result_to_disk = false;
+}
+
+/*
+ * @Description: check temp file enabled or not.
+ * @return - true, tempfile is enabled. false, meaning temp file is disabled.
+ */
+bool pq_disk_is_temp_file_enabled(void)
+{
+    return t_thrd.libpq_cxt.save_query_result_to_disk;
+}
+
+/*
+ * @Description: check temp file created or not.
+ * @return - true, tempfile is created.
+ */
+bool pq_disk_is_temp_file_created(void)
+{
+    return t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle != NULL;
+}
+
+/*
+ * @Description: create temp file for saving query result. which will update PqTempFileContextInfo at the same time.
+ */
+static inline void pq_disk_create_tempfile(void)
+{
+    MemoryContext oldcontext;
+    oldcontext = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_COMMUNICATION));
+
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle = LZ4FileCreate(true);
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_state = TEMPFILE_CREATED;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_size = 0;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->seq_count = 0;
+
+    initStringInfo(&(t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer));
+
+    (void)MemoryContextSwitchTo(oldcontext);
+}
+
+/*
+ * @Description: write query result to temp file instead of saving query result to PqSendBuffer.
+ * @in - data, data pointer.
+ * @in - size, size of data to be written.
+ * @return - written size, EOF if error happens.
+ */
+size_t pq_disk_write_tempfile(const void* data, size_t size)
+{
+    size_t nwritten = 0;
+
+    if (t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer.data != NULL) {
+        resetStringInfo(&(t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer));
+    } else {
+        ereport(LOG, (errmodule(MOD_CN_RETRY), errmsg("invalid crc buffer for temp file.")));
+        return EOF;
+    }
+
+    MemoryContext oldcontext;
+    oldcontext = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_COMMUNICATION));
+
+    /* generate a crc header and append data after it */
+    pq_disk_generate_checking_header((char*)data,
+        &(t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer),
+        size,
+        t_thrd.libpq_cxt.PqTempFileContextInfo->seq_count++);
+
+    nwritten = LZ4FileWrite(t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle,
+        t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer.data,
+        size + CRC_HEADER);
+
+    (void)MemoryContextSwitchTo(oldcontext);
+
+    if (nwritten < CRC_HEADER) {
+        return 0;
+    }
+
+    nwritten -= CRC_HEADER;  // don't calculate file size with crc header
+    Assert(nwritten == size);
+
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_state = TEMPFILE_FLUSHED;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_size += nwritten;
+
+    /* be ware to write file first before flush file data to frontend */
+    size_t file_size = t_thrd.libpq_cxt.PqTempFileContextInfo->file_size / (GUC_UNIT_KB);
+
+    if (file_size > (size_t)u_sess->attr.attr_sql.max_cn_temp_file_size) {
+        /*
+         * if here, meaning temp file size has exceeded, in order to continue
+         * query execution,
+         * 1. we need to send current query result in temp file to
+         *    the frontend.
+         * 2. but current query can't be retried any more, since we can't
+         *    protect total query result stay in temp file.
+         * 3. close current file and create a new one
+         */
+        ereport(LOG,
+            (errmodule(MOD_CN_RETRY),
+                errmsg(" %s temp file exceeded, max temp file size : %d KB, current result size : %lu KB",
+                    PRINT_PREFIX_TYPE_ALERT,
+                    u_sess->attr.attr_sql.max_cn_temp_file_size,
+                    file_size)));
+
+        StmtRetrySetFileExceededFlag();
+        pq_disk_send_to_frontend();
+
+        pq_disk_create_tempfile();
+    }
+
+    return nwritten;
+}
+/*
+ * @Description: extract send buffer data to temp file.
+ */
+void pq_disk_extract_sendbuffer(void)
+{
+    if (t_thrd.libpq_cxt.PqSendPointer) {
+        (void)pq_disk_write_tempfile(
+            t_thrd.libpq_cxt.PqSendBuffer + t_thrd.libpq_cxt.PqSendStart, t_thrd.libpq_cxt.PqSendPointer);
+        t_thrd.libpq_cxt.PqSendPointer = 0;
+    }
+}
+
+/*
+ * @Description: reset PqTempFileContextInfo.
+ */
+void pq_disk_reset_tempfile_contextinfo(void)
+{
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle = NULL;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_state = TEMPFILE_DEFAULT;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_size = 0;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->seq_count = 0;
+
+    if (t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer.data != NULL) {
+        pfree_ext(t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer.data);
+    }
+    t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer.len = 0;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer.maxlen = 0;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer.cursor = 0;
+}
+
+/*
+ * @Description: check whether temp file is once flushed before.
+ * @return - true, temp file had been flushed. false, temp file never flushed.
+ */
+bool pq_disk_is_flushed(void)
+{
+    return (t_thrd.libpq_cxt.PqTempFileContextInfo->file_state == TEMPFILE_FLUSHED);
+}
+
+/*
+ * @Description: send query result data in tempfile to frontend.
+ * @in use_flush_protection - if true use pq_flush to send data else use internal_flush
+ * @return - 0 if OK, EOF if trouble
+ */
+int pq_disk_send_to_frontend(void)
+{
+    Assert(t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle);
+
+    int res = 0;
+
+    ereport(DEBUG2,
+        (errmodule(MOD_CN_RETRY),
+            errmsg("data in tempfile \"%zu\". ", t_thrd.libpq_cxt.PqTempFileContextInfo->file_size)));
+
+    LZ4FileRewind(t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle);
+
+    size_t total_read = 0;
+    size_t read_size = 0;
+    uint32 read_seq = 0;
+
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_state = TEMPFILE_ON_SENDING;
+
+    char* read_data = NULL;
+    read_data = (char*)palloc0(t_thrd.libpq_cxt.PqSendBufferSize + CRC_HEADER);
+
+    do {
+        /* exclude a crc header and extract data after it */
+        read_size = pq_disk_read_data_block(t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle,
+            read_data,
+            t_thrd.libpq_cxt.PqSendBuffer,
+            t_thrd.libpq_cxt.PqSendBufferSize,
+            read_seq);
+        if (read_size == 0) {
+            break;
+        }
+
+        read_seq++;
+        t_thrd.libpq_cxt.PqSendPointer = read_size;
+        total_read += read_size;
+
+        res = internal_flush();
+        if (res == EOF) {
+            ereport(LOG, (errmodule(MOD_CN_RETRY), errmsg("get EOF while flushing data.")));
+            t_thrd.libpq_cxt.PqTempFileContextInfo->file_state = TEMPFILE_ERROR_SEND;
+            break;
+        }
+    } while (read_size == (size_t)t_thrd.libpq_cxt.PqSendBufferSize);
+
+    pfree_ext(read_data);
+
+    if (read_seq != t_thrd.libpq_cxt.PqTempFileContextInfo->seq_count) {
+        ereport(FATAL,
+            (errmodule(MOD_CN_RETRY),
+                errcode(ERRCODE_DATA_EXCEPTION),
+                errmsg("Last read message sequence %u is not equal to the max written message sequence %u",
+                    read_seq,
+                    t_thrd.libpq_cxt.PqTempFileContextInfo->seq_count)));
+    }
+
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_size -= total_read;
+
+    if (t_thrd.libpq_cxt.PqTempFileContextInfo->file_state != TEMPFILE_ERROR_SEND) {
+        t_thrd.libpq_cxt.PqTempFileContextInfo->file_state = TEMPFILE_SENDED;
+    }
+
+    ereport(DEBUG2,
+        (errmodule(MOD_CN_RETRY),
+            errmsg("remaining data in tempfile \"%zu\", total read data \"%zu\" ",
+                t_thrd.libpq_cxt.PqTempFileContextInfo->file_size,
+                total_read)));
+
+    /* since we can not reuse tempfile discard it */
+    pq_disk_discard_temp_file();
+    return res;
+}
+
+/*
+ * @Description: discard temp file if created, which will close and delete temp file at same time.
+ */
+void pq_disk_discard_temp_file(void)
+{
+    LZ4File* file_handle = t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle;
+    pq_disk_reset_tempfile_contextinfo();
+
+    if (file_handle != NULL) {
+        LZ4FileClose(file_handle);
+    }
+}
+
+/*
+ * @Description: get temp file state.
+ * @return - file state
+ */
+TempFileState pq_disk_file_state(void)
+{
+    return t_thrd.libpq_cxt.PqTempFileContextInfo->file_state;
+}
+
+/* --------------------------------
  *		pq_init - initialize libpq at backend startup
  * --------------------------------
  */
 void pq_init(void)
 {
     t_thrd.libpq_cxt.PqSendBufferSize = g_instance.attr.attr_network.cn_send_buffer_size * (GUC_UNIT_KB);
+#ifdef USE_RETRY_STUB
+    t_thrd.libpq_cxt.PqSendBufferSize = 64;
+#endif
     t_thrd.libpq_cxt.PqSendBuffer = (char*)MemoryContextAlloc(
         THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_COMMUNICATION), t_thrd.libpq_cxt.PqSendBufferSize);
 
@@ -171,6 +463,8 @@ void pq_init(void)
         t_thrd.libpq_cxt.PqRecvLength = 0;
     t_thrd.libpq_cxt.PqCommBusy = false;
     t_thrd.libpq_cxt.DoingCopyOut = false;
+
+    pq_disk_reset_tempfile_contextinfo();
 
     on_proc_exit(pq_close, 0);
 
@@ -1306,9 +1600,23 @@ int internal_putbytes(const char* s, size_t len)
     while (len > 0) {
         /* If buffer is full, then flush it out */
         if (t_thrd.libpq_cxt.PqSendPointer >= t_thrd.libpq_cxt.PqSendBufferSize) {
-            pq_set_nonblocking(false);
-            if (internal_flush()) {
-                return EOF;
+            if (pq_disk_is_temp_file_enabled()) {
+                /* create temp file to store the result, it is caller's responsibility
+                 * to close the file done */
+                if (!t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle) {
+                    pq_disk_create_tempfile();
+                }
+                if ((int)pq_disk_write_tempfile(
+                        t_thrd.libpq_cxt.PqSendBuffer, ((size_t)t_thrd.libpq_cxt.PqSendPointer)) == EOF) {
+                    return EOF;
+                }
+                t_thrd.libpq_cxt.PqSendPointer = 0;
+            } else {
+                StmtRetrySetFileExceededFlag(); /* once flush data to frontend, can not retry this query anymore */
+                pq_set_nonblocking(false);
+                if (internal_flush()) {
+                    return EOF;
+                }
             }
         }
         /*
@@ -1355,7 +1663,27 @@ int pq_flush(void)
     t_thrd.libpq_cxt.PqCommBusy = true;
     pq_set_nonblocking(false);
 
-    res = internal_flush();
+    if (t_thrd.libpq_cxt.save_query_result_to_disk &&
+        (t_thrd.libpq_cxt.PqTempFileContextInfo->file_state == TEMPFILE_FLUSHED)) {
+        if (!u_sess->wlm_cxt->spill_limit_error) {
+            MemoryContext oldMemory;
+            oldMemory = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_COMMUNICATION));
+
+            /*
+             * read query result from temp file, then flush to client.
+             * extract remaining data in send buffer to disk,
+             * in order to send total query result together through temp file
+             */
+            pq_disk_extract_sendbuffer();
+            res = pq_disk_send_to_frontend();
+
+            (void)MemoryContextSwitchTo(oldMemory);
+        } else {
+            pq_disk_discard_temp_file();
+        }
+    } else {
+        res = internal_flush();
+    }
     t_thrd.libpq_cxt.PqCommBusy = false;
     return res;
 }
@@ -2204,6 +2532,183 @@ int pq_settcpusertimeout(int timeout, Port *port)
 #endif
 
     return STATUS_OK;
+}
+
+/*
+ * @Description: reset send buffer cursors
+ */
+void pq_abandon_sendbuffer(void)
+{
+    t_thrd.libpq_cxt.PqSendPointer = 0;
+    t_thrd.libpq_cxt.PqSendStart = 0;
+}
+
+/*
+ * @Description: reset recv buffer cursors
+ */
+void pq_abandon_recvbuffer(void)
+{
+    t_thrd.libpq_cxt.PqRecvPointer = 0;
+    t_thrd.libpq_cxt.PqRecvLength = 0;
+}
+
+/*
+ * @Description: resize PqRecvBuffer
+ */
+void pq_resize_recvbuffer(int size)
+{
+#ifdef USE_RETRY_STUB
+    elog(LOG,
+        "%s %s  resize pqrecvbuffer from %d to %d",
+        STUB_PRINT_PREFIX,
+        STUB_PRINT_PREFIX_TYPE_S,
+        t_thrd.libpq_cxt.PqRecvBufferSize,
+        size);
+#endif
+
+    char* enlarged_buffer = (char*)MemoryContextAlloc(
+        THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_COMMUNICATION), size);
+    if (t_thrd.libpq_cxt.PqRecvBuffer != NULL) {
+        /* since MemoryContextAlloc may fail, so alloc new memory first, then free old memory */
+        pfree(t_thrd.libpq_cxt.PqRecvBuffer); 
+        t_thrd.libpq_cxt.PqRecvBuffer = NULL;
+    }
+    t_thrd.libpq_cxt.PqRecvBuffer = enlarged_buffer;
+    t_thrd.libpq_cxt.PqRecvBufferSize = size;
+    t_thrd.libpq_cxt.PqRecvPointer = 0;
+    t_thrd.libpq_cxt.PqRecvLength = 0;
+}
+
+/*
+ * @Description: revert PqRecvBuffer to given data
+ */
+void pq_revert_recvbuffer(const char* data, int len)
+{
+    if (unlikely(data == NULL || len < 0 || t_thrd.libpq_cxt.PqRecvBufferSize < len)) {
+        ereport(ERROR,
+            (errmodule(MOD_CN_RETRY),
+                errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("alert, failed in revert command buffer, invalid params data len %d pq buffer size %d",
+                    len,
+                    t_thrd.libpq_cxt.PqRecvBufferSize)));
+    }
+
+    errno_t rc = memcpy_s(t_thrd.libpq_cxt.PqRecvBuffer, t_thrd.libpq_cxt.PqRecvBufferSize, data, len);
+    securec_check(rc, "", "");
+
+    t_thrd.libpq_cxt.PqRecvPointer = 0;
+    t_thrd.libpq_cxt.PqRecvLength = len;
+}
+
+/*
+ * @Description: generate crc checking header
+ * @in - src data and length and sequence number
+ * @return - int seqnum + int datalength + pg_crc32 crc as char *.
+ */
+void pq_disk_generate_checking_header(const char *src_data, StringInfo dest_data, uint32 data_len, uint32 seq_num)
+{
+    Assert(src_data != NULL);
+
+    pq_sendint(dest_data, seq_num, 4);
+    pq_sendint(dest_data, data_len, 4);
+
+    /* Add CRC check. */
+    pg_crc32 val_crc;
+    INIT_CRC32(val_crc);
+
+#ifdef USE_ASSERT_CHECKING
+    COMP_CRC32(val_crc, src_data, data_len);
+#endif
+
+    FIN_CRC32(val_crc);
+    pq_sendint(dest_data, val_crc, 4);
+    appendBinaryStringInfo(dest_data, src_data, data_len);
+
+    return;
+}
+
+/*
+ * @Description: read data file and do crc checking
+ * @in - src data and length
+ * @return - pqSendBuf read size.
+ */
+static size_t pq_disk_read_data_block(
+    LZ4File* file_handle, char* src_data, char* dest_data, uint32 data_len, uint32 seq_num)
+{
+    Assert(file_handle != NULL && src_data != NULL);
+
+    errno_t rc = EOK;
+    uint32 actual_crc_val;
+    uint32 actual_seq_num = 0;
+    uint32 actual_msg_len = 0;
+
+    size_t read_len = LZ4FileRead(file_handle, src_data, data_len + CRC_HEADER);
+
+    if (read_len < CRC_HEADER) {
+        return 0;
+    }
+
+    read_len -= CRC_HEADER;
+
+    rc = memcpy_s(&actual_seq_num, 4, src_data, 4);
+    securec_check(rc, "\0", "\0");
+    actual_seq_num = ntohl(actual_seq_num);
+    src_data += 4;
+
+    Assert(actual_seq_num == seq_num);
+
+    if (actual_seq_num != seq_num) {
+        src_data -= 4;
+        pfree_ext(src_data);
+        ereport(FATAL,
+            (errmodule(MOD_CN_RETRY),
+                errcode(ERRCODE_DATA_EXCEPTION),
+                errmsg("expected message sequnce is %u, actual message sequence is %u", seq_num, actual_seq_num)));
+    }
+
+    rc = memcpy_s(&actual_msg_len, 4, src_data, 4);
+    securec_check(rc, "\0", "\0");
+    actual_msg_len = ntohl(actual_msg_len);
+    src_data += 4;
+
+    Assert(actual_msg_len == read_len);
+
+    if (actual_msg_len != read_len) {
+        src_data -= 8;
+        pfree_ext(src_data);
+        ereport(FATAL,
+            (errmodule(MOD_CN_RETRY),
+                errcode(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+                errmsg("expected message length is %u, actual message length is %u", actual_msg_len, data_len)));
+    }
+
+    /* CRC check. */
+    rc = memcpy_s(&actual_crc_val, 4, src_data, 4);
+    securec_check(rc, "\0", "\0");
+    actual_crc_val = ntohl(actual_crc_val);
+    src_data += 4;
+
+#ifdef USE_ASSERT_CHECKING
+    pg_crc32 valcrc;
+    INIT_CRC32(valcrc);
+    COMP_CRC32(valcrc, src_data, actual_msg_len);
+    FIN_CRC32(valcrc);
+
+    if (!EQ_CRC32(valcrc, actual_crc_val)) {
+        src_data -= 12;
+        pfree_ext(src_data);
+        ereport(FATAL,
+            (errmodule(MOD_CN_RETRY),
+                errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("expected crc is %u, actual crc is %u", actual_crc_val, valcrc)));
+    }
+#endif
+
+    errno_t err_rc = memcpy_s(dest_data, read_len, src_data, read_len);
+    securec_check(err_rc, "\0", "\0");
+    src_data -= CRC_HEADER;
+
+    return read_len;
 }
 
 /*

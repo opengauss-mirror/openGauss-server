@@ -865,7 +865,8 @@ static volatile BufferDesc *PageListBufferAlloc(SMgrRelation smgr, char relpersi
      */
     buf->tag = new_tag;
     buf_state &= ~(BM_VALID | BM_DIRTY | BM_JUST_DIRTIED | BM_CHECKPOINT_NEEDED | BM_IO_ERROR | BM_PERMANENT);
-    if (relpersistence == RELPERSISTENCE_PERMANENT) {
+    if ((relpersistence == RELPERSISTENCE_PERMANENT) ||
+        ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
         buf_state |= BM_TAG_VALID | BM_PERMANENT | BUF_USAGECOUNT_ONE;
     } else {
         buf_state |= BM_TAG_VALID | BUF_USAGECOUNT_ONE;
@@ -3828,7 +3829,8 @@ static BufferDesc *BufferAlloc_tmp(const RelFileNode &rel_file_node, char relper
      * just like permanent relations.
      */
     buf_state |= BM_TAG_VALID | BUF_USAGECOUNT_ONE;
-    if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM) {
+    if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM ||
+        ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
         buf_state |= BM_PERMANENT;
     }
     UnlockBufHdr(buf, buf_state);
@@ -4336,7 +4338,8 @@ smb_retry_new_buffer:
     ((BufferDesc *)buf)->tag = new_tag;
     buf_state &= ~(BM_VALID | BM_DIRTY | BM_JUST_DIRTIED | BM_CHECKPOINT_NEEDED | BM_IO_ERROR | BM_PERMANENT |
                    BUF_USAGECOUNT_MASK);
-    if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM) {
+    if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM ||
+        ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
         buf_state |= BM_TAG_VALID | BM_PERMANENT | BUF_USAGECOUNT_ONE;
     } else {
         buf_state |= BM_TAG_VALID | BUF_USAGECOUNT_ONE;

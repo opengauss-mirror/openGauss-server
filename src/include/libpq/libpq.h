@@ -74,6 +74,10 @@ extern int pq_putmessage_noblock(char msgtype, const char* s, size_t len);
 extern void pq_startcopyout(void);
 extern void pq_endcopyout(bool errorAbort);
 extern bool pq_select(int timeout_ms);
+extern void pq_abandon_sendbuffer(void);
+extern void pq_abandon_recvbuffer(void);
+extern void pq_resize_recvbuffer(int size);
+extern void pq_revert_recvbuffer(const char* data, int len);
 /*
  * prototypes for functions in be-secure.c
  */
@@ -91,5 +95,30 @@ extern void secure_close(Port* port);
 extern ssize_t secure_read(Port* port, void* ptr, size_t len);
 extern ssize_t secure_write(Port* port, void* ptr, size_t len);
 extern void PrintUnexpectedBufferContent(const char *buffer, int len);
+
+/*
+ * interface for flushing sendbuffer to disk
+ */
+
+typedef enum TempFileState {
+    TEMPFILE_DEFAULT,
+    TEMPFILE_CREATED,
+    TEMPFILE_FLUSHED,
+    TEMPFILE_ON_SENDING,
+    TEMPFILE_SENDED,
+    TEMPFILE_CLOSED,
+    TEMPFILE_ERROR_CLOSE,
+    TEMPFILE_ERROR_SEND,
+} TempFileState;
+
+extern void pq_disk_reset_tempfile_contextinfo(void);
+extern void pq_disk_discard_temp_file(void);
+extern bool pq_disk_is_flushed(void);
+extern int pq_disk_send_to_frontend(void);
+extern void pq_disk_extract_sendbuffer(void);
+extern void pq_disk_enable_temp_file(void);
+extern void pq_disk_disable_temp_file(void);
+extern bool pq_disk_is_temp_file_enabled(void);
+extern bool pq_disk_is_temp_file_created(void);
 
 #endif /* LIBPQ_H */

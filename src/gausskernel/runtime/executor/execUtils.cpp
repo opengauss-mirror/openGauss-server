@@ -1396,7 +1396,10 @@ Relation ExecOpenScanRelation(EState* estate, Index scanrelid)
     reloid = getrelid(scanrelid, estate->es_range_table);
     rel = heap_open(reloid, lockmode);
 
-    validateTempRelation(rel);
+    if (STMT_RETRY_ENABLED) {
+        // do noting for now, if query retry is on, just to skip validateTempRelation here
+    } else
+        validateTempRelation(rel);
 
     return rel;
 }

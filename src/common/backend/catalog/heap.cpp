@@ -3869,7 +3869,9 @@ void heap_drop_with_catalog(Oid relid)
      * in order to prevent user further operator temp object, we error-out the DROP
      * statement to tell user to have to re-connect server.
      */
-    if (RelationIsLocalTemp(rel)) {
+    if (STMT_RETRY_ENABLED) {
+        // do noting for now, if query retry is on, just to skip validateTempRelation here
+    } else if (RelationIsLocalTemp(rel)) {
         if (!validateTempNamespace(u_sess->catalog_cxt.myTempNamespace))
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),

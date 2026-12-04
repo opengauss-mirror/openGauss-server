@@ -5903,6 +5903,8 @@ static void CheckTempTblAlias()
 
     if (result) {
         return;
+    } else if (STMT_RETRY_ENABLED) {
+        // do noting for now, if query retry is on, just to skip validateTempRelation here
     } else if (!validateTempNamespace(u_sess->catalog_cxt.myTempNamespace)) {
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEMP_OBJECTS),

@@ -70,6 +70,8 @@
 
 THR_LOCAL knl_thrd_context t_thrd;
 
+extern void temp_file_context_init(knl_t_libpq_context* libpq_cxt);
+
 static inline MemoryContext knl_thread_top_cxt_for_cold_alloc()
 {
     return (t_thrd.top_mem_cxt != NULL) ? t_thrd.top_mem_cxt : CurrentMemoryContext;
@@ -354,6 +356,7 @@ static void knl_t_log_init(knl_t_log_context* log_cxt)
     log_cxt->exception_stack = NULL;
     log_cxt->PG_exception_stack = NULL;
     log_cxt->thd_bt_symbol = NULL;
+    log_cxt->flush_message_immediately = false;
     log_cxt->Log_destination = LOG_DESTINATION_STDERR;
     log_cxt->disable_log_output = false;
     log_cxt->on_mask_password = false;
@@ -1419,6 +1422,9 @@ static void knl_t_libpq_init(knl_t_libpq_context* libpq_cxt)
     libpq_cxt->PqSendBuffer = NULL;
     libpq_cxt->PqCommBusy = false;
     libpq_cxt->DoingCopyOut = false;
+
+    libpq_cxt->save_query_result_to_disk = false;
+    temp_file_context_init(libpq_cxt);
 
     libpq_cxt->parsed_hba_lines = NIL;
     libpq_cxt->parsed_hba_context = NULL;

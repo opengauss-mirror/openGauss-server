@@ -54,6 +54,7 @@
 #include "utils/portal.h"
 #include "lib/stringinfo.h"
 
+#include "tcop/stmt_retry.h"
 
 typedef DestReceiver* (*ProcDestReciverHook)(CommandDest dest);
 

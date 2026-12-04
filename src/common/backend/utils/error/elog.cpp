@@ -109,6 +109,7 @@
 #include "optimizer/randomplan.h"
 #include <execinfo.h>
 
+#include "tcop/stmt_retry.h"
 #include "replication/walsender.h"
 #include "nodes/pg_list.h"
 #include "utils/builtins.h"
@@ -2101,8 +2102,16 @@ void EmitErrorReport(void)
         send_message_to_server_log(edata);
 
     /* Send to client, if enabled */
-    if (edata->output_to_client && u_sess->proc_cxt.MyProcPort && u_sess->proc_cxt.MyProcPort->protocol_config) {
-        u_sess->proc_cxt.MyProcPort->protocol_config->fn_send_message(edata);
+    if (edata->output_to_client) {
+        bool need_skip_by_retry = IsStmtRetryAvaliable(edata->elevel, edata->sqlerrcode);
+        bool can_skip = (edata->elevel < FATAL);
+        if (can_skip && need_skip_by_retry) {
+            /* skip sending messsage to front, do noting for now */
+        } else {
+            if (u_sess->proc_cxt.MyProcPort && u_sess->proc_cxt.MyProcPort->protocol_config) {
+                u_sess->proc_cxt.MyProcPort->protocol_config->fn_send_message(edata);
+            }
+        }
     }
 
     MemoryContextSwitchTo(oldcontext);
@@ -3770,6 +3779,41 @@ static void send_message_to_server_log(ErrorData* edata)
     }
 }
 /*
+ * @Description: Write error report to server's log in a simple way without errstack
+ * @param: elevel, fmt
+ * @return: void
+ */
+void SimpleLogToServer(int elevel, bool silent, const char* fmt, ...)
+{
+    if (silent == true || !is_log_level_output(elevel, log_min_messages))
+        return;
+
+    ErrorData errdata;
+    ErrorData* edata = NULL;
+    MemoryContext oldcontext;
+
+    /* Initialize a mostly-dummy error frame */
+    edata = &errdata;
+    errno_t rc = EOK;
+    rc = memset_s(edata, sizeof(ErrorData), 0, sizeof(ErrorData));
+    securec_check(rc, "", "");
+    /* the default text domain is the backend's */
+    edata->domain = t_thrd.log_cxt.save_format_domain ? t_thrd.log_cxt.save_format_domain : PG_TEXTDOMAIN("gaussdb");
+    /* set the errno to be used to interpret %m */
+    edata->saved_errno = t_thrd.log_cxt.save_format_errnumber;
+
+    edata->elevel = elevel;
+    edata->mod_id = MOD_CN_RETRY;
+
+    oldcontext = MemoryContextSwitchTo(ErrorContext);
+
+    EVALUATE_MESSAGE(message, false, u_sess->attr.attr_common.enable_nls);
+
+    MemoryContextSwitchTo(oldcontext);
+
+    send_message_to_server_log(edata);
+}
+/*
  * @Description: Write error report to server's log for stream thread
  *
  * @param: void
@@ -4272,6 +4316,11 @@ void send_message_to_frontend(ErrorData* edata)
          * flush won't hurt much ...
          */
 
+        /* if CN retry is enabled, we need to avoid flushing data to client before ReadyForQuery is called */
+        if (STMT_RETRY_ENABLED && edata->elevel < ERROR && IS_PGXC_COORDINATOR &&
+            !t_thrd.log_cxt.flush_message_immediately)
+            return;
+
         /*
          * If it is WalSender's timeout message, choose pq_flush_if_writable()
          * to avoid blokcing in send() if the send buffer of the socket is full.
@@ -4281,6 +4330,9 @@ void send_message_to_frontend(ErrorData* edata)
         } else {
             pq_flush();
         }
+
+        if (edata->elevel == FATAL)
+            t_thrd.log_cxt.flush_message_immediately = true;
     }
     if (AM_WAL_DB_SENDER) {
         ReadyForQuery((CommandDest)t_thrd.postgres_cxt.whereToSendOutput);
