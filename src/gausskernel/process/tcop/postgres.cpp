@@ -254,6 +254,12 @@ static inline bool fast_bind_text_input(Oid ptype, char* pstring, Datum* pval)
 {
     switch (ptype) {
         case INT4OID:
+#if (!defined(ENABLE_MULTIPLE_NODES)) && (!defined(ENABLE_PRIVATEGAUSS))
+            /* Use Dolphin's input function to honor its SQL mode. */
+            if (u_sess->attr.attr_sql.dolphin) {
+                return false;
+            }
+#endif
             *pval = DirectFunctionCall1(int4in, CStringGetDatum(pstring));
             return true;
         case FLOAT8OID:
