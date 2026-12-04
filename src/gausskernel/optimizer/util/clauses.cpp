@@ -2484,6 +2484,42 @@ Node *eval_const_expression_value(PlannerInfo* root, Node* node, ParamListInfo b
 }
 
 /*--------------------
+ * saop_container_type_hashable
+ *
+ * Returns true if the contained types of a container-type equality operator
+ * are hashable.
+ *
+ * array_eq and range_eq are marked oprcanhash, but their hash functions
+ * (hash_array, hash_range) fail at runtime if the array element type or the
+ * range subtype is not hashable.  The planner must therefore check the
+ * contained types before deciding to use hashed ScalarArrayOpExpr evaluation.
+ */
+static bool saop_container_type_hashable(Oid opno, Node* leftarg)
+{
+    Oid inputtype = exprType(leftarg);
+    Oid subtype;
+    TypeCacheEntry* typentry = NULL;
+
+    if (opno == ARRAY_EQ_OP) {
+        /* op_hashjoinable() lets the typcache check whether hash_array works */
+        return op_hashjoinable(opno, inputtype);
+    }
+
+    /* hash_range() requires the range subtype to be hashable.  Strip domains
+     * first: get_range_subtype() matches RANGETYPE entries by exact type OID,
+     * so a domain over a range would otherwise be missed here and the SAOP
+     * would still be hashed, failing at runtime on an unhashable subtype.
+     */
+    subtype = get_range_subtype(getBaseType(inputtype));
+    if (OidIsValid(subtype)) {
+        typentry = lookup_type_cache(subtype, TYPECACHE_HASH_PROC);
+        return OidIsValid(typentry->hash_proc);
+    }
+
+    return true;
+}
+
+/*--------------------
  * convert_saop_to_hashed_saop
  *
  * Recursively search 'node' for ScalarArrayOpExprs and fill in the hash
@@ -2498,6 +2534,8 @@ Node *eval_const_expression_value(PlannerInfo* root, Node* node, ParamListInfo b
  *	  these hash functions are the same.
  * 4. If the array contains enough elements for us to consider it to be
  *	  worthwhile using a hash table rather than a linear search.
+ * 5. If the operator is a container-type equality (array_eq/range_eq), the
+ *	  contained types must be hashable too.
  */
 void convert_saop_to_hashed_saop(Node *node)
 {
@@ -2515,13 +2553,15 @@ static bool convert_saop_to_hashed_saop_walker(Node *node)
     if (IsA(node, ScalarArrayOpExpr)) {
         ScalarArrayOpExpr *saop = (ScalarArrayOpExpr *)node;
         Expr *arrayarg = (Expr *)lsecond(saop->args);
+        Node *leftarg = (Node *)linitial(saop->args);
         Oid lefthashfunc;
         Oid righthashfunc;
 
         if (arrayarg && IsA(arrayarg, Const) && !((Const *)arrayarg)->constisnull) {
             if (saop->useOr) {
                 Oid hashfunc = get_op_hash_functions(saop->opno, &lefthashfunc, &righthashfunc);
-                if (hashfunc && lefthashfunc == righthashfunc) {
+                if (hashfunc && lefthashfunc == righthashfunc &&
+                    saop_container_type_hashable(saop->opno, leftarg)) {
                     Datum arrdatum = ((Const *)arrayarg)->constvalue;
                     ArrayType *arr = (ArrayType *)DatumGetPointer(arrdatum);
                     int nitems;
@@ -2535,7 +2575,8 @@ static bool convert_saop_to_hashed_saop_walker(Node *node)
                     if (nitems >= minArraySizeForHashedSaop) {
                         /* Looks good. Fill in the hash functions */
                         saop->hashfuncid = lefthashfunc;
-                        return true;
+                        /* Continue walking to handle any further SAOPs */
+                        return false;
                     }
                     return false;
                 }
@@ -2548,7 +2589,7 @@ static bool convert_saop_to_hashed_saop_walker(Node *node)
                  * just ensure the lookup items are not in the hash table.
                  */
                 if (OidIsValid(negator) && get_op_hash_functions(negator, &lefthashfunc, &righthashfunc) &&
-                    lefthashfunc == righthashfunc) {
+                    lefthashfunc == righthashfunc && saop_container_type_hashable(negator, leftarg)) {
                     Datum arrdatum = ((Const *)arrayarg)->constvalue;
                     ArrayType *arr = (ArrayType *)DatumGetPointer(arrdatum);
                     int nitems;
@@ -2568,7 +2609,8 @@ static bool convert_saop_to_hashed_saop_walker(Node *node)
                          * that to perform hashtable lookups.
                          */
                         saop->negfuncid = get_opcode(negator);
-                        return true;
+                        /* Continue walking to handle any further SAOPs */
+                        return false;
                     }
                     return false;
                 }
