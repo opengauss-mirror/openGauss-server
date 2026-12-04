@@ -3409,6 +3409,7 @@ static const datetkn* datebsearch(const char* key, const datetkn* base, int nel)
  */
 static char* EncodeTimezone(char* str, int tz, int style)
 {
+    constexpr int twoDigitLimit = 100;
     int hour, min, sec;
     sec = abs(tz);
     min = sec / SECS_PER_MINUTE;
@@ -3419,22 +3420,20 @@ static char* EncodeTimezone(char* str, int tz, int style)
     /* TZ is negated compared to sign we wish to display ... */
     *str++ = ((tz <= 0) ? '+' : '-');
 
-    if (sec != 0)
-    {
+    if (likely(hour < twoDigitLimit)) {
         str = pg_ultostr_zeropad_width_2(str, hour);
+    } else {
+        str = pg_ultostr(str, hour);
+    }
+
+    if (min != 0 || sec != 0 || style == USE_XSD_DATES) {
         *str++ = ':';
         str = pg_ultostr_zeropad_width_2(str, min);
-        *str++ = ':';
-        str = pg_ultostr_zeropad_width_2(str, sec);
+        if (sec != 0) {
+            *str++ = ':';
+            str = pg_ultostr_zeropad_width_2(str, sec);
+        }
     }
-    else if (min != 0 || style == USE_XSD_DATES)
-    {
-        str = pg_ultostr_zeropad_width_2(str, hour);
-        *str++ = ':';
-        str = pg_ultostr_zeropad_width_2(str, min);
-    }
-    else
-        str = pg_ultostr_zeropad_width_2(str, hour);
     return str;
 }
 

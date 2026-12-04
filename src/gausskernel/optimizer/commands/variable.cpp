@@ -252,6 +252,7 @@ bool check_timezone(char** newval, void** extra, GucSource source)
     timezone_extra myextra;
     char* endptr = NULL;
     double hours;
+    double tzsecs = 0;
     const int interval_len = 8;
     const int top_mem_cxt_size = 64;
     /*
@@ -312,9 +313,9 @@ bool check_timezone(char** newval, void** extra, GucSource source)
 
         /* Here we change from SQL to Unix sign convention */
 #ifdef HAVE_INT64_TIMESTAMP
-        myextra.CTimeZone = -(interval->time / USECS_PER_SEC);
+        tzsecs = -(interval->time / USECS_PER_SEC);
 #else
-        myextra.CTimeZone = -interval->time;
+        tzsecs = -interval->time;
 #endif
         myextra.HasCTZSet = true;
 
@@ -326,7 +327,7 @@ bool check_timezone(char** newval, void** extra, GucSource source)
         hours = strtod(*newval, &endptr);
         if (endptr != *newval && *endptr == '\0') {
             /* Here we change from SQL to Unix sign convention */
-            myextra.CTimeZone = -hours * SECS_PER_HOUR;
+            tzsecs = -hours * (double)SECS_PER_HOUR;
             myextra.HasCTZSet = true;
         } else {
             /*
@@ -361,6 +362,11 @@ bool check_timezone(char** newval, void** extra, GucSource source)
      * care of by show_timezone.
      */
     if (myextra.HasCTZSet) {
+        if (!IsValidTimeZoneOffset(tzsecs)) {
+            return false;
+        }
+        myextra.CTimeZone = (int)tzsecs;
+
         char* result = NULL;
         const uint32 result_len = 64;
         errno_t rc = 0;

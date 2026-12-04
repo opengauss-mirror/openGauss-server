@@ -374,3 +374,81 @@ set timezone_abbreviations = 'Australia';
 select count(distinct utc_offset) >= 24 as ok from pg_timezone_abbrevs;
 set timezone_abbreviations = 'India';
 select count(distinct utc_offset) >= 24 as ok from pg_timezone_abbrevs;
+
+-- Reject offsets that cannot be safely stored and negated as int32 seconds.
+SET DateStyle = 'ISO, YMD';
+SET TIME ZONE 'UTC';
+SET TIME ZONE 'NaN';
+SET TIME ZONE 'Infinity';
+SET TIME ZONE '-Infinity';
+SET TIME ZONE '1e309';
+SET TIME ZONE '-3276890';
+SET TIME ZONE '596523.2355555556';
+SET TIME ZONE '-596523.2355555556';
+SET TIME ZONE INTERVAL '596523:14:08';
+SET TIME ZONE INTERVAL '-596523:14:08';
+SET TIME ZONE INTERVAL '3276890 hours';
+SET TIME ZONE INTERVAL '-3276890 hours';
+SELECT set_config('TimeZone', 'INTERVAL ''596523:14:08''', false);
+SHOW TimeZone;
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+
+-- Exercise both AT TIME ZONE overloads at the safe bounds and with an ordinary offset.
+SELECT timestamp '2000-01-01' AT TIME ZONE tz AS from_timestamp,
+       timestamptz '2000-01-01 00:00:00+00' AT TIME ZONE tz AS from_timestamptz
+FROM (VALUES (interval '-596523:14:07'), (interval '05:30:00.9'), (interval '596523:14:07')) AS offsets(tz)
+ORDER BY tz;
+
+SELECT timestamp '2000-01-01' AT TIME ZONE interval '596523:14:08';
+SELECT timestamp '2000-01-01' AT TIME ZONE interval '-596523:14:08';
+SELECT timestamptz '2000-01-01 00:00:00+00' AT TIME ZONE interval '596523:14:08';
+SELECT timestamptz '2000-01-01 00:00:00+00' AT TIME ZONE interval '-596523:14:08';
+
+-- Check integer-hour boundaries and large quoted and unquoted numeric values.
+SET timezone = 596523;
+SET timezone = 596524;
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET timezone = -596523;
+SET timezone = -596524;
+SET timezone = 999999;
+SET timezone = '+3276890';
+SET timezone = '+9999999';
+SET timezone = '-9999999';
+SET timezone = 9999999;
+SET timezone = 9999999999999999999999999999999999999999999999999;
+SET timezone = 9999999.123456789;
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+
+-- Preserve large offsets, including each hours/minutes/seconds output path.
+SET TIME ZONE '100';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE '-100.5';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE INTERVAL '100:30:01';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE INTERVAL '-100:30:01';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE 'UTC100';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+
+-- Both safe int32 bounds and their five-decimal-hour canonical forms work.
+SET TIME ZONE INTERVAL '2147483647 seconds';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE '596523.23528';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE INTERVAL '-2147483647 seconds';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE '-596523.23528';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+
+-- Ordinary integer, fractional, interval, and named offsets still work.
+SET TIME ZONE '8';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE '-5.5';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SELECT set_config('TimeZone', 'INTERVAL ''05:30:00''', false);
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+SET TIME ZONE 'Asia/Shanghai';
+SELECT '2000-01-01 00:00:00+00'::timestamptz;
+RESET TimeZone;
+RESET DateStyle;
