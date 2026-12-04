@@ -17,6 +17,7 @@
 #ifndef PG_PUBLICATION_H
 #define PG_PUBLICATION_H
 
+#include "access/htup.h"
 #include "catalog/genbki.h"
 #include "catalog/objectaddress.h"
 #include "nodes/pg_list.h"
@@ -126,5 +127,6 @@ extern char *get_publication_name(Oid pubid, bool missing_ok);
 
 extern Datum pg_get_publication_tables(PG_FUNCTION_ARGS);
 extern bool is_publishable_relation(Relation rel);
+extern bool is_publishable_relation_tuple(Oid relid, HeapTuple tuple);
 
 #endif /* PG_PUBLICATION_H */

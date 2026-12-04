@@ -246,7 +246,6 @@ LogicalRepRelMapEntry *logicalrep_rel_open(LogicalRepRelId remoteid, LOCKMODE lo
      */
     if (!entry->localrelvalid) {
         Oid relid;
-        int found;
         Bitmapset *idkey;
         TupleDesc desc;
         MemoryContext oldctx;
@@ -281,24 +280,48 @@ LogicalRepRelMapEntry *logicalrep_rel_open(LogicalRepRelId remoteid, LOCKMODE lo
         entry->attrmap = (AttrNumber *)palloc(desc->natts * sizeof(AttrNumber));
         MemoryContextSwitchTo(oldctx);
 
-        found = 0;
+        Bitmapset *matchedAttrs = NULL;
+        Bitmapset *generatedAttrs = NULL;
         for (i = 0; i < desc->natts; i++) {
-            if (desc->attrs[i].attisdropped || GetGeneratedCol(desc, i)) {
-                entry->attrmap[i] = -1;
+            entry->attrmap[i] = -1;
+            if (desc->attrs[i].attisdropped) {
                 continue;
             }
+
             int attnum = logicalrep_rel_att_by_name(remoterel, NameStr(desc->attrs[i].attname));
-            entry->attrmap[i] = attnum;
-            if (attnum >= 0)
-                found++;
+            if (attnum < 0) {
+                continue;
+            }
+
+            matchedAttrs = bms_add_member(matchedAttrs, attnum);
+            if (GetGeneratedCol(desc, i)) {
+                generatedAttrs = bms_add_member(generatedAttrs, attnum);
+            } else {
+                entry->attrmap[i] = attnum;
+            }
         }
 
-        /* detail message with names of missing columns */
-        if (found < remoterel->natts)
+        if (bms_num_members(matchedAttrs) < remoterel->natts) {
+            StringInfoData missingColumns;
+            initStringInfo(&missingColumns);
+            for (i = 0; i < remoterel->natts; i++) {
+                if (!bms_is_member(i, matchedAttrs)) {
+                    appendStringInfo(&missingColumns, "%s\"%s\"", missingColumns.len ? ", " : "",
+                        remoterel->attnames[i]);
+                }
+            }
             ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                errmsg("logical replication target relation \"%s.%s\" is missing "
-                "some replicated columns",
-                remoterel->nspname, remoterel->relname)));
+                errmsg("logical replication target relation \"%s.%s\" is missing replicated columns: %s",
+                    remoterel->nspname, remoterel->relname, missingColumns.data)));
+        }
+        if (!bms_is_empty(generatedAttrs)) {
+            i = bms_next_member(generatedAttrs, -1);
+            ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                errmsg("logical replication target relation \"%s.%s\" column \"%s\" is a generated column "
+                    "and cannot be written", remoterel->nspname, remoterel->relname, remoterel->attnames[i])));
+        }
+        bms_free(matchedAttrs);
+        bms_free(generatedAttrs);
 
         /*
          * Check that replica identity matches. We allow for stricter replica

@@ -517,3 +517,9 @@ bool is_publishable_relation(Relation rel)
 {
     return is_publishable_class(RelationGetRelid(rel), NULL, rel);
 }
+
+/* Check a pg_class tuple without opening the relation. */
+bool is_publishable_relation_tuple(Oid relid, HeapTuple tuple)
+{
+    return is_publishable_class(relid, tuple, NULL);
+}

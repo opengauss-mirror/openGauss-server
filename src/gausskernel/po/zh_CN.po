@@ -102088,7 +102088,7 @@ msgstr "发布者没有发送逻辑复制目标关系 \"%s.%s\" 所期望的副�
 
 #: storage/replication/logical/worker.cpp:853
 #, c-format
-msgid "logical replication target relation \"%s.%s\" has neither REPLICA IDENTIY index nor PRIMARY KEY and published relation does not have REPLICA IDENTITY FULL"
+msgid "logical replication target relation \"%s.%s\" has neither REPLICA IDENTITY index nor PRIMARY KEY and published relation does not have REPLICA IDENTITY FULL"
 msgstr "逻辑复制目标关系 \"%s.%s\" 既没有复制身份索引也没有主键和发布的关系没有复制身份完整"
 
 #: storage/replication/logical/worker.cpp:999
