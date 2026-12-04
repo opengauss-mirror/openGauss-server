@@ -519,6 +519,7 @@ typedef struct PlannerInfo {
 	
 	bool hasRownumQual;
     bool hasRownumCheck;
+    bool preserveRownumQual; /* ROWNUM retained for DISTINCT or window functions */
     List *origin_tlist;
     struct PlannerTargets *planner_targets;
     bool ru_is_under_start_with;
