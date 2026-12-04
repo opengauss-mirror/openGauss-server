@@ -2453,18 +2453,10 @@ struct varlena* pg_detoast_datum(struct varlena* datum)
     return nullptr;
 }
 
-/* The bundled parser snapshots still use the legacy retry header. */
-#ifdef STMT_RETRY_H
 bool IsStmtRetryAvaliable(int elevel, int sqlErrCode)
 {
     return false;
 }
-
-void StatementRetryController::Reset(void)
-{
-    return;
-}
-#endif
 
 /* s_loc.cpp */
 int s_lock(volatile slock_t* lock, const char* file, int line)
@@ -2921,6 +2913,11 @@ bool IsAbortedTransactionBlockState(void)
 char get_rel_relkind(Oid relid)
 {
     return 0;
+}
+
+void StatementRetryController::Reset(void)
+{
+    return;
 }
 
 Oid get_func_oid(const char* funcname, Oid funcnamespace, Expr* expr)

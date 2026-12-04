@@ -60,6 +60,14 @@
 #include <sys/select.h>
 #endif
 
+typedef struct TempFileContextInfo {
+    LZ4File* file_handle;
+    TempFileState file_state;
+    size_t file_size;
+    uint32 seq_count;          /* count number of PqRecvBuffers */
+    StringInfoData crc_buffer; /* store stringinfo with crc header */
+} TempFileContextInfo;
+
 struct pg_conn;
 typedef int (*libpqsw_transfer_standby_func)(const char* s, size_t len);
 /*
@@ -82,6 +90,21 @@ bool libpqsw_savepoint_command(const char* commandTag);
 static void libpqsw_check_savepoint(List *query_list, bool *have_savepoint);
 static bool libpqsw_need_localexec_forSimpleQuery(const char *commandTag, List *query_list, PhaseType ptype);
 
+static inline void pq_disk_create_tempfile(void)
+{
+    MemoryContext oldcontext;
+    oldcontext = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_COMMUNICATION));
+
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle = LZ4FileCreate(true);
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_state = TEMPFILE_CREATED;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->file_size = 0;
+    t_thrd.libpq_cxt.PqTempFileContextInfo->seq_count = 0;
+
+    initStringInfo(&(t_thrd.libpq_cxt.PqTempFileContextInfo->crc_buffer));
+
+    (void)MemoryContextSwitchTo(oldcontext);
+}
+
 int internal_putbytes(const char* s, size_t len)
 {
     size_t amount;
@@ -89,9 +112,23 @@ int internal_putbytes(const char* s, size_t len)
     while (len > 0) {
         /* If buffer is full, then flush it out */
         if (t_thrd.libpq_cxt.PqSendPointer >= t_thrd.libpq_cxt.PqSendBufferSize) {
-            pq_set_nonblocking(false);
-            if (internal_flush()) {
-                return EOF;
+            if (pq_disk_is_temp_file_enabled()) {
+                /* create temp file to store the result, it is caller's responsibility
+                 * to close the file done */
+                if (!t_thrd.libpq_cxt.PqTempFileContextInfo->file_handle) {
+                    pq_disk_create_tempfile();
+                }
+                if ((int)pq_disk_write_tempfile(
+                        t_thrd.libpq_cxt.PqSendBuffer, ((size_t)t_thrd.libpq_cxt.PqSendPointer)) == EOF) {
+                    return EOF;
+                }
+                t_thrd.libpq_cxt.PqSendPointer = 0;
+            } else {
+                StmtRetrySetFileExceededFlag(); /* once flush data to frontend, can not retry this query anymore */
+                pq_set_nonblocking(false);
+                if (internal_flush()) {
+                    return EOF;
+                }
             }
         }
         amount = t_thrd.libpq_cxt.PqSendBufferSize - t_thrd.libpq_cxt.PqSendPointer;

@@ -230,6 +230,7 @@ void knl_u_executor_init(knl_u_executor_context* exec_cxt)
     exec_cxt->PortalHashTable = NULL;
     exec_cxt->unnamed_portal_count = 0;
     exec_cxt->need_track_resource = false;
+    exec_cxt->RetryController = New(CurrentMemoryContext) StatementRetryController(CurrentMemoryContext);
     exec_cxt->hasTempObject = false;
     exec_cxt->DfsDDLIsTopLevelXact = false;
     exec_cxt->could_cancel_redistribution = false;

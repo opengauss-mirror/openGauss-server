@@ -53,6 +53,11 @@ AutoAnaProcess::AutoAnaProcess(Relation rel) : m_pgconn(NULL), m_res(NULL)
     appendStringInfo(&str_allow_concurrent_tuple_update, "set allow_concurrent_tuple_update='off';");
     m_query = lappend(m_query, str_allow_concurrent_tuple_update.data);
 
+    StringInfoData str_max_query_retry_times;
+    initStringInfo(&str_max_query_retry_times);
+    appendStringInfo(&str_max_query_retry_times, "set max_query_retry_times=0;");
+    m_query = lappend(m_query, str_max_query_retry_times.data);
+
     StringInfoData str_analyze_command;
     initStringInfo(&str_analyze_command);
     appendStringInfo(&str_analyze_command,

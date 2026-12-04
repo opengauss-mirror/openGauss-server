@@ -30,6 +30,7 @@
 #include "rewrite/prs2lock.h"
 #include "storage/buf/block.h"
 #include "storage/smgr/relfilenode.h"
+#include "tcop/stmt_retry.h"
 #include "utils/relcache.h"
 #include "utils/partcache.h"
 #include "utils/reltrigger.h"
@@ -831,7 +832,9 @@ extern void TryFreshSmgrCache(struct SMgrRelationData *smgr);
  * RelationNeedsWAL
  *		True if relation needs WAL.
  */
-#define RelationNeedsWAL(relation) ((relation)->rd_rel->relpersistence == RELPERSISTENCE_PERMANENT)
+#define RelationNeedsWAL(relation)                                     \
+    ((relation)->rd_rel->relpersistence == RELPERSISTENCE_PERMANENT || \
+        (((relation)->rd_rel->relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED))
 
 /*
  * RelationUsesLocalBuffers

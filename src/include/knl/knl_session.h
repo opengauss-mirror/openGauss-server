@@ -159,6 +159,9 @@ typedef struct knl_u_executor_context {
 
     HTAB* PortalHashTable;
     unsigned int unnamed_portal_count;
+    /* the single instance for statement retry controll per thread*/
+    struct StatementRetryController* RetryController;
+
     bool hasTempObject;
     bool DfsDDLIsTopLevelXact;
     /* global variable used to determine if we could cancel redistribution transaction */

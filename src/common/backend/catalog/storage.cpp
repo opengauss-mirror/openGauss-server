@@ -136,7 +136,11 @@ static void StorageSetBackendAndLogged(_in_ char relpersistence, _out_ BackendId
     switch (relpersistence) {
         case RELPERSISTENCE_TEMP:
             *backend = InvalidBackendId;
-            *needs_wal = false;
+            if (STMT_RETRY_ENABLED) {
+                *needs_wal = true;
+            } else {
+                *needs_wal = false;
+            }
             break;
         case RELPERSISTENCE_GLOBAL_TEMP:
             *backend = BackendIdForTempRelations;

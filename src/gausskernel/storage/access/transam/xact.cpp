@@ -2394,6 +2394,9 @@ static void StartTransaction(bool begin_on_gtm)
     t_thrd.xact_cxt.bInAbortTransaction = false;
     t_thrd.xact_cxt.handlesDestroyedInCancelQuery = false;
 
+    /* enable CN retry by transaction flag */
+    StmtRetrySetTransactionCommitFlag(false);
+
     /* check the current transaction state */
     if (s->state != TRANS_DEFAULT) {
         ereport(WARNING, (errmsg("StartTransaction while in %s state", TransStateAsString(s->state))));
@@ -2886,6 +2889,7 @@ static void CommitTransaction(bool STP_commit)
             (void)LWLockAcquire(BarrierLock, LW_SHARED);
             barrierLockHeld = true;
             FinishPreparedTransaction(u_sess->xact_cxt.savePrepareGID, true);
+            StmtRetrySetTransactionCommitFlag(true);
         } else {
             /*
              * Run Remote prepare on the remote nodes.
@@ -2961,6 +2965,9 @@ static void CommitTransaction(bool STP_commit)
      * Here is where we really truly local commit.
      */
     latestXid = RecordTransactionCommit();
+
+    if (TwoPhaseCommit)
+        StmtRetrySetTransactionCommitFlag(true);
 
     /*
      * Delete sequence record from GTM
