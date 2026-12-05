@@ -2877,6 +2877,7 @@ static inline bool IgnoreTableSpaceCheck(Oid tableSpaceOid, uint64 requestSize, 
 
 DataSpaceType RelationUsesSpaceType(char relpersistence)
 {
+#ifdef ENABLE_MULTIPLE_NODES
     if (u_sess->attr.attr_common.max_query_retry_times != 0) {
         /* if cn_retry is turned on, the unlogged table will be defined as permanent table */
         if (relpersistence == RELPERSISTENCE_TEMP) {
@@ -2892,6 +2893,9 @@ DataSpaceType RelationUsesSpaceType(char relpersistence)
             return SP_TEMP;
         }
     }
+#else
+    return relpersistence == RELPERSISTENCE_PERMANENT ? SP_PERM : SP_TEMP;
+#endif
 }
 
 /*

@@ -2278,8 +2278,10 @@ ObjectAddress DefineRelation(CreateStmt* stmt, char relkind, Oid ownerId, Object
                 ISMATMAP(relname) ? "map" : "mlog")));
     }
 
+#ifdef ENABLE_MULTIPLE_NODES
     if (stmt->relation->relpersistence == RELPERSISTENCE_UNLOGGED && STMT_RETRY_ENABLED)
         stmt->relation->relpersistence = RELPERSISTENCE_PERMANENT;
+#endif
 
     /* During grayscale upgrade, forbid creating LIST/RANGE tables if workingVersionNum is too low. */
     if (stmt->distributeby != NULL) {
@@ -21753,8 +21755,12 @@ static void ATExecSetTableSpace(Oid tableOid, Oid newTableSpace, LOCKMODE lockmo
   */
 static void JudgeSmgrDsync(char relpersistence, bool copying_initfork, SMgrRelation dst, ForkNumber forkNum)
 {
+#ifdef ENABLE_MULTIPLE_NODES
     if (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork ||
         ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
+#else
+    if (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork) {
+#endif
         smgrimmedsync(dst, forkNum);
     }
 }
@@ -21811,8 +21817,12 @@ static void copy_relation_data(Relation rel, SMgrRelation* dstptr, ForkNumber fo
      * We need to log the copied data in WAL iff WAL archiving/streaming is
      * enabled AND it's a permanent relation.
      */
+#ifdef ENABLE_MULTIPLE_NODES
     use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork ||
                                     ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED));
+#else
+    use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork);
+#endif
 
     nblocks = smgrnblocks(src, forkNum);
 
@@ -22025,8 +22035,12 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
      * We need to log the copied data in WAL iff WAL archiving/streaming is
      * enabled AND it's a permanent relation.
      */
+#ifdef ENABLE_MULTIPLE_NODES
     use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT ||
                                     ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED));
+#else
+    use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT);
+#endif
 
     for (src_blkno = 0; src_blkno < srcBlocks; src_blkno++) {
         OffsetNumber tupleNum = 0;
@@ -22266,7 +22280,11 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
      * wouldn't replay our earlier WAL entries. If we do not fsync those pages
      * here, they might still not be on disk when the crash occurs.
      */
+#ifdef ENABLE_MULTIPLE_NODES
     if (relpersistence == RELPERSISTENCE_PERMANENT || ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED))
+#else
+    if (relpersistence == RELPERSISTENCE_PERMANENT)
+#endif
         smgrimmedsync(dest->rd_smgr, forkNum);
 }
 

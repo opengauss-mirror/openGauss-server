@@ -112,14 +112,18 @@
 #include "libcomm/libcomm.h"
 #include "libpq/pqformat.h"
 #include "pgxc/nodemgr.h"
+#ifdef ENABLE_MULTIPLE_NODES
 #include "storage/lz4_file.h"
 #include "tcop/stmt_retry.h"
+#endif
 #include "communication/commproxy_interface.h"
 #include "distributelayer/streamProducer.h"
 
 #define MAXLISTEN 64
 #define IP_LEN 64
+#ifdef ENABLE_MULTIPLE_NODES
 #define CRC_HEADER 12  // uint32 sequence number + uint32 data length + uint32 crc checksum.
+#endif
 
 extern GlobalNodeDefinition* global_node_definition;
 
@@ -135,7 +139,7 @@ extern ProtocolExtensionConfig default_protocol_config;
 #define PQ_BUFFER_SIZE 8192
 #define PQ_SEND_BUFFER_SIZE PQ_BUFFER_SIZE
 
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
 #define PQ_RECV_BUFFER_SIZE 16
 #else
 #define PQ_RECV_BUFFER_SIZE PQ_BUFFER_SIZE
@@ -151,9 +155,11 @@ inline int internal_putbytes(const char* s, size_t len);
 int internal_flush(void);
 static pg_noinline int internal_flush_buffer(const char *buf, size_t *start, size_t *end);
 void pq_set_nonblocking(bool nonblocking);
+#ifdef ENABLE_MULTIPLE_NODES
 void pq_disk_generate_checking_header(const char *src_data, StringInfo dest_data, uint32 data_len, uint32 seq_num);
 static size_t pq_disk_read_data_block(
     LZ4File* file_handle, char* src_data, char* dest_data, uint32 data_len, uint32 seq_num);
+#endif
 
 static int libnet_flush(void);
 
@@ -164,6 +170,7 @@ static int Setup_AF_UNIX(bool is_create_psql_sock);
 
 extern bool FencedUDFMasterMode;
 
+#ifdef ENABLE_MULTIPLE_NODES
 /* --------------------------------
  *		usages for temp file operations
  * --------------------------------
@@ -442,6 +449,7 @@ TempFileState pq_disk_file_state(void)
 {
     return t_thrd.libpq_cxt.PqTempFileContextInfo->file_state;
 }
+#endif
 
 /* --------------------------------
  *		pq_init - initialize libpq at backend startup
@@ -450,7 +458,7 @@ TempFileState pq_disk_file_state(void)
 void pq_init(void)
 {
     t_thrd.libpq_cxt.PqSendBufferSize = g_instance.attr.attr_network.cn_send_buffer_size * (GUC_UNIT_KB);
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     t_thrd.libpq_cxt.PqSendBufferSize = 64;
 #endif
     t_thrd.libpq_cxt.PqSendBuffer = (char*)MemoryContextAlloc(
@@ -464,7 +472,9 @@ void pq_init(void)
     t_thrd.libpq_cxt.PqCommBusy = false;
     t_thrd.libpq_cxt.DoingCopyOut = false;
 
+#ifdef ENABLE_MULTIPLE_NODES
     pq_disk_reset_tempfile_contextinfo();
+#endif
 
     on_proc_exit(pq_close, 0);
 
@@ -1600,6 +1610,7 @@ int internal_putbytes(const char* s, size_t len)
     while (len > 0) {
         /* If buffer is full, then flush it out */
         if (t_thrd.libpq_cxt.PqSendPointer >= t_thrd.libpq_cxt.PqSendBufferSize) {
+#ifdef ENABLE_MULTIPLE_NODES
             if (pq_disk_is_temp_file_enabled()) {
                 /* create temp file to store the result, it is caller's responsibility
                  * to close the file done */
@@ -1618,6 +1629,12 @@ int internal_putbytes(const char* s, size_t len)
                     return EOF;
                 }
             }
+#else
+            pq_set_nonblocking(false);
+            if (internal_flush()) {
+                return EOF;
+            }
+#endif
         }
         /*
          * If the buffer is empty and data length is larger than the buffer
@@ -1663,6 +1680,7 @@ int pq_flush(void)
     t_thrd.libpq_cxt.PqCommBusy = true;
     pq_set_nonblocking(false);
 
+#ifdef ENABLE_MULTIPLE_NODES
     if (t_thrd.libpq_cxt.save_query_result_to_disk &&
         (t_thrd.libpq_cxt.PqTempFileContextInfo->file_state == TEMPFILE_FLUSHED)) {
         if (!u_sess->wlm_cxt->spill_limit_error) {
@@ -1684,6 +1702,9 @@ int pq_flush(void)
     } else {
         res = internal_flush();
     }
+#else
+    res = internal_flush();
+#endif
     t_thrd.libpq_cxt.PqCommBusy = false;
     return res;
 }
@@ -2534,6 +2555,7 @@ int pq_settcpusertimeout(int timeout, Port *port)
     return STATUS_OK;
 }
 
+#ifdef ENABLE_MULTIPLE_NODES
 /*
  * @Description: reset send buffer cursors
  */
@@ -2710,6 +2732,7 @@ static size_t pq_disk_read_data_block(
 
     return read_len;
 }
+#endif
 
 /*
  * To facilitate fault locating, abnormal packets need to be recorded.

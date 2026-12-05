@@ -251,7 +251,11 @@ bool CreateDeltaTable(Relation rel, Datum reloptions, bool isPartition, CreateSt
         NIL,
         relkind,
         // @Temp Table. for cstore temp table, we set the delta table unlogged, just like unlogged cstore table.
+#ifdef ENABLE_MULTIPLE_NODES
         (rel->rd_rel->relpersistence == 't' && u_sess->attr.attr_common.max_query_retry_times == 0)
+#else
+        (rel->rd_rel->relpersistence == 't')
+#endif
             ? 'u'
             : rel->rd_rel->relpersistence,
         shared_relation,
@@ -418,7 +422,11 @@ bool CreateCUDescTable(Relation rel, Datum reloptions, bool isPartition)
         NIL,
         relkind,
         // @Temp Table. for cstore temp table, we set the delta table unlogged, just like unlogged cstore table.
+#ifdef ENABLE_MULTIPLE_NODES
         (rel->rd_rel->relpersistence == 't' && u_sess->attr.attr_common.max_query_retry_times == 0)
+#else
+        (rel->rd_rel->relpersistence == 't')
+#endif
             ? 'u'
             : rel->rd_rel->relpersistence,
         shared_relation,

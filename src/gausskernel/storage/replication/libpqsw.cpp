@@ -41,7 +41,9 @@
 #include "utils/snapmgr.h"
 #include "ddes/dms/ss_transaction.h"
 #include "knl/knl_thread.h"
+#ifdef ENABLE_MULTIPLE_NODES
 #include "storage/lz4_file.h"
+#endif
 #include "libpq/libpq.h"
 #include "access/xact.h"
 
@@ -60,6 +62,7 @@
 #include <sys/select.h>
 #endif
 
+#ifdef ENABLE_MULTIPLE_NODES
 typedef struct TempFileContextInfo {
     LZ4File* file_handle;
     TempFileState file_state;
@@ -67,6 +70,7 @@ typedef struct TempFileContextInfo {
     uint32 seq_count;          /* count number of PqRecvBuffers */
     StringInfoData crc_buffer; /* store stringinfo with crc header */
 } TempFileContextInfo;
+#endif
 
 struct pg_conn;
 typedef int (*libpqsw_transfer_standby_func)(const char* s, size_t len);
@@ -90,6 +94,7 @@ bool libpqsw_savepoint_command(const char* commandTag);
 static void libpqsw_check_savepoint(List *query_list, bool *have_savepoint);
 static bool libpqsw_need_localexec_forSimpleQuery(const char *commandTag, List *query_list, PhaseType ptype);
 
+#ifdef ENABLE_MULTIPLE_NODES
 static inline void pq_disk_create_tempfile(void)
 {
     MemoryContext oldcontext;
@@ -104,6 +109,7 @@ static inline void pq_disk_create_tempfile(void)
 
     (void)MemoryContextSwitchTo(oldcontext);
 }
+#endif
 
 int internal_putbytes(const char* s, size_t len)
 {
@@ -112,6 +118,7 @@ int internal_putbytes(const char* s, size_t len)
     while (len > 0) {
         /* If buffer is full, then flush it out */
         if (t_thrd.libpq_cxt.PqSendPointer >= t_thrd.libpq_cxt.PqSendBufferSize) {
+#ifdef ENABLE_MULTIPLE_NODES
             if (pq_disk_is_temp_file_enabled()) {
                 /* create temp file to store the result, it is caller's responsibility
                  * to close the file done */
@@ -130,6 +137,12 @@ int internal_putbytes(const char* s, size_t len)
                     return EOF;
                 }
             }
+#else
+            pq_set_nonblocking(false);
+            if (internal_flush()) {
+                return EOF;
+            }
+#endif
         }
         amount = t_thrd.libpq_cxt.PqSendBufferSize - t_thrd.libpq_cxt.PqSendPointer;
         if (amount > len) {

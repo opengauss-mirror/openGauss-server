@@ -190,7 +190,9 @@ typedef struct knl_session_attr_sql {
     int plan_mode_seed;
     int codegen_cost_threshold;
     int acce_min_datasize_per_thread;
+#ifdef ENABLE_MULTIPLE_NODES
     int max_cn_temp_file_size;
+#endif
     int default_statistics_target;
     int bm25_topk;
     /* Memory Limit user could set in session */

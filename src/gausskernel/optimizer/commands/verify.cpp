@@ -535,9 +535,13 @@ void DoVerifyTableOtherNode(VacuumStmt* stmt, bool sentToRemote)
     foreach (cur, oidList) {
         Oid relid = lfirst_oid(cur);
         Relation rel = relation_open(relid, AccessShareLock);
+#ifdef ENABLE_MULTIPLE_NODES
         if (STMT_RETRY_ENABLED) {
         // do noting for now, if query retry is on, just to skip validateTempRelation here
         } else if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(rel->rd_rel->relnamespace)) {
+#else
+        if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(rel->rd_rel->relnamespace)) {
+#endif
             relation_close(rel, AccessShareLock);
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),

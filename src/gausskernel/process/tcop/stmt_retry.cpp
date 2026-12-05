@@ -19,9 +19,14 @@
  *
  * -------------------------------------------------------------------------
  */
-#include "tcop/stmt_retry.h"
+#include "postgres.h"
+#include "utils/guc.h"
 
 #include <cctype>
+
+#ifdef ENABLE_MULTIPLE_NODES
+#include "tcop/stmt_retry.h"
+
 #include <cmath>
 #include <cstring>
 
@@ -30,12 +35,10 @@
 #include "commands/prepare.h"
 #include "libpq/pqformat.h"
 #include "libpq/libpq.h"
-#include "postgres.h"
 #include "knl/knl_variable.h"
 #include "pgstat.h"
 #include "pgxc/execRemote.h"
 #include "pgxc/pgxc.h"
-#include "utils/guc.h"
 #include "utils/builtins.h"
 
 #ifdef USE_RETRY_STUB
@@ -43,12 +46,9 @@
 #else
 #define DEFAULT_PQ_RECV_BUFFER_SIZE (8192 * 8)
 #endif
+#endif /* ENABLE_MULTIPLE_NODES */
 
-/*
- * -------------------------------------------------------------------------------------------------------------------
- * error code usage define
- * -------------------------------------------------------------------------------------------------------------------
- */
+/* Validate the retained retry_ecode_list configuration parameter. */
 const int ECODE_LENGTH = 5;
 
 typedef enum {
@@ -60,7 +60,7 @@ typedef enum {
 /*
  * @Description: checking given error code list is valid or not.
  */
-bool validate_errcodes(const char* errcodes, size_t length)
+static bool validate_errcodes(const char* errcodes, size_t length)
 {
     if (errcodes == NULL || length < ECODE_LENGTH)
         return false;
@@ -129,6 +129,8 @@ bool check_errcode_list(char** newval, void** extra, GucSource source)
 {
     return validate_errcodes(*newval, strlen(*newval));
 }
+
+#ifdef ENABLE_MULTIPLE_NODES
 
 /*
  * @Description: check if the sql statement need to retry by error code.
@@ -818,4 +820,4 @@ void StatementRetryStub::ECodeValidate(void)
         ereport(LOG, (errmodule(MOD_CN_RETRY), errmsg("%s catch error fail %s", STUB_PRINT_PREFIX, ecode_str)));
     }
 }
-/* file end stmt_retry.cpp */
+#endif /* ENABLE_MULTIPLE_NODES */

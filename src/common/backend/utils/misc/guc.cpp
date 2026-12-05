@@ -2616,6 +2616,7 @@ static void InitConfigureNamesInt()
             NULL,
             NULL,
             NULL},
+#ifdef ENABLE_MULTIPLE_NODES
         {{"max_query_retry_times",
             PGC_USERSET,
             NODE_DISTRIBUTE,
@@ -2630,6 +2631,7 @@ static void InitConfigureNamesInt()
             NULL,
             NULL,
             NULL},
+#endif
         {{"statement_timeout",
             PGC_USERSET,
             NODE_ALL,
@@ -5336,10 +5338,8 @@ static void InitSingleNodeUnsupportGuc()
     u_sess->attr.attr_common.transaction_sync_timeout = 600;
     u_sess->attr.attr_storage.default_index_kind = DEFAULT_INDEX_KIND_GLOBAL;
     u_sess->attr.attr_sql.application_type = NOT_PERFECT_SHARDING_TYPE;
-    u_sess->attr.attr_common.max_query_retry_times = 0;
     /* for Double Guc Variables */
     u_sess->attr.attr_sql.stream_multiple = DEFAULT_STREAM_MULTIPLE;
-    u_sess->attr.attr_sql.max_cn_temp_file_size = 5 * 1024 * 1024;
     u_sess->attr.attr_sql.dngather_min_rows = 500.0;
 
 

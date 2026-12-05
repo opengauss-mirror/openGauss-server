@@ -159,8 +159,10 @@ typedef struct knl_u_executor_context {
 
     HTAB* PortalHashTable;
     unsigned int unnamed_portal_count;
+#ifdef ENABLE_MULTIPLE_NODES
     /* the single instance for statement retry controll per thread*/
     struct StatementRetryController* RetryController;
+#endif
 
     bool hasTempObject;
     bool DfsDDLIsTopLevelXact;
