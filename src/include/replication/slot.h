@@ -17,6 +17,7 @@
 
 #include "fmgr.h"
 #include "access/xlog.h"
+#include "gs_thread.h"
 #include "replication/walprotocol.h"
 #include "storage/lock/lwlock.h"
 #include "storage/shmem.h"
@@ -127,7 +128,7 @@ typedef struct ReplicationSlot {
     bool in_use;
 
     /* is somebody streaming out changes for this slot */
-    bool active;
+    ThreadId active_pid;
 
     /* any outstanding modifications? */
     bool just_dirtied;
@@ -273,7 +274,10 @@ extern void ReplicationSlotCreate(const char* name, ReplicationSlotPersistency p
 extern void ReplicationSlotPersist(void);
 extern void ReplicationSlotDrop(const char *name, bool for_backup = false, bool record_log = true);
 extern void replication_slot_drop_without_acquire(const char *name);
-extern void ReplicationSlotAcquire(const char* name, bool isDummyStandby, bool allowDrop = false, bool nowait = true);
+extern void ReplicationSlotAcquire(const char* name, bool isDummyStandby, bool allowDrop = false, bool nowait = true,
+    bool allowTakeover = false);
+extern bool ReplicationSlotOwnedByMe(void);
+extern bool ReplicationSlotTakenOver(void);
 extern bool IsReplicationSlotActive(const char *name);
 extern bool IsLogicalReplicationSlot(const char *name);
 bool ReplicationSlotFind(const char* name);

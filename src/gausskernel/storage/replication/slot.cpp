@@ -52,6 +52,7 @@
 #include "storage/proc.h"
 #include "storage/procarray.h"
 #include "postmaster/postmaster.h"
+#include "gssignal/gs_signal.h"
 #include "utils/builtins.h"
 #include "replication/walsender_private.h"
 
@@ -59,7 +60,7 @@ extern bool PMstateIsRun(void);
 
 static void ReplicationSlotDropAcquired(void);
 static void ReplicationSlotDropWithSlot(ReplicationSlot *slot);
-
+static void ReplicationSlotTerminateSender(ThreadId pid);
 /* internal persistency functions */
 static void RestoreSlotFromDisk(const char *name);
 static void RecoverReplSlotFile(const ReplicationSlotOnDisk &cp, const char *name);
@@ -276,11 +277,11 @@ static void DropOldHadrReplicationSlot(const char *name)
     LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
     for (int i = 0; i < g_instance.attr.attr_storage.max_replication_slots; i++) {
         slot = &t_thrd.slot_cxt.ReplicationSlotCtl->replication_slots[i];
-        if (slot->active && strstr(NameStr(slot->data.name), "_hadr") != NULL) {
+        if (slot->active_pid != 0 && strstr(NameStr(slot->data.name), "_hadr") != NULL) {
             ereport(ERROR, (errmsg("only one replication slot for main standby is allowed, "
                 "failed to create \"%s\"", name)));
         }
-        if (slot->in_use && !slot->active &&
+        if (slot->in_use && slot->active_pid == 0 &&
             strcmp(name, NameStr(slot->data.name)) != 0 &&
             strstr(NameStr(slot->data.name), "_hadr") != NULL) {
             rc = strcpy_s(dropSlotName, NAMEDATALEN, NameStr(slot->data.name));
@@ -464,7 +465,7 @@ void ReplicationSlotCreate(const char *name, ReplicationSlotPersistency persiste
         volatile ReplicationSlot *vslot = slot;
 
         SpinLockAcquire(&slot->mutex);
-        vslot->active = true;
+        vslot->active_pid = t_thrd.proc_cxt.MyProcPid;
         SpinLockRelease(&slot->mutex);
         t_thrd.slot_cxt.MyReplicationSlot = slot;
         if (t_thrd.walsender_cxt.MyWalSnd != NULL && t_thrd.walsender_cxt.MyWalSnd->pid != 0) {
@@ -486,15 +487,34 @@ void ReplicationSlotCreate(const char *name, ReplicationSlotPersistency persiste
     (void)pthread_mutex_unlock(&slot->active_mutex);
 }
 
+static void ReplicationSlotTerminateSender(ThreadId pid)
+{
+    int i;
+
+    if (pid == 0 || pid == t_thrd.proc_cxt.MyProcPid || t_thrd.walsender_cxt.WalSndCtl == NULL) {
+        return;
+    }
+
+    for (i = 0; i < g_instance.attr.attr_storage.max_wal_senders; i++) {
+        volatile WalSnd *walsnd = &t_thrd.walsender_cxt.WalSndCtl->walsnds[i];
+
+        if (walsnd->pid == pid) {
+            (void)gs_signal_send(pid, SIGTERM, 0);
+            return;
+        }
+    }
+}
+
 /*
  * @param[IN] allowDrop: only used in dropping a logical replication slot.
  * Find a previously created slot and mark it as used by this backend.
  */
-void ReplicationSlotAcquire(const char *name, bool isDummyStandby, bool allowDrop, bool nowait)
+void ReplicationSlotAcquire(const char *name, bool isDummyStandby, bool allowDrop, bool nowait, bool allowTakeover)
 {
     ReplicationSlot *slot = NULL;
     int i;
-    bool active = false;
+    ThreadId prev_pid = 0;
+    bool takeover = false;
     int slot_idx = -1;
     struct timespec time_to_wait;
 
@@ -507,6 +527,8 @@ retry:
 
     /* Search for the named slot and mark it active if we find it. */
     slot = NULL;
+    prev_pid = 0;
+    takeover = false;
     LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
     for (i = 0; i < g_instance.attr.attr_storage.max_replication_slots; i++) {
         ReplicationSlot *s = &t_thrd.slot_cxt.ReplicationSlotCtl->replication_slots[i];
@@ -515,8 +537,14 @@ retry:
             volatile ReplicationSlot *vslot = s;
 
             SpinLockAcquire(&s->mutex);
-            active = vslot->active;
-            vslot->active = true;
+            prev_pid = vslot->active_pid;
+            if (prev_pid == 0 || prev_pid == t_thrd.proc_cxt.MyProcPid) {
+                vslot->active_pid = t_thrd.proc_cxt.MyProcPid;
+            } else if (allowTakeover && s->data.database == InvalidOid && s->archive_config == NULL &&
+                       s->extra_content == NULL && isDummyStandby == s->data.isDummyStandby) {
+                vslot->active_pid = t_thrd.proc_cxt.MyProcPid;
+                takeover = true;
+            }
             SpinLockRelease(&s->mutex);
             slot = s;
             slot_idx = i;
@@ -529,27 +557,35 @@ retry:
     if (slot == NULL)
         ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("replication slot \"%s\" does not exist", name)));
     /* We allow dropping active logical replication slots on standby or for subscription in opengauss. */
-    if (active && nowait) {
-        if (((slot->data.database != InvalidOid
+    if (prev_pid != 0 && prev_pid != t_thrd.proc_cxt.MyProcPid && !takeover) {
+        if (nowait) {
+            if (((slot->data.database != InvalidOid
 #ifndef ENABLE_MULTIPLE_NODES
-            && !allowDrop
+                && !allowDrop
 #endif
-            ) || isDummyStandby != slot->data.isDummyStandby))
-            ereport(ERROR, (errcode(ERRCODE_OBJECT_IN_USE), errmsg("replication slot \"%s\" is already active", name)));
-        else {
-            ereport(WARNING,
-                    (errcode(ERRCODE_OBJECT_IN_USE), errmsg("replication slot \"%s\" is already active", name)));
-        }
-    } else if (active && !nowait) {
-        (void)pthread_mutex_lock(&slot->active_mutex);
-        clock_gettime(CLOCK_MONOTONIC, &time_to_wait);
-        time_to_wait.tv_sec += SECS_PER_MINUTE / 2;
-        pgstat_report_waitevent(WAIT_EVENT_REPLICATION_SLOT_DROP);
-        (void)pthread_cond_timedwait(&slot->active_cv, &slot->active_mutex, &time_to_wait);
-        pgstat_report_waitevent(WAIT_EVENT_END);
-        (void)pthread_mutex_unlock(&slot->active_mutex);
+                ) || isDummyStandby != slot->data.isDummyStandby))
+                ereport(ERROR, (errcode(ERRCODE_OBJECT_IN_USE), errmsg("replication slot \"%s\" is already active", name)));
+            else {
+                ereport(WARNING,
+                        (errcode(ERRCODE_OBJECT_IN_USE), errmsg("replication slot \"%s\" is already active", name)));
+            }
+        } else {
+            (void)pthread_mutex_lock(&slot->active_mutex);
+            clock_gettime(CLOCK_MONOTONIC, &time_to_wait);
+            time_to_wait.tv_sec += SECS_PER_MINUTE / 2;
+            pgstat_report_waitevent(WAIT_EVENT_REPLICATION_SLOT_DROP);
+            (void)pthread_cond_timedwait(&slot->active_cv, &slot->active_mutex, &time_to_wait);
+            pgstat_report_waitevent(WAIT_EVENT_END);
+            (void)pthread_mutex_unlock(&slot->active_mutex);
 
-        goto retry;
+            goto retry;
+        }
+    }
+
+    if (takeover) {
+        ereport(LOG,
+                (errmsg("replication slot \"%s\" is taken over from walsender %lu", name, (unsigned long)prev_pid)));
+        ReplicationSlotTerminateSender(prev_pid);
     }
 
     /* Let everybody know we've modified this slot */
@@ -586,7 +622,7 @@ bool IsReplicationSlotActive(const char *name)
     LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
     for (int i = 0; i < g_instance.attr.attr_storage.max_replication_slots; i++) {
         ReplicationSlot *s = &t_thrd.slot_cxt.ReplicationSlotCtl->replication_slots[i];
-        if (s->active && strcmp(name, NameStr(s->data.name)) == 0) {
+        if (s->active_pid != 0 && strcmp(name, NameStr(s->data.name)) == 0) {
             active = true;
             break;
         }
@@ -594,6 +630,34 @@ bool IsReplicationSlotActive(const char *name)
     LWLockRelease(ReplicationSlotControlLock);
 
     return active;
+}
+
+bool ReplicationSlotOwnedByMe(void)
+{
+    ReplicationSlot *slot = t_thrd.slot_cxt.MyReplicationSlot;
+    bool owned = false;
+
+    if (slot == NULL) {
+        return false;
+    }
+
+    SpinLockAcquire(&slot->mutex);
+    owned = (slot->active_pid == t_thrd.proc_cxt.MyProcPid);
+    SpinLockRelease(&slot->mutex);
+
+    return owned;
+}
+
+bool ReplicationSlotTakenOver(void)
+{
+    ReplicationSlot *slot = t_thrd.slot_cxt.MyReplicationSlot;
+
+    if (slot == NULL || slot->data.database != InvalidOid || slot->archive_config != NULL ||
+        slot->extra_content != NULL) {
+        return false;
+    }
+
+    return !ReplicationSlotOwnedByMe();
 }
 
 /*
@@ -648,8 +712,20 @@ bool ReplicationSlotFind(const char *name)
 void ReplicationSlotRelease(void)
 {
     ReplicationSlot *slot = t_thrd.slot_cxt.MyReplicationSlot;
+    bool owned = false;
 
-    if (slot == NULL || !slot->active) {
+    if (slot == NULL) {
+        return;
+    }
+
+    SpinLockAcquire(&slot->mutex);
+    owned = (slot->active_pid == t_thrd.proc_cxt.MyProcPid);
+    if (owned) {
+        slot->active_pid = 0;
+    }
+    SpinLockRelease(&slot->mutex);
+
+    if (!owned) {
         t_thrd.slot_cxt.MyReplicationSlot = NULL;
         return;
     }
@@ -677,11 +753,6 @@ void ReplicationSlotRelease(void)
     }
 
     if (GET_SLOT_PERSISTENCY(slot->data) != RS_EPHEMERAL) {
-        /* Mark slot inactive.  We're not freeing it, just disconnecting. */
-        volatile ReplicationSlot *vslot = slot;
-        SpinLockAcquire(&slot->mutex);
-        vslot->active = false;
-        SpinLockRelease(&slot->mutex);
         (void)pthread_mutex_lock(&slot->active_mutex);
         pthread_cond_broadcast(&slot->active_cv);
         (void)pthread_mutex_unlock(&slot->active_mutex);
@@ -708,7 +779,7 @@ void replication_slot_drop_without_acquire(const char *name)
         if (s->in_use && strcmp(name, NameStr(s->data.name)) == 0) {
             volatile ReplicationSlot *vslot = s;
             SpinLockAcquire(&s->mutex);
-            vslot->active = true;
+            vslot->active_pid = t_thrd.proc_cxt.MyProcPid;
             SpinLockRelease(&s->mutex);
             slot = s;
             break;
@@ -823,7 +894,7 @@ static void ReplicationSlotDropWithSlot(ReplicationSlot *slot)
         bool fail_softly = GET_SLOT_PERSISTENCY(slot->data) == RS_EPHEMERAL ||
             (GET_SLOT_PERSISTENCY(slot->data) == RS_PERSISTENT && slot->extra_content != NULL);
         SpinLockAcquire(&slot->mutex);
-        vslot->active = false;
+        vslot->active_pid = 0;
         SpinLockRelease(&slot->mutex);
 
         (void)pthread_mutex_lock(&slot->active_mutex);
@@ -842,7 +913,7 @@ static void ReplicationSlotDropWithSlot(ReplicationSlot *slot)
      * scanning the array.
      */
     LWLockAcquire(ReplicationSlotControlLock, LW_EXCLUSIVE);
-    slot->active = false;
+    slot->active_pid = 0;
     slot->in_use = false;
     if (is_archive_slot) {
         ReleaseArchiveSlotInfo(slot);
@@ -1318,7 +1389,7 @@ bool ReplicationSlotsCountDBSlots(Oid dboid, int *nslots, int *nactive)
         /* count slots with spinlock held */
         SpinLockAcquire(&s->mutex);
         (*nslots)++;
-        if (s->active)
+        if (s->active_pid != 0)
             (*nactive)++;
         SpinLockRelease(&s->mutex);
     }
@@ -1933,7 +2004,7 @@ loop:
         slot->candidate_restart_lsn = InvalidXLogRecPtr;
         slot->candidate_restart_valid = InvalidXLogRecPtr;
         slot->in_use = true;
-        slot->active = false;
+        slot->active_pid = 0;
         slot->extra_content = extra_content;
         slot->archive_config = archive_cfg;
         slot->last_xmin_change_time = GetCurrentTimestamp();
@@ -2720,7 +2791,7 @@ void ResetReplicationSlotsShmem()
             ReplicationSlot *slot = &t_thrd.slot_cxt.ReplicationSlotCtl->replication_slots[i];
             if (slot != NULL && strlen(slot->data.name.data) != 0) {
                 slot->in_use = false;
-                slot->active = false;
+                slot->active_pid = 0;
                 slot->just_dirtied = false;
                 slot->dirty = false;
                 slot->effective_xmin = 0;

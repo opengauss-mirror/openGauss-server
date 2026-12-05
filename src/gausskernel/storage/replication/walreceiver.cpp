@@ -413,7 +413,7 @@ void scan_slots_need_clean_and_request_primary()
         LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
         for (; cur < g_instance.attr.attr_storage.max_replication_slots; cur++) {
             ReplicationSlot *s = &t_thrd.slot_cxt.ReplicationSlotCtl->replication_slots[cur];
-            if (!s->in_use || !s->active || s->archive_config != NULL) {
+            if (!s->in_use || s->active_pid == 0 || s->archive_config != NULL) {
                 continue;
             }
             if (s->need_clean) {
