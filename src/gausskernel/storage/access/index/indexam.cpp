@@ -97,6 +97,7 @@
 #include "access/nbtree.h"
 #include "access/ustore/knl_uvisibility.h"
 #include "access/ustore/knl_uscan.h"
+#include "utils/memutils.h"
 #include "utils/snapmgr.h"
 #include "access/heapam.h"
 #include "access/amapi.h"
@@ -1336,7 +1337,8 @@ FmgrInfo *index_getprocinfo(Relation irel, AttrNumber attnum, uint16 procnum)
                             errmsg("missing support function %d for attribute %d of index \"%s\"", procnum, attnum,
                                    RelationGetRelationName(irel))));
 
-        fmgr_info_cxt(procId, locinfo, irel->rd_indexcxt);
+        MemoryContext supportcxt = GetMemoryChunkContext(irel->rd_supportinfo);
+        fmgr_info_cxt(procId, locinfo, supportcxt);
     }
 
     return locinfo;
