@@ -134,7 +134,7 @@ stages:
     select: selected_by_default
     jobs:
       llt_a_arm:
-        name: fastcheck_A_arm
+        name: UT_A_arm
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
         continue-on-error: true
@@ -158,7 +158,7 @@ stages:
               fi
 
       llt_b_arm:
-        name: fastcheck_B_arm
+        name: UT_B_arm
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
         continue-on-error: true
@@ -182,7 +182,7 @@ stages:
               fi              
 
       llt_c_arm:
-        name: fastcheck_C_arm
+        name: UT_C_arm
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
         continue-on-error: false
@@ -206,7 +206,7 @@ stages:
               fi
 
       llt_a_x86:
-        name: fastcheck_A_x86
+        name: UT_A_x86
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
         continue-on-error: true
@@ -230,7 +230,7 @@ stages:
               fi
 
       llt_b_x86:
-        name: fastcheck_B_x86
+        name: UT_B_x86
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
         continue-on-error: true
@@ -254,7 +254,7 @@ stages:
               fi
 
       llt_c_x86:
-        name: fastcheck_C_x86
+        name: UT_C_x86
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
         continue-on-error: true
