@@ -2726,6 +2726,7 @@ static void InitSqlConfigureNamesInt()
             NULL,
             NULL,
             NULL},
+#ifdef ENABLE_MULTIPLE_NODES
         {{"max_cn_temp_file_size",
             PGC_SIGHUP,
             NODE_DISTRIBUTE,
@@ -2740,6 +2741,7 @@ static void InitSqlConfigureNamesInt()
             NULL,
             NULL,
             NULL},
+#endif
         {{"table_skewness_warning_rows",
             PGC_USERSET,
             NODE_ALL,

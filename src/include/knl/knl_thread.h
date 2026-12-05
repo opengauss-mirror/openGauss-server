@@ -1228,7 +1228,9 @@ typedef struct knl_t_log_context {
 
     char** thd_bt_symbol;
 
+#ifdef ENABLE_MULTIPLE_NODES
     bool flush_message_immediately;
+#endif
 
     int Log_destination;
 
@@ -2193,10 +2195,12 @@ typedef struct knl_t_libpq_context {
     int UnBlockSig, BlockSig, StartupBlockSig;
 #endif
 
-    /* variables for save query results to temp file*/
-    bool save_query_result_to_disk;
     bool WorkerRecvStartupPacket;
+#ifdef ENABLE_MULTIPLE_NODES
+    /* Save query results to a temporary file for statement retry. */
+    bool save_query_result_to_disk;
     struct TempFileContextInfo* PqTempFileContextInfo;
+#endif
 
     /*
      * pre-parsed content of HBA config file: list of HbaLine structs.

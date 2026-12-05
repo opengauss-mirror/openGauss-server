@@ -701,8 +701,10 @@ void freeSecurityFuncSpace(const char* charList, ...);
 extern void ErrPlpgsqlProcedure(const char* plpgsqlProcedure);
 extern void ErrPlpgsqlLine(int plpgsqlLine);
 
+#ifdef ENABLE_MULTIPLE_NODES
 extern void SimpleLogToServer(int elevel, bool silent, const char* fmt, ...)
     __attribute__((format(PG_PRINTF_ATTRIBUTE, 3, 4)));
+#endif
 
 #define TRANSLATE_ERRNO (translate_errno(errno))
 

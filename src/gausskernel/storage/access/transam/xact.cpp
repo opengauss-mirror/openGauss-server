@@ -2394,8 +2394,10 @@ static void StartTransaction(bool begin_on_gtm)
     t_thrd.xact_cxt.bInAbortTransaction = false;
     t_thrd.xact_cxt.handlesDestroyedInCancelQuery = false;
 
+#ifdef ENABLE_MULTIPLE_NODES
     /* enable CN retry by transaction flag */
     StmtRetrySetTransactionCommitFlag(false);
+#endif
 
     /* check the current transaction state */
     if (s->state != TRANS_DEFAULT) {
@@ -2889,7 +2891,9 @@ static void CommitTransaction(bool STP_commit)
             (void)LWLockAcquire(BarrierLock, LW_SHARED);
             barrierLockHeld = true;
             FinishPreparedTransaction(u_sess->xact_cxt.savePrepareGID, true);
+#ifdef ENABLE_MULTIPLE_NODES
             StmtRetrySetTransactionCommitFlag(true);
+#endif
         } else {
             /*
              * Run Remote prepare on the remote nodes.
@@ -2966,8 +2970,10 @@ static void CommitTransaction(bool STP_commit)
      */
     latestXid = RecordTransactionCommit();
 
+#ifdef ENABLE_MULTIPLE_NODES
     if (TwoPhaseCommit)
         StmtRetrySetTransactionCommitFlag(true);
+#endif
 
     /*
      * Delete sequence record from GTM

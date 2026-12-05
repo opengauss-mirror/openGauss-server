@@ -109,7 +109,9 @@
 #include "optimizer/randomplan.h"
 #include <execinfo.h>
 
+#ifdef ENABLE_MULTIPLE_NODES
 #include "tcop/stmt_retry.h"
+#endif
 #include "replication/walsender.h"
 #include "nodes/pg_list.h"
 #include "utils/builtins.h"
@@ -2102,16 +2104,12 @@ void EmitErrorReport(void)
         send_message_to_server_log(edata);
 
     /* Send to client, if enabled */
-    if (edata->output_to_client) {
-        bool need_skip_by_retry = IsStmtRetryAvaliable(edata->elevel, edata->sqlerrcode);
-        bool can_skip = (edata->elevel < FATAL);
-        if (can_skip && need_skip_by_retry) {
-            /* skip sending messsage to front, do noting for now */
-        } else {
-            if (u_sess->proc_cxt.MyProcPort && u_sess->proc_cxt.MyProcPort->protocol_config) {
-                u_sess->proc_cxt.MyProcPort->protocol_config->fn_send_message(edata);
-            }
-        }
+    if (edata->output_to_client &&
+#ifdef ENABLE_MULTIPLE_NODES
+        (!IsStmtRetryAvaliable(edata->elevel, edata->sqlerrcode) || edata->elevel >= FATAL) &&
+#endif
+        u_sess->proc_cxt.MyProcPort && u_sess->proc_cxt.MyProcPort->protocol_config) {
+        u_sess->proc_cxt.MyProcPort->protocol_config->fn_send_message(edata);
     }
 
     MemoryContextSwitchTo(oldcontext);
@@ -3778,6 +3776,8 @@ static void send_message_to_server_log(ErrorData* edata)
         pfree(buf.data);
     }
 }
+
+#ifdef ENABLE_MULTIPLE_NODES
 /*
  * @Description: Write error report to server's log in a simple way without errstack
  * @param: elevel, fmt
@@ -3813,6 +3813,8 @@ void SimpleLogToServer(int elevel, bool silent, const char* fmt, ...)
 
     send_message_to_server_log(edata);
 }
+#endif
+
 /*
  * @Description: Write error report to server's log for stream thread
  *
@@ -4316,10 +4318,12 @@ void send_message_to_frontend(ErrorData* edata)
          * flush won't hurt much ...
          */
 
+#ifdef ENABLE_MULTIPLE_NODES
         /* if CN retry is enabled, we need to avoid flushing data to client before ReadyForQuery is called */
         if (STMT_RETRY_ENABLED && edata->elevel < ERROR && IS_PGXC_COORDINATOR &&
             !t_thrd.log_cxt.flush_message_immediately)
             return;
+#endif
 
         /*
          * If it is WalSender's timeout message, choose pq_flush_if_writable()
@@ -4331,8 +4335,10 @@ void send_message_to_frontend(ErrorData* edata)
             pq_flush();
         }
 
+#ifdef ENABLE_MULTIPLE_NODES
         if (edata->elevel == FATAL)
             t_thrd.log_cxt.flush_message_immediately = true;
+#endif
     }
     if (AM_WAL_DB_SENDER) {
         ReadyForQuery((CommandDest)t_thrd.postgres_cxt.whereToSendOutput);

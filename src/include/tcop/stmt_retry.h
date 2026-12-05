@@ -27,6 +27,8 @@
 
 #include "c.h"
 
+#ifdef ENABLE_MULTIPLE_NODES
+
 #include "lib/stringinfo.h"
 #include "utils/palloc.h"
 #include "utils/elog.h"
@@ -412,6 +414,5 @@ inline bool IsStmtNeedRetryByApplicationName(const char* name)
             (strcmp(name, "gc_fdw") != 0));
 }
 
-#endif
-
-/*file end stmt_retry.h */
+#endif /* ENABLE_MULTIPLE_NODES */
+#endif /* STMT_RETRY_H */

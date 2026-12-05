@@ -2182,9 +2182,13 @@ static bool vacuum_rel(Oid relid, VacuumStmt* vacstmt, bool do_toast)
         CNGuardOldQueryForVacuumFull(vacstmt, relid);
 
         onerel = try_relation_open(relid, lmode);
+#ifdef ENABLE_MULTIPLE_NODES
         if (STMT_RETRY_ENABLED) {
         // do noting for now, if query retry is on, just to skip validateTempRelation here
         } else if (onerel != NULL && onerel->rd_rel != NULL && 
+#else
+        if (onerel != NULL && onerel->rd_rel != NULL &&
+#endif
             onerel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(onerel->rd_rel->relnamespace)) {
             relation_close(onerel, lmode);
             ereport(ERROR,

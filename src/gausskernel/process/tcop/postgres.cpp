@@ -180,7 +180,9 @@ extern int optreset; /* might not be declared by system headers */
 #include "parser/parser.h"
 #include "parser/parsetree.h"
 #include "pgxc/route.h"
+#ifdef ENABLE_MULTIPLE_NODES
 #include "tcop/stmt_retry.h"
+#endif
 #include "threadpool/threadpool.h"
 #ifdef ENABLE_MULTIPLE_NODES
 #include "pgxc/pgFdwRemote.h"
@@ -3981,7 +3983,7 @@ static void GetParamOidFromName(char** paramTypeNames, Oid* paramTypes, int numP
 
 void exec_pre_parse_message()
 {
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled())
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('P');
 #endif
@@ -3994,6 +3996,7 @@ void exec_after_parse_message(const char* stmt_name)
 {
     statement_commit_metirc_context();
 
+#ifdef ENABLE_MULTIPLE_NODES
     /*
      * since AbortTransaction can't clean named prepared statement, we need to
      * cache prepared statement name here, and clean it later in long jump routine.
@@ -4003,6 +4006,7 @@ void exec_after_parse_message(const char* stmt_name)
     if (IsStmtRetryEnabled() && stmt_name[0] != '\0') {
         u_sess->exec_cxt.RetryController->CacheStmtName(stmt_name);
     }
+#endif
 
     resetErrorDataArea(true, false);
 }
@@ -5259,7 +5263,7 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
 
 void exec_pre_bind_message()
 {
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled()) {
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('B');
     }
@@ -5761,7 +5765,7 @@ bool exec_pre_execute_message(const char* portal_name, long max_rows, bool send_
     SetCurrentStatementStartTimestamp();
 
     pgstatCountSQL4SessionLevel();
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled())
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('E');
 #endif
@@ -6076,7 +6080,7 @@ void exec_execute_message(const char* portal_name, long max_rows, bool send_end_
 void exec_sync_message()
 {
     OgRecordAutoController _local_opt(SRT10_S);
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled()) {
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('S');
     }
@@ -6094,9 +6098,11 @@ void exec_sync_message()
 
     u_sess->debug_query_id = 0;
 
+#ifdef ENABLE_MULTIPLE_NODES
     if (IsStmtRetryEnabled()) {
         t_thrd.log_cxt.flush_message_immediately = false;
     }
+#endif
 }
 
 /*
@@ -9518,6 +9524,7 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
 
     t_thrd.proc_cxt.postgres_initialized = true;
 
+#ifdef ENABLE_MULTIPLE_NODES
     PG_TRY();
     {
         pq_disk_discard_temp_file();
@@ -9529,7 +9536,6 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
     }
     PG_END_TRY();
     /* statement retry phase : RI */
-#ifdef ENABLE_MULTIPLE_NODES
     if (IsStmtRetryEnabled() && u_sess->exec_cxt.RetryController->IsQueryRetrying()) {
         /*
          * if stmt is retring, we can't send ready for query
@@ -10216,7 +10222,7 @@ static void ProcessCommandUpperQ(StringInfo input_message, volatile bool& send_r
         BEENTRY_STMEMENET_CXT.previous_stmt_flushed = true;
     }
     statement_init_metric_context();
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled()) {
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('Q');
         u_sess->exec_cxt.RetryController->stub_.ECodeStubTest();
@@ -11103,7 +11109,7 @@ static void ProcessCommandUpperD(StringInfo input_message, volatile bool& send_r
     describe_type = pq_getmsgbyte(input_message);
     describe_target = pq_getmsgstring(input_message);
     pq_getmsgend(input_message);
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled()) {
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest(firstchar);
     }
@@ -11135,7 +11141,9 @@ static void ProcessCommandUpperH(StringInfo input_message, volatile bool& send_r
 {
     pq_getmsgend(input_message);
     if (t_thrd.postgres_cxt.whereToSendOutput == DestRemote) {
+#ifdef ENABLE_MULTIPLE_NODES
         StmtRetrySetQuerytUnsupportedFlag();
+#endif
 
         pq_flush();
     }
@@ -11214,7 +11222,7 @@ static void ProcessCommandUpperU(StringInfo input_message, volatile bool& send_r
 
     pgstatCountSQL4SessionLevel();
     statement_init_metric_context();
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled())
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('U');
 #endif

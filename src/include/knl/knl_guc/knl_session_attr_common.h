@@ -86,7 +86,9 @@ typedef struct knl_session_attr_common {
     int max_stack_depth;
     /* max_stack_depth converted to bytes for speed of checking */
     long max_stack_depth_bytes;
+#ifdef ENABLE_MULTIPLE_NODES
     int max_query_retry_times;
+#endif
     int StatementTimeout;
     int SessionTimeout;
     int SessionTimeoutCount;
