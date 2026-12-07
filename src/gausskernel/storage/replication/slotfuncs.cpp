@@ -732,7 +732,7 @@ Datum pg_get_replication_slots(PG_FUNCTION_ARGS)
             slot_name = pstrdup(NameStr(slot->data.name));
 
             plugin = pstrdup(NameStr(slot->data.plugin));
-            active = slot->active;
+            active = (slot->active_pid != 0);
             isDummyStandby = slot->data.isDummyStandby;
         }
         SpinLockRelease(&slot->mutex);

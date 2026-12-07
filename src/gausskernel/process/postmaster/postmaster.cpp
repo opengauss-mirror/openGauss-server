@@ -6953,9 +6953,9 @@ static void UpdateArchiveSlotStatus()
         ReplicationSlot *slot = NULL;
         slot = &t_thrd.slot_cxt.ReplicationSlotCtl->replication_slots[i];
         SpinLockAcquire(&slot->mutex);
-        if (!slot->active && slot->in_use && slot->extra_content != NULL &&
+        if (slot->active_pid == 0 && slot->in_use && slot->extra_content != NULL &&
             GET_SLOT_PERSISTENCY(slot->data) != RS_BACKUP) {
-            slot->active = true;
+            slot->active_pid = t_thrd.proc_cxt.MyProcPid;
         }
         SpinLockRelease(&slot->mutex);
         ereport(LOG, (errmsg("Archive slot change to active when DBstatus Promoting")));

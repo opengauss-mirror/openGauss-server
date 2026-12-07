@@ -614,6 +614,10 @@ static void WalSndHandshake(void)
 
         WalSndSetState(WALSNDSTATE_STARTUP);
         set_ps_display("idle", false);
+        if (ReplicationSlotTakenOver()) {
+            ereport(LOG, (errmsg("replication slot has been taken over, exiting walsender")));
+            proc_exit(0);
+        }
         if (t_thrd.walsender_cxt.walsender_ready_to_stop || t_thrd.worker_sig_flags.shutdown_requested) {
             ereport(LOG, (errmsg("caught ready to stop or shutdown request")));
             proc_exit(0);
@@ -1275,7 +1279,7 @@ static void StartReplication(StartReplicationCmd *cmd)
      * written at wal_level='minimal'.
      */
     if (cmd->slotname) {
-        ReplicationSlotAcquire(cmd->slotname, AmWalSenderToDummyStandby() ? true : false);
+        ReplicationSlotAcquire(cmd->slotname, AmWalSenderToDummyStandby() ? true : false, false, true, true);
         if (t_thrd.slot_cxt.MyReplicationSlot->data.database != InvalidOid)
             ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                             (errmsg("cannot use a logical replication slot for physical replication"))));
@@ -2706,6 +2710,10 @@ static void PhysicalConfirmReceivedLocation(XLogRecPtr lsn)
         return;
     }
     SpinLockAcquire(&slot->mutex);
+    if (slot->active_pid != t_thrd.proc_cxt.MyProcPid) {
+        SpinLockRelease(&slot->mutex);
+        return;
+    }
     if (!XLByteEQ(slot->data.restart_lsn, lsn)) {
         changed = true;
         slot->data.restart_lsn = lsn;
@@ -3123,6 +3131,10 @@ static void PhysicalReplicationSlotNewXmin(TransactionId feedbackXmin)
     volatile ReplicationSlot *slot = t_thrd.slot_cxt.MyReplicationSlot;
 
     SpinLockAcquire(&slot->mutex);
+    if (slot->active_pid != t_thrd.proc_cxt.MyProcPid) {
+        SpinLockRelease(&slot->mutex);
+        return;
+    }
     t_thrd.pgxact->xmin = InvalidTransactionId;
     t_thrd.proc->exrto_read_lsn = 0;
     t_thrd.proc->exrto_min = 0;
@@ -4082,6 +4094,11 @@ static int WalSndLoop(WalSndSendDataCallback send_data)
         }
         t_thrd.utils_cxt.CurrentResourceOwner = tmpOwner;
         TimestampTz now;
+
+        if (ReplicationSlotTakenOver()) {
+            ereport(LOG, (errmsg("replication slot has been taken over, exiting walsender")));
+            proc_exit(0);
+        }
 
         /* Clear any already-pending wakeups */
         ResetLatch(&t_thrd.walsender_cxt.MyWalSnd->latch);
