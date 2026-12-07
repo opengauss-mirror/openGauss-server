@@ -5816,7 +5816,7 @@ static void InitStorageConfigureNamesString()
             QUERY_TUNING_OTHER,
             gettext_noop("Sets npu bind info of ivfflat in datavec."),
             NULL,
-            GUC_LIST_INPUT | GUC_LIST_QUOTE | GUC_SUPERUSER_ONLY},
+            GUC_LIST_INPUT | GUC_SUPERUSER_ONLY},
             &g_instance.attr.attr_storage.ivfflat_npubind_info,
             "0",
             NULL,
