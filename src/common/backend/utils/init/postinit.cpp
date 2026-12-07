@@ -440,16 +440,16 @@ static void SetEncordingInfo(Form_pg_database dbform, char* collate, char* ctype
                     errhint("Recreate the database with another locale or install the missing locale.")));
         }
 
-        /* Make the locale settings visible as GUC variables, too */
-        SetConfigOption("lc_collate", collate, PGC_INTERNAL, PGC_S_OVERRIDE);
-        SetConfigOption("lc_ctype", ctype, PGC_INTERNAL, PGC_S_OVERRIDE);
-
         /*
          * GNU gettext selects a default encoding for the messages it emits in a
          * platform-specific manner; it uses the Windows ANSI code page on Windows
          * and follows LC_CTYPE on other platforms.
          */
     }
+
+    /* GUCs are per-session; set them even when the thread-level locale cache hits */
+    SetConfigOption("lc_collate", NameStr(dbform->datcollate), PGC_INTERNAL, PGC_S_OVERRIDE);
+    SetConfigOption("lc_ctype", NameStr(dbform->datctype), PGC_INTERNAL, PGC_S_OVERRIDE);
 
     if (IS_THREAD_POOL_WORKER) {
         // save for next session time restore.
