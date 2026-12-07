@@ -396,6 +396,9 @@ extern void pg_qsort(void* base, size_t nel, size_t elsize, int (*cmp)(const voi
 extern int pg_qsort_strcmp(const void *a, const void *b);
 #define qsort(a, b, c, d) pg_qsort(a, b, c, d)
 
+/* port/timingsafe_bcmp.cpp - constant-time compare for secrets */
+extern int timingsafe_bcmp(const void* b1, const void* b2, size_t n);
+
 typedef int (*qsort_arg_comparator)(const void* a, const void* b, void* arg);
 
 extern void qsort_arg(void* base, size_t nel, size_t elsize, qsort_arg_comparator cmp, void* arg);
