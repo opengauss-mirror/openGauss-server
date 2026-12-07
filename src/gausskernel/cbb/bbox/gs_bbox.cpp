@@ -368,13 +368,12 @@ void assign_bbox_coredump(const bool newval, void* extra)
 
 #if defined(__aarch64__)
     /*
-     * UB handler must be the outermost SIGBUS handler.
-     * It will recover inside UB protected regions, and chain to BBOX
-     * (or coredump) handler for faults outside protected regions.
-     * Re-register here because BBOX's install_signal() above may have
-     * overwritten it (e.g. on SIGHUP config reload).
+     * Re-register the UB SIGBUS handler above BBOX (install_signal() may have
+     * overwritten it, e.g. SIGHUP reload). Use plain enable_ub check instead of
+     * ENABLE_UB: UBMemAccessEnabled is cleared by the first SIGBUS, when the
+     * handler must still be restored. Avoid bbox GUC reloads on UB deployments.
      */
-    if (ENABLE_UB) {
+    if (g_instance.attr.attr_storage.dms_attr.enable_ub && !IsInitdb) {
         (void)register_sigbus_handler();
     }
 #endif
