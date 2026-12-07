@@ -307,7 +307,7 @@ stages:
         continue-on-error: true
         runs-on: [self-hosted, server_x86, cpu=16]
         container:
-          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:omupgrade-1.0.1
+          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:omupgrade-1.0.2
           options: --user root
         outputs:
           result: ${{ steps.run_fastcheck_om_upgrade_x86.outputs.result }}
