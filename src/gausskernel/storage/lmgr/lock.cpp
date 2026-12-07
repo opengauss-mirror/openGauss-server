@@ -1736,8 +1736,10 @@ static void ReportWaitLockInfo(const LOCALLOCK *locallock)
  * aborted by lockwait_timeout) the wait event has already been ended before
  * the error reaches the PG_CATCH in WaitOnLock, so those anchors were
  * silently dropping the failed-wait record. Anchor on proc->waitStart,
- * which ProcSleep sets unconditionally when the wait begins and which only
- * the success path (ProcWakeup) clears.
+ * which ProcSleep sets unconditionally when this wait begins. It is cleared
+ * right after use here (the success path ProcWakeup also clears it), so a
+ * timed-out/cancelled wait never leaves a stale timestamp behind that a
+ * later report could misread as its own wait start.
  */
 static void ReportWaitLockFailInfo(const LOCALLOCK *locallock)
 {
@@ -1750,11 +1752,19 @@ static void ReportWaitLockFailInfo(const LOCALLOCK *locallock)
     pgstat_increment_changecount_before(beentry);
     if (u_sess->attr.attr_common.enable_instr_track_wait) {
         TimestampTz waitStart = (TimestampTz)pg_atomic_read_u64(&t_thrd.proc->waitStart);
+        int64 duration = 0;
 
-        UpdateWaitEventFaildStat(&beentry->waitInfo, wait_event_info);
         if (waitStart != 0) {
-            beentry->waitInfo.event_info.duration = GetCurrentTimestamp() - waitStart;
+            duration = GetCurrentTimestamp() - waitStart;
+            beentry->waitInfo.event_info.duration = duration;
+            /* RemoveFromWaitQueue (timeout/cancel) does not reset waitStart;
+             * clear it right after use so the stale timestamp can never be
+             * mistaken for the start of a later, unrelated wait. */
+            pg_atomic_write_u64(&t_thrd.proc->waitStart, 0);
         }
+        /* Fold the timed-out/cancelled wait time into total_wait_time as
+         * well: Total Wait us must cover failed waits too (issue #8779). */
+        UpdateWaitEventFaildStat(&beentry->waitInfo, wait_event_info, duration);
     }
     beentry->waitInfo.event_info.start_time = 0;
     beentry->st_waitevent = WAIT_EVENT_END;

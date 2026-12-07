@@ -1916,7 +1916,7 @@ extern void UpdateWaitStatusStat(volatile WaitInfo* InstrWaitInfo, uint32 waitst
 extern void pgstat_track_waitstatus_change(WaitState oldwaitstatus, WaitState waitstatus);
 extern void UpdateWaitEventStat(WaitInfo* InstrWaitInfo, uint32 wait_event_info,
     int64 duration, TimestampTz current_time);
-extern void UpdateWaitEventFaildStat(volatile WaitInfo* InstrWaitInfo, uint32 wait_event_info);
+extern void UpdateWaitEventFaildStat(volatile WaitInfo* InstrWaitInfo, uint32 wait_event_info, int64 duration);
 extern void CollectWaitInfo(WaitInfo* gsInstrWaitInfo, WaitStatusInfo status_info, WaitEventInfo event_info);
 extern void InstrWaitEventInitLastUpdated(PgBackendStatus* current_entry, TimestampTz current_time);
 extern void pgstat_report_stat(bool force);
@@ -2299,7 +2299,21 @@ static inline void pgstat_report_wait_lock_failed(uint32 wait_event_info)
     volatile PgBackendStatus* beentry = t_thrd.shemem_ptr_cxt.MyBEEntry;
     pgstat_increment_changecount_before(beentry);
     uint32 old_wait_event_info = beentry->st_waitevent;
-    UpdateWaitEventFaildStat(&beentry->waitInfo, old_wait_event_info);
+    /* The only caller (LWThreadSuicide via LWLockReportWaitFailed) is the
+     * LWLock lock-deadlock victim path: the wait event reported at
+     * LWLockAcquire wait start is still open here, so event_info.start_time
+     * is exactly the start of this LWLock wait. proc->waitStart is NOT a
+     * usable anchor: it belongs to the heavyweight-lock path (ProcSleep) and
+     * survives a timed-out/cancelled lock wait, so it may hold a stale
+     * timestamp from an unrelated earlier wait and wildly inflate the
+     * duration (issue #8779). start_time == 0 (no open wait event) still
+     * counts the failure. */
+    int64 duration = 0;
+    if (beentry->waitInfo.event_info.start_time != 0) {
+        duration = GetCurrentTimestamp() - beentry->waitInfo.event_info.start_time;
+        beentry->waitInfo.event_info.duration = duration;
+    }
+    UpdateWaitEventFaildStat(&beentry->waitInfo, old_wait_event_info, duration);
     pgstat_increment_changecount_after(beentry);
 }
 
