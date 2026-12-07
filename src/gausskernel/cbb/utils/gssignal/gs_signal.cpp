@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * 
+ *
  * openGauss is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
@@ -225,6 +225,10 @@ static void gs_signal_send_mark(GsNode* local_node, GsSignalCheckType check_type
             local_node->sig_data.check.session_id = t_thrd.sig_cxt.session_id;
             break;
         }
+        case SIGNAL_CHECK_BACKTRACE: {
+            local_node->sig_data.check.session_id = t_thrd.sig_cxt.backtrace_send_id;
+            break;
+        }
         default: {
             break;
         }
@@ -266,6 +270,9 @@ static int gs_signal_set_signal_by_threadid(ThreadId thread_id, int signo)
         bool isFound = (local_node->sig_data.signo == (unsigned int)signo) &&
             (signo != SIGCHLD || local_node->sig_data.thread.thid == curThread.thid);
         if (isFound) {
+            if (t_thrd.sig_cxt.gs_sigale_check_type == SIGNAL_CHECK_BACKTRACE) {
+                gs_signal_send_mark(local_node, SIGNAL_CHECK_BACKTRACE);
+            }
             found = true;
             break;
         }
@@ -686,6 +693,10 @@ static bool gs_signal_handle_check(const GsSndSignal* local_node)
         }
         case SIGNAL_CHECK_SESS_KEY: {
             return (u_sess != NULL && local_node->check.session_id == u_sess->session_id);
+        }
+        case SIGNAL_CHECK_BACKTRACE: {
+            t_thrd.sig_cxt.backtrace_request_id = local_node->check.session_id;
+            return true;
         }
         default: {
             return true;

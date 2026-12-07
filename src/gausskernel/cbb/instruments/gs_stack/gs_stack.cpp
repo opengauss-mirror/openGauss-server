@@ -33,7 +33,14 @@
 #define MAX_LEN_KEY 30
 #define GS_STACK_HASHTBL "stack hash table"
 
-const int FINISH_STACK = 2;
+enum BacktraceState {
+    BACKTRACE_IDLE = 0,
+    BACKTRACE_ARMED = 1,
+    BACKTRACE_FINISHED = 2,
+    BACKTRACE_CAPTURING = 3,
+    BACKTRACE_DRAINING = 4
+};
+const uint64 BACKTRACE_STATE_MASK = 0xFF;
 const int US_PER_WAIT = 5;
 const int MAX_SIZE_GS_STACK_HASH = 100;
 const char *const g_gs_stack_signal_file = "gs_stack.cmd";
@@ -81,6 +88,9 @@ int GsStackMatch(const void* key1, const void* key2, Size keysize)
 
 void InitGsStack()
 {
+    g_instance.stat_cxt.backtrace_info.request_state = BACKTRACE_IDLE;
+    g_instance.stat_cxt.backtrace_info.next_request_id = 0;
+
     // init memory context
     if (g_instance.stat_cxt.GsStackContext == NULL) {
         g_instance.stat_cxt.GsStackContext = AllocSetContextCreate(g_instance.instance_context,
@@ -110,20 +120,47 @@ void InitGsStack()
     HASH_ELEM | HASH_SHRCTX | HASH_FUNCTION | HASH_COMPARE | HASH_NOEXCEPT);
 }
 
-uint get_backtrace_refresh_flag(void)
+static uint64 get_backtrace_request_state(void)
 {
-    return (uint)g_instance.stat_cxt.backtrace_info.refresh_flag;
+    return __sync_add_and_fetch(&g_instance.stat_cxt.backtrace_info.request_state, 0);
+}
+
+static uint64 change_backtrace_state(uint64 request, BacktraceState state)
+{
+    return (request & ~BACKTRACE_STATE_MASK) | (uint64)state;
 }
 
 void get_backtrace(void)
 {
-    if (IS_BLOCK_SIGNAL_BACKTRACE()) {
-        g_instance.stat_cxt.backtrace_info.refresh_flag = FINISH_STACK;
+    uint64 armed_request = t_thrd.sig_cxt.backtrace_request_id;
+    t_thrd.sig_cxt.backtrace_request_id = 0;
+    if ((armed_request & BACKTRACE_STATE_MASK) != BACKTRACE_ARMED) {
         return;
     }
-    g_instance.stat_cxt.backtrace_info.number_pc =
-        backtrace(g_instance.stat_cxt.backtrace_info.backtrace_buff, STACK_PRINT_LIMIT);
-    g_instance.stat_cxt.backtrace_info.refresh_flag = FINISH_STACK;
+
+    uint64 capturing_request = change_backtrace_state(armed_request, BACKTRACE_CAPTURING);
+    if (gs_compare_and_swap_u64(&g_instance.stat_cxt.backtrace_info.request_state,
+        armed_request, capturing_request) != armed_request) {
+        return;
+    }
+
+    if (!IS_BLOCK_SIGNAL_BACKTRACE()) {
+        g_instance.stat_cxt.backtrace_info.number_pc =
+            backtrace(g_instance.stat_cxt.backtrace_info.backtrace_buff, STACK_PRINT_LIMIT);
+    }
+
+    uint64 finished_request = change_backtrace_state(armed_request, BACKTRACE_FINISHED);
+    uint64 previous_state = gs_compare_and_swap_u64(&g_instance.stat_cxt.backtrace_info.request_state,
+        capturing_request, finished_request);
+    if (previous_state == capturing_request) {
+        return;
+    }
+
+    uint64 draining_request = change_backtrace_state(armed_request, BACKTRACE_DRAINING);
+    if (previous_state == draining_request) {
+        (void)gs_compare_and_swap_u64(&g_instance.stat_cxt.backtrace_info.request_state, draining_request,
+            BACKTRACE_IDLE);
+    }
 }
 
 void print_stack(SIGNAL_ARGS)
@@ -131,21 +168,26 @@ void print_stack(SIGNAL_ARGS)
     get_backtrace();
 }
 
-bool ready_to_start_backtrace(uint old_refresh_flag)
+uint64 init_backtrace_info(void)
 {
-    (void)gs_compare_and_swap_u32(&(g_instance.stat_cxt.backtrace_info.refresh_flag), old_refresh_flag, 1);
-    if (g_instance.stat_cxt.backtrace_info.refresh_flag == 1) {
-        return true;
+    if (get_backtrace_request_state() != BACKTRACE_IDLE) {
+        return 0;
     }
-    return false;
-}
 
-void init_backtrace_info(void)
-{
-    g_instance.stat_cxt.backtrace_info.refresh_flag = 1;
-    int ret = memset_s(g_instance.stat_cxt.backtrace_info.backtrace_buff, STACK_PRINT_LIMIT, 0, STACK_PRINT_LIMIT);
+    int ret = memset_s(g_instance.stat_cxt.backtrace_info.backtrace_buff,
+        sizeof(g_instance.stat_cxt.backtrace_info.backtrace_buff), 0,
+        sizeof(g_instance.stat_cxt.backtrace_info.backtrace_buff));
     securec_check(ret, "\0", "\0");
     g_instance.stat_cxt.backtrace_info.number_pc = 0;
+
+    uint64 request_id = __sync_add_and_fetch(&g_instance.stat_cxt.backtrace_info.next_request_id, 1);
+    uint64 armed_request = (request_id << 8) | BACKTRACE_ARMED;
+    __sync_synchronize();
+    if (gs_compare_and_swap_u64(&g_instance.stat_cxt.backtrace_info.request_state,
+        BACKTRACE_IDLE, armed_request) != BACKTRACE_IDLE) {
+        return 0;
+    }
+    return armed_request;
 }
 
 void free_entry(GsStackEntry *entry)
@@ -405,14 +447,33 @@ void addr_to_name_reuse(void* pc, StringInfoData* call_stack)
     }
 }
 
-bool ready_to_get_backtrace(void)
+bool ready_to_get_backtrace(uint64 request_id)
 {
-    return (g_instance.stat_cxt.backtrace_info.refresh_flag == FINISH_STACK);
+    uint64 finished_request = change_backtrace_state(request_id, BACKTRACE_FINISHED);
+    return get_backtrace_request_state() == finished_request;
 }
 
 void finish_backtrace(void)
 {
-    g_instance.stat_cxt.backtrace_info.refresh_flag = 0;
+    uint64 current_state = get_backtrace_request_state();
+    while (current_state != BACKTRACE_IDLE) {
+        BacktraceState state = (BacktraceState)(current_state & BACKTRACE_STATE_MASK);
+        uint64 new_state;
+        if (state == BACKTRACE_CAPTURING) {
+            new_state = change_backtrace_state(current_state, BACKTRACE_DRAINING);
+        } else if (state == BACKTRACE_ARMED || state == BACKTRACE_FINISHED) {
+            new_state = BACKTRACE_IDLE;
+        } else {
+            return;
+        }
+
+        uint64 previous_state = gs_compare_and_swap_u64(&g_instance.stat_cxt.backtrace_info.request_state,
+            current_state, new_state);
+        if (previous_state == current_state) {
+            return;
+        }
+        current_state = previous_state;
+    }
 }
 
 void get_stack(StringInfoData* call_stack)
@@ -445,34 +506,54 @@ void get_stack_according_to_tid(ThreadId tid,         StringInfoData* call_stack
         appendStringInfo(call_stack, "invalid thread id\n");
         return;
     }
-    (void)LWLockAcquire(GsStackLock, LW_EXCLUSIVE);
+    if (!LWLockConditionalAcquire(GsStackLock, LW_EXCLUSIVE)) {
+        ereport(WARNING,
+            (errmodule(MOD_GSSTACK),
+             errcode(ERRCODE_LOCK_NOT_AVAILABLE),
+             (errmsg("GsStackLock is busy, skip getting stack for thread %lu.", tid))));
+        appendStringInfo(call_stack, "GsStackLock is busy, skip getting stack for thread %lu\n", tid);
+        return;
+    }
     PG_TRY();
     {
-        init_backtrace_info();
-
-        signal_child(tid, SIGURG, -1);
-        for (i = 0; i < MAX_WAIT; i++) {
-            if (ready_to_get_backtrace()) {
-                break;
-            }
-            pg_usleep(US_PER_WAIT);
-        }
-        ereport(LOG, (errmsg("wait %d times.", i)));
-        if (i == MAX_WAIT) {
-            ereport(WARNING,
-                (errmodule(MOD_GSSTACK),
-                 errcode(ERRCODE_INVALID_STATUS),
-                 (errmsg("can not get backtrace for thread %lu.", tid),
-                  errdetail("This thread maybe finished,"
-                      "or the signal handler of this thread had not been registed."))));
-            appendStringInfo(call_stack, "thread %lu not available\n", tid);
+        uint64 request_id = init_backtrace_info();
+        if (request_id == 0) {
+            appendStringInfo(call_stack, "previous backtrace is still running, skip thread %lu\n", tid);
         } else {
-            get_stack(call_stack);
+            GsSignalCheckType old_check_type = t_thrd.sig_cxt.gs_sigale_check_type;
+            uint64 old_send_id = t_thrd.sig_cxt.backtrace_send_id;
+            t_thrd.sig_cxt.gs_sigale_check_type = SIGNAL_CHECK_BACKTRACE;
+            t_thrd.sig_cxt.backtrace_send_id = request_id;
+            signal_child(tid, SIGURG, -1);
+            t_thrd.sig_cxt.gs_sigale_check_type = old_check_type;
+            t_thrd.sig_cxt.backtrace_send_id = old_send_id;
+
+            for (i = 0; i < MAX_WAIT; i++) {
+                if (ready_to_get_backtrace(request_id)) {
+                    break;
+                }
+                pg_usleep(US_PER_WAIT);
+            }
+            ereport(LOG, (errmsg("wait %d times.", i)));
+            if (i == MAX_WAIT) {
+                ereport(WARNING,
+                    (errmodule(MOD_GSSTACK),
+                     errcode(ERRCODE_INVALID_STATUS),
+                     (errmsg("can not get backtrace for thread %lu.", tid),
+                      errdetail("This thread maybe finished,"
+                          "or the signal handler of this thread had not been registed."))));
+                appendStringInfo(call_stack, "thread %lu not available\n", tid);
+            } else {
+                get_stack(call_stack);
+            }
         }
         finish_backtrace();
     }
     PG_CATCH();
     {
+        t_thrd.sig_cxt.gs_sigale_check_type = SIGNAL_CHECK_NONE;
+        t_thrd.sig_cxt.backtrace_send_id = 0;
+        finish_backtrace();
         LWLockRelease(GsStackLock);
         PG_RE_THROW();
     }
@@ -545,15 +626,17 @@ void get_stack_according_to_lwtid(pid_t lwtid, StringInfoData* call_stack)
     }
 }
 
-void check_and_process_gs_stack()
+bool gs_stack_request_pending()
 {
     struct stat stat_buf;
+    return stat(g_gs_stack_signal_file, &stat_buf) == 0;
+}
 
-    if (stat(g_gs_stack_signal_file, &stat_buf) != 0) {
-        return;
+void check_and_process_gs_stack()
+{
+    if (g_instance.pid_cxt.StackPerfPID == 0 && gs_stack_request_pending()) {
+        g_instance.stat_cxt.stack_perf_start = true;
     }
-
-    g_instance.stat_cxt.stack_perf_start = true;
 }
 
 void gs_stack_unlink_file(const char* filename)

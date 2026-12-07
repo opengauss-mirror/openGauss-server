@@ -4767,7 +4767,7 @@ static int ServerLoop(void)
 #endif
         )
             g_instance.pid_cxt.PercentilePID = initialize_util_thread(PERCENTILE_WORKER);
-        if (g_instance.stat_cxt.stack_perf_start) {
+        if (g_instance.stat_cxt.stack_perf_start && g_instance.pid_cxt.StackPerfPID == 0) {
             g_instance.pid_cxt.StackPerfPID = initialize_util_thread(STACK_PERF_WORKER);
             g_instance.stat_cxt.stack_perf_start = false;
         }
@@ -6470,7 +6470,7 @@ static void SIGHUP_handler(SIGNAL_ARGS)
                 }
             }
         }
-        
+
         if (g_instance.pid_cxt.rackMemCleanerPID != 0) {
             signal_child(g_instance.pid_cxt.rackMemCleanerPID, SIGHUP);
         }
@@ -8113,7 +8113,7 @@ static void reaper(SIGNAL_ARGS)
 
                 if (g_instance.pid_cxt.CfsShrinkerPID != 0)
                     signal_child(g_instance.pid_cxt.CfsShrinkerPID, SIGQUIT);
-                
+
                 if (g_instance.pid_cxt.rackMemCleanerPID != 0)
                     signal_child(g_instance.pid_cxt.rackMemCleanerPID, SIGQUIT);
 
@@ -8768,6 +8768,8 @@ static void reaper(SIGNAL_ARGS)
 
             if (!EXIT_STATUS_0(exitstatus))
                 LogChildExit(LOG, _("perf stack process"), pid, exitstatus);
+            /* A stack request may have arrived while this worker was exiting. */
+            check_and_process_gs_stack();
             continue;
         }
 
@@ -9316,18 +9318,18 @@ void SigtermWalsenderToStoppingState()
         /* use volatile pointer to prevent code rearrangement */
         volatile WalSnd *walsnd = &t_thrd.walsender_cxt.WalSndCtl->walsnds[i];
         ThreadId pid;
- 
+
         SpinLockAcquire(&walsnd->mutex);
         pid = walsnd->pid;
         SpinLockRelease(&walsnd->mutex);
- 
+
         if (pid == 0 || walsnd-> sendRole != SNDROLE_LOGICAL_SENDER) {
             continue;
         }
         signal_child(pid, SIGTERM);
     }
 }
- 
+
 /*
  *
  * wait until all logical walsenders to move to a state where no further WAL can be
@@ -9341,13 +9343,13 @@ static void WaitUntilWalsenderReceiveSigterm()
         for (i = 0; i < g_instance.attr.attr_storage.max_wal_senders; i++) {
             /* use volatile pointer to prevent code rearrangement */
             volatile WalSnd *walsnd = &t_thrd.walsender_cxt.WalSndCtl->walsnds[i];
- 
+
             SpinLockAcquire(&walsnd->mutex);
             if (walsnd->pid == 0) {
                 SpinLockRelease(&walsnd->mutex);
                 continue;
             }
- 
+
             if (walsnd-> sendRole == SNDROLE_LOGICAL_SENDER && walsnd->state != WALSNDSTATE_STOPPING) {
                 isDone = false;
                 SpinLockRelease(&walsnd->mutex);
@@ -9487,7 +9489,7 @@ static void PostmasterStateMachine(void)
                         }
                     }
                 }
-                
+
                 WaitUntilPagewriterReceiveSigterm();
                 /* wait all logical walsenders ready to shutdown */
                 SigtermWalsenderToStoppingState();
@@ -15018,7 +15020,7 @@ int GaussDbAuxiliaryThreadMain(knl_thread_arg* arg)
             undo::UndoRecycleMain();
             proc_exit(1);
             break;
-         
+
         case SHARE_STORAGE_XLOG_COPYER:
             SharedStorageXlogCopyBackendMain();
             proc_exit(1);
@@ -15827,7 +15829,7 @@ int GaussDbThreadMain(knl_thread_arg* arg)
             UndoWorkerMain();
             proc_exit(0);
         } break;
-        
+
         case OGAI_LAUNCHER: {
             t_thrd.proc_cxt.MyPMChildSlot = AssignPostmasterChildSlot();
             if (t_thrd.proc_cxt.MyPMChildSlot == -1) {

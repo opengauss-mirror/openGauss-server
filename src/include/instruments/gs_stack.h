@@ -28,7 +28,8 @@
 typedef struct BACKTRACE_INFO {
     void *backtrace_buff[STACK_PRINT_LIMIT];
     int number_pc;
-    volatile uint32 refresh_flag;
+    volatile uint64 request_state;
+    volatile uint64 next_request_id;
 } BACKTRACE_INFO_t;
 
 Datum gs_stack(PG_FUNCTION_ARGS);
@@ -36,6 +37,7 @@ extern void print_stack(SIGNAL_ARGS);
 void InitGsStack();
 void print_all_stack();
 void get_stack_and_write_result();
+bool gs_stack_request_pending();
 void check_and_process_gs_stack();
 void get_stack_according_to_tid(ThreadId tid, StringInfoData* call_stack);
 NON_EXEC_STATIC void stack_perf_main();
