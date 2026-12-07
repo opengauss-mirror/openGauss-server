@@ -308,7 +308,11 @@ static void InitMemoryConfigureNamesBool()
             gettext_noop("disable memory stats for query execution."),
             NULL},
             &g_instance.attr.attr_memory.disable_memory_stats,
+#ifdef ENABLE_LITE_MODE
+            true,
+#else
             false,
+#endif
             NULL,
             NULL,
             NULL},
