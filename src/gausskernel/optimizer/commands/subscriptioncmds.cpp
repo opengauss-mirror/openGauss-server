@@ -53,6 +53,7 @@
 #include "storage/lmgr.h"
 
 #include "utils/builtins.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/syscache.h"
 #include "utils/array.h"
@@ -1673,6 +1674,67 @@ char* EncryptOrDecryptConninfo(const char* conninfo, const char action)
  * Get the list of tables which belong to specified publications on the
  * publisher connection.
  */
+/*
+ * Detect generated columns that will be omitted by the publisher but
+ * have a regular column with the same name on the subscriber.
+ */
+static void WarnAboutUnreplicatedGeneratedColumns(const char *publishedTablesQuery)
+{
+    StringInfoData cmd;
+    Oid columnTypes[3] = {TEXTOID, TEXTOID, TEXTOID};
+
+    initStringInfo(&cmd);
+    appendStringInfo(&cmd,
+        "SELECT t.schemaname, t.tablename, a.attname"
+        " FROM (%s) t"
+        " JOIN pg_catalog.pg_namespace n ON n.nspname = t.schemaname"
+        " JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = t.tablename"
+        " JOIN pg_catalog.pg_attrdef d ON d.adrelid = c.oid"
+        " JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = d.adnum"
+        " WHERE d.adgencol IN ('s', 'p') AND a.attnum > 0 AND NOT a.attisdropped"
+        " ORDER BY t.schemaname, t.tablename, a.attname",
+        publishedTablesQuery);
+
+    WalRcvExecResult *res = WalReceiverFuncTable[GET_FUNC_IDX].walrcv_exec(cmd.data, 3, columnTypes);
+    pfree(cmd.data);
+    if (res->status != WALRCV_OK_TUPLES) {
+        /* Older publishers may lack the generated-column catalog metadata. */
+        ereport(DEBUG1, (errmsg("could not check generated columns on the publisher")));
+        walrcv_clear_result(res);
+        return;
+    }
+
+    TupleTableSlot *slot = MakeSingleTupleTableSlot(res->tupledesc);
+    while (tuplestore_gettupleslot(res->tuplestore, true, false, slot)) {
+        bool isnull;
+        char *schemaName = TextDatumGetCString(tableam_tslot_getattr(slot, 1, &isnull));
+        char *tableName = TextDatumGetCString(tableam_tslot_getattr(slot, 2, &isnull));
+        char *columnName = TextDatumGetCString(tableam_tslot_getattr(slot, 3, &isnull));
+        RangeVar *rv = makeRangeVar(schemaName, tableName, -1);
+        Oid relid = RangeVarGetRelid(rv, AccessShareLock, true);
+        if (OidIsValid(relid)) {
+            Relation rel = relation_open(relid, NoLock);
+            AttrNumber attnum = get_attnum(relid, columnName);
+            if (attnum > 0 && !GetGeneratedCol(RelationGetDescr(rel), attnum - 1)) {
+                ereport(WARNING,
+                    (errmsg("column \"%s\" of table \"%s.%s\" is generated on the publisher and is not replicated "
+                            "to the corresponding regular column on the subscriber",
+                        columnName, schemaName, tableName)));
+            }
+            relation_close(rel, NoLock);
+        }
+
+        pfree(rv);
+        pfree(columnName);
+        pfree(tableName);
+        pfree(schemaName);
+        ExecClearTuple(slot);
+    }
+
+    ExecDropSingleTupleTableSlot(slot);
+    walrcv_clear_result(res);
+}
+
 static List* fetch_table_list(List *publications)
 {
     WalRcvExecResult *res;
@@ -1703,12 +1765,10 @@ static List* fetch_table_list(List *publications)
     appendStringInfoString(&cmd, ")");
 
     res = (WalReceiverFuncTable[GET_FUNC_IDX]).walrcv_exec(cmd.data, 2, tableRow);
-    pfree(cmd.data);
-
-    if (res->status != WALRCV_OK_TUPLES)
+    if (res->status != WALRCV_OK_TUPLES) {
         ereport(ERROR,
-                (errmsg("could not receive list of replicated tables from the publisher: %s",
-                        res->err)));
+            (errmsg("could not receive list of replicated tables from the publisher: %s", res->err)));
+    }
 
     /* Process tables. */
     slot = MakeSingleTupleTableSlot(res->tupledesc);
@@ -1731,6 +1791,10 @@ static List* fetch_table_list(List *publications)
     ExecDropSingleTupleTableSlot(slot);
 
     walrcv_clear_result(res);
+
+    if (tablelist != NIL)
+        WarnAboutUnreplicatedGeneratedColumns(cmd.data);
+    pfree(cmd.data);
 
     return tablelist;
 }
