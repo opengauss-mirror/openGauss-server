@@ -414,7 +414,7 @@ ArrayRef* transformArraySubscripts(ParseState* pstate, Node* arrayBase, Oid arra
     foreach (idx, indirection) {
         A_Indices* ai = (A_Indices*)lfirst(idx);
 
-        if (ai->lidx != NULL) {
+        if (ai->is_slice || ai->lidx != NULL) {
             isSlice = true;
             break;
         }
@@ -429,6 +429,13 @@ ArrayRef* transformArraySubscripts(ParseState* pstate, Node* arrayBase, Oid arra
         Node* subexpr = NULL;
 
         AssertEreport(IsA(ai, A_Indices), MOD_OPT, "");
+        if (ai->is_slice && (ai->lidx == NULL || ai->uidx == NULL) &&
+            (get_typecategory(arrayType) == TYPCATEGORY_TABLEOF_VARCHAR ||
+                (IsA(arrayBase, Param) && ((Param*)arrayBase)->tableOfIndexTypeList != NIL))) {
+            ereport(ERROR,
+                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    errmsg("omitting an array slice bound is not supported for indexed collections")));
+        }
         if (isSlice) {
             if (ai->lidx) {
                 subexpr = transformExpr(pstate, ai->lidx, pstate->p_expr_kind);
@@ -443,11 +450,19 @@ ArrayRef* transformArraySubscripts(ParseState* pstate, Node* arrayBase, Oid arra
                             parser_errposition(pstate, exprLocation(ai->lidx))));
                 }
             } else {
-                /* Make a constant 1 */
+                /* The slice reader clips an omitted bound to the actual array bounds. */
+                int32 bound = ai->is_slice ? PG_INT32_MIN : 1;
                 subexpr = (Node*)makeConst(
-                    INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(1), false, true); /* pass by value */
+                    INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(bound), false, true);
             }
             lowerIndexpr = lappend(lowerIndexpr, subexpr);
+        }
+        if (ai->uidx == NULL) {
+            Assert(ai->is_slice);
+            upperIndexpr = lappend(upperIndexpr,
+                makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(PG_INT32_MAX), false, true));
+            i++;
+            continue;
         }
         subexpr = transformExpr(pstate, ai->uidx, pstate->p_expr_kind);
         if (get_typecategory(arrayType) == TYPCATEGORY_TABLEOF_VARCHAR) {

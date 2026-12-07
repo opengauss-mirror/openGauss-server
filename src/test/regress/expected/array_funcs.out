@@ -204,3 +204,52 @@ SELECT E'{"\302"}'::text[] IS NOT NULL;
 ERROR:  invalid byte sequence for encoding "UTF8": 0xc2 0x22
 SELECT format('%s', ARRAY[E'\302 '::text]) IS NOT NULL;
 ERROR:  invalid byte sequence for encoding "UTF8": 0xc2 0x20
+-- Issue #8789: optional and expression slice bounds.
+\pset format unaligned
+SELECT (ARRAY[1,2,3,4,5])[:3] AS first_three,
+       ('[0:2]={10,20,30}'::int[])[:1] AS zero_based,
+       (ARRAY[1,2,3])[2:] AS to_end, (ARRAY[1,2,3])[:] AS whole;
+first_three|zero_based|to_end|whole
+{1,2,3}|{10,20}|{2,3}|{1,2,3}
+(1 row)
+WITH p(id, arr) AS (VALUES (1, ARRAY[10,20,30,40,50]))
+SELECT array_to_string(arr[1:id+1], ',') AS expression_bound FROM p;
+expression_bound
+10,20
+(1 row)
+-- A leading colon starts a slice. Parenthesize a leading named bind to index.
+SELECT sliced, pg_typeof(sliced) AS slice_type, numeric_upper, qualified_upper
+FROM (SELECT arr[:n+1] AS sliced, arr[:3+1] AS numeric_upper,
+             arr[:v.n::int+1] AS qualified_upper
+      FROM (VALUES ('[0:4]={10,20,30,40,50}'::int[], 1)) AS v(arr,n)) AS q;
+sliced|slice_type|numeric_upper|qualified_upper
+{10,20,30}|integer[]|{10,20,30,40,50}|{10,20,30}
+(1 row)
+PREPARE slice_bound_index(int, int) AS
+SELECT indexed, pg_typeof(indexed) AS index_type, bound_upper
+FROM (SELECT (ARRAY[10,20,30])[(:idx + 1)] AS indexed,
+             (ARRAY[10,20,30])[: (:upper_bound + 1)] AS bound_upper) AS q;
+EXECUTE slice_bound_index(1, 1);
+indexed|index_type|bound_upper
+20|integer|{10,20}
+(1 row)
+DEALLOCATE slice_bound_index;
+PREPARE slice_positional_index(int) AS
+SELECT (ARRAY[10,20,30])[$1] AS positional_index;
+EXECUTE slice_positional_index(2);
+positional_index
+20
+(1 row)
+DEALLOCATE slice_positional_index;
+-- Constructors and operand positions inside actual subscripts preserve binds.
+PREPARE array_constructor_bind(int, int, int, int) AS
+SELECT ARRAY[5 BETWEEN :lo AND 10] AS one_dim,
+       ARRAY[[5 BETWEEN :nested_lo AND 10]] AS two_dim,
+       (ARRAY[10,20])[CASE WHEN 5 BETWEEN :index_lo AND 10 THEN 1 ELSE 2 END] AS indexed,
+       ARRAY[:elem] AS last_elem;
+EXECUTE array_constructor_bind(3, 3, 3, 7);
+one_dim|two_dim|indexed|last_elem
+{t}|{{t}}|10|{7}
+(1 row)
+DEALLOCATE array_constructor_bind;
+\pset format aligned
