@@ -173,6 +173,13 @@ select rownum, row_number() over (order by amount desc) from rt2 order by amount
 -- expect: (rownum,id) = (3,3),(1,1),(2,2)
 select rownum, id from rt2 order by amount desc;
 
+-- ========== case 20. WHERE rownum before DISTINCT and window evaluation ==========
+CREATE TABLE t46(b int);
+INSERT INTO t46 VALUES (1),(1),(1),(2);
+SELECT DISTINCT b FROM t46 WHERE rownum <= 3;
+SELECT b, count(*) OVER () AS c FROM t46 WHERE rownum <= 2;
+
 -- ========== finish test & drop tables ==========
+DROP TABLE t46;
 drop table rt2;
 drop table rt;

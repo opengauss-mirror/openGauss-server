@@ -209,7 +209,7 @@ bool CheckPartitionsEnableImcsScan(Oid relOid, PruningResult *pruningResult, Bit
     return true;
 }
 
-bool CheckEnableImcsScan(RelOptInfo *rel, RangeTblEntry *rte)
+bool CheckEnableImcsScan(RelOptInfo *rel, RangeTblEntry *rte, bool preserveRownumQual)
 {
     /* 1. get all scan attrs */
     Bitmapset *scanAttrs = NULL;
@@ -218,6 +218,14 @@ bool CheckEnableImcsScan(RelOptInfo *rel, RangeTblEntry *rte)
     foreach(cell, rel->baserestrictinfo) {
         RestrictInfo* info = (RestrictInfo*)lfirst(cell);
         Node* clause = (Node*)info->clause;
+        /*
+         * Evaluate these ROWNUM filters in row mode. Window functions can
+         * be folded away before path selection, so use the preprocessing flag.
+         */
+        if (preserveRownumQual && ContainRownumExpr(clause)) {
+            bms_free_ext(scanAttrs);
+            return false;
+        }
         pull_varattnos(clause, rel->relid, &scanAttrs);
     }
 
@@ -261,7 +269,7 @@ void try_add_imcstorescan_path(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry
         return;
     list_free_ext(hint);
 
-    if (!CheckEnableImcsScan(rel, rte)) {
+    if (!CheckEnableImcsScan(rel, rte, root->preserveRownumQual)) {
         return;
     }
 

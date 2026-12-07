@@ -64,6 +64,16 @@ void preprocess_rownum(PlannerInfo *root, Query *parse)
             return;
         }
     }
+    /*
+     * A query-level LIMIT runs after DISTINCT and window evaluation.
+     * Keep ROWNUM in WHERE so those operations see the filtered rows.
+     */
+    if ((parse->hasWindowFuncs || parse->distinctClause != NIL) && ContainRownumQual(parse)) {
+        /* Keep UNION ALL pull-up from copying this filter to every branch. */
+        root->hasRownumQual = true;
+        root->preserveRownumQual = true;
+        return;
+    }
 
     quals = (Node*)canonicalize_qual((Expr*)quals, false);
     switch (nodeTag(quals)) {
