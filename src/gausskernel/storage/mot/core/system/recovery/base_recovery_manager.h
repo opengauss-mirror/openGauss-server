@@ -26,6 +26,7 @@
 #define BASE_RECOVERY_MANAGER_H
 
 #include <atomic>
+#include <stdlib.h>
 #include "checkpoint_ctrlfile.h"
 #include "mot_configuration.h"
 #include "irecovery_manager.h"
@@ -58,6 +59,9 @@ public:
 
     ~BaseRecoveryManager() override
     {
+        for (uint64_t* array : m_surrogateList) {
+            free(array);
+        }
         if (m_recoveryTableStats != nullptr) {
             delete m_recoveryTableStats;
             m_recoveryTableStats = nullptr;
