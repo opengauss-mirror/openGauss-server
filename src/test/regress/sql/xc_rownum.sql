@@ -399,7 +399,7 @@ explain select * from (select * from student where rownum < 5);
 explain select * from (select * from student where rownum < 5) where rownum < 9;
 explain select * from (select * from student where rownum < 5 and id < 7);
 explain select * from (select * from student where rownum < 3 and id < 10) where rownum < 5;
-explain select * from (select * from student where rownum < 3 and id < 10) where rownum < 2 and stuname = 'stu1';
+explain (costs off) select * from (select * from student where rownum < 3 and id < 10) where rownum < 2 and stuname = 'stu1';
 
 --sublink
 explain select * from student where id in (select id from test where rownum < 4);
@@ -702,3 +702,18 @@ select rownum, * from test_rownum_push_qual where rownum < 15 limit 10 offset 10
 explain (verbose on, costs off) select rownum, * from (select * from test_rownum_push_qual order by 1) where rownum < 10 limit 10 offset 10;
 
 select rownum, * from (select * from test_rownum_push_qual order by 1) where rownum < 10 limit 10 offset 10;  -- expected 0 rows
+
+-- Keep the outer predicate above the subquery's ROWNUM filter.
+CREATE TEMP TABLE rownum_pushdown_test (b int);
+INSERT INTO rownum_pushdown_test VALUES (1), (1), (1), (2);
+
+SELECT s.b
+FROM (
+    SELECT x.b
+    FROM (
+        SELECT b FROM rownum_pushdown_test ORDER BY b LIMIT 4
+    ) x
+    WHERE ROWNUM <= 3
+) s
+WHERE s.b = 2;
+DROP TABLE rownum_pushdown_test;

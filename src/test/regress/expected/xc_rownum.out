@@ -1299,14 +1299,16 @@ explain select * from (select * from student where rownum < 3 and id < 10) where
                Filter: (id < 10)
 (4 rows)
 
-explain select * from (select * from student where rownum < 3 and id < 10) where rownum < 2 and stuname = 'stu1';
-                               QUERY PLAN                               
-------------------------------------------------------------------------
- Limit  (cost=0.00..13.51 rows=1 width=42)
-   ->  Limit  (cost=0.00..27.01 rows=2 width=42)
-         ->  Seq Scan on student  (cost=0.00..27.01 rows=2 width=42)
-               Filter: ((id < 10) AND ((stuname)::text = 'stu1'::text))
-(4 rows)
+explain (costs off) select * from (select * from student where rownum < 3 and id < 10) where rownum < 2 and stuname = 'stu1';
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Limit
+   ->  Subquery Scan on __unnamed_subquery__
+         Filter: ((__unnamed_subquery__.stuname)::text = 'stu1'::text)
+         ->  Limit
+               ->  Seq Scan on student
+                     Filter: (id < 10)
+(6 rows)
 
 --sublink
 explain select * from student where id in (select id from test where rownum < 4);
@@ -2099,6 +2101,7 @@ having t1.aa <=transaction_timestamp();
    Group By Key: t1.aa
    ->  Subquery Scan on t1
          Output: t1.aa
+         Filter: (t1.aa <= transaction_timestamp())
          ->  Group
                Output: transaction_timestamp(), tab_1110306_1.c1
                Group By Key: tab_1110306_1.c1
@@ -2108,14 +2111,11 @@ having t1.aa <=transaction_timestamp();
                      ->  Result
                            Output: tab_1110306_1.c1
                            Filter: (((tab_1110306_1.f1 <= to_date('2010-01-02'::text)) AND (tab_1110306_1.c1 > 12)) OR ((statement_timestamp() >= pg_systimestamp()) AND (ROWNUM < 6)))
-                           ->  Result
+                           ->  Row Adapter
                                  Output: tab_1110306_1.c1, tab_1110306_1.f1
-                                 One-Time Filter: (transaction_timestamp() <= transaction_timestamp())
-                                 ->  Row Adapter
+                                 ->  CStore Scan on public.tab_1110306_1
                                        Output: tab_1110306_1.c1, tab_1110306_1.f1
-                                       ->  CStore Scan on public.tab_1110306_1
-                                             Output: tab_1110306_1.c1, tab_1110306_1.f1
-(21 rows)
+(19 rows)
 
 select 1
 from (select transaction_timestamp() as aa
@@ -2441,3 +2441,20 @@ select rownum, * from (select * from test_rownum_push_qual order by 1) where row
 --------+----
 (0 rows)
 
+-- Keep the outer predicate above the subquery's ROWNUM filter.
+CREATE TEMP TABLE rownum_pushdown_test (b int);
+INSERT INTO rownum_pushdown_test VALUES (1), (1), (1), (2);
+SELECT s.b
+FROM (
+    SELECT x.b
+    FROM (
+        SELECT b FROM rownum_pushdown_test ORDER BY b LIMIT 4
+    ) x
+    WHERE ROWNUM <= 3
+) s
+WHERE s.b = 2;
+ b 
+---
+(0 rows)
+
+DROP TABLE rownum_pushdown_test;
