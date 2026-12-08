@@ -11,7 +11,7 @@
 - 内存与存储成本下降：索引不再保存原始向量，图遍历只读取压缩编码，相同配置的机器可以承载更大规模的向量数据。
 - 查询性能保持：压缩编码的位运算估距访存量小，配合原始向量精排，在高召回下保持低查询延迟。
 - 使用方式不变：沿用DiskANN的SQL语法创建索引并按距离排序查询，向量与业务数据同库，共用事务、权限、备份和主备能力。
-- 数据可持续变化：支持INSERT、UPDATE、DELETE和VACUUM，大量增删后可通过REINDEX重整索引。
+- 数据可持续变化：支持INSERT、UPDATE、DELETE和VACUUM，大量增删后可通过REINDEX重整索引；对`pca_dim`非0的索引，REINDEX时有效向量数仍需不少于16384行。
 
 ## 特性原理
 
@@ -88,7 +88,7 @@ vector_cosine_ops | <=> |余弦距离
 
 ### 索引选项
 
-- `enable_rabitq` - 控制是否启用超低内存磁盘检索，默认关闭，不能与`enable_pq`同时开启
+- `enable_rabitq` - 控制是否启用超低内存磁盘检索，默认关闭；开启时`enable_pq`和`enable_vector_payload_storage`均须关闭
 - `pca_dim` - PCA降维后的维度，取值为0（不降维，默认值）或8~维度-1，需先开启`enable_rabitq`，且表中数据量不少于16384行
 - `rabitq_bits` - 每维量化位数，取值为1或2（默认值为1），需先开启`enable_rabitq`
 - `index_size` - 索引构建参数，影响召回精度与构建时间，取值范围为16~1000（默认值为100），百万规模数据集建议设置为50
@@ -111,6 +111,7 @@ openGauss=# CREATE INDEX ON items USING diskann (embedding vector_cosine_ops) WI
 
 ```
 openGauss=# CREATE INDEX ON items USING diskann (embedding vector_l2_ops) WITH (enable_rabitq = on, enable_pq = on);
+openGauss=# CREATE INDEX ON items USING diskann (embedding vector_l2_ops) WITH (enable_rabitq = on, enable_vector_payload_storage = on);
 openGauss=# CREATE INDEX ON items USING diskann (embedding vector_l2_ops) WITH (pca_dim = 32);
 openGauss=# ALTER INDEX items_embedding_idx SET (pca_dim = 16);
 ```
@@ -175,7 +176,7 @@ INSERT/UPDATE/DELETE/VACUUM使用标准SQL，无新增语法。
 
 本特性不受主表`immediate_delete`选项影响，DELETE/UPDATE前无需开启该选项。删除或更新掉的旧向量由检索时的回表精排过滤，其索引项在VACUUM时清理，被清空的节点保留为路由节点，不再返回结果。
 
-索引文件只增不减。大量插入导致数据分布变化，或大量删除导致空节点累积后，需要REINDEX重整，REINDEX保持原索引格式。
+索引文件只增不减。大量插入导致数据分布变化，或大量删除导致空节点累积后，需要REINDEX重整，REINDEX保持原索引格式。对`pca_dim`非0的索引，REINDEX会重新扫描有效向量并校验训练行数，有效向量不足16384行时重建失败。
 
 ```
 openGauss=# DELETE FROM items WHERE id = 1;
@@ -197,7 +198,7 @@ openGauss=# REINDEX INDEX items_embedding_idx;
 - 向量索引仅支持普通行存表、临时表、Toast表、Unlogged表、段页式表等，其他表仅支持对向量数据创建btree和ubtree索引。
 - DISKANN索引不支持ustore存储。
 - 不支持表达式索引，需要直接对向量列创建索引。
-- `enable_rabitq`与`enable_pq`不能同时开启；`pca_dim`、`rabitq_bits`需在`enable_rabitq = on`时使用。
+- 开启`enable_rabitq`时，`enable_pq`和`enable_vector_payload_storage`均须关闭；`pca_dim`、`rabitq_bits`需在`enable_rabitq = on`时使用。
 - `pca_dim`取非0值时表中数据量不少于16384行，空表和小表只能使用不降维的超低内存磁盘检索。
 - `enable_rabitq`、`pca_dim`、`rabitq_bits`不允许通过ALTER INDEX修改，需要删除索引后重建。
 - 精排需要读取堆表中的原始向量，因此不支持仅索引扫描。
