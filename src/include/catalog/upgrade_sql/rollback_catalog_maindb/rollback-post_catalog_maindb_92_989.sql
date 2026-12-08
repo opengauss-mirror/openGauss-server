@@ -10,3 +10,6 @@ LANGUAGE INTERNAL
 IMMUTABLE;
 
 COMMENT ON FUNCTION pg_catalog.array_position(anyarray, int4) IS 'return the offset of a value in an array';
+
+-- Restore text_date(text) volatility for rollback.
+ALTER FUNCTION pg_catalog.text_date(text) IMMUTABLE;
