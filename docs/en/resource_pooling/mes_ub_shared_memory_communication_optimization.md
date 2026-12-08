@@ -54,6 +54,16 @@ openGauss introduces a new SHM (Shared Memory) transmission mode in the MES (Mes
 - Optionally enable transmission performance statistics: Set `ss_mes_elapsed_switch = on` and restart. Run logs will display per-queue send latency (avg/max/min), send counts, and receive counts (output approximately every 10 seconds).
 - SHM mode is mutually exclusive with TCP and RDMA/UBC. Ensure the UBS Memory and `ub_dist_comm_queue` runtime environments are deployed and available on all cluster nodes before enabling.
 
+The related parameters are described as follows:
+
+| Parameter | Type / GUC Level | Default | Value Range | Effective Mode | Description |
+| --- | --- | --- | --- | --- | --- |
+| ss_interconnect_type | string / PGC_POSTMASTER | TCP | TCP, RDMA, SHM | Restart | MES communication protocol type. Set to SHM to enable the UnifiedBus UB shared memory interconnect. |
+| ss_shm_ub_comm_cpu_bind | string / PGC_POSTMASTER | "" (empty string) | Format `[id,id,...]` or `[lo~hi]` | Restart | CPU affinity for the nine ub_queue queues in SHM mode. If unconfigured or parsing fails, the corresponding queue is not bound to a CPU. |
+| ss_mes_elapsed_switch | bool / PGC_POSTMASTER | off | on / off | Restart | MES elapsed time statistics switch. When enabled, send latency (avg/max/min), send count, and receive count are collected per ub_queue and written to run logs approximately every 10 seconds. |
+
+For details, see [Resource Pooling Parameters](https://docs.opengauss.org/en/docs/latest/database_reference/resource_pooling_parameters.html).
+
 ## Application Scenarios<a name="section8406643144716"></a>
 
 - Scenarios involving small-packet, high-frequency MES inter-node communication in resource pool clusters, such as DMS/MES collaborative paths sensitive to cross-node latency and high communication frequency.
