@@ -62,6 +62,7 @@
 #include "optimizer/planner.h"
 #include "optimizer/predtest.h"
 #include "optimizer/prep.h"
+#include "optimizer/pruning.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/subselect.h"
 #include "optimizer/tlist.h"
@@ -6984,7 +6985,7 @@ Plan* create_globalpartInterator_plan(PlannerInfo* root, PartIteratorPath* pIter
 
     if (isPartiteratorElimination(root, pIterpath->subPath->parent, plan)) {
         plan = plan->lefttree;
-        ((Scan *)plan)->partition_iterator_elimination = true;
+        GetPartitionScan(plan)->partition_iterator_elimination = true;
     }
 
     return plan;
@@ -10692,28 +10693,29 @@ bool is_projection_capable_plan(Plan* plan)
     return true;
 }
 
+Scan* GetPartitionScan(Plan* plan)
+{
+    while (plan != NULL && (IsA(plan, RowToVec) || IsA(plan, VecToRow))) {
+        plan = plan->lefttree;
+    }
+    if (plan != NULL && (IsA(plan, SeqScan) || IsA(plan, IndexScan) || IsA(plan, IndexOnlyScan) ||
+        IsA(plan, BitmapHeapScan) || IsA(plan, BitmapIndexScan) || IsA(plan, TidScan) || IsA(plan, AnnIndexScan) ||
+        IsA(plan, CStoreScan) || IsA(plan, CStoreIndexScan) || IsA(plan, CStoreIndexCtidScan) ||
+        IsA(plan, CStoreIndexHeapScan))) {
+        return (Scan*)plan;
+    }
+    return NULL;
+}
+
 bool IsPlanForPartitionScan(Plan* plan)
 {
-    if (plan == NULL) {
-        return false;
-    }
-    if (IsA(plan, SeqScan) || IsA(plan, IndexScan) || IsA(plan, IndexOnlyScan) || IsA(plan, BitmapHeapScan) ||
-        IsA(plan, BitmapIndexScan) || IsA(plan, TidScan) || IsA(plan, VecToRow) || IsA(plan, AnnIndexScan)) {
-        return true;
-    }
-    if (IsA(plan, CStoreScan) || IsA(plan, CStoreIndexScan) || IsA(plan, CStoreIndexCtidScan) ||
-        IsA(plan, CStoreIndexHeapScan) || IsA(plan, RowToVec)) {
-        return true;
-    }
-    return false;
+    return GetPartitionScan(plan) != NULL;
 }
 
 static bool isPartiteratorElimination(PlannerInfo *root, RelOptInfo *relopt, Plan* plan)
 {
-    if (!u_sess->attr.attr_sql.partition_iterator_elimination) {
-        return false;
-    }
-    if (!IsPlanForPartitionScan(plan->lefttree)) {
+    if (!u_sess->attr.attr_sql.partition_iterator_elimination || relopt->partItrs != 1 ||
+        !IsA(plan, PartIterator) || !IsPlanForPartitionScan(plan->lefttree)) {
         return false;
     }
 
@@ -10721,8 +10723,10 @@ static bool isPartiteratorElimination(PlannerInfo *root, RelOptInfo *relopt, Pla
     Index varno = relopt->relid;
     RangeTblEntry *rte = planner_rt_fetch(varno, root);
     Relation rel = relation_open(rte->relid, NoLock);
-    if (RelationIsCommonPartitioned(rel) && relopt->partItrs == 1) {
+    if (RelationIsCommonPartitioned(rel)) {
         result = true;
+    } else if (RelationIsSubPartitioned(rel)) {
+        result = PrunesToSingleSubpartition(relopt);
     }
     relation_close(rel, NoLock);
 

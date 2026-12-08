@@ -456,39 +456,49 @@ static inline bool PartitionStatisticExists(Oid partOid, bool inh)
                                  BoolGetDatum(inh));
 }
 
-/*
- * The caller has verified that subpartition statistic exists.
- *
- * This function tries to use partition statistic and call estimate_rel_size(),
- * but it may fail if can't lock the partition/subpartition.
- *
- * If succeed, rel->statisticFlag is set to SUBPARTITION_LEVEL_STATISTIC.
- */
-static void TryUseSubpartitionStatistic(Relation relation, Oid partOid, Oid subpartOid, RelOptInfo* rel,
-                                        List** sampledPartitionIds, int* totalPartitions)
+static Partition TryOpenPartitionForEstimate(Relation parent, Oid partOid)
 {
-    if (!ConditionalLockPartition(relation->rd_id, subpartOid, AccessShareLock, PARTITION_LOCK)) {
-        return;
+    if (!ConditionalLockPartitionOid(parent->rd_id, partOid, AccessShareLock)) {
+        return NULL;
     }
-
-    Partition partition = partitionOpen(relation, partOid, NoLock);
-    Relation fakeRel1 = partitionGetRelation(relation, partition);
-    if (!ConditionalLockPartition(fakeRel1->rd_id, subpartOid, AccessShareLock, PARTITION_LOCK)) {
-        releaseDummyRelation(&fakeRel1);
-        partitionClose(relation, partition, AccessShareLock);
-        return;
+    Partition part = tryPartitionOpen(parent, partOid, NoLock);
+    if (part == NULL) {
+        UnlockPartitionOid(parent->rd_id, partOid, AccessShareLock);
     }
-    
-    rel->statisticFlag = SUBPARTITION_LEVEL_STATISTIC;
-    Partition subpartition = partitionOpen(fakeRel1, subpartOid, NoLock);
-    Relation fakeRel2 = partitionGetRelation(fakeRel1, subpartition);
-    estimate_rel_size(fakeRel2, rel->attr_widths - rel->min_attr,
-        &rel->pages, &rel->tuples, &rel->allvisfrac, sampledPartitionIds, totalPartitions);
-    releaseDummyRelation(&fakeRel2);
-    partitionClose(fakeRel1, subpartition, AccessShareLock);
+    return part;
+}
 
-    releaseDummyRelation(&fakeRel1);
-    partitionClose(relation, partition, AccessShareLock);
+static void ClosePartitionForEstimate(Relation parent, Partition part)
+{
+    Oid partOid = part->pd_id;
+    partitionClose(parent, part, NoLock);
+    UnlockPartitionOid(parent->rd_id, partOid, AccessShareLock);
+}
+
+/* With leaf statistics, estimate tuples and visibility too. Otherwise only read the leaf's pages. */
+bool TryEstimateSubpartitionSize(Relation relation, RangeTblEntry* rte, RelPageType* pages, RelOptInfo* rel)
+{
+    Partition partition = TryOpenPartitionForEstimate(relation, rte->partitionOid);
+    if (partition == NULL) {
+        return false;
+    }
+    Relation partRel = partitionGetRelation(relation, partition);
+    Partition leaf = TryOpenPartitionForEstimate(partRel, rte->subpartitionOid);
+    bool havePages = (leaf != NULL);
+    if (havePages) {
+        if (rel != NULL) {
+            Relation leafRel = partitionGetRelation(partRel, leaf);
+            estimate_rel_size(leafRel, rel->attr_widths - rel->min_attr,
+                pages, &rel->tuples, &rel->allvisfrac, NULL, NULL);
+            releaseDummyRelation(&leafRel);
+        } else {
+            *pages = PartitionGetNumberOfBlocks(partRel, leaf);
+        }
+        ClosePartitionForEstimate(partRel, leaf);
+    }
+    releaseDummyRelation(&partRel);
+    ClosePartitionForEstimate(relation, partition);
+    return havePages;
 }
 
 /*
@@ -502,23 +512,18 @@ static void TryUseSubpartitionStatistic(Relation relation, Oid partOid, Oid subp
 static void TryUsePartitionStatistic(Relation relation, Oid partOid, RelOptInfo* rel,
                                      List** sampledPartitionIds, int* totalPartitions)
 {
-    if (!ConditionalLockPartition(relation->rd_id, partOid, AccessShareLock, PARTITION_LOCK)) {
+    Partition partition = TryOpenPartitionForEstimate(relation, partOid);
+    if (partition == NULL) {
         return;
     }
 
-    Partition partition = partitionOpen(relation, partOid, NoLock);
     Relation fakeRel = partitionGetRelation(relation, partition);
-    if (!ConditionalLockPartition(fakeRel->rd_id, partOid, AccessShareLock, PARTITION_LOCK)) {
-        releaseDummyRelation(&fakeRel);
-        partitionClose(relation, partition, AccessShareLock);
-        return;
-    }
 
     rel->statisticFlag = PARTITION_LEVEL_STATISTIC;
     estimate_rel_size(fakeRel, rel->attr_widths - rel->min_attr,
         &rel->pages, &rel->tuples, &rel->allvisfrac, sampledPartitionIds, totalPartitions);
     releaseDummyRelation(&fakeRel);
-    partitionClose(relation, partition, AccessShareLock);
+    ClosePartitionForEstimate(relation, partition);
 }
 
 /*
@@ -593,14 +598,10 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
          */
         const bool queryPartition = (rte->isContainPartition && OidIsValid(rte->partitionOid));
         const bool querySubPartition = (rte->isContainSubPartition && OidIsValid(rte->subpartitionOid));
-        if (querySubPartition && PartitionStatisticExists(rte->partitionOid, inhparent)) {
+        if (querySubPartition && PartitionStatisticExists(rte->subpartitionOid, inhparent) &&
+            TryEstimateSubpartitionSize(relation, rte, &rel->pages, rel)) {
+            rel->statisticFlag = SUBPARTITION_LEVEL_STATISTIC;
             partOid = rte->subpartitionOid;
-            TryUseSubpartitionStatistic(relation,
-                                        rte->partitionOid,
-                                        rte->subpartitionOid,
-                                        rel,
-                                        &sampledPartitionIds,
-                                        &totalPartitions);
         }
 
         if (SUBPARTITION_LEVEL_STATISTIC != rel->statisticFlag

@@ -95,6 +95,11 @@ static PartitionMap* GetRelPartitionMap(Relation relation)
     return relation->partMap;
 }
 
+static PruningResult* PrunePartitionLevel(PlannerInfo* root, RangeTblEntry* rte, Relation rel, Expr* expr,
+    EState* estate);
+static PruningResult* PrunePartitionTree(PlannerInfo* root, RangeTblEntry* rte, Relation rel, Expr* expr,
+    EState* estate);
+
 static void CollectSubpartitionPruningResults(PruningResult* resPartition, Relation current_relation)
 {
     if (!RelationIsSubPartitioned(current_relation)) {
@@ -130,6 +135,11 @@ static void CollectSubpartitionPruningResults(PruningResult* resPartition, Relat
  */
 PruningResult* GetPartitionInfo(PruningResult* result, EState* estate, Relation current_relation)
 {
+    /* A generic single-leaf plan must resolve both levels with this execution's parameters. */
+    if (RelationIsSubPartitioned(current_relation) && result->isPbeSinlePartition) {
+        return PrunePartitionTree(NULL, NULL, current_relation, result->expr, estate);
+    }
+
     PruningResult* resPartition = NULL;
     PruningContext context;
 
@@ -173,6 +183,8 @@ PruningResult* copyPruningResult(PruningResult* srcPruningResult)
     if (srcPruningResult != NULL) {
         PruningResult* newpruningInfo = makeNode(PruningResult);
 
+        /* Callers may narrow the selected partitions in the copy. */
+        newpruningInfo->pageRatio = -1.0;
         newpruningInfo->state = srcPruningResult->state;
         newpruningInfo->bm_rangeSelectedPartitions = bms_copy(srcPruningResult->bm_rangeSelectedPartitions);
         newpruningInfo->intervalOffset = srcPruningResult->intervalOffset;
@@ -245,31 +257,31 @@ List* restrictInfoListToExprList(List* restrictInfoList)
 PruningResult* partitionPruningForRestrictInfo(
     PlannerInfo* root, RangeTblEntry* rte, Relation rel, List* restrictInfoList)
 {
-    PruningResult* result = NULL;
+    List* exprList = restrictInfoListToExprList(restrictInfoList);
     Expr* expr = NULL;
-
-    incre_partmap_refcount(rel->partMap);
-
-    if (0 == list_length(restrictInfoList)) {
-        result = getFullPruningResult(rel);
-    } else {
-        List* exprList = NULL;
-        int length = 0;
-
-        exprList = restrictInfoListToExprList(restrictInfoList);
-
-        length = list_length(exprList);
-        if (length == 0) {
-            result = getFullPruningResult(rel);
-        } else if (length == 1) {
-            expr = (Expr*)list_nth(exprList, 0);
-            result = partitionPruningForExpr(root, rte, rel, expr);
-        } else {
-            expr = makeBoolExpr(AND_EXPR, exprList, 0);
-            result = partitionPruningForExpr(root, rte, rel, expr);
-        }
+    if (list_length(exprList) == 1) {
+        expr = (Expr*)linitial(exprList);
+    } else if (exprList != NIL) {
+        expr = makeBoolExpr(AND_EXPR, exprList, 0);
     }
 
+    return PrunePartitionTree(root, rte, rel, expr, NULL);
+}
+
+/* A parameter equality only determines a partition when it covers the entire partition key. */
+static bool HasSinglePartitionParam(Relation relation, PruningResult* result)
+{
+    return result->paramArg != NULL && result->paramArg->paramkind == PARAM_EXTERN &&
+        result->isPbeSinlePartition && GetPartitionKey(relation->partMap)->dim1 == 1 &&
+        PartExprKeyIsNull(relation, NULL);
+}
+
+static PruningResult* PrunePartitionTree(PlannerInfo* root, RangeTblEntry* rte, Relation rel, Expr* expr,
+    EState* estate)
+{
+    incre_partmap_refcount(rel->partMap);
+    PruningResult* result =
+        expr == NULL ? getFullPruningResult(rel) : PrunePartitionLevel(root, rte, rel, expr, estate);
     if (PointerIsValid(result) && !PruningResultIsFull(result)) {
         generateListFromPruningBM(result, rel->partMap);
     }
@@ -281,22 +293,35 @@ PruningResult* partitionPruningForRestrictInfo(
         ListCell *cell1 = NULL;
         ListCell *cell2 = NULL;
         RangeTblEntry *partRte = (RangeTblEntry *)copyObject(rte);
+        bool checkSingleLeaf = estate == NULL && u_sess->attr.attr_sql.partition_iterator_elimination;
+        bool singleParentParam = checkSingleLeaf && HasSinglePartitionParam(rel, result);
+        bool singleChildPerParent = true;
+        bool hasChildParam = false;
+        /* Runtime pruning reads the parent's subpartition map before the scan opens the parent. */
+        LOCKMODE lockmode = estate != NULL ? AccessShareLock : NoLock;
 
         forboth(cell1, part_seqs, cell2, partitionnos)
         {
             int part_seq = lfirst_int(cell1);
             int partitionno = lfirst_int(cell2);
             Oid partOid = getPartitionOidFromSequence(rel, part_seq, partitionno);
-            Partition partTable = PartitionOpenWithPartitionno(rel, partOid, partitionno, NoLock);
+            Partition partTable = PartitionOpenWithPartitionno(rel, partOid, partitionno, lockmode, estate != NULL);
+            if (partTable == NULL) {
+                /* A concurrent DROP removed this parent before runtime pruning could lock it. */
+                continue;
+            }
+            LOCKMODE unlockMode = lockmode;
             Relation partRel = partitionGetRelation(rel, partTable);
             incre_partmap_refcount(partRel->partMap);
             PruningResult *subResult = NULL;
-            partRte->relid = partOid;
+            if (partRte != NULL) {
+                partRte->relid = partOid;
+            }
 
-            if (list_length(restrictInfoList) == 0) {
+            if (expr == NULL) {
                 subResult = getFullPruningResult(partRel);
             } else {
-                subResult = partitionPruningForExpr(root, partRte, partRel, expr);
+                subResult = PrunePartitionLevel(root, partRte, partRel, expr, estate);
             }
 
             if (PointerIsValid(subResult) && !PruningResultIsEmpty(subResult)) {
@@ -311,12 +336,22 @@ PruningResult* partitionPruningForRestrictInfo(
                     result->ls_selectedSubPartitions = lappend(result->ls_selectedSubPartitions,
                                                             subPruning);
                     partIdx = bms_add_member(partIdx, part_seq);
+                    /* Keep the parent locked for the scan that will visit this child. */
+                    unlockMode = NoLock;
+                    if (checkSingleLeaf) {
+                        bool singleChildParam = HasSinglePartitionParam(partRel, subResult);
+                        hasChildParam = hasChildParam || singleChildParam;
+                        if (!singleChildParam &&
+                            bms_membership(subPruning->bm_selectedSubPartitions) != BMS_SINGLETON) {
+                            singleChildPerParent = false;
+                        }
+                    }
                 }
             }
 
             decre_partmap_refcount(partRel->partMap);
             releaseDummyRelation(&partRel);
-            partitionClose(rel, partTable, NoLock);
+            partitionClose(rel, partTable, unlockMode);
         }
 
         // adjust
@@ -324,10 +359,36 @@ PruningResult* partitionPruningForRestrictInfo(
             result->bm_rangeSelectedPartitions = partIdx;
             generateListFromPruningBM(result, rel->partMap);
         }
+
+        /* For each binding there must be at most one parent and at most one child of that parent. */
+        result->isPbeSinlePartition = partIdx != NULL && singleChildPerParent && (singleParentParam || hasChildParam) &&
+            (singleParentParam || bms_membership(partIdx) == BMS_SINGLETON);
+        if (result->isPbeSinlePartition) {
+            result->expr = expr;
+        }
     }
 
     decre_partmap_refcount(rel->partMap);
     return result;
+}
+
+/* Can a scan of this subpartitioned table reach at most one physical leaf per execution? */
+bool PrunesToSingleSubpartition(const RelOptInfo* rel)
+{
+    const PruningResult* pruning = rel->pruning_result;
+    if (rel->partItrs != 1 || pruning == NULL) {
+        return false;
+    }
+
+    if (pruning->expr != NULL) {
+        /* Candidate bitmaps can span several leaves until the parameters are bound. */
+        return pruning->isPbeSinlePartition;
+    }
+    if (list_length(pruning->ls_selectedSubPartitions) != 1) {
+        return false;
+    }
+    const SubPartitionPruningResult* sub = (SubPartitionPruningResult*)linitial(pruning->ls_selectedSubPartitions);
+    return bms_membership(sub->bm_selectedSubPartitions) == BMS_SINGLETON;
 }
 
 /*
@@ -534,10 +595,16 @@ PruningResult* SingleSubPartitionPruningForRestrictInfo(Oid subPartitionOid, Rel
  */
 PruningResult* partitionPruningForExpr(PlannerInfo* root, RangeTblEntry* rte, Relation rel, Expr* expr)
 {
+    return PrunePartitionLevel(root, rte, rel, expr, NULL);
+}
+
+static PruningResult* PrunePartitionLevel(PlannerInfo* root, RangeTblEntry* rte, Relation rel, Expr* expr,
+    EState* estate)
+{
     PruningContext* context = NULL;
     PruningResult* result = NULL;
 
-    if (!PointerIsValid(rel) || !PointerIsValid(rte) || !PointerIsValid(expr)) {
+    if (!PointerIsValid(rel) || (rte == NULL && estate == NULL) || !PointerIsValid(expr)) {
         ereport(ERROR, (errmodule(MOD_OPT),
                 errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
                 errmsg("partitionPruningForExpr: parameter can not be null")));
@@ -546,7 +613,7 @@ PruningResult* partitionPruningForExpr(PlannerInfo* root, RangeTblEntry* rte, Re
     context = (PruningContext*)palloc0(sizeof(PruningContext));
     context->root = root;
     context->relation = rel;
-    context->estate = NULL;
+    context->estate = estate;
     context->rte = rte;
     context->GetPartitionMap = GetRelPartitionMap;
     context->pruningType = PruningPartition;
@@ -1637,6 +1704,13 @@ static PruningResult* recordBoundaryFromOpExpr(const OpExpr* expr, PruningContex
         return result;
     }
  
+    /* At execution an operand still depending on a row cannot restrict this partition map.
+     * Leave other conjuncts available for pruning with the bound parameters. */
+    if (context->estate != NULL && constArg == NULL) {
+        result->state = PRUNING_RESULT_FULL;
+        return result;
+    }
+
     if (exprPart != NULL) {
         if (!PartitionMapIsRange(partMap)) {
             result->state = PRUNING_RESULT_FULL;
@@ -1760,6 +1834,13 @@ static PruningResult* RecordEqualFromOpExprPart(const PartitionType partType, co
     if (attrOffset < 0) {
         result->state = PRUNING_RESULT_FULL;
         result->isPbeSinlePartition = false;
+        return result;
+    }
+
+    /* At execution an operand still depending on a row cannot restrict this partition map.
+     * Leave other conjuncts available for pruning with the bound parameters. */
+    if (context->estate != NULL && constArg == NULL) {
+        result->state = PRUNING_RESULT_FULL;
         return result;
     }
 

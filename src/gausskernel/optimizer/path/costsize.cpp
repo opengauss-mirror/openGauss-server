@@ -96,6 +96,7 @@
 #include "optimizer/placeholder.h"
 #include "optimizer/plancat.h"
 #include "optimizer/planmain.h"
+#include "optimizer/pruning.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "optimizer/var.h"
@@ -1062,6 +1063,72 @@ List* extract_where_conditions(PlannerInfo* root)
     }
     return conditions;
 }
+
+/* A partition-key index condition already accounts for pruning in its selectivity. */
+static bool is_leaf_partition_key(Relation relation, const PruningResult* pruning, AttrNumber attno)
+{
+    int2vector* key = GetPartitionKey(relation->partMap);
+    if (varIsInPartitionKey(attno, key, key->dim1) >= 0) {
+        return true;
+    }
+    if (!RelationIsSubPartitioned(relation)) {
+        return false;
+    }
+    /* The caller proved that this static selection has a single parent and leaf. */
+    const SubPartitionPruningResult* sub = (SubPartitionPruningResult*)linitial(pruning->ls_selectedSubPartitions);
+    Oid partOid = getPartitionOidFromSequence(relation, sub->partSeq, sub->partitionno);
+    Partition part = PartitionOpenWithPartitionno(relation, partOid, sub->partitionno, NoLock);
+    Relation partRel = partitionGetRelation(relation, part);
+    int2vector* subkey = GetPartitionKey(partRel->partMap);
+    bool found = varIsInPartitionKey(attno, subkey, subkey->dim1) >= 0;
+    releaseDummyRelation(&partRel);
+    partitionClose(relation, part, NoLock);
+    return found;
+}
+
+/*
+ * A local index visits only the selected leaf. Estimate sparse heap visits
+ * using the analyzed tuple density and the planner's pruned page count.
+ */
+static double single_leaf_index_tuples(PlannerInfo* root, IndexPath* path, double tuples)
+{
+    IndexOptInfo* index = path->indexinfo;
+    RelOptInfo* rel = index->rel;
+    if (rel->partItrs != 1 || rel->pruning_result == NULL || rel->pruning_result->expr != NULL ||
+        rel->statisticFlag != TABLE_LEVEL_STATISTIC || path->path.pathtype != T_IndexScan ||
+        path->path.param_info != NULL || path->path.dop > 1 || !index->ispartitionedindex || index->isGlobal ||
+        index->crossbucket || index->relam != BTREE_AM_OID || index->nkeycolumns != 1 || index->indexprs != NIL ||
+        index->indpred != NIL || list_length(path->indexquals) != 1) {
+        return tuples;
+    }
+
+    Expr* qual = ((RestrictInfo*)linitial(path->indexquals))->clause;
+    AttrNumber attno = index->indexkeys[0];
+    double rows = RELOPTINFO_LOCAL_FIELD(root, rel, rows);
+    if (!IsA(qual, OpExpr) || rows > rel->pages || rows >= tuples) {
+        return tuples;
+    }
+    List* args = ((OpExpr*)qual)->args;
+    if (list_length(args) != 2 || (!IsA(linitial(args), Const) && !IsA(lsecond(args), Const))) {
+        return tuples;
+    }
+
+    RangeTblEntry* rte = planner_rt_fetch(rel->relid, root);
+    Relation relation = relation_open(rte->relid, NoLock);
+    Form_pg_class stats = relation->rd_rel;
+    if (stats->relpages > rel->pages && stats->reltuples > 0 &&
+        (!RelationIsSubPartitioned(relation) || PrunesToSingleSubpartition(rel))) {
+        double leafTuples = (double)stats->reltuples * rel->pages / stats->relpages;
+        double hits = Max(rows, path->indexselectivity * leafTuples);
+        /* At most one expected hit per leaf page; dense scans use normal costing. */
+        if (hits <= rel->pages && hits < tuples && !is_leaf_partition_key(relation, rel->pruning_result, attno)) {
+            tuples = clamp_row_est(hits);
+        }
+    }
+    relation_close(relation, NoLock);
+    return tuples;
+}
+
 /*
  * cost_index
  *	  Determines and returns the cost of scanning a relation using an index.
@@ -1217,6 +1284,9 @@ void cost_index(IndexPath* path, PlannerInfo* root, double loop_count)
     }
     /* estimate number of main-table tuples fetched */
     tuples_fetched = clamp_row_est(indexSelectivity * RELOPTINFO_LOCAL_FIELD(root, baserel, tuples));
+    if (u_sess->attr.attr_sql.partition_page_estimation && ispartitionedindex && loop_count == 1.0) {
+        tuples_fetched = single_leaf_index_tuples(root, path, tuples_fetched);
+    }
 
     ereport(DEBUG2,
         (errmodule(MOD_OPT),
@@ -1662,6 +1732,42 @@ double estimate_partition_pages(PlannerInfo* root, bool ispartitionedindex, doub
 }
 
 /*
+ * On an exact bitmap page a local B-tree has already tested its original index
+ * quals. Charge only the remaining heap filters when costing a single pruned leaf.
+ */
+static Cost pruned_bitmap_recheck_cost(PlannerInfo* root, RelOptInfo* rel, IndexPath* path)
+{
+    IndexOptInfo* index = path->indexinfo;
+    if (index->relam != BTREE_AM_OID || !index->ispartitionedindex || index->isGlobal ||
+        index->crossbucket || index->indexprs != NIL || rel->pruning_result == NULL ||
+        rel->pruning_result->expr != NULL || rel->partItrs != 1) {
+        return 0.0;
+    }
+
+    RangeTblEntry* rte = planner_rt_fetch(rel->relid, root);
+    Relation relation = relation_open(rte->relid, NoLock);
+    bool singleLeaf = !RelationIsSubPartitioned(relation) || PrunesToSingleSubpartition(rel);
+    bool pruned = singleLeaf && (getPartitionNumber(relation->partMap) > 1 ||
+        (RelationIsSubPartitioned(relation) && GetSubPartitionNumber(relation) > 1));
+    relation_close(relation, NoLock);
+    if (!pruned) {
+        return 0.0;
+    }
+
+    /* Derived index quals can still require the original filter on the heap. */
+    Cost recheckCost = 0.0;
+    ListCell* lc = NULL;
+    foreach (lc, rel->baserestrictinfo) {
+        if (list_member_ptr(path->indexquals, lfirst(lc))) {
+            QualCost cost;
+            cost_qual_eval_node(&cost, (Node*)lfirst(lc), root);
+            recheckCost += cost.per_tuple;
+        }
+    }
+    return recheckCost;
+}
+
+/*
  * cost_bitmap_heap_scan
  *	  Determines and returns the cost of scanning a relation using a bitmap
  *	  index-then-heap plan.
@@ -1826,19 +1932,15 @@ void cost_bitmap_heap_scan(
 
     run_cost += pages_fetched * cost_per_page;
 
-    /*
-     * Estimate CPU costs per tuple.
-     *
-     * Often the indexquals don't need to be rechecked at each tuple ... but
-     * not always, especially not if there are enough tuples involved that the
-     * bitmaps become lossy.  For the moment, just assume they will be
-     * rechecked always.  This means we charge the full freight for all the
-     * scan clauses.
-     */
+    /* Normally charge all heap restrictions, including bitmap rechecks. */
     get_restriction_qual_cost(root, baserel, param_info, &qpqual_cost);
-
     startup_cost += qpqual_cost.startup;
     cpu_per_tuple = u_sess->attr.attr_sql.cpu_tuple_cost + qpqual_cost.per_tuple;
+    if (u_sess->attr.attr_sql.partition_page_estimation && baserel->isPartitionedTable &&
+        baserel->orientation == REL_ROW_ORIENTED && IsA(bitmapqual, IndexPath) &&
+        !ENABLE_SQL_BETA_FEATURE(DISABLE_BITMAP_COST_WITH_LOSSY_PAGES) && lossy_pages == 0) {
+        cpu_per_tuple -= pruned_bitmap_recheck_cost(root, baserel, (IndexPath*)bitmapqual);
+    }
 
     run_cost += cpu_per_tuple * tuples_fetched;
     ereport(DEBUG2,

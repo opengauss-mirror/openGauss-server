@@ -171,6 +171,10 @@ VectorBatch* ExecCstoreIndexScan(CStoreIndexScanState* state)
     VectorBatch* pScanBatch = NULL;
     VectorBatch* pOutBatch = NULL;
 
+    if (state->isPartTbl && state->ss_currentRelation == NULL) {
+        return NULL;
+    }
+
     pOutBatch = state->m_pCurrentBatch;
     pScanBatch = state->m_pScanBatch;
 
@@ -332,7 +336,7 @@ CStoreIndexScanState* ExecInitCstoreIndexScan(CStoreIndexScan* node, EState* est
     // here. This allows an index-advisor plugin to EXPLAIN a plan containing
     // references to nonexistent indexes.
     //
-    if (eflags & EXEC_FLAG_EXPLAIN_ONLY)
+    if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) || (indexstate->isPartTbl && indexstate->ss_currentRelation == NULL))
         return indexstate;
 
     /* If the parent table is one of the target relations of the query, then

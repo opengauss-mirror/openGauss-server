@@ -616,6 +616,8 @@ static Path* get_cheapest_prefix_sort_path(
  * num_groups describes the estimated number of groups, or 1 if query 
  * does not use grouping,
  * has_groupby describes if it has a groupby.
+ * consider_explicit_sort allows an unordered path plus Sort to displace
+ * the cheapest presorted path.
  *
  * Output parameters:
  * *cheapest_path receives the overall-cheapest path for the query
@@ -628,7 +630,8 @@ void generate_cheapest_and_sorted_path(PlannerInfo* root,
                                                  Path** sorted_path, 
                                                  double* num_groups, 
                                                  bool has_groupby,
-                                                 bool has_limit)
+                                                 bool has_limit,
+                                                 bool consider_explicit_sort)
 {
     Path* cheapestpath = NULL;
     Path* sortedpath = NULL;
@@ -660,8 +663,12 @@ void generate_cheapest_and_sorted_path(PlannerInfo* root,
         cheapestpath != linitial(final_rel->cheapest_total_path)) {
         sortedpath = NULL;
     } else {
-        sortedpath = get_cheapest_fractional_path_for_pathkeys(
-            final_rel->pathlist, root->query_pathkeys, NULL, tuple_fraction, (has_groupby && has_limit));
+        if (root->cost_partition_minmax && needs_partition_minmax_cost(final_rel)) {
+            sortedpath = get_cheapest_partition_minmax_path(root, final_rel);
+        } else {
+            sortedpath = get_cheapest_fractional_path_for_pathkeys(
+                final_rel->pathlist, root->query_pathkeys, NULL, tuple_fraction, (has_groupby && has_limit));
+        }
 
         Path* prefixSortPath =
             get_cheapest_prefix_sort_path(root, final_rel, tuple_fraction, limit_tuples);
@@ -682,7 +689,7 @@ void generate_cheapest_and_sorted_path(PlannerInfo* root,
      * cheapest-total path.  Here we need consider only the behavior at the
      * tuple fraction point.
      */
-    if (sortedpath != NULL) {
+    if (sortedpath != NULL && consider_explicit_sort) {
         Path sort_path; /* dummy for result of cost_sort */
 
         if (root->query_pathkeys == NIL || pathkeys_contained_in(root->query_pathkeys, cheapestpath->pathkeys)) {

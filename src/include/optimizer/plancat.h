@@ -42,6 +42,8 @@ extern List* infer_arbiter_indexes(PlannerInfo *root);
 
 extern void estimate_rel_size(Relation rel, int32* attr_widths, RelPageType* pages, double* tuples, double* allvisfrac,
     List** sampledPartitionIds, int* totalPartitions);
+extern bool TryEstimateSubpartitionSize(Relation relation, RangeTblEntry* rte, RelPageType* pages,
+    RelOptInfo* rel = NULL);
 
 extern int32 get_relation_data_width(Oid relid, Oid partitionid, int32* attr_widths, bool vectorized = false);
 

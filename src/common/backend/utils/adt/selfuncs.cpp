@@ -139,6 +139,7 @@
 #include "optimizer/paths.h"
 #include "optimizer/plancat.h"
 #include "optimizer/predtest.h"
+#include "optimizer/pruning.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/streamplan.h"
 #include "optimizer/var.h"
@@ -6751,8 +6752,9 @@ static List* add_predicate_to_quals(IndexOptInfo* index, List* indexQuals, Plann
  * visited.  If numIndexTuples is not 0 then it is used as the estimate,
  * otherwise we compute a generic estimate.
  */
-void genericcostestimate(PlannerInfo* root, IndexPath* path, double loop_count, double numIndexTuples,
-    Cost* indexStartupCost, Cost* indexTotalCost, Selectivity* indexSelectivity, double* indexCorrelation)
+static void genericcostestimate_internal(PlannerInfo* root, IndexPath* path, double loop_count, double numIndexTuples,
+    double indexTupleFraction, Cost* indexStartupCost, Cost* indexTotalCost, Selectivity* indexSelectivity,
+    double* indexCorrelation)
 {
     IndexOptInfo* index = path->indexinfo;
     List* indexQuals = path->indexquals;
@@ -6840,10 +6842,13 @@ void genericcostestimate(PlannerInfo* root, IndexPath* path, double loop_count, 
      * this seems a better approximation than charging for access to the upper
      * levels, perhaps because those tend to stay in cache under load.
      */
-    if (index->pages > 1 && idx_local_tupls > 1)
-        numIndexPages = ceil(numIndexTuples * index->pages / idx_local_tupls);
-    else
+    if (index->pages > 1 && idx_local_tupls > 1) {
+        numIndexPages = ceil(numIndexTuples * index->pages / (idx_local_tupls * indexTupleFraction));
+        if (indexTupleFraction < 1.0)
+            numIndexPages = Min(numIndexPages, index->pages);
+    } else {
         numIndexPages = 1.0;
+    }
 
     /* fetch estimated page cost for schema containing index */
     get_tablespace_page_costs(index->reltablespace, &spc_random_page_cost, &spc_seq_page_cost);
@@ -6971,6 +6976,13 @@ void genericcostestimate(PlannerInfo* root, IndexPath* path, double loop_count, 
     *indexCorrelation = 0.0;
 }
 
+void genericcostestimate(PlannerInfo* root, IndexPath* path, double loop_count, double numIndexTuples,
+    Cost* indexStartupCost, Cost* indexTotalCost, Selectivity* indexSelectivity, double* indexCorrelation)
+{
+    genericcostestimate_internal(root, path, loop_count, numIndexTuples, 1.0,
+        indexStartupCost, indexTotalCost, indexSelectivity, indexCorrelation);
+}
+
 Datum btcostestimate(PG_FUNCTION_ARGS)
 {
     PlannerInfo* root = (PlannerInfo*)PG_GETARG_POINTER(0);
@@ -6989,6 +7001,68 @@ Datum btcostestimate(PG_FUNCTION_ARGS)
 Datum ubtcostestimate(PG_FUNCTION_ARGS)
 {
     return btcostestimate(fcinfo);
+}
+
+static bool partition_key_overlaps(const int2vector* key, const Bitmapset* attrs)
+{
+    if (attrs == NULL) {
+        return false;
+    }
+    for (int i = 0; i < key->dim1; i++) {
+        if (bms_is_member(key->values[i] - FirstLowInvalidHeapAttributeNumber, attrs))
+            return true;
+    }
+    return false;
+}
+
+/* Check whether any base filter outside the B-tree bounds could prune either partition level. */
+static double btree_bound_tuple_fraction(PlannerInfo* root, IndexOptInfo* index, List* indexBoundQuals)
+{
+    RelOptInfo* rel = index->rel;
+    if (!index->ispartitionedindex || index->isGlobal || index->pages <= 1 || rel->pruning_result == NULL ||
+        indexBoundQuals == NIL || rel->baserestrictinfo == NIL) {
+        return 1.0;
+    }
+
+    RangeTblEntry* rte = planner_rt_fetch(rel->relid, root);
+    /* Explicit selections can narrow the index independently of its scan bounds. */
+    if (!rte->ispartrel || rte->partitionOidList != NIL || rte->isContainPartition || rte->isContainSubPartition) {
+        return 1.0;
+    }
+
+    List* bounds = extract_actual_clauses(indexBoundQuals, false);
+    ListCell* cell = NULL;
+    Bitmapset* boundAttrs = NULL;
+    Bitmapset* otherAttrs = NULL;
+    foreach (cell, rel->baserestrictinfo) {
+        RestrictInfo* rinfo = (RestrictInfo*)lfirst(cell);
+        Bitmapset** attrs = list_member(bounds, rinfo->clause) ? &boundAttrs : &otherAttrs;
+        pull_varattnos((Node*)rinfo->clause, rel->relid, attrs);
+    }
+    list_free(bounds);
+    if (boundAttrs == NULL) {
+        bms_free(otherAttrs);
+        return 1.0;
+    }
+
+    Relation relation = relation_open(rte->relid, NoLock);
+    double fraction = 1.0;
+    const int2vector* key = GetPartitionKey(relation->partMap);
+    bool boundsPrune = partition_key_overlaps(key, boundAttrs);
+    bool filtersMayPrune = partition_key_overlaps(key, otherAttrs);
+    if (!filtersMayPrune && RelationIsSubPartitioned(relation) && (!boundsPrune || otherAttrs != NULL)) {
+        int2vector* subKey = NULL;
+        RelationGetSubpartitionInfo(relation, NULL, NULL, &subKey);
+        boundsPrune = boundsPrune || partition_key_overlaps(subKey, boundAttrs);
+        filtersMayPrune = partition_key_overlaps(subKey, otherAttrs);
+        pfree(subKey);
+    }
+    if (boundsPrune && !filtersMayPrune)
+        fraction = get_partition_page_ratio(relation, rel);
+    relation_close(relation, NoLock);
+    bms_free(boundAttrs);
+    bms_free(otherAttrs);
+    return fraction > 0.0 && fraction < 1.0 ? fraction : 1.0;
 }
 
 void btcostestimate_internal(PlannerInfo *root, IndexPath *path, double loop_count, Cost *indexStartupCost,
@@ -7156,8 +7230,12 @@ void btcostestimate_internal(PlannerInfo *root, IndexPath *path, double loop_cou
         numIndexTuples = rint(numIndexTuples / num_sa_scans);
     }
 
-    genericcostestimate(
-        root, path, loop_count, numIndexTuples, indexStartupCost, indexTotalCost, indexSelectivity, indexCorrelation);
+    /* When the bounds already account for pruning, scope the index tuple denominator
+     * to the same partitions as index->pages. */
+    double indexTupleFraction = u_sess->attr.attr_sql.partition_page_estimation ?
+        btree_bound_tuple_fraction(root, index, indexBoundQuals) : 1.0;
+    genericcostestimate_internal(root, path, loop_count, numIndexTuples, indexTupleFraction,
+        indexStartupCost, indexTotalCost, indexSelectivity, indexCorrelation);
 
     if (ENABLE_CACHEDPLAN_MGR && root->glob->boundParams != NULL && root->glob->boundParams->uParamInfo != DEFUALT_INFO) {
         root->glob->boundParams->params_lazy_bind = true;

@@ -433,26 +433,22 @@ insert into list_list values('100', '2', '1', 1);
 insert into list_list values('100', '1', '1', 1);
 analyze list_list;
 explain (costs off) select  user_no from list_list subpartition (pa1) use index (idx_list) where user_no = 1;
-               QUERY PLAN                
------------------------------------------
- Partition Iterator
-   Iterations: 1, Sub Iterations: 1
-   ->  Partitioned Seq Scan on list_list
-         Filter: ((user_no)::bigint = 1)
-         Selected Partitions:  1
-         Selected Subpartitions:  1:1
-(6 rows)
+            QUERY PLAN             
+-----------------------------------
+ Partitioned Seq Scan on list_list
+   Filter: ((user_no)::bigint = 1)
+   Selected Partitions:  1
+   Selected Subpartitions:  1:1
+(4 rows)
 
 explain (costs off)select  user_no from list_list subpartition for (100,4) use index (idx_list) where user_no = 1;
-               QUERY PLAN                
------------------------------------------
- Partition Iterator
-   Iterations: 1, Sub Iterations: 1
-   ->  Partitioned Seq Scan on list_list
-         Filter: ((user_no)::bigint = 1)
-         Selected Partitions:  1
-         Selected Subpartitions:  1:1
-(6 rows)
+            QUERY PLAN             
+-----------------------------------
+ Partitioned Seq Scan on list_list
+   Filter: ((user_no)::bigint = 1)
+   Selected Partitions:  1
+   Selected Subpartitions:  1:1
+(4 rows)
 
 --ignore index test
 create table db_1130449_tb (col1 int ,col2 int,col3 int,col4 varchar(10),primary key(col1));

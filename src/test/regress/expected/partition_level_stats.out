@@ -972,27 +972,21 @@ select stadistinct, stanumbers1, stanumbers2, stanumbers3, stanumbers4, stanumbe
 
 -- analyze subpartitions
 explain (costs off) select * from test_combined_two_level subpartition (list_p1_1);
-WARNING:  you don't own a lock of type AccessShareLock
-                      QUERY PLAN                       
--------------------------------------------------------
- Partition Iterator
-   Iterations: 1, Sub Iterations: 1
-   ->  Partitioned Seq Scan on test_combined_two_level
-         Selected Partitions:  1
-         Selected Subpartitions:  1:1
-(5 rows)
+                   QUERY PLAN                    
+-------------------------------------------------
+ Partitioned Seq Scan on test_combined_two_level
+   Selected Partitions:  1
+   Selected Subpartitions:  1:1
+(3 rows)
 
 analyze test_combined_two_level subpartition (list_p1_1);
 explain (costs off) select * from test_combined_two_level subpartition (list_p1_2);
-WARNING:  you don't own a lock of type AccessShareLock
-                      QUERY PLAN                       
--------------------------------------------------------
- Partition Iterator
-   Iterations: 1, Sub Iterations: 1
-   ->  Partitioned Seq Scan on test_combined_two_level
-         Selected Partitions:  1
-         Selected Subpartitions:  1:1
-(5 rows)
+                   QUERY PLAN                    
+-------------------------------------------------
+ Partitioned Seq Scan on test_combined_two_level
+   Selected Partitions:  1
+   Selected Subpartitions:  1:1
+(3 rows)
 
 -- clean up
 drop table test_combined_two_level;

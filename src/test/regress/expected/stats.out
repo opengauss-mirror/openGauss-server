@@ -383,16 +383,14 @@ SELECT count(*) FROM test_last_scan_subpart WHERE noidx_col = 1 or noidx_col = 1
 
 SET LOCAL enable_seqscan TO off;
 EXPLAIN (COSTS off) SELECT count(*) FROM test_last_scan_subpart WHERE idx_col = 1;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Aggregate
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using test_last_scan_subpart_pkey on test_last_scan_subpart
-               Index Cond: (idx_col = 1)
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Index Scan using test_last_scan_subpart_pkey on test_last_scan_subpart
+         Index Cond: (idx_col = 1)
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 SELECT count(*) FROM test_last_scan_subpart WHERE idx_col = 1;
  count 
@@ -407,16 +405,14 @@ SELECT count(*) FROM test_last_scan_subpart WHERE idx_col = 2;
 (1 row)
 
 EXPLAIN (COSTS off) SELECT count(*) FROM test_last_scan_subpart WHERE idx_col = 12;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Aggregate
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using test_last_scan_subpart_pkey on test_last_scan_subpart
-               Index Cond: (idx_col = 12)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Index Scan using test_last_scan_subpart_pkey on test_last_scan_subpart
+         Index Cond: (idx_col = 12)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 SELECT count(*) FROM test_last_scan_subpart WHERE idx_col = 12;
  count 
@@ -507,16 +503,14 @@ SELECT count(*) FROM test_last_scan_part partition (p1) WHERE noidx_col = 1;
 
 -- scan one subpartition
 EXPLAIN (COSTS off) SELECT count(*) FROM test_last_scan_subpart subpartition (sp4) WHERE noidx_col = 12;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Aggregate
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Seq Scan on test_last_scan_subpart
-               Filter: (noidx_col = 12)
-               Selected Partitions:  2
-               Selected Subpartitions:  2:1
-(7 rows)
+   ->  Partitioned Seq Scan on test_last_scan_subpart
+         Filter: (noidx_col = 12)
+         Selected Partitions:  2
+         Selected Subpartitions:  2:1
+(5 rows)
 
 SELECT count(*) FROM test_last_scan_subpart subpartition (sp4) WHERE noidx_col = 12;
  count 
@@ -544,7 +538,7 @@ FROM test_check left join pg_stat_all_tables on id=relid ORDER BY relname;
 ------------------------+----------+--------+----------+--------
  test_last_scan         |        4 | t      |        1 | t
  test_last_scan_part    |        6 | t      |        2 | t
- test_last_scan_subpart |        5 | t      |        4 | t
+ test_last_scan_subpart |        6 | t      |        4 | t
 (3 rows)
 
 -- fetch timestamps from before the next test
@@ -594,16 +588,14 @@ SELECT count(*) FROM test_last_scan_part WHERE idx_col = 12;
 
 -- scan one subpartition
 EXPLAIN (COSTS off) SELECT count(*) FROM test_last_scan_subpart WHERE idx_col = 2;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Aggregate
-   ->  Partition Iterator
-         Iterations: 1, Sub Iterations: 1
-         ->  Partitioned Index Scan using test_last_scan_subpart_pkey on test_last_scan_subpart
-               Index Cond: (idx_col = 2)
-               Selected Partitions:  1
-               Selected Subpartitions:  1:1
-(7 rows)
+   ->  Partitioned Index Scan using test_last_scan_subpart_pkey on test_last_scan_subpart
+         Index Cond: (idx_col = 2)
+         Selected Partitions:  1
+         Selected Subpartitions:  1:1
+(5 rows)
 
 SELECT count(*) FROM test_last_scan_subpart WHERE idx_col = 2;
  count 
@@ -631,7 +623,7 @@ FROM test_check left join pg_stat_all_tables on id=relid ORDER BY relname;
 ------------------------+----------+--------+----------+--------
  test_last_scan         |        4 | t      |        2 | t
  test_last_scan_part    |        6 | t      |        3 | t
- test_last_scan_subpart |        5 | t      |        5 | t
+ test_last_scan_subpart |        6 | t      |        5 | t
 (3 rows)
 
 -- fetch timestamps from before the next test
@@ -738,7 +730,7 @@ FROM test_check left join pg_stat_all_tables on id=relid ORDER BY relname;
 ------------------------+----------+--------+----------+--------
  test_last_scan         |        4 | t      |        3 | t
  test_last_scan_part    |        6 | t      |        7 | t
- test_last_scan_subpart |        5 | t      |        9 | t
+ test_last_scan_subpart |        6 | t      |        9 | t
 (3 rows)
 
 -- End of Stats Test

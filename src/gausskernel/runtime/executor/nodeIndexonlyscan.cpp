@@ -40,6 +40,7 @@
 #include "access/visibilitymap.h"
 #include "access/tableam.h"
 #include "catalog/pg_partition_fn.h"
+#include "executor/node/nodePartIterator.h"
 #include "commands/cluster.h"
 #include "executor/exec/execdebug.h"
 #include "executor/node/nodeIndexonlyscan.h"
@@ -737,7 +738,6 @@ IndexOnlyScanState* ExecInitIndexOnlyScan(IndexOnlyScan* node, EState* estate, i
         indexstate->ioss_ScanDesc = NULL;
 
         if (node->scan.itrs > 0) {
-            Partition currentpartition = NULL;
             Partition currentindex = NULL;
 
             /* Initialize table partition list and index partition list for following scan*/
@@ -745,9 +745,8 @@ IndexOnlyScanState* ExecInitIndexOnlyScan(IndexOnlyScan* node, EState* estate, i
 
             if (indexstate->ss.partitions != NIL) {
                 /* construct a dummy table relation with the first table partition for following scan */
-                currentpartition = (Partition)list_nth(indexstate->ss.partitions, 0);
                 indexstate->ss.ss_currentPartition =
-                    partitionGetRelation(indexstate->ss.ss_currentRelation, currentpartition);
+                    ExecGetInitialPartitionRelation(&indexstate->ss, indexstate->ss.ss_currentRelation);
 
                 if (RelationIsSubPartitioned(indexstate->ss.ss_currentRelation)) {
                     List *currentindexlist = (List *)list_nth(indexstate->ioss_IndexPartitionList, 0);
