@@ -514,6 +514,43 @@ function cp_pkg() {
   if [[ "$new_version" != "$temppkg_version" ]]; then
     die "pkg's version.cfg is not correct!" ${err_upgrade_bin}
   fi
+
+  # Persist the old value before replacing the installed binaries.
+  local old_bin_version="$old_version"
+  if [[ -z "$old_bin_version" ]]; then
+    old_bin_version=$(awk -F= '$1 == "old_version" {print $2}' "$GAUSS_TMP_PATH/version_flag")
+  fi
+  local old_bin_path="$GAUSS_BACKUP_BASE_PATH/bak_bin_$old_bin_version"
+  local guc_list old_disable_memory_stats
+  if ! guc_list=$(LC_ALL=C GAUSSHOME="$old_bin_path" \
+        LD_LIBRARY_PATH="$old_bin_path/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        "$old_bin_path/bin/gaussdb" --describe-config 2>>"$GAUSS_LOG_FILE") ||
+     ! grep -q $'^port\t' <<< "$guc_list"; then
+    die "Could not list the old gaussdb configuration parameters" ${err_upgrade_bin}
+  fi
+  local config_match_status=0
+  if grep -q $'^disable_memory_stats\t' <<< "$guc_list"; then
+    local setting="^[[:blank:]]*disable_memory_stats('|([[:blank:]]*=[[:blank:]]*|[[:blank:]]+)[^[:space:]#=])"
+    LC_ALL=C grep -Eiq "$setting" "$PGDATA/postgresql.conf" 2>>"$GAUSS_LOG_FILE" || config_match_status=$?
+    if [[ "$config_match_status" -gt 1 ]]; then
+      die "Read $PGDATA/postgresql.conf failed" ${err_upgrade_bin}
+    fi
+  fi
+  if [[ "$config_match_status" -eq 1 ]]; then
+    if ! old_disable_memory_stats=$(LC_ALL=C GAUSSHOME="$old_bin_path" \
+          LD_LIBRARY_PATH="$old_bin_path/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+          "$old_bin_path/bin/gaussdb" -D "$PGDATA" -C disable_memory_stats 2>>"$GAUSS_LOG_FILE") ||
+       [[ "$old_disable_memory_stats" != on && "$old_disable_memory_stats" != off ]]; then
+      die "Read the old disable_memory_stats value failed" ${err_upgrade_bin}
+    fi
+    if [[ ! -x "$new_bin_path/bin/gs_guc" ]] ||
+       ! (GAUSSHOME="$new_bin_path" PATH="$new_bin_path/bin:$PATH" \
+          LD_LIBRARY_PATH="$new_bin_path/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+          set_upgrade_config disable_memory_stats "$old_disable_memory_stats"); then
+      die "Write disable_memory_stats failed before replacing the old binaries" ${err_upgrade_bin}
+    fi
+  fi
+
   if [[ -d "$GAUSSHOME" ]];then
     tmp_upgrade_dir="$GAUSSHOME"_tmp_upgrade
     if mv "$GAUSSHOME" "$tmp_upgrade_dir" && chmod -R 700 "$tmp_upgrade_dir" && rm -rf "$tmp_upgrade_dir";then
