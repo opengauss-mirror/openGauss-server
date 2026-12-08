@@ -15,3 +15,6 @@ IMMUTABLE;
 
 COMMENT ON FUNCTION pg_catalog.array_position(anyarray, anyelement) IS 'return the offset of a value in an array';
 COMMENT ON FUNCTION pg_catalog.array_position(anyarray, anyelement, int4) IS 'returns an offset of value in array with start index';
+
+-- Mark text_date(text) as stable because text_date('now') depends on statement start timestamp.
+ALTER FUNCTION pg_catalog.text_date(text) STABLE;
