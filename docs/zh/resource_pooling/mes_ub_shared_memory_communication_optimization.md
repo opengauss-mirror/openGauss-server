@@ -54,6 +54,16 @@ openGauss 在 MES（Message Exchange Service）通信层新增 SHM（Shared Memo
 - 可选开启传输性能统计：设置 `ss_mes_elapsed_switch = on`，重启后生效；运行日志中可查看各队列发送时延（avg/max/min）、发送次数与接收次数（约每 10 秒输出一次）。
 - SHM 模式与 TCP、RDMA/UBC 互斥，启用前需确认集群各节点已部署并可用 UBS Memory 与 ub_dist_comm_queue 运行环境。
 
+相关参数说明如下：
+
+| 参数名 | 类型/GUC级别 | 默认值 | 取值范围 | 生效方式 | 说明 |
+| --- | --- | --- | --- | --- | --- |
+| ss_interconnect_type | string / PGC_POSTMASTER | TCP | TCP、RDMA、SHM | 重启生效 | MES 通信协议类型。配置为 SHM 时启用灵衢 UB 共享内存互连。 |
+| ss_shm_ub_comm_cpu_bind | string / PGC_POSTMASTER | ""（空字符串） | 格式 `[id,id,...]` 或 `[lo~hi]` | 重启生效 | SHM 模式下 9 个 ub_queue 队列的 CPU 亲和性配置，未配置或解析失败时对应队列不绑核。 |
+| ss_mes_elapsed_switch | bool / PGC_POSTMASTER | off | on/off | 重启生效 | MES 耗时统计开关。开启后按 ub_queue 维度统计发送时延（avg/max/min）、发送次数与接收次数，约每 10 秒输出至运行日志。 |
+
+以上参数的详细说明请参考[资源池化参数](https://docs.opengauss.org/zh/docs/latest/database_reference/resource_pooling_parameters.html)。
+
 ## 使用场景<a name="section8406643144716"></a>
 
 - 资源池化集群中 MES 节点间小包高频消息通信场景，例如对跨节点消息时延敏感、通信频次较高的 DMS/MES 协同路径。
