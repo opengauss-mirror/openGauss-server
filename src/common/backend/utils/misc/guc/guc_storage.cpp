@@ -5382,7 +5382,7 @@ static void InitStorageConfigureNamesString()
             LOCK_MANAGEMENT,
             gettext_noop("num of simple lru buffers."),
             NULL,
-            GUC_LIST_INPUT | GUC_LIST_QUOTE | GUC_SUPERUSER_ONLY},
+            GUC_LIST_INPUT | GUC_SUPERUSER_ONLY},
             &g_instance.attr.attr_storage.num_slru_buffers_str,
             "MXACT_OFFSET=16,MXACT_MEMBER=16",
             NULL,
