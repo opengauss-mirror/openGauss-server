@@ -601,11 +601,15 @@ static int copy_read_data(CopyState cstate, char* outbuf, int minread, int maxre
     int rc;
     StringInfo copybuf = t_thrd.applyworker_cxt.copybuf;
 
+    if (cstate->fe_eof) {
+        return 0;
+    }
+
     /* If there are some leftover data from previous read, use them. */
     bytesread += copy_read_data_from_buf(outbuf, &maxread, copybuf);
 
     while (maxread > 0 && bytesread < minread) {
-        int len;
+        int len = 0;
         char *buf = NULL;
 
         for (;;) {
@@ -615,9 +619,10 @@ static int copy_read_data(CopyState cstate, char* outbuf, int minread, int maxre
 
                 if (len == 0)
                     break;
-                else if (len < 0)
+                else if (len < 0) {
+                    cstate->fe_eof = true;
                     return bytesread;
-                else {
+                } else {
                     /* Process the data */
                     copybuf->data = buf;
                     copybuf->len = len;
@@ -633,8 +638,10 @@ static int copy_read_data(CopyState cstate, char* outbuf, int minread, int maxre
             } else {
                 if (len == 0)
                     break;
-                else if (len < 0)
+                else if (len < 0) {
+                    cstate->fe_eof = true;
                     return bytesread;
+                }
             }
         }
 
