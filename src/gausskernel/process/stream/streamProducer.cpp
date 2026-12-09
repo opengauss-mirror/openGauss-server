@@ -1666,6 +1666,7 @@ CommandDest StreamProducer::getDest()
 void StreamProducer::copy_undozone_from_main_worker(StreamUndoZoneData* undozone_data)
 {
     init_stream_undozone_data_from(m_producer_undozone, undozone_data);
+    m_producer_undozone->undo_cxt.curSequence = t_thrd.undo_cxt.curSequence;
 }
 
 /*
