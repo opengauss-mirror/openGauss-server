@@ -1451,3 +1451,33 @@ drop cascades to table jsonaggvalue_object_quality_t
 drop cascades to table jsonaggvalue_object_hierarchy_t
 drop cascades to table jsonaggvalue_tree_t
 drop cascades to table jsonaggvalue_tree_object_t
+-- Issue #8789: JSON_OBJECT colon separator.
+\pset format unaligned
+SELECT json_object('k':'value')->>'k' AS constructor_value;
+constructor_value
+value
+(1 row)
+WITH t(col) AS (VALUES (2))
+SELECT json_typeof(json_object('k':1)->'k') AS number_type,
+       json_object('k':col)->>'k' AS column_value,
+       json_object('k':col+1)->>'k' AS expression_value,
+       json_object('k':json_object('b':true))->'k'->>'b' AS nested_value
+FROM t;
+number_type|column_value|expression_value|nested_value
+number|2|3|true
+(1 row)
+PREPARE json_object_positional(int) AS
+SELECT json_object('k':1+$1)->>'k' AS positional_value;
+EXECUTE json_object_positional(6);
+positional_value
+7
+(1 row)
+DEALLOCATE json_object_positional;
+PREPARE json_object_bound(text, int) AS
+SELECT json_object(:key:col, 'arg': :value) AS bound_object FROM (VALUES (7)) AS t(col);
+EXECUTE json_object_bound('k', 8);
+bound_object
+{"k" : 7, "arg" : 8}
+(1 row)
+DEALLOCATE json_object_bound;
+\pset format aligned

@@ -126,6 +126,9 @@ typedef struct core_yy_extra_type {
     bool is_createstmt;              /* check whether it's a create statement. */
     bool is_hint_str;                /* current identifier is in hint comment string */
     List* parameter_list;            /* placeholder parameter list */
+    List* colon_groups;    /* active SQL colon-disambiguation groups */
+    int colon_prev_token;
+    bool colon_after_expr;
     bool include_ora_comment;        /* dont igore comment when ture */
     int func_param_begin;            /* function and procedure param string start pos,exclude left parenthesis */
     int func_param_end;              /* function and procedure param string end pos,exclude right parenthesis */

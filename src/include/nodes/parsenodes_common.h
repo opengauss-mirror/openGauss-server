@@ -414,9 +414,9 @@ typedef struct WithClause {
  */
 typedef struct A_Indices {
     NodeTag type;
-    Node *lidx; /* NULL if it's a single subscript */
-    Node *uidx;
-    bool is_slice; /* for age */
+    Node *lidx; /* NULL for a single subscript or omitted lower bound */
+    Node *uidx; /* NULL for an omitted upper bound */
+    bool is_slice; /* used by AGE and to distinguish slices with omitted bounds */
 } A_Indices;
 
 /*

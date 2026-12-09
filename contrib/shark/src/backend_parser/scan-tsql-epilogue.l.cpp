@@ -50,6 +50,10 @@ pgtsql_scanner_init(const char *str,
 	yyext->dolqstart = NULL;
 	yyext->is_hint_str = false;
 	yyext->parameter_list = NIL;
+    /* scanner_finish() is shared with the core lexer. */
+    yyext->colon_groups = NIL;
+    yyext->colon_prev_token = 0;
+    yyext->colon_after_expr = false;
 	yyext->include_ora_comment = false;
 	yyext->func_param_begin = 0;
 	yyext->func_param_end = 0;

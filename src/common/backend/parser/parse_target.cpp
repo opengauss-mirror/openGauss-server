@@ -699,7 +699,12 @@ static Node* transformAssignmentIndirection(ParseState* pstate, Node* basenode, 
 
         if (IsA(n, A_Indices)) {
             subscripts = lappend(subscripts, n);
-            if (((A_Indices*)n)->lidx != NULL) {
+            A_Indices* ai = (A_Indices*)n;
+            if (ai->is_slice && (ai->lidx == NULL || ai->uidx == NULL)) {
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    errmsg("array slice assignment requires both bounds")));
+            }
+            if (ai->lidx != NULL) {
                 isSlice = true;
             }
         } else if (IsA(n, A_Star)) {
