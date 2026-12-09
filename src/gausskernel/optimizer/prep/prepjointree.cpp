@@ -233,8 +233,9 @@ void pull_up_sublinks(PlannerInfo* root)
     Relids relids;
 
 #ifndef ENABLE_MULTIPLE_NODES
-    /* if quals include rownum, forbid pulling up sublinks */
-    if (!ENABLE_SUBLINK_PULLUP_ROWNUM() && find_rownum_in_quals(root)) {
+    /* Check ROWNUM here without caching the result across preprocess_rownum(). */
+    if (!ENABLE_SUBLINK_PULLUP_ROWNUM() &&
+        (root->hasRownumQual || (root->parse->jointree != NULL && ContainRownumQual(root->parse)))) {
         return;
     }
 

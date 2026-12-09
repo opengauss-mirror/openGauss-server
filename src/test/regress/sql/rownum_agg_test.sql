@@ -179,6 +179,24 @@ INSERT INTO t46 VALUES (1),(1),(1),(2);
 SELECT DISTINCT b FROM t46 WHERE rownum <= 3;
 SELECT b, count(*) OVER () AS c FROM t46 WHERE rownum <= 2;
 
+-- A scalar subquery must not cause the UNION ALL arms to apply ROWNUM separately.
+CREATE TEMP TABLE rownum_union_test (b int);
+INSERT INTO rownum_union_test VALUES (1), (2), (3), (4);
+
+-- Count marker to keep the scalar subquery in the tested query.
+SELECT count(marker) AS row_count
+FROM (
+    SELECT u.b, (SELECT 1) AS marker
+    FROM (
+        SELECT b FROM rownum_union_test
+        UNION ALL
+        SELECT b FROM rownum_union_test
+    ) u
+    WHERE ROWNUM <= 2
+    ORDER BY u.b
+) q;
+DROP TABLE rownum_union_test;
+
 -- ========== finish test & drop tables ==========
 DROP TABLE t46;
 drop table rt2;
