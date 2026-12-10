@@ -53,6 +53,9 @@ openGauss透明数据加密（TDE）在原有KMS密钥管理方式的基础上�
 - 在其他数据节点导入同一备份并校验KEK一致性。
 - 生成节点本地的KEK访问口令文件和SDF配置文件sdf_info.json。
 
+>[!WARNING]注意
+> gs_tde_sdf不提供用户主动删除KEK的命令。删除KEK属于高危操作：如果删除已用于保护加密数据的KEK，对应数据将无法解密；即使在同一槽位重新创建KEK，新密钥也与原密钥不同，无法恢复原数据。密钥删除应通过服务器内置的国密密码模块配套的ECM密钥管理工具执行，操作指导请参考[内置密钥管理与删除操作指导](https://www.hikunpeng.com/document/detail/zh/kunpengcctrustzone/cca/devg/Kunpeng_ommercialcryptography_16_0016.html)。
+
 数据库不会自动创建或导入KEK，也不会在部署时自动生成SDF配置文件。
 
 ## 特性约束<a name="section_sdf_tde_constraints"></a>
@@ -69,7 +72,7 @@ openGauss透明数据加密（TDE）在原有KMS密钥管理方式的基础上�
 
 ## 依赖关系<a name="section_sdf_tde_dependencies"></a>
 
-- 服务器内置的国密密码模块及TEE运行环境。
+- 服务器内置的国密密码模块及TEE运行环境。部署前的适配机型、固件和软件包要求请参考[鲲鹏安全计算密码模块环境要求](https://www.hikunpeng.com/document/detail/zh/kunpengcctrustzone/cca/devg/Kunpeng_ommercialcryptography_16_0011.html)。
 - 符合GM/T 0018标准的SDF动态库（鲲鹏BoostKit的libsdf.so），并需要提供ECM密钥管理扩展接口。
 - 资源池化部署提供的DMS和DSS能力。
 - gs_tde_sdf工具依赖Python 3和系统OpenSSL的libcrypto库。
