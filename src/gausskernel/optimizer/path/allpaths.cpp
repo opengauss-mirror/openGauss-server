@@ -4120,8 +4120,8 @@ static bool window_function_is_pushdown_safe(Query* subquery, Query* topquery, b
  *
  * Conditions checked here:
  *
- * 1. If the subquery has a LIMIT clause, we must not push down any quals,
- * since that could change the set of rows returned.
+ * 1. If the subquery has a LIMIT clause or a ROWNUM filter in WHERE,
+ * pushing down quals could change which rows the subquery returns.
  *
  * 2. If the subquery contains any window functions, we can't push quals
  * into it, because that could change the results.
@@ -4144,7 +4144,8 @@ static bool subquery_is_pushdown_safe(Query* subquery, Query* topquery, bool* un
     SetOperationStmt* topop = NULL;
 
     /* Check point 1 */
-    if (subquery->limitOffset != NULL || subquery->limitCount != NULL) {
+    if (subquery->limitOffset != NULL || subquery->limitCount != NULL ||
+        (subquery->jointree != NULL && ContainRownumQual(subquery))) {
         return false;
     }
 
