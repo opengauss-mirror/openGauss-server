@@ -133,6 +133,31 @@ stages:
     name: running test case
     select: selected_by_default
     jobs:
+      pre_commit:
+        name: pre_commit
+        if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        runs-on: [self-hosted, server_arm, cpu=16]
+        container:
+          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-arm:pre-commit_arm_01
+        outputs:
+          result: ${{ steps.record.outputs.result }}
+        steps:
+          - name: Checkout
+            uses: checkout
+            with:
+              allow-unsafe-pr-checkout: true
+              ref: refs/merge-requests/${{ env.pr_id }}/head
+              fetch-depth: 0
+          - name: Run pre_commit
+            id: precommit
+            uses: openlibing/pre-commit-action@v1.0.0
+          # 检查失败时本步骤不执行，outputs.result 为空；成功时写入 0
+          - name: record result
+            id: record
+            run: echo "result=0" >> "$ATOMGIT_OUTPUT"
+
       llt_a_arm:
         name: UT_A_arm
         timeout-minutes: 60
@@ -185,7 +210,7 @@ stages:
         name: UT_C_arm
         timeout-minutes: 60
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
-        continue-on-error: false
+        continue-on-error: true
         runs-on: [self-hosted, server_arm, cpu=16]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-arm:llt-1.0.1
@@ -395,9 +420,10 @@ stages:
   report_result:
     name: Report pipeline result
     select: selected_by_default
-    jobs: 
+    jobs:
       report_result:
         name: report_result
+        if: ${{ always() }}
         runs-on: [self-hosted, server_x86, cpu=16]
         container:
           image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:script-1.0.1
@@ -426,6 +452,7 @@ stages:
               SS_HATEST_X86: ${{ jobs.ss_hatest_x86.outputs.result }}
               SS_X86: ${{ jobs.ss_x86.outputs.result }}
               LITE_X86: ${{ jobs.lite_x86.outputs.result }}
+              PRE_COMMIT: ${{ jobs.pre_commit.outputs.result }}
             run: |
               set -eu
               umask 077
@@ -440,6 +467,7 @@ stages:
               echo "SS_HATEST_X86=${SS_HATEST_X86}"
               echo "SS_X86=${SS_X86}"
               echo "LITE_X86=${LITE_X86}"
+              echo "PRE_COMMIT=${PRE_COMMIT}"
 
               pipeline_success=-1
               if [ "$LLT_A_ARM" = 0 ] && [ "$LLT_B_ARM" = 0 ] && \
@@ -457,6 +485,11 @@ stages:
               if [ "${NEED_RUN_UT}" = 'no' ]; then
                 echo "只有文档修改，跳过用例部分"
                 pipeline_success=0
+              fi
+
+              if [ "${NEED_RUN_UT}" != 'no' ] && [ "${PRE_COMMIT}" != 0 ]; then
+                echo "pre-commit 未通过"
+                pipeline_success=1
               fi
 
               repo="${GITCODE_REPO:-opengauss/openGauss-server}"
