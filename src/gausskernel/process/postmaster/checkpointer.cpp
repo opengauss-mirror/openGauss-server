@@ -1517,7 +1517,9 @@ static void WaitPageWriterStarted()
             pmState == PM_SHUTDOWN && g_instance.attr.attr_storage.dcf_attr.enable_dcf)) {
             u_sess->attr.attr_common.ExitOnAnyError = true;
 
-            if (g_instance.attr.attr_storage.dcf_attr.enable_dcf || t_thrd.dcf_cxt.dcfCtxInfo->isDcfStarted) {
+            if (t_thrd.dcf_cxt.dcfCtxInfo != NULL &&
+                (g_instance.attr.attr_storage.dcf_attr.enable_dcf ||
+                 t_thrd.dcf_cxt.dcfCtxInfo->isDcfStarted)) {
                 StopPaxosModule();
             }
             crps_destory_ctxs();
