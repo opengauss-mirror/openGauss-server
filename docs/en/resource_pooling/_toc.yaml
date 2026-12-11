@@ -7,6 +7,14 @@ sections:
         href: ./resource_pooling_overview.md
       - label: rResource Pooling Installation And Usage
         href: ./resource_pooling_installation_and_usage.md
+      - label: Resource Pooling Operator Offloading
+        href: ./resource_pooling_operator_offloading.md
+      - label: Resource Pooling Multi-Node Parallelism
+        href: ./resource_pooling_multi_machine_parallelism.md
+      - label: Resource Pooling UB Memory Semantic Acceleration
+        href: ./resource_pooling_ub_memory_semantic_acceleration.md
+      - label: CMS Disk Threshold Management and Detection
+        href: ./cms_disk_usage_readonly_protection.md
   - label: DSS Feature Enhancements
     href: ./feature_enhancement.md
   - label: DSS Thread Pool
