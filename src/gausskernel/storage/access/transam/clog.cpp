@@ -1439,7 +1439,7 @@ void SSCLOGShmemClear(void)
 
 /* USE_UB_TXN_CACHE - BEGIN */
 
-void UBCLogBufferInit(UBCLogBuffer *buf)
+bool UBCLogBufferInit(UBCLogBuffer *buf)
 {
     const size_t CHUNK_SIZE = 1024 * 1024 * 1024;
     size_t total_size = sizeof(buf->slots);
@@ -1460,7 +1460,9 @@ void UBCLogBufferInit(UBCLogBuffer *buf)
         ub_sigbus_jump_active = 0;
         g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
         ereport(WARNING, (errmsg("[SIGBUS] fault captured in UBCLogBufferInit")));
+        return false;
     }
+    return true;
 }
 
 void UBCLogBufferSetSlot(UBCLogBuffer *buf, TransactionId xid, CLogXidStatus status)
