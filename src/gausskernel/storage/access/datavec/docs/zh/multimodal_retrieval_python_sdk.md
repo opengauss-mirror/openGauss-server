@@ -205,7 +205,7 @@ results = client.vector_search(
     probes=None,                     # IVFFlat 查询参数
     diskann_probes=None,             # DiskANN 查询参数
     rbq_query_bits=None,             # RabitQ 量化查询位数
-    rbq_refinek=None,                # RabitQ 精炼候选池范围
+    rbq_refinek=None,                # RaBitQ 精排候选数倍数（浮点型，取值范围 [0, 1000]）
 )
 ```
 
@@ -730,7 +730,7 @@ results = client.vector_search(
     metric="cosine",
     ef_search=100,
     rbq_query_bits=8,       # 查询向量量化位数 1~8
-    rbq_refinek=10.0        # 精炼候选池范围 1~2000000000
+    rbq_refinek=10.0        # RaBitQ 精排候选数倍数（浮点型，取值范围 [0, 1000]）
 )
 
 # HNSW-PQ 查询

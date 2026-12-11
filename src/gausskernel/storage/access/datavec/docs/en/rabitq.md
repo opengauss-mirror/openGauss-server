@@ -119,7 +119,7 @@ HNSW-RABITQ indexes support the following vector dimensions:
  ```
 
 - `rbq_query_bits` - specifies whether to apply additional scalar quantization to query vectors. An appropriate value can improve recall. The default value is `8`. The valid range is `[1, 8]`.
-- `rbq_refinek` - size of the candidate pool used for reranking. A larger value generally results in lower QPS but higher recall. The default value is `5`. The valid range is `[1, 1000]`.
+- `rbq_refinek` - multiplier used to determine how many candidates to rerank. This floating-point parameter accepts values in `[0, 1000]`. The default is `5.0`. Set it to `0` to skip reranking. A larger value generally results in lower QPS but higher recall.
 
     **Example:** Set `rbq_query_bits` to `8` and `rbq_refinek` to `10` for vector search.
 
@@ -205,7 +205,7 @@ IVF-RABITQ indexes support the following vector dimensions:
     ```
 
 - `rbq_query_bits` - specifies whether to apply additional scalar quantization to query vectors. An appropriate value can improve recall. The default value is `8`. The valid range is `[1, 8]`.
-- `rbq_refinek` - size of the candidate pool used for reranking. A larger value generally results in lower QPS but higher recall. The default value is `5`. The valid range is `[1, 1000]`.
+- `rbq_refinek` - multiplier used to determine how many candidates to rerank. This floating-point parameter accepts values in `[0, 1000]`. The default is `5.0`. Set it to `0` to skip reranking. A larger value generally results in lower QPS but higher recall.
 
     **Example:** Set `rbq_query_bits` to `8` and `rbq_refinek` to `10` for vector search.
 
