@@ -176,7 +176,7 @@ static Snapshot SSGetSnapshotDataFromMaster(Snapshot snapshot)
         dms_ctx.xmap_ctx.dest_id = (unsigned int)SS_PRIMARY_ID;
         if (dms_request_opengauss_txn_snapshot(&dms_ctx, &dms_snapshot) == DMS_SUCCESS) {
             break;
-        } 
+        }
 
         if (AM_WAL_SENDER && SS_IN_REFORM) {
             SSRecordTransactionSyncStatusByStart(SS_TXN_SYNC_SNAPSHOT_TOTAL_DMS, start_time);
@@ -720,7 +720,7 @@ void SSSendLatestSnapshotToStandby(TransactionId xmin, TransactionId xmax, Commi
         .timeout = SS_BROADCAST_WAIT_ONE_SECOND,
         .handle_recv_msg = (unsigned char)false,
         .check_session_kill = (unsigned char)true
-    };                                        
+    };
     do {
         ret = dms_broadcast_msg(&dms_ctx, &dms_broad_info);
 
@@ -1330,7 +1330,7 @@ bool SSCanFetchLocalSnapshotTxnRelatedInfo()
         SpinLockRelease(&xmin_info->snapshot_available_lock);
         return snap_available;
     }
-    
+
     return false;
 }
 
@@ -1587,10 +1587,10 @@ int SSGetStandbyRealtimeBuildPtr(char* data, uint32 len)
 }
 
 /* USE_UB_TXN_CACHE - BEGIN */
-void UBSnapshotBufferInit(UBSnapshotBuffer *buf)
+bool UBSnapshotBufferInit(UBSnapshotBuffer *buf)
 {
     if (buf == nullptr) {
-        return;
+        return false;
     }
     int ub_fault_rc = sigsetjmp(jump_env, 1);
     if (ub_fault_rc == 0) {
@@ -1606,7 +1606,9 @@ void UBSnapshotBufferInit(UBSnapshotBuffer *buf)
         ub_sigbus_jump_active = 0;
         g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
         ereport(WARNING, (errmsg("[SIGBUS] fault captured in UBSnapshotBufferInit, buf=%p", (void *)buf)));
+        return false;
     }
+    return true;
 }
 
 void UBSnapshotBufferSetSlot(UBSnapshotBuffer *buf,

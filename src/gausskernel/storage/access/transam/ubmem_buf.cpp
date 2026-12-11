@@ -196,7 +196,7 @@ static bool GetUBSMemName(int32 instance_id, char *shm_name, size_t shm_name_siz
         ereport(ERROR, (errmsg("Failed to get OS user name for instance %d", instance_id)));
         return false;
     }
-    
+
     errno_t rc = snprintf_s(shm_name, shm_name_size, shm_name_size - 1,
                          "ub_node%02d_%s_txn_cache", instance_id, user_name);
     securec_check_ss_c(rc, "\0", "\0");
@@ -273,7 +273,8 @@ static void InitUBSMemControlBlock(UBShmControlBlock *ctrl, size_t total_size, s
     ctrl->snapshot_inited.store(false, std::memory_order_release);
 }
 
-static void InitUBSMemBuffer(UBShmControlBlock *ctrl, char *base_addr)
+/* Initialize all UB txn cache sub-buffers; returns false on SIGBUS so callers do not publish. */
+static bool InitUBSMemBuffer(UBShmControlBlock *ctrl, char *base_addr)
 {
     bool clog_inited = false;
     bool csnlog_inited = false;
@@ -301,29 +302,38 @@ static void InitUBSMemBuffer(UBShmControlBlock *ctrl, char *base_addr)
         ub_sigbus_jump_active = 0;
         g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
         ereport(WARNING, (errmsg("[SIGBUS] fault captured in InitUBSMemBuffer (offset read)")));
-        return;
+        return false;
     }
 
     if (!clog_inited) {
         UBCLogBuffer *clog_buf = (UBCLogBuffer *)(base_addr + clog_off);
-        UBCLogBufferInit(clog_buf);
+        if (!UBCLogBufferInit(clog_buf)) {
+            return false;
+        }
         ctrl->clog_inited.store(true, std::memory_order_release);
     }
     if (!csnlog_inited) {
         UBCSNLogBuffer *csnlog_buf = (UBCSNLogBuffer *)(base_addr + csnlog_off);
-        UBCSNLogBufferInit(csnlog_buf);
+        if (!UBCSNLogBufferInit(csnlog_buf)) {
+            return false;
+        }
         ctrl->csnlog_inited.store(true, std::memory_order_release);
     }
     if (!oldest_xmin_inited) {
         UBOldestXminBuffer *xmin_buf = (UBOldestXminBuffer *)(base_addr + oldest_xmin_off);
-        UBOldestXminBufferInit(xmin_buf);
+        if (!UBOldestXminBufferInit(xmin_buf)) {
+            return false;
+        }
         ctrl->oldest_xmin_inited.store(true, std::memory_order_release);
     }
     if (!snapshot_inited) {
         UBSnapshotBuffer *snapshot_buf = (UBSnapshotBuffer *)(base_addr + snapshot_off);
-        UBSnapshotBufferInit(snapshot_buf);
+        if (!UBSnapshotBufferInit(snapshot_buf)) {
+            return false;
+        }
         ctrl->snapshot_inited.store(true, std::memory_order_release);
     }
+    return true;
 }
 
 static UBShmStdSize CalUBSMemSize(void)
@@ -395,7 +405,7 @@ bool UBSMemAllocate(const char *buffer_name, size_t buffer_size)
         ereport(ERROR, (errmsg("Failed to destroy region. ret: %d", ret)));
         return false;
     }
-    
+
     return true;
 }
 
@@ -445,9 +455,15 @@ bool UBSMemLogBufferCreate()
         }
     }
 
-    InitUBSMemBuffer(ctrl, (char *)local_addr);
+    bool buffers_ready = InitUBSMemBuffer(ctrl, (char *)local_addr);
 
     (void)UBUnmapLocalMapping((char *)local_addr, sz.total_size, "local");
+
+    if (!buffers_ready) {
+        ereport(WARNING, (errmsg("Failed to initialize UB shared memory buffers, local_shm_name=%s",
+                                 local_shm_name)));
+        return false;
+    }
 
     void *addr = nullptr;
     ret = ubsmem_shmem_map(nullptr, sz.total_size, PROT_READ | PROT_WRITE,
@@ -676,11 +692,10 @@ void UBTxnCacheResetReformMeta(void)
         return;
     }
 
-    /*
-     * BufferInit 自带窗口，不可再包外层窗口（jump_env 非栈式）；
-     * ctrl 写为叶子访问，故障时熔断并放弃本次元数据复位。
-     */
-    UBOldestXminBufferInit(xmin_buf);
+    /* BufferInit owns its window (jump_env is not stackable); the ctrl store is a leaf write. */
+    if (!UBOldestXminBufferInit(xmin_buf)) {
+        return;
+    }
     ub_fault_rc = sigsetjmp(jump_env, 1);
     if (ub_fault_rc == 0) {
         ub_sigbus_jump_active = 1;
@@ -694,7 +709,9 @@ void UBTxnCacheResetReformMeta(void)
         return;
     }
 
-    UBSnapshotBufferInit(snapshot_buf);
+    if (!UBSnapshotBufferInit(snapshot_buf)) {
+        return;
+    }
     ub_fault_rc = sigsetjmp(jump_env, 1);
     if (ub_fault_rc == 0) {
         ub_sigbus_jump_active = 1;
@@ -709,7 +726,7 @@ void UBTxnCacheResetReformMeta(void)
     }
 }
 
-/* reform 数据拷贝窗口：src 可能已毒化，故障时熔断 UB 访问并返回 false。 */
+/* Reform data copy window: src may already be poisoned; on fault break UB access and return false. */
 static bool UBSBufferSafeMemcpy(char *dest, const char *src, size_t size)
 {
     const size_t CHUNK_SIZE = 1024 * 1024 * 1024;
@@ -742,33 +759,34 @@ bool UBSMemSyncFromOldPrimary(int32 old_primary_id, int32 new_primary_id)
         ereport(ERROR, (errmsg("Invalid old primary ID: %d", old_primary_id)));
         return false;
     }
-    
+
     if (new_primary_id < 0 || new_primary_id >= DMS_MAX_INSTANCE) {
         ereport(ERROR, (errmsg("Invalid new primary ID: %d", new_primary_id)));
         return false;
     }
-    
+
     if (old_primary_id == new_primary_id) {
         ereport(ERROR, (errmsg("Old primary ID equals new primary ID: %d", old_primary_id)));
         return false;
     }
-    
+
     char old_shm_name[UB_MAX_SHM_NAME_LENGTH];
     char new_shm_name[UB_MAX_SHM_NAME_LENGTH];
-    
+
     if (!GetUBSMemName(old_primary_id, old_shm_name, sizeof(old_shm_name))) {
         return false;
     }
-    
+
     if (!GetUBSMemName(new_primary_id, new_shm_name, sizeof(new_shm_name))) {
         return false;
     }
-    
+
     UBShmStdSize sz = CalUBSMemSize();
     char *old_primary_addr = nullptr;
     char *new_primary_addr = nullptr;
     size_t total_size = sz.total_size;
-    
+    bool old_mapped_here = false;
+
     if (g_instance.shmem_cxt.UBTxnCachePtr != nullptr) {
         old_primary_addr = g_instance.shmem_cxt.UBTxnCachePtr;
     } else {
@@ -778,13 +796,13 @@ bool UBSMemSyncFromOldPrimary(int32 old_primary_id, int32 new_primary_id)
             ereport(ERROR, (errmsg("Failed to map old primary UB shared memory: %d", map_ret)));
             return false;
         }
+        old_mapped_here = true;
     }
-    /*
-     * 旧主控制块 size 读取窗口：首次触碰旧主映射即可能 SIGBUS，故障时回退
-     * 本端标准尺寸，后续 verification 失败会跳过拷贝。
-     */
+    /* First touch of the old mapping may SIGBUS; on fault use local size and skip verify/copy. */
     UBShmControlBlock *old_ctrl = (UBShmControlBlock *)old_primary_addr;
     size_t oldTotalSize = sz.total_size;
+    bool old_readable = true;
+    bool ub_fault = false;
     int ctrlRc = sigsetjmp(jump_env, 1);
     if (ctrlRc == 0) {
         ub_sigbus_jump_active = 1;
@@ -796,7 +814,9 @@ bool UBSMemSyncFromOldPrimary(int32 old_primary_id, int32 new_primary_id)
         g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
         ereport(WARNING,
             (errmsg("[SIGBUS] fault captured in UBSMemSyncFromOldPrimary (old ctrl total_size read)")));
-        /* 回退 sz.total_size：新主区域按当前配置标准尺寸建立 */
+        old_readable = false;
+        ub_fault = true;
+        /* Fall back to the local standard size. */
     }
     total_size = oldTotalSize;
     UBRememberLocalMapping(old_primary_id, old_primary_addr, total_size);
@@ -808,12 +828,12 @@ bool UBSMemSyncFromOldPrimary(int32 old_primary_id, int32 new_primary_id)
             ereport(ERROR, (errmsg("Failed to initialize UB memory region")));
             return false;
         }
-        
+
         if (!UBSMemAllocate(new_shm_name, total_size)) {
             ereport(ERROR, (errmsg("Failed to allocate UB shared memory for new primary")));
             return false;
         }
-        
+
         map_ret = ubsmem_shmem_map(nullptr, total_size, PROT_READ | PROT_WRITE,
                                     MAP_SHARED, new_shm_name, 0, (void **)&new_primary_addr);
         if (map_ret != UBSM_OK || new_primary_addr == nullptr) {
@@ -829,7 +849,10 @@ bool UBSMemSyncFromOldPrimary(int32 old_primary_id, int32 new_primary_id)
 
     InitUBSMemControlBlock(new_ctrl, sz.total_size, sz.clog_size, sz.csnlog_size,
                           sz.xmin_size, sz.snapshot_size);
-    InitUBSMemBuffer(new_ctrl, new_primary_addr);
+    bool new_inited = InitUBSMemBuffer(new_ctrl, new_primary_addr);
+    if (!new_inited) {
+        ub_fault = true;
+    }
 
     uint64 clog_offset = sizeof(UBShmControlBlock);
     uint64 csnlog_offset = sizeof(UBShmControlBlock) + sz.clog_size;
@@ -840,18 +863,21 @@ bool UBSMemSyncFromOldPrimary(int32 old_primary_id, int32 new_primary_id)
 
     size_t copied_bytes = 0;
     bool verify_ok = false;
-    int ub_fault_rc = sigsetjmp(jump_env, 1);
-    if (ub_fault_rc == 0) {
-        ub_sigbus_jump_active = 1;
-        verify_ok = UBSMemVerification(old_primary_addr);
-        UbEsbBarrier();
-        ub_sigbus_jump_active = 0;
-    } else {
-        ub_sigbus_jump_active = 0;
-        g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
-        ereport(WARNING,
-            (errmsg("[SIGBUS] fault captured in UBSMemSyncFromOldPrimary (verification)")));
-        verify_ok = false;
+    if (old_readable && new_inited) {
+        int ub_fault_rc = sigsetjmp(jump_env, 1);
+        if (ub_fault_rc == 0) {
+            ub_sigbus_jump_active = 1;
+            verify_ok = UBSMemVerification(old_primary_addr);
+            UbEsbBarrier();
+            ub_sigbus_jump_active = 0;
+        } else {
+            ub_sigbus_jump_active = 0;
+            g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
+            ereport(WARNING,
+                (errmsg("[SIGBUS] fault captured in UBSMemSyncFromOldPrimary (verification)")));
+            ub_fault = true;
+            verify_ok = false;
+        }
     }
     if (verify_ok) {
         bool memcpy_ok = true;
@@ -871,12 +897,28 @@ bool UBSMemSyncFromOldPrimary(int32 old_primary_id, int32 new_primary_id)
         }
 
         if (!memcpy_ok) {
-            /* 半拷贝会形成混合状态，整体重灌为一致的全初始化基线。 */
-            InitUBSMemBuffer(new_ctrl, new_primary_addr);
+            /* Partial copy leaves mixed data: reset ctrl so all sub-buffers are really rebuilt. */
             copied_bytes = 0;
+            ub_fault = true;
+            InitUBSMemControlBlock(new_ctrl, sz.total_size, sz.clog_size, sz.csnlog_size,
+                                   sz.xmin_size, sz.snapshot_size);
+            if (!InitUBSMemBuffer(new_ctrl, new_primary_addr)) {
+                new_inited = false;
+            }
             ereport(WARNING, (errmsg("UB shared memory sync from old primary partially failed, "
                                      "using initialized new-primary buffers")));
         }
+    }
+
+    if (!new_inited) {
+        /* Do not publish a partial region; drop the new mapping so a retry can map it again. */
+        (void)UBUnmapLocalMapping(new_primary_addr, total_size, "uninitialized new primary");
+        if (old_mapped_here) {
+            (void)UBUnmapLocalMapping(old_primary_addr, sz.total_size, "unreadable old primary");
+        }
+        ereport(WARNING, (errmsg("UB shared memory sync from old primary aborted: new primary buffers are not "
+                                 "fully initialized, old=%d, new=%d", old_primary_id, new_primary_id)));
+        return false;
     }
 
     g_instance.shmem_cxt.UBTxnCachePtr = new_primary_addr;
@@ -884,11 +926,17 @@ bool UBSMemSyncFromOldPrimary(int32 old_primary_id, int32 new_primary_id)
     if (old_primary_addr != new_primary_addr) {
         (void)UBUnmapLocalMapping(old_primary_addr, total_size, "old primary");
     }
-    /* New primary UB memory is fully initialized, re-enable access */
-    g_instance.shmem_cxt.UBMemAccessEnabled.store(true, std::memory_order_release);
-    ereport(LOG, (errmsg("UB shared memory sync from old primary finished: old=%d, new=%d, copied=%lu bytes",
-                         old_primary_id, new_primary_id, (unsigned long)copied_bytes)));
-    
+
+    /* A fault may be device/link-wide: keep UB disabled (DMS fallback) instead of risking a fatal SIGBUS. */
+    if (ub_fault) {
+        ereport(WARNING, (errmsg("UB shared memory sync from old primary completed with captured SIGBUS, "
+                                 "UB access stays disabled: old=%d, new=%d, copied=%lu bytes",
+                                 old_primary_id, new_primary_id, (unsigned long)copied_bytes)));
+    } else {
+        ereport(LOG, (errmsg("UB shared memory sync from old primary finished: old=%d, new=%d, copied=%lu bytes",
+                             old_primary_id, new_primary_id, (unsigned long)copied_bytes)));
+    }
+
     return true;
 }
 

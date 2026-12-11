@@ -85,7 +85,7 @@ typedef struct {
     UBOldestXminSlot slots[UB_OLDEST_XMIN_SLOTS];
 } UBOldestXminBuffer;
 
-extern void UBOldestXminBufferInit(UBOldestXminBuffer *buf);
+extern bool UBOldestXminBufferInit(UBOldestXminBuffer *buf);
 extern bool UBOldestXminBufferSetSlot(UBOldestXminBuffer *buf, uint32 node_id, uint64 oldest_xmin);
 extern uint64 UBOldestXminBufferGetSlot(UBOldestXminBuffer *buf, uint32 node_id);
 extern size_t UBOldestXminBufferSize(void);

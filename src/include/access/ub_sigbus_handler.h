@@ -31,10 +31,7 @@ extern thread_local volatile sig_atomic_t ub_sigbus_jump_active;
 #if defined(__aarch64__)
 extern int register_sigbus_handler(void);
 
-/*
- * 窗口边界屏障：先 dsb nsh 等待窗口内访存落定，再 esb 收拢延迟错误；
- * 顺序不可颠倒，否则错误可能落到窗口外被误判。
- */
+/* Window barrier: dsb nsh settles in-window accesses, then esb collects errors; order matters. */
 static inline void UbEsbBarrier(void)
 {
 #ifdef __ARM_LSE

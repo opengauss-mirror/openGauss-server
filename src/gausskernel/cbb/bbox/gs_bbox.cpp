@@ -368,12 +368,11 @@ void assign_bbox_coredump(const bool newval, void* extra)
 
 #if defined(__aarch64__)
     /*
-     * Re-register the UB SIGBUS handler above BBOX (install_signal() may have
-     * overwritten it, e.g. SIGHUP reload). Use plain enable_ub check instead of
-     * ENABLE_UB: UBMemAccessEnabled is cleared by the first SIGBUS, when the
-     * handler must still be restored. Avoid bbox GUC reloads on UB deployments.
+     * install_signal() replaced the UB handler; restore it with the same startup
+     * prerequisites. Do not use ENABLE_UB: it drops after the first SIGBUS.
      */
-    if (g_instance.attr.attr_storage.dms_attr.enable_ub && !IsInitdb) {
+    if (g_instance.attr.attr_storage.dms_attr.enable_ub &&
+        g_instance.attr.attr_storage.dms_attr.enable_ub_ha && !IsInitdb) {
         (void)register_sigbus_handler();
     }
 #endif
@@ -458,4 +457,3 @@ int CheckFilenameValid(const char* inputEnvValue)
     }
     return RET_OK;
 }
-

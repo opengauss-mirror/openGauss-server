@@ -149,7 +149,7 @@ static inline bool UBCLogIsValidXid(TransactionId xid)
     return UBCLogExpectedTimeline(xid) <= UB_CLOG_MAX_TIMELINE;
 }
 
-extern void UBCLogBufferInit(UBCLogBuffer *buf);
+extern bool UBCLogBufferInit(UBCLogBuffer *buf);
 extern void UBCLogBufferSetSlot(UBCLogBuffer *buf, TransactionId xid, CLogXidStatus status);
 extern bool UBCLogBufferWarmupRange(TransactionId startXid, TransactionId endXid, UBTxnCacheWarmupStats *stats);
 extern size_t UBCLogBufferSize(void);
