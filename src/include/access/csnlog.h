@@ -83,7 +83,7 @@ typedef struct {
     UBCSNLogBufferSlot slots[UB_CSNLOG_BUFFER_SLOTS];
 } UBCSNLogBuffer;
 
-extern void UBCSNLogBufferInit(UBCSNLogBuffer *buf);
+extern bool UBCSNLogBufferInit(UBCSNLogBuffer *buf);
 extern void UBCSNLogBufferSetSlot(UBCSNLogBuffer *buf, TransactionId xid, uint64 csn);
 extern bool UBCSNLogBufferWarmupRange(TransactionId startXid, TransactionId endXid,
     UBTxnCacheWarmupStats *stats);

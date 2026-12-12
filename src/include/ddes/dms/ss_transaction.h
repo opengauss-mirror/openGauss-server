@@ -179,7 +179,7 @@ extern bool UBSnapshotSlotGet(UBSnapshotSlot *slot,
                                TransactionId *xmax,
                                CommitSeqNo *csn);
 
-extern void UBSnapshotBufferInit(UBSnapshotBuffer *buf);
+extern bool UBSnapshotBufferInit(UBSnapshotBuffer *buf);
 extern void UBSnapshotBufferSetSlot(UBSnapshotBuffer *buf,
                                      TransactionId xmin,
                                      TransactionId xmax,
