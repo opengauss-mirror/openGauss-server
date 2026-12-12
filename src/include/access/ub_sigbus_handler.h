@@ -24,12 +24,15 @@
 extern thread_local sigjmp_buf jump_env;
 extern thread_local volatile sig_atomic_t ub_sigbus_jump_active;
 
+
 #if defined(__aarch64__)
 extern int register_sigbus_handler(void);
 
+/* Window barrier: dsb nsh settles in-window accesses, then esb collects errors; order matters. */
 static inline void UbEsbBarrier(void)
 {
 #ifdef __ARM_LSE
+    asm volatile("dsb nsh" ::: "memory");
     asm volatile("esb" ::: "memory");
 #else
     /* hint #12 is the same encoding as esb (0xd503219f); the assembler accepts it
