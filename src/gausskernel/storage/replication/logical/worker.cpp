@@ -385,7 +385,7 @@ static void slot_store_data(TupleTableSlot *slot, LogicalRepRelMapEntry *rel, Lo
                 /* Trouble if it didn't eat the whole buffer */
                 if (colvalue->cursor != colvalue->len) {
                     ereport(ERROR, (errcode(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                        errmsg("incorrect binary data format in logical replication column %d", 
+                        errmsg("incorrect binary data format in logical replication column %d",
                         remoteattnum + 1)));
                 }
                 slot->tts_isnull[i] = false;
@@ -504,7 +504,7 @@ static void slot_modify_data(TupleTableSlot *slot, TupleTableSlot *srcslot, Logi
                 slot->tts_values[i] = (Datum) 0;
                 slot->tts_isnull[i] = true;
             }
-            
+
             errarg.remote_attnum = -1;
         }
     }
@@ -717,7 +717,7 @@ static Oid GetRelationIdentityOrPK(Relation rel)
 /*
  * Find the tuple in a table using any unique index and returns the conflicting
  * index's oid, if any conflict found.
- * 
+ *
  * *originslot* contains the old tuple during UPDATE, if conflict with it which
  * to be updated, ignore it.
  */
@@ -1133,7 +1133,7 @@ static void apply_handle_update(StringInfo s)
                     /* first delete the conflict tuple */
                     EvalPlanQualSetSlot(&epqstate, conflictLocalSlot);
                     ExecSimpleRelationDelete(estate, &epqstate, conflictLocalSlot, &fakeRelInfo);
-                    
+
                     EvalPlanQualSetSlot(&epqstate, remoteslot);
                     /* Do the actual update. */
                     ExecSimpleRelationUpdate(estate, &epqstate, localslot, remoteslot, &fakeRelInfo);
@@ -1421,7 +1421,7 @@ handle_create_table(Node *command)
     commandTag = CreateCommandTag((Node *) command);
     cstmt = (CreateStmt *) command;
     rv = cstmt->relation;
-    
+
     if (nodeTag(command) == T_CreateStmt) {
         cstmt = (CreateStmt*)command;
         rv = cstmt->relation;
@@ -2657,7 +2657,7 @@ static void reread_subscription(void)
 
     /* !slotname should never happen when enabled is true. */
     Assert(newsub->slotname);
-    
+
     /* Check for other changes that should never happen too. */
     if (newsub->dbid != t_thrd.applyworker_cxt.mySubscription->dbid) {
         elog(ERROR, "subscription %u changed unexpectedly", t_thrd.applyworker_cxt.curWorker->subid);
@@ -2847,7 +2847,8 @@ void ApplyWorkerMain()
     t_thrd.applyworker_cxt.applyContext =
         AllocSetContextCreate(TopMemoryContext, "ApplyContext", ALLOCSET_DEFAULT_SIZES);
     if (!t_thrd.applyworker_cxt.streamCleanupRegistered) {
-        on_proc_exit(apply_streaming_cleanup, (Datum)0);
+        /* Parallel apply shutdown still needs the PGPROC released by ProcKill. */
+        on_shmem_exit(apply_streaming_cleanup, (Datum)0);
         t_thrd.applyworker_cxt.streamCleanupRegistered = true;
     }
     StartTransactionCommand();
