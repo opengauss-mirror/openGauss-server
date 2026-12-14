@@ -220,11 +220,25 @@ Datum gms_lz_uncompress_open(PG_FUNCTION_ARGS)
     }
 
     bytea *input_bytea = PG_GETARG_BYTEA_PP(0);
+    Size src_len = VARSIZE_ANY_EXHDR(input_bytea);
+    if (src_len > MaxAllocSize - VARHDRSZ) {
+        ereport(ERROR, (errmsg("data too long, data size cannot exceed 1GB")));
+    }
+
     gms_compress_context *compress_cxt = get_session_context();
 
     for(int i = 0;i < UTLCOMP_MAX_HANDLE;i++) {
         if (!compress_cxt->context[i].used) {
-            compress_cxt->context[i].compressed_data = input_bytea;
+            bytea *new_data = (bytea *)MemoryContextAlloc(u_sess->self_mem_cxt, src_len + VARHDRSZ);
+            SET_VARSIZE(new_data, src_len + VARHDRSZ);
+            Assert((char*)new_data + VARHDRSZ == VARDATA_ANY(new_data));
+            errno_t rc = memcpy_s(VARDATA(new_data), src_len, VARDATA_ANY(input_bytea), src_len);
+            if (rc != EOK) {
+                pfree_ext(new_data);
+                ereport(ERROR, (errmsg("failed to copy uncompressed data")));
+            }
+
+            compress_cxt->context[i].compressed_data = new_data;
             compress_cxt->context[i].compress_level = UNCOMPRESS_LEVEL;
             compress_cxt->context[i].used = true;
 
@@ -272,9 +286,21 @@ Datum gms_lz_uncompress_extract(PG_FUNCTION_ARGS)
     Size src_len = VARSIZE_ANY_EXHDR(src);
     Size dst_len = 0;
     bytea *dst = NULL;
-    
+
     compress_cxt->context[handle].compressed_data = NULL;
-    gzip_uncompress(src, src_len, (void**)&dst, &dst_len);
+
+    PG_TRY();
+    {
+        gzip_uncompress(src, src_len, (void**)&dst, &dst_len);
+    }
+    PG_CATCH();
+    {
+        pfree_ext(src);
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+
+    pfree_ext(src);
 
     SET_VARSIZE(dst, VARHDRSZ + dst_len);
 
@@ -321,6 +347,7 @@ static void gzip_compress(void* src, Size src_len, void** dst, Size* dst_len, in
     c_stream.next_in = (Bytef*)VARDATA_ANY(input_bytea); // input buffer  
 
     if (deflate(&c_stream, Z_FINISH) != Z_STREAM_END) {
+        (void)deflateEnd(&c_stream);
         pfree_ext(result);
         ereport(ERROR, (errmsg("zlib compression failed")));
     }
@@ -368,6 +395,7 @@ static void gzip_uncompress(void* src, Size src_len, void** dst, Size* dst_len)
         ereport(ERROR, (errmsg("zlib uncompression initialization failed")));
     }
     if (inflate(&d_stream, Z_FINISH) != Z_STREAM_END) {
+        (void)inflateEnd(&d_stream);
         pfree_ext(result);
         ereport(ERROR, (errmsg("zlib uncompression failed")));
     }
@@ -381,23 +409,16 @@ static void gzip_uncompress(void* src, Size src_len, void** dst, Size* dst_len)
     return;
 }
 
-/**
- * Because compressed_data is the data source address and 
- * uncompressed_data is the newly created data address, 
- * it is necessary to point compressed_data to null and release uncompressed_data
-*/
 static void free_context(int handle)
 {
-    if (handle < MIN_HANDLE || handle > MAX_HANDLE)
-    {
+    if (handle < MIN_HANDLE || handle > MAX_HANDLE) {
         return;
     }
     gms_compress_context *compress_cxt = get_session_context();
-    compress_cxt->context[handle].compressed_data =NULL;
+    pfree_ext(compress_cxt->context[handle].compressed_data);
     pfree_ext(compress_cxt->context[handle].uncompressed_data);
     compress_cxt->context[handle].compress_level = -1;
     compress_cxt->context[handle].used = false;
-    return;
 }
 
 static inline void Check_Invalid_Input(gms_compress_context* compress_cxt, int handle) {
