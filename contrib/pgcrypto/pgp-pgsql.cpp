@@ -44,12 +44,18 @@
 #include "postgres.h"
 #include "knl/knl_variable.h"
 
+#include "catalog/pg_type.h"
+#include "funcapi.h"
+#include "utils/array.h"
 #include "mb/pg_wchar.h"
 #include "utils/builtins.h"
 
 #include "mbuf.h"
 #include "px.h"
 #include "pgp.h"
+
+static const int ARMOR_ARGUMENT_COUNT = 3;
+static const int ARMOR_VALUES_ARGUMENT = 2;
 
 /*
  * public functions
@@ -68,6 +74,7 @@ extern "C" Datum pgp_key_id_w(PG_FUNCTION_ARGS);
 
 extern "C" Datum pg_armor(PG_FUNCTION_ARGS);
 extern "C" Datum pg_dearmor(PG_FUNCTION_ARGS);
+extern "C" Datum pgp_armor_headers(PG_FUNCTION_ARGS);
 
 /* function headers */
 
@@ -85,6 +92,7 @@ PG_FUNCTION_INFO_V1(pgp_key_id_w);
 
 PG_FUNCTION_INFO_V1(pg_armor);
 PG_FUNCTION_INFO_V1(pg_dearmor);
+PG_FUNCTION_INFO_V1(pgp_armor_headers);
 
 /*
  * Mix a block of data into RNG.
@@ -427,10 +435,8 @@ static void init_work(PGP_Context** ctx_p, int is_text, text* args, struct debug
     int err = pgp_init(ctx_p);
 
     fill_expect(ex, is_text);
-
     if (err == 0 && args != NULL)
         err = parse_args(*ctx_p, (uint8*)VARDATA(args), VARSIZE(args) - VARHDRSZ, ex);
-
     if (err) {
         ereport(ERROR, (errcode(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION), errmsg("%s", px_strerror(err))));
     }
@@ -459,7 +465,6 @@ static bytea* encrypt_internal(int is_pubenc, int is_text, text* data, text* key
     add_entropy(data, key, NULL);
 
     init_work(&ctx, is_text, args, &ex);
-
     if (is_text && pgp_get_unicode_mode(ctx)) {
         tmp_data = convert_to_utf8(data);
         if (tmp_data == data)
@@ -511,7 +516,6 @@ static bytea* encrypt_internal(int is_pubenc, int is_text, text* data, text* key
     res_len = mbuf_steal_data(dst, &restmp);
     res = (bytea*)restmp;
     SET_VARSIZE(res, res_len);
-
     if (tmp_data)
         clear_and_pfree(tmp_data);
     pgp_free(ctx);
@@ -608,12 +612,10 @@ out:
         psw = NULL;
     }
     (void)memset_s(&pswLen, sizeof(pswLen), 0, sizeof(pswLen));
-
     if (src)
         mbuf_free(src);
     if (ctx)
         pgp_free(ctx);
-
     if (err) {
         px_set_debug_handler(NULL);
         if (dst)
@@ -627,10 +629,8 @@ out:
     /* res_len includes VARHDRSZ */
     res = (bytea*)restmp;
     SET_VARSIZE(res, res_len);
-
     if (need_text && got_unicode) {
         text* utf = convert_from_utf8(res);
-
         if (utf != res) {
             clear_and_pfree(res);
             res = utf;
@@ -845,23 +845,125 @@ Datum pgp_pub_decrypt_text(PG_FUNCTION_ARGS)
  * Wrappers for PGP ascii armor
  */
 
+/* Header generation follows PostgreSQL: ASCII only, including DEL. */
+static bool ArmorIsAscii(const char* value)
+{
+    for (const unsigned char* p = (const unsigned char*)value; *p; p++) {
+        if (*p > 0x7f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
+ * Helper function for pg_armor. Converts arrays of keys and values into
+ * plain C arrays, and checks that they don't contain invalid characters.
+ */
+static int parse_key_value_arrays(ArrayType* key_array, ArrayType* val_array, char*** pKeys, char*** pValues)
+{
+    int nkdims = ARR_NDIM(key_array);
+    int nvdims = ARR_NDIM(val_array);
+    char** keys;
+    char** values;
+    Datum* key_datums;
+    Datum* val_datums;
+    bool* keyNulls;
+    bool* valNulls;
+    int keyCount;
+    int valCount;
+    int i;
+
+    if (nkdims > 1 || nkdims != nvdims) {
+        ereport(ERROR, (errcode(ERRCODE_ARRAY_SUBSCRIPT_ERROR), errmsg("wrong number of array subscripts")));
+    }
+    if (nkdims == 0) {
+        return 0;
+    }
+
+    deconstruct_array(key_array, TEXTOID, -1, false, 'i', &key_datums, &keyNulls, &keyCount);
+    deconstruct_array(val_array, TEXTOID, -1, false, 'i', &val_datums, &valNulls, &valCount);
+    if (keyCount != valCount) {
+        ereport(ERROR, (errcode(ERRCODE_ARRAY_SUBSCRIPT_ERROR), errmsg("mismatched array dimensions")));
+    }
+
+    keys = (char**)palloc(sizeof(char*) * keyCount);
+    values = (char**)palloc(sizeof(char*) * valCount);
+
+    for (i = 0; i < keyCount; i++) {
+        char* v;
+
+        /* Check that the key doesn't contain anything funny */
+        if (keyNulls[i]) {
+            ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("null value not allowed for header key")));
+        }
+
+        v = TextDatumGetCString(key_datums[i]);
+        if (!ArmorIsAscii(v)) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                            errmsg("header key must not contain non-ASCII characters")));
+        }
+        if (strstr(v, ": ")) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("header key must not contain \": \"")));
+        }
+        if (strchr(v, '\n')) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("header key must not contain newlines")));
+        }
+        keys[i] = v;
+
+        /* And the same for the value */
+        if (valNulls[i]) {
+            ereport(ERROR,
+                    (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("null value not allowed for header value")));
+        }
+
+        v = TextDatumGetCString(val_datums[i]);
+        if (!ArmorIsAscii(v)) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                            errmsg("header value must not contain non-ASCII characters")));
+        }
+        if (strchr(v, '\n')) {
+            ereport(ERROR,
+                    (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("header value must not contain newlines")));
+        }
+
+        values[i] = v;
+    }
+
+    *pKeys = keys;
+    *pValues = values;
+    return keyCount;
+}
+
 Datum pg_armor(PG_FUNCTION_ARGS)
 {
-    bytea* data = NULL;
-    text* res = NULL;
-    int data_len, res_len, guess_len;
+    bytea* data;
+    text* res;
+    int dataLen;
+    StringInfoData buf;
+    int numHeaders = 0;
+    char** keys = NULL;
+    char** values = NULL;
 
-    data = PG_GETARG_BYTEA_P(0);
-    data_len = VARSIZE(data) - VARHDRSZ;
+    data = PG_GETARG_BYTEA_PP(0);
+    dataLen = VARSIZE_ANY_EXHDR(data);
+    if (PG_NARGS() == ARMOR_ARGUMENT_COUNT) {
+        numHeaders = parse_key_value_arrays(PG_GETARG_ARRAYTYPE_P(1), PG_GETARG_ARRAYTYPE_P(ARMOR_VALUES_ARGUMENT),
+                                            &keys, &values);
+    } else if (PG_NARGS() == 1) {
+        numHeaders = 0;
+    } else {
+        elog(ERROR, "unexpected number of arguments %d", PG_NARGS());
+    }
 
-    guess_len = pgp_armor_enc_len(data_len);
-    res = (text*)palloc(VARHDRSZ + guess_len);
+    initStringInfo(&buf);
 
-    res_len = pgp_armor_encode((uint8*)VARDATA(data), data_len, (uint8*)VARDATA(res));
-    if (res_len > guess_len)
-        ereport(ERROR,
-            (errcode(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION), errmsg("Overflow - encode estimate too small")));
-    SET_VARSIZE(res, VARHDRSZ + res_len);
+    pgp_armor_encode((uint8*)VARDATA_ANY(data), dataLen, &buf, numHeaders, keys, values);
+
+    res = (text*)palloc(VARHDRSZ + buf.len);
+    SET_VARSIZE(res, VARHDRSZ + buf.len);
+    PgpCopyMemory(VARDATA(res), buf.data, buf.len);
+    pfree(buf.data);
 
     PG_FREE_IF_COPY(data, 0);
     PG_RETURN_TEXT_P(res);
@@ -871,24 +973,93 @@ Datum pg_dearmor(PG_FUNCTION_ARGS)
 {
     text* data = NULL;
     bytea* res = NULL;
-    int data_len, res_len, guess_len;
+    int dataLen;
+    int resLen;
+    int guessLen;
 
     data = PG_GETARG_TEXT_P(0);
-    data_len = VARSIZE(data) - VARHDRSZ;
+    dataLen = VARSIZE(data) - VARHDRSZ;
 
-    guess_len = pgp_armor_dec_len(data_len);
-    res = (bytea*)palloc(VARHDRSZ + guess_len);
+    guessLen = PgpArmorDecLen(dataLen);
+    res = (bytea*)palloc(VARHDRSZ + guessLen);
 
-    res_len = pgp_armor_decode((uint8*)VARDATA(data), data_len, (uint8*)VARDATA(res));
-    if (res_len < 0)
-        ereport(ERROR, (errcode(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION), errmsg("%s", px_strerror(res_len))));
-    if (res_len > guess_len)
+    resLen = pgp_armor_decode((uint8*)VARDATA(data), dataLen, (uint8*)VARDATA(res));
+    if (resLen < 0)
+        ereport(ERROR, (errcode(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION), errmsg("%s", px_strerror(resLen))));
+    if (resLen > guessLen)
         ereport(ERROR,
             (errcode(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION), errmsg("Overflow - decode estimate too small")));
-    SET_VARSIZE(res, VARHDRSZ + res_len);
+    SET_VARSIZE(res, VARHDRSZ + resLen);
 
     PG_FREE_IF_COPY(data, 0);
     PG_RETURN_TEXT_P(res);
+}
+
+/* cross-call state for pgp_armor_headers */
+typedef struct {
+    int nheaders;
+    char** keys;
+    char** values;
+} PgpArmorHeadersState;
+
+Datum pgp_armor_headers(PG_FUNCTION_ARGS)
+{
+    FuncCallContext* funcctx;
+    PgpArmorHeadersState* state;
+    char* utf8key;
+    char* utf8val;
+    HeapTuple tuple;
+    TupleDesc tupdesc;
+    AttInMetadata* attinmeta;
+
+    if (SRF_IS_FIRSTCALL()) {
+        text* data = PG_GETARG_TEXT_PP(0);
+        int res;
+        MemoryContext oldcontext;
+
+        funcctx = SRF_FIRSTCALL_INIT();
+
+        /* we need the state allocated in the multi call context */
+        oldcontext = MemoryContextSwitchTo(funcctx->multi_call_memory_ctx);
+
+        /* Build a tuple descriptor for our result type */
+        if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE) {
+            elog(ERROR, "return type must be a row type");
+        }
+
+        attinmeta = TupleDescGetAttInMetadata(tupdesc);
+        funcctx->attinmeta = attinmeta;
+
+        state = (PgpArmorHeadersState*)palloc(sizeof(PgpArmorHeadersState));
+
+        res = pgp_extract_armor_headers((uint8*)VARDATA_ANY(data), VARSIZE_ANY_EXHDR(data), &state->nheaders,
+                                        &state->keys, &state->values);
+        if (res < 0) {
+            ereport(ERROR, (errcode(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION), errmsg("%s", px_strerror(res))));
+        }
+
+        MemoryContextSwitchTo(oldcontext);
+        funcctx->user_fctx = state;
+    }
+
+    funcctx = SRF_PERCALL_SETUP();
+    state = (PgpArmorHeadersState*)funcctx->user_fctx;
+    if (funcctx->call_cntr >= (uint32)state->nheaders) {
+        SRF_RETURN_DONE(funcctx);
+    } else {
+        char* values[2];
+
+        /* we assume that the keys (and values) are in UTF-8. */
+        utf8key = state->keys[funcctx->call_cntr];
+        utf8val = state->values[funcctx->call_cntr];
+
+        values[0] = pg_any_to_server(utf8key, strlen(utf8key), PG_UTF8);
+        values[1] = pg_any_to_server(utf8val, strlen(utf8val), PG_UTF8);
+
+        /* build a tuple */
+        tuple = BuildTupleFromCStrings(funcctx->attinmeta, values);
+        SRF_RETURN_NEXT(funcctx, HeapTupleGetDatum(tuple));
+    }
 }
 
 /*
