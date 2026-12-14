@@ -84,24 +84,13 @@ check_docker_version() {
 ##############
 
 # Parameters
-VERSION="5.0.0"
+VERSION="6.0.7"
 SKIPCHECKSUM=0
 DOCKEROPS=""
 MIN_DOCKER_VERSION_MAJOR="17"
 MIN_DOCKER_VERSION_MINOR="09"
 arch=$(case $(uname -m) in i386)   echo "386" ;; i686)   echo "386" ;; x86_64) echo "amd64";; aarch64)echo "arm64";; esac)
 file_arch=""
-if [ "${arch}" = "amd64" ]; then
-    file_arch="x86_64"
-    if [ -f "/etc/openEuler-release" ];then
-      DOCKERFILE="dockerfile_x86"
-    else
-      DOCKERFILE="dockerfile_amd"
-    fi
-else
-    file_arch="aarch64"
-    DOCKERFILE="dockerfile_arm"
-fi
 
 if [ "$#" -eq 0 ]; then
   usage;
@@ -137,6 +126,11 @@ while getopts "hesxiv:o:m:" optname; do
   esac
 done
 
+PKG_VERSION=24.03
+
+# openGauss Database Image Name
+IMAGE_NAME="opengauss:$VERSION"
+
 if [ "$MODE" = "lite" ]; then
     mode="lite_"
 else
@@ -157,8 +151,6 @@ fi
 check_docker_version
 
 
-# openGauss Database Image Name
-IMAGE_NAME="opengauss:$VERSION"
 
 # Go into version folder
 cd "$VERSION" || {
@@ -205,29 +197,29 @@ echo "Building image '$IMAGE_NAME' ..."
 
 # BUILD THE IMAGE (replace all environment variables)
 BUILD_START=$(date '+%s')
-if [ "$mode" != "lite" ]; then
+if [ "$MODE" != "lite" ]; then
     if [ -f "/etc/openEuler-release" ];then
-        opengauss_files_tar=(openGauss-Server-*-openEuler22.03-${file_arch}.tar.bz2)
+        opengauss_files_tar=(openGauss-Server-*-openEuler${PKG_VERSION}-${file_arch}.tar.bz2)
         if [[ ${#opengauss_files_tar[@]} -ne 1 || ! -f "${opengauss_files_tar[0]}" ]]; then
           echo "ERROR: unable to choose server pkg"
           echo "${opengauss_files_tar[0]}"
           exit 1
         fi
         opengauss_tar="${opengauss_files_tar[0]}"
-        opengauss_version=$(echo "${opengauss_tar}" | sed "s/.*openGauss-Server-\(.*\)-openEuler22.03-${file_arch}.tar.bz2/\1/")
+        opengauss_version=$(echo "${opengauss_tar}" | sed "s/.*openGauss-Server-\(.*\)-openEuler${PKG_VERSION}-${file_arch}.tar.bz2/\1/")
     else
         opengauss_version=""
     fi
 else
     if [ -f "/etc/openEuler-release" ];then
-        opengauss_files_tar=(openGauss-Lite-*-openEuler22.03-${file_arch}.tar.gz)
+        opengauss_files_tar=(openGauss-Lite-*-openEuler${PKG_VERSION}-${file_arch}.tar.gz)
         if [[ ${#opengauss_files_tar[@]} -ne 1 || ! -f "${opengauss_files_tar[0]}" ]]; then
           echo "ERROR: unable to choose server pkg"
           echo "${opengauss_files_tar[0]}"
           exit 1
         fi
         opengauss_tar="${opengauss_files_tar[0]}"
-        opengauss_version=$(echo "${opengauss_tar}" | sed "s/.*openGauss-Lite-\(.*\)-openEuler22.03-${file_arch}.tar.gz/\1/")
+        opengauss_version=$(echo "${opengauss_tar}" | sed "s/.*openGauss-Lite-\(.*\)-openEuler${PKG_VERSION}-${file_arch}.tar.gz/\1/")
     else
         opengauss_version=""
     fi
