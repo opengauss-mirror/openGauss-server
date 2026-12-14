@@ -46,6 +46,7 @@ private:
     unsigned long ExecInsert(Relation rel, ResultRelInfo* resultRelInfo);
 
     void InitBaseParam(List* targetList);
+    void InitPreRefreshRowBuffer();
 
     struct InsertFusionGlobalVariable {
         /* for func/op expr calculation */
@@ -56,6 +57,7 @@ private:
         int m_targetParamNum;
 
         int m_targetConstNum;
+        bool m_needCurVar;
 
         ConstLoc* m_targetConstLoc;
     };

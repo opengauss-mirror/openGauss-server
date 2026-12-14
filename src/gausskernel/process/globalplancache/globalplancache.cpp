@@ -220,16 +220,16 @@ void GlobalPlanCache::Init()
     int flags = HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT | HASH_COMPARE | HASH_EXTERN_CONTEXT | HASH_NOEXCEPT;
 
     m_array = (GPCHashCtl *) MemoryContextAllocZero(GLOBAL_PLANCACHE_MEMCONTEXT,
-                                                                      sizeof(GPCHashCtl) * GPC_NUM_OF_BUCKETS); 
+                                                                      sizeof(GPCHashCtl) * GPC_NUM_OF_BUCKETS);
 
     for (uint32 i = 0; i < GPC_NUM_OF_BUCKETS; i++) {
         m_array[i].count = 0;
         m_array[i].lockId = FirstGPCMappingLock + i;
-        
+
         /*
         * Create a MemoryContext per hash bucket so that all entries, plans etc under the bucket will live
         * under this Memory context. This is for performance purposes. We do not want everything to be under
-        * the shared GlobalPlanCacheContext because more threads would need to synchronize everytime it needs a chunk 
+        * the shared GlobalPlanCacheContext because more threads would need to synchronize everytime it needs a chunk
         * of memory and that would become a bottleneck.
         */
         m_array[i].context = AllocSetContextCreate(GLOBAL_PLANCACHE_MEMCONTEXT,
@@ -245,7 +245,6 @@ void GlobalPlanCache::Init()
                                                         GPC_HTAB_SIZE,
                                                         &ctl,
                                                         flags);
- 
     }
 
     m_invalid_list = NULL;
@@ -506,7 +505,6 @@ void GlobalPlanCache::RemovePlanSource(CachedPlanSource* plansource, const char*
                 GPCDropLPIfNecessary(stmt_name, true, true, NULL);
 #endif
         }
-        
     } else {
         if (action_type == ACTION_RECREATE) {
             GPC_LOG("remove private plansource", plansource, plansource->stmt_name);
@@ -754,7 +752,7 @@ void GlobalPlanCache::RecreateCachePlan(CachedPlanSource* oldsource, const char*
         u_sess->param_cxt.first_saved_plan = newsource;
         newsource->is_param = true;
         newsource->entry = oldsource->entry;
-        ((ParamCachedPlan*)(paramCachedKey))->psrc = newsource;
+        GPCreplacePlan((ParamCachedPlan*)paramCachedKey, newsource);
     }
 
     newsource->is_saved = true;
@@ -1214,7 +1212,7 @@ void CleanSessionGPCDetach(knl_session_context* currentSession)
         /*
          * When turing on the enable_global_plancache, there are some cases that
          * we cannot insert the plancache in the shared HTAB. No Prepare Statement
-         * on DN, so we can just drop shared plan and wait for next parse message 
+         * on DN, so we can just drop shared plan and wait for next parse message
          * to create it again.
          */
         CachedPlanSource* next_plansource = plansource->next_saved;
@@ -1234,4 +1232,3 @@ void CleanSessionGPCDetach(knl_session_context* currentSession)
     currentSession->pcache_cxt.first_saved_plan = NULL;
     currentSession->pcache_cxt.gpc_in_ddl = false;
 }
-

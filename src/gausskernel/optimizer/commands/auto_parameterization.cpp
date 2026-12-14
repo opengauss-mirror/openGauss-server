@@ -61,32 +61,30 @@ static void InitParameterHashTable(void);
 static void insertIntoParameterizedHashTable(ParamCachedKey* key, CachedPlanSource* psrc, bool* found);
 static void storeParamCachedPlan(ParamCachedKey* key, CachedPlanSource* psrc);
 static ParamCachedPlan* fetchCachedPlan(ParamCachedKey* key);
-static char* execParameterization(Node* parsetree, ParameterizationInfo* paramContext);
-static bool parameterizeParsetree(Node* node, ParameterizationInfo* paramContext);
-static void fillInConstantLengths(ParamState* pstate, const char* query);
+static bool execParameterization(Node* parsetree, ParameterizationInfo* paramInfo, ParamCachedKey* key);
+static int fillInConstantLengths(ParamState* pstate, const char* query);
 static bool isNodeSkipParam(Node* node);
 static inline int compLocation(const void* a, const void* b);
-static bool canTurnParam(Node* node, Node* a_const, ParameterizationInfo* param);
-static char* generateNormalizedQuery(ParamState* pstate, const char* query, int* queryLenP, int encoding);
-static ParamListInfo syncParams(Oid* paramTypes, int numParams, List* params, CachedPlanSource* psrc,
-                                const char* queryString, EState* estate);
+static void canTurnParam(Node* node, Node* a_const, ParameterizationInfo* param);
+static bool generateNormalizedQuery(ParameterizationInfo* paramInfo, ParamCachedKey* key);
 static void dropFromQueryHashTable(const ParamCachedKey* key);
 static void dropParamCachedPlan(CachedPlanSource* plansource);
 extern uint32 cachedPlanKeyHashFunc(const void* key, Size keysize);
 extern int cachedPlanKeyHashMatch(const void* key1, const void* key2, Size keysize);
-static bool composeParamInfo(ParameterizationInfo* paramInfo);
-static void tryTurnConstToParam(Node** node, Node* a_const, ParameterizationInfo* paramInfo, bool* res,
+static void composeParamInfo(ParameterizationInfo* paramInfo, ParamCachedKey* key);
+static void tryTurnConstToParam(Node** node, Node* a_const, ParameterizationInfo* paramInfo,
                                 ListCell* lc = NULL);
-static void makeParamKey(ParamCachedKey* paramCachedKey, ParameterizationInfo* paramInfo, char* parameterizedQuery);
 static bool executeParamQuery(CachedPlanSource* psrc, ParamListInfo paramListInfo, DestReceiver* dest,
                               char* completionTag, CommandDest cmdDest);
-static bool tryBypass(CachedPlanSource* psrc, ParameterizationInfo* paramInfo, DestReceiver* dest,
-                      ParamListInfo* paramListInfo, char* completionTag);
-static CachedPlanSource* buildParamCachedPlan(Node* parsetree, const char* queryString, ParamCachedKey* paramCachedKey,
-                                              ParameterizationInfo* paramInfo, ParamListInfo* paramListInfo);
+static bool tryBypass(CachedPlanSource* psrc, DestReceiver* dest, ParamListInfo paramListInfo,
+                      char* completionTag, bool paramListOwned);
+static CachedPlanSource* buildParamCachedPlan(Node* parsetree, const char* queryString,
+                                              ParamCachedKey* paramCachedKey, ParameterizationInfo* paramInfo,
+                                              ParamListInfo* paramListInfo, bool* paramListOwned);
 void saveParamCachedPlan(CachedPlanSource* plansource);
-static void parsetreeRollBack(ParameterizationInfo* paramInfo);
+static void parsetreeRollBack(const ParameterizationInfo* paramInfo, int replacedCount);
 static bool isTypeValid(Oid argType);
+static bool validateCachedParams(const ParamCachedPlan* entry, const ParameterizationInfo* paramInfo);
 static bool validateType(ParamLocationLen clocations[], Oid* argTypes, int nargs);
 static bool IsStringLengthValid(const char* queryString);
 static bool IsQualifiedParsetree(Node* parsetree, RangeVar** rel);
@@ -276,76 +274,21 @@ static bool isNodeSkipParam(Node* node)
     return res;
 }
 
-/* A variant of function EvaluateParams() */
-static ParamListInfo syncParams(Oid* paramTypes, int numParams, List* params, CachedPlanSource* psrc,
-                                const char* queryString, EState* estate)
+static void revalidateFusionCachedPlan(CachedPlanSource* psrc)
 {
-    ParamListInfo paramListInfo = NULL;
-    ParseState* pstate = NULL;
-    Oid paramCollation;
-    int paramCharset;
-    int i;
-    ListCell* lc = NULL;
-    List* exprstates = NIL;
-
-    if (numParams == 0) {
-        return NULL;
+    OpFusion::clearForCplan((OpFusion*)psrc->opFusionObj, psrc);
+    if (psrc->opFusionObj != NULL) {
+        Assert(psrc->cplan == NULL);
+        (void)RevalidateCachedQuery(psrc);
     }
+}
 
-    pstate = make_parsestate(NULL);
-    pstate->p_sourcetext = queryString;
-
-    paramCollation = GetCollationConnection();
-    paramCharset = GetCharsetConnection();
-    i = 0;
-    foreach (lc, params) {
-        Node* expr = (Node*)lfirst(lc);
-        Oid expectedTypeId = paramTypes[i];
-        Oid givenTypeId;
-
-        if (u_sess->hook_cxt.transformExprHook != NULL) {
-            expr = ((transformExprFunc)(u_sess->hook_cxt.transformExprHook))(pstate, expr, EXPR_KIND_EXECUTE_PARAMETER);
-        } else {
-            expr = transformExpr(pstate, expr, EXPR_KIND_EXECUTE_PARAMETER);
-        }
-
-        /* Cannot contain subselects or aggregates */
-        if (pstate->p_hasSubLinks || pstate->p_hasAggs || pstate->p_hasWindowFuncs) {
-            ereport(LOG, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                          errmsg("can't use sublinks/agg/window in parameterization")));
-            return NULL;
-        }
-        givenTypeId = exprType(expr);
-        if (u_sess->hook_cxt.transformExprHook != NULL) {
-            expr = ((coerceTypeFunc)(u_sess->hook_cxt.coerceTypeHook))(pstate, expr, givenTypeId, expectedTypeId, -1,
-                                                                       COERCION_ASSIGNMENT, COERCE_IMPLICIT_CAST, NULL,
-                                                                       NULL, -1);
-        } else {
-            expr = coerce_to_target_type(pstate, expr, givenTypeId, expectedTypeId, -1, COERCION_ASSIGNMENT,
-                                         COERCE_IMPLICIT_CAST, NULL, NULL, -1);
-        }
-        if (expr == NULL) {
-            ereport(LOG, (errcode(ERRCODE_DATATYPE_MISMATCH),
-                            errmsg("parameter $%d of type %s cannot be coerced to the expected type %s", i + 1,
-                                   format_type_be(givenTypeId), format_type_be(expectedTypeId))));
-            return NULL;
-        }
-
-        /* Take care of collations in the finished expression. */
-        assign_expr_collations(pstate, expr);
-
-        /* Try convert expression to target parameter charset. */
-        if (OidIsValid(paramCollation) && IsSupportCharsetType(expectedTypeId)) {
-            /* convert charset only, expression will be evaluated below */
-            expr = coerce_to_target_charset(expr, paramCharset, expectedTypeId, -1, paramCollation, false);
-        }
-        lfirst(lc) = expr;
-        i++;
+static ParamListInfo prepareParamList(ParamListInfo paramListInfo, int numParams)
+{
+    if (paramListInfo == NULL) {
+        Size paramListSize = offsetof(ParamListInfoData, params) + numParams * sizeof(ParamExternData);
+        paramListInfo = (ParamListInfo)palloc(paramListSize);
     }
-
-    pfree_ext(pstate);
-    /* Prepare the expressions for execution */
-    paramListInfo = (ParamListInfo)palloc(offsetof(ParamListInfoData, params) + numParams * sizeof(ParamExternData));
     paramListInfo->paramFetch = NULL;
     paramListInfo->paramFetchArg = NULL;
     paramListInfo->parserSetup = NULL;
@@ -354,68 +297,153 @@ static ParamListInfo syncParams(Oid* paramTypes, int numParams, List* params, Ca
     paramListInfo->numParams = numParams;
     paramListInfo->uParamInfo = DEFUALT_INFO;
     paramListInfo->params_lazy_bind = false;
-    bool isInsertConst = IsA(psrc->raw_parse_tree, InsertStmt);
-    foreach (lc, params) {
-        if (!IsA(lfirst(lc), Const)) {
-            isInsertConst = false;
-            break;
+    return paramListInfo;
+}
+
+/* Only constant INSERTs can fill the revalidated Fusion buffer without running expressions. */
+static ParamListInfo syncParamsInsert(const Oid* paramTypes, const ParameterizationInfo* paramInfo,
+                                      CachedPlanSource* psrc, bool* paramListOwned)
+{
+    const int numParams = paramInfo->param_count;
+    ParamListInfo paramListInfo = NULL;
+    /* A new plan has no Fusion object. Revalidation may discard an existing one. */
+    revalidateFusionCachedPlan(psrc);
+    OpFusion* fusion = (OpFusion*)psrc->opFusionObj;
+    if (fusion != NULL && !fusion->IsGlobal() && fusion->m_local.m_optype == INSERT_FUSION) {
+        /* The plan fixes the slot types. Fresh Fusion slots have no ptype until first use. */
+        ParamListInfo paramsToBorrow = fusion->m_local.m_params;
+        if (paramsToBorrow != NULL && paramsToBorrow->numParams == numParams) {
+            Assert(psrc->param_types == paramTypes);
+            paramListInfo = paramsToBorrow;
         }
     }
-    i = 0;
-    if (isInsertConst) {
-        foreach (lc, params) {
-            Const* e = (Const*)lfirst(lc);
-            ParamExternData* prm = &paramListInfo->params[i];
+    *paramListOwned = (paramListInfo == NULL);
+    paramListInfo = prepareParamList(paramListInfo, numParams);
+    for (int i = 0; i < numParams; ++i) {
+        const Const* constant = (const Const*)paramInfo->param_state.params[i];
+        ParamExternData* param = &paramListInfo->params[i];
+        Assert(*paramListOwned || !OidIsValid(param->ptype) || param->ptype == paramTypes[i]);
+        param->ptype = paramTypes[i];
+        param->pflags = PARAM_FLAG_CONST;
+        param->value = constant->constvalue;
+        param->isnull = constant->constisnull;
+        param->tabInfo = NULL;
+    }
+    return paramListInfo;
+}
 
-            prm->ptype = paramTypes[i];
-            prm->pflags = PARAM_FLAG_CONST;
-            prm->value = e->constvalue;
-            prm->isnull = e->constisnull;
-            prm->tabInfo = NULL;
-            i++;
+static ParamListInfo evaluateParamExpressions(const Oid* paramTypes, const ParameterizationInfo* paramInfo)
+{
+    const int numParams = paramInfo->param_count;
+    ParamListInfo paramListInfo = prepareParamList(NULL, numParams);
+    /* Evaluated pass-by-reference Datums must stay alive until execution. */
+    EState* estate = CreateExecutorState();
+    List* expressions = NIL;
+    for (int i = 0; i < numParams; ++i) {
+        expressions = lappend(expressions, paramInfo->param_state.params[i]);
+    }
+    List* exprstates = ExecPrepareExprList(expressions, estate);
+    int i = 0;
+    ListCell* lc = NULL;
+    foreach (lc, exprstates) {
+        ExprState* expr = (ExprState*)lfirst(lc);
+        ParamExternData* param = &paramListInfo->params[i];
+        param->ptype = paramTypes[i];
+        param->pflags = PARAM_FLAG_CONST;
+        param->value = ExecEvalExprSwitchContext(expr, GetPerTupleExprContext(estate), &param->isnull);
+        param->tabInfo = NULL;
+        ++i;
+    }
+    return paramListInfo;
+}
+
+/* A variant of function EvaluateParams() */
+static ParamListInfo syncParams(const Oid* paramTypes, ParameterizationInfo* paramInfo,
+                                CachedPlanSource* psrc, bool* paramListOwned)
+{
+    const int numParams = paramInfo->param_count;
+    Node** params = paramInfo->param_state.params;
+    ParseState* pstate = make_parsestate(NULL);
+    pstate->p_sourcetext = paramInfo->query_string;
+    Oid paramCollation = GetCollationConnection();
+    int paramCharset = OidIsValid(paramCollation) ? GetCharsetConnection() : 0;
+    bool insertConsts = IsA(psrc->raw_parse_tree, InsertStmt);
+    for (int i = 0; i < numParams; ++i) {
+        transformExprFunc transform = (transformExprFunc)u_sess->hook_cxt.transformExprHook;
+        Node* expr = params[i];
+        Oid targetType = paramTypes[i];
+        Assert(IsA(expr, Const));
+        Oid givenType = ((Const*)expr)->consttype;
+        /* At typmod -1 a matching literal is ready to bind. String literals start as UNKNOWNOID. */
+        if (transform == NULL && givenType == targetType) {
+            continue;
         }
-    } else {
-        exprstates = ExecPrepareExprList(params, estate);
-        foreach (lc, exprstates) {
-            ExprState* n = (ExprState*)lfirst(lc);
-            ParamExternData* prm = &paramListInfo->params[i];
-
-            prm->ptype = paramTypes[i];
-            prm->pflags = PARAM_FLAG_CONST;
-            prm->value = ExecEvalExprSwitchContext(n, GetPerTupleExprContext(estate), &prm->isnull);
-            prm->tabInfo = NULL;
-
-            i++;
+        if (transform != NULL) {
+            /* Plugins must see the original A_Const and perform their own coercion. */
+            Node* raw = paramInfo->param_state.clocations[i].node;
+            expr = transform(pstate, raw, EXPR_KIND_EXECUTE_PARAMETER);
+            if (pstate->p_hasSubLinks || pstate->p_hasAggs || pstate->p_hasWindowFuncs) {
+                ereport(LOG, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                              errmsg("can't use sublinks/agg/window in parameterization")));
+                pfree_ext(pstate);
+                return NULL;
+            }
+            if (expr == NULL || u_sess->hook_cxt.coerceTypeHook == NULL) {
+                pfree_ext(pstate);
+                return NULL;
+            }
+            givenType = exprType(expr);
+            expr = ((coerceTypeFunc)(u_sess->hook_cxt.coerceTypeHook))(
+                pstate, expr, givenType, targetType, -1, COERCION_ASSIGNMENT, COERCE_IMPLICIT_CAST, NULL, NULL, -1);
+        } else {
+            expr = coerce_to_target_type(pstate, expr, givenType, targetType, -1, COERCION_ASSIGNMENT,
+                                         COERCE_IMPLICIT_CAST, NULL, NULL, -1);
         }
+        if (expr == NULL) {
+            ereport(LOG, (errcode(ERRCODE_DATATYPE_MISMATCH),
+                          errmsg("parameter $%d of type %s cannot be coerced to the expected type %s", i + 1,
+                                 format_type_be(givenType), format_type_be(targetType))));
+            pfree_ext(pstate);
+            return NULL;
+        }
+        if (transform != NULL || !IsA(expr, Const)) {
+            assign_expr_collations(pstate, expr);
+        }
+        if (OidIsValid(paramCollation) && IsSupportCharsetType(targetType)) {
+            expr = coerce_to_target_charset(expr, paramCharset, targetType, -1, paramCollation, false);
+        }
+        insertConsts = insertConsts && IsA(expr, Const);
+        params[i] = expr;
+    }
+    pfree_ext(pstate);
+
+    if (insertConsts) {
+        return syncParamsInsert(paramTypes, paramInfo, psrc, paramListOwned);
     }
 
+    *paramListOwned = true;
+    ParamListInfo paramListInfo = evaluateParamExpressions(paramTypes, paramInfo);
+    /* Expression evaluation may have invalidated the plan. Check once, just before bypass. */
+    revalidateFusionCachedPlan(psrc);
     return paramListInfo;
 }
 
 bool execQueryParameterization(Node* parsetree, const char* queryString, CommandDest cmdDest, char* completionTag)
 {
-    ParameterizationInfo* paramInfo = NULL;
-    ParamCachedKey paramCachedKey;
+    ParameterizationInfo paramInfo = {};
+    ParamCachedKey paramCachedKey = {};
     ParamListInfo paramListInfo = NULL;
     DestReceiver* dest = NULL;
     CachedPlanSource* psrc = NULL;
-    EState* estate = NULL;
-    ParamListInfo params = NULL;
     bool ret = false;
+    bool paramListOwned = true;
+    paramInfo.query_string = queryString;
+    if (!execParameterization(parsetree, &paramInfo, &paramCachedKey)) {
+        return false;
+    }
 
-    paramInfo = (ParameterizationInfo*)palloc0(sizeof(ParameterizationInfo));
-    paramInfo->parent_node = parsetree;
-    paramInfo->query_string = queryString;
-    paramInfo->is_skip = false;
-    char* parameterizedQuery = execParameterization(parsetree, paramInfo);
-    if (parameterizedQuery == NULL || paramInfo->param_count == 0) {
-        return false;
-    }
-    if (!composeParamInfo(paramInfo)) {
-        return false;
-    }
+    composeParamInfo(&paramInfo, &paramCachedKey);
     u_sess->param_cxt.use_parame = true;
-    makeParamKey(&paramCachedKey, paramInfo, parameterizedQuery);
     dest = CreateDestReceiver(cmdDest);
     ParamCachedPlan* paramCachedPlan = fetchCachedPlan(&paramCachedKey);
 
@@ -430,39 +458,29 @@ bool execQueryParameterization(Node* parsetree, const char* queryString, Command
         psrc = paramCachedPlan->psrc;
         t_thrd.postgres_cxt.cur_command_tag = transform_node_tag(psrc->raw_parse_tree);
 
-        if (!validateType(paramInfo->param_state.clocations, psrc->param_types, psrc->num_params)) {
+        if (!validateCachedParams(paramCachedPlan, &paramInfo)) {
             goto ParaRet;
         }
-        estate = CreateExecutorState();
-        estate->es_param_list_info = params;
-        paramListInfo = syncParams(psrc->param_types, psrc->num_params, paramInfo->params, psrc, queryString, estate);
+        paramListInfo = syncParams(psrc->param_types, &paramInfo, psrc, &paramListOwned);
         if (paramListInfo == NULL) {
             goto ParaRet;
         }
-        if (tryBypass(psrc, paramInfo, dest, &paramListInfo, completionTag)) {
-            ret = true;
-            goto ParaRet;
-        }
-        if (executeParamQuery(psrc, paramListInfo, dest, completionTag, cmdDest)) {
+        if (tryBypass(psrc, dest, paramListInfo, completionTag, paramListOwned)) {
             ret = true;
             goto ParaRet;
         }
     } else {
-        psrc = buildParamCachedPlan(parsetree, queryString, &paramCachedKey, paramInfo, &paramListInfo);
+        psrc = buildParamCachedPlan(parsetree, queryString, &paramCachedKey, &paramInfo,
+                                    &paramListInfo, &paramListOwned);
         if (psrc == NULL) {
             goto ParaRet;
         }
-        if (executeParamQuery(psrc, paramListInfo, dest, completionTag, cmdDest)) {
-            ret = true;
-            goto ParaRet;
-        }
     }
+    ret = executeParamQuery(psrc, paramListInfo, dest, completionTag, cmdDest);
 ParaRet:
-    if (!ret) {
-        parsetreeRollBack(paramInfo);
+    if (paramListOwned) {
+        pfree_ext(paramListInfo);
     }
-    pfree_ext(paramListInfo);
-    pfree_ext(paramInfo);
     return ret;
 }
 
@@ -505,31 +523,11 @@ static void insertIntoParameterizedHashTable(ParamCachedKey* key, CachedPlanSour
     ParamCachedPlan* entry = NULL;
     entry = (ParamCachedPlan*)hash_search(u_sess->param_cxt.parameterized_queries, key, HASH_ENTER, found);
     if (!(*found)) {
-        entry->psrc = psrc;
+        GPCreplacePlan(entry, psrc);
     }
     psrc->is_param = true;
     psrc->entry = entry;
     return;
-}
-
-static char* execParameterization(Node* parsetree, ParameterizationInfo* paramInfo)
-{
-    paramInfo->parent_node = parsetree;
-    paramInfo->param_count = 0;
-
-    parameterizeParsetree(parsetree, paramInfo);
-    if (paramInfo->is_skip || paramInfo->param_count == 0) {
-        return NULL;
-    }
-
-    paramInfo->param_state.clocations_count = paramInfo->param_count;
-    const char* queryString = paramInfo->query_string;
-    int encoding = GetDatabaseEncoding();
-    int queryLen = strlen(queryString);
-
-    char* parameterizedQuery = generateNormalizedQuery(&(paramInfo->param_state), queryString, &queryLen, encoding);
-    parameterizedQuery[queryLen] = '\0';
-    return parameterizedQuery;
 }
 
 static ParamCachedPlan* fetchCachedPlan(ParamCachedKey* key)
@@ -552,57 +550,72 @@ static bool parameterizeParsetree(Node* node, ParameterizationInfo* paramInfo)
     if (node == NULL) {
         return false;
     }
-    if (paramInfo->is_skip) {
-        return true;
-    }
-
-    if (IsA(node, ParamRef)) {
+    if (paramInfo->is_skip || IsA(node, ParamRef) || isNodeSkipParam(node)) {
         paramInfo->is_skip = true;
         return true;
+    }
+    if (IsA(node, A_Const)) {
+        canTurnParam(paramInfo->parent_node, node, paramInfo);
+        return paramInfo->is_skip;
     }
 
     Node* saveParentNode = paramInfo->parent_node;
-    if (isNodeSkipParam(node)) {
-        paramInfo->is_skip = true;
-        return true;
-    } else if (IsA(node, A_Const)) {
-        canTurnParam(paramInfo->parent_node, node, paramInfo);
-    } else {
-        paramInfo->parent_node = node;
-    }
-
-    bool res = raw_expression_tree_walker(node, (bool (*)())parameterizeParsetree, paramInfo);
-    paramInfo->parent_node = saveParentNode;
-    return res;
-}
-
-static void tryTurnConstToParam(Node** node, Node* a_const, ParameterizationInfo* paramInfo, bool* res,
-                                ListCell* lc)
-{
-    if (*node == a_const) {
-        if (paramInfo->param_count == MAX_PARAM_NODES) {
-            paramInfo->is_skip = true;
-            *res = false;
-            return;
+    paramInfo->parent_node = node;
+    if (IsA(node, List)) {
+        /* Keep the real cell while visiting it, so each literal needs no parent list scan. */
+        check_stack_depth();
+        ListCell* cell = NULL;
+        foreach (cell, (List*)node) {
+            Node* child = (Node*)lfirst(cell);
+            if (child != NULL && IsA(child, A_Const)) {
+                tryTurnConstToParam(NULL, child, paramInfo, cell);
+            } else {
+                parameterizeParsetree(child, paramInfo);
+            }
+            if (paramInfo->is_skip) {
+                break;
+            }
         }
-        A_Const* tmp = (A_Const*)a_const;
-        ParamLocationLen* curParam = &(paramInfo->param_state.clocations[paramInfo->param_count]);
-        curParam->location = tmp->location;
-        curParam->node = *node;
-        curParam->node_addr = node;
-        curParam->lc = lc;
-        paramInfo->param_count++;
-        *res = true;
+    } else {
+        raw_expression_tree_walker(node, (bool (*)())parameterizeParsetree, paramInfo);
     }
-    return;
+    paramInfo->parent_node = saveParentNode;
+    return paramInfo->is_skip;
 }
 
-static bool canTurnParam(Node* node, Node* a_const, ParameterizationInfo* param)
+static bool execParameterization(Node* parsetree, ParameterizationInfo* paramInfo, ParamCachedKey* key)
 {
-    if (node == NULL) {
+    paramInfo->parent_node = parsetree;
+    paramInfo->param_count = 0;
+
+    if (parameterizeParsetree(parsetree, paramInfo) || paramInfo->param_count == 0) {
         return false;
     }
-    bool res = false;
+    paramInfo->param_state.clocations_count = paramInfo->param_count;
+    return generateNormalizedQuery(paramInfo, key);
+}
+
+static void tryTurnConstToParam(Node** node, Node* a_const, ParameterizationInfo* paramInfo,
+                                ListCell* lc)
+{
+    if (lc != NULL || *node == a_const) {
+        if (paramInfo->param_count == MAX_PARAM_NODES) {
+            paramInfo->is_skip = true;
+            return;
+        }
+        ParamLocationLen* loc = &paramInfo->param_state.clocations[paramInfo->param_count++];
+        loc->location = ((A_Const*)a_const)->location;
+        loc->node = a_const;
+        loc->node_addr = node;
+        loc->lc = lc;
+    }
+}
+
+static void canTurnParam(Node* node, Node* a_const, ParameterizationInfo* param)
+{
+    if (node == NULL) {
+        return;
+    }
     switch (nodeTag(node)) {
         case T_Alias:
         case T_RangeVar:
@@ -655,230 +668,178 @@ static bool canTurnParam(Node* node, Node* a_const, ParameterizationInfo* param)
             break;
         case T_A_Indices: {
             A_Indices *aIndices = (A_Indices *) node;
-            tryTurnConstToParam(&aIndices->lidx, a_const, param, &res);
-            tryTurnConstToParam(&aIndices->uidx, a_const, param, &res);
+            tryTurnConstToParam(&aIndices->lidx, a_const, param);
+            tryTurnConstToParam(&aIndices->uidx, a_const, param);
             break;
         }
         case T_ResTarget: {
             ResTarget *resTarget = (ResTarget *) node;
-            tryTurnConstToParam(&resTarget->val, a_const, param, &res);
+            tryTurnConstToParam(&resTarget->val, a_const, param);
             break;
         }
         case T_A_Indirection: {
             A_Indirection *aIndirection = (A_Indirection *) node;
-            tryTurnConstToParam(&aIndirection->arg, a_const, param, &res);
+            tryTurnConstToParam(&aIndirection->arg, a_const, param);
             break;
         }
         case T_WindowDef: {
             WindowDef *windowDef = (WindowDef *) node;
-            tryTurnConstToParam(&windowDef->startOffset, a_const, param, &res);
-            tryTurnConstToParam(&windowDef->endOffset, a_const, param, &res);
+            tryTurnConstToParam(&windowDef->startOffset, a_const, param);
+            tryTurnConstToParam(&windowDef->endOffset, a_const, param);
             break;
         }
         case T_RangeTableSample: {
             RangeTableSample *rangeTableSample = (RangeTableSample *) node;
-            tryTurnConstToParam(&rangeTableSample->relation, a_const, param, &res);
-            tryTurnConstToParam(&rangeTableSample->repeatable, a_const, param, &res);
+            tryTurnConstToParam(&rangeTableSample->relation, a_const, param);
+            tryTurnConstToParam(&rangeTableSample->repeatable, a_const, param);
             break;
         }
         case T_ColumnDef: {
             ColumnDef *columnDef = (ColumnDef *) node;
-            tryTurnConstToParam(&columnDef->raw_default, a_const, param, &res);
-            tryTurnConstToParam(&columnDef->cooked_default, a_const, param, &res);
-            tryTurnConstToParam(&columnDef->update_default, a_const, param, &res);
+            tryTurnConstToParam(&columnDef->raw_default, a_const, param);
+            tryTurnConstToParam(&columnDef->cooked_default, a_const, param);
+            tryTurnConstToParam(&columnDef->update_default, a_const, param);
             break;
         }
         case T_Constraint: {
             Constraint *constraint = (Constraint *) node;
-            tryTurnConstToParam(&constraint->raw_expr, a_const, param, &res);
-            tryTurnConstToParam(&constraint->where_clause, a_const, param, &res);
-            tryTurnConstToParam(&constraint->update_expr, a_const, param, &res);
+            tryTurnConstToParam(&constraint->raw_expr, a_const, param);
+            tryTurnConstToParam(&constraint->where_clause, a_const, param);
+            tryTurnConstToParam(&constraint->update_expr, a_const, param);
             break;
         }
         case T_DefElem: {
             DefElem *defElem = (DefElem *) node;
-            tryTurnConstToParam(&defElem->arg, a_const, param, &res);
+            tryTurnConstToParam(&defElem->arg, a_const, param);
             break;
         }
         case T_TimeCapsuleClause: {
             TimeCapsuleClause *timeCapsuleClause = (TimeCapsuleClause *) node;
-            tryTurnConstToParam(&timeCapsuleClause->tvver, a_const, param, &res);
+            tryTurnConstToParam(&timeCapsuleClause->tvver, a_const, param);
             break;
         }
         case T_XmlSerialize: {
             XmlSerialize *xmlSerialize = (XmlSerialize *) node;
-            tryTurnConstToParam(&xmlSerialize->expr, a_const, param, &res);
+            tryTurnConstToParam(&xmlSerialize->expr, a_const, param);
             break;
         }
         case T_SqlLoadScalarSpec: {
             SqlLoadScalarSpec *sqlLoadScalarSpec = (SqlLoadScalarSpec *) node;
-            tryTurnConstToParam(&sqlLoadScalarSpec->position_info, a_const, param, &res);
-            tryTurnConstToParam(&sqlLoadScalarSpec->sqlstr, a_const, param, &res);
+            tryTurnConstToParam(&sqlLoadScalarSpec->position_info, a_const, param);
+            tryTurnConstToParam(&sqlLoadScalarSpec->sqlstr, a_const, param);
             break;
         }
         case T_SqlLoadColExpr: {
             SqlLoadColExpr *sqlLoadColExpr = (SqlLoadColExpr *) node;
-            tryTurnConstToParam(&sqlLoadColExpr->const_info, a_const, param, &res);
-            tryTurnConstToParam(&sqlLoadColExpr->scalar_spec, a_const, param, &res);
-            tryTurnConstToParam(&sqlLoadColExpr->sequence_info, a_const, param, &res);
+            tryTurnConstToParam(&sqlLoadColExpr->const_info, a_const, param);
+            tryTurnConstToParam(&sqlLoadColExpr->scalar_spec, a_const, param);
+            tryTurnConstToParam(&sqlLoadColExpr->sequence_info, a_const, param);
             break;
         }
         case T_FunctionParameter: {
             FunctionParameter *functionParameter = (FunctionParameter *) node;
-            tryTurnConstToParam(&functionParameter->defexpr, a_const, param, &res);
+            tryTurnConstToParam(&functionParameter->defexpr, a_const, param);
             break;
         }
         case T_SubLink: {
             SubLink *subLink = (SubLink *) node;
-            tryTurnConstToParam(&subLink->subselect, a_const, param, &res);
+            tryTurnConstToParam(&subLink->subselect, a_const, param);
             break;
         }
         case T_EstSPNode: {
             EstSPNode *estSpNode = (EstSPNode *) node;
-            tryTurnConstToParam(&estSpNode->expr, a_const, param, &res);
+            tryTurnConstToParam(&estSpNode->expr, a_const, param);
             break;
         }
         case T_InsertStmt: {
             InsertStmt *insertStmt = (InsertStmt *) node;
-            tryTurnConstToParam(&insertStmt->selectStmt, a_const, param, &res);
+            tryTurnConstToParam(&insertStmt->selectStmt, a_const, param);
             break;
         }
         case T_A_Expr: {
             A_Expr *aExpr = (A_Expr *) node;
-            tryTurnConstToParam(&aExpr->lexpr, a_const, param, &res);
-            tryTurnConstToParam(&aExpr->rexpr, a_const, param, &res);
-            break;
-        }
-        case T_List: {
-            ListCell *lc = NULL;
-            foreach(lc, (List*)node) {
-                Node* tmp = (Node*)lfirst(lc);
-                tryTurnConstToParam(&tmp, a_const, param, &res, lc);
-            }
+            tryTurnConstToParam(&aExpr->lexpr, a_const, param);
+            tryTurnConstToParam(&aExpr->rexpr, a_const, param);
             break;
         }
         case T_SelectStmt: {
             SelectStmt *selectStmt = (SelectStmt *) node;
-            tryTurnConstToParam(&selectStmt->limitOffset, a_const, param, &res);
-            tryTurnConstToParam(&selectStmt->limitCount, a_const, param, &res);
-            tryTurnConstToParam(&selectStmt->startWithClause, a_const, param, &res);
-            tryTurnConstToParam(&selectStmt->whereClause, a_const, param, &res);
-            tryTurnConstToParam(&selectStmt->havingClause, a_const, param, &res);
+            tryTurnConstToParam(&selectStmt->limitOffset, a_const, param);
+            tryTurnConstToParam(&selectStmt->limitCount, a_const, param);
+            tryTurnConstToParam(&selectStmt->startWithClause, a_const, param);
+            tryTurnConstToParam(&selectStmt->whereClause, a_const, param);
+            tryTurnConstToParam(&selectStmt->havingClause, a_const, param);
             break;
         }
         case T_DeleteStmt: {
             DeleteStmt *deleteStmt = (DeleteStmt *) node;
-            tryTurnConstToParam(&deleteStmt->whereClause, a_const, param, &res);
-            tryTurnConstToParam(&deleteStmt->limitClause, a_const, param, &res);
+            tryTurnConstToParam(&deleteStmt->whereClause, a_const, param);
+            tryTurnConstToParam(&deleteStmt->limitClause, a_const, param);
             break;
         }
         case T_UpdateStmt: {
             UpdateStmt *updateStmt = (UpdateStmt *) node;
-            tryTurnConstToParam(&updateStmt->whereClause, a_const, param, &res);
-            tryTurnConstToParam(&updateStmt->limitClause, a_const, param, &res);
+            tryTurnConstToParam(&updateStmt->whereClause, a_const, param);
+            tryTurnConstToParam(&updateStmt->limitClause, a_const, param);
             break;
         }
         default:
             ereport(ERROR,
                     (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), errmsg("Node type unrecognized: %d\n", nodeTag(node))));
     }
-    return res;
 }
 
-static char* generateNormalizedQuery(ParamState* pstate, const char* query, int* queryLenP, int encoding)
+static bool generateNormalizedQuery(ParameterizationInfo* paramInfo, ParamCachedKey* key)
 {
-    char* normQuery = NULL;
-    int queryLen = *queryLenP;
-    int maxOutputLen, i, rc;
-    int lenToWrt;       /* Length (in bytes) to write */
-    int querLoc = 0;     /* Source query byte location */
-    int nQuerLoc = 0;   /* Normalized query byte location */
-    int lastOff = 0;     /* Offset from start for previous tok */
-    int lastTokLen = 0; /* Length (in bytes) of that tok */
+    const char* query = paramInfo->query_string;
+    const int queryLength = fillInConstantLengths(&paramInfo->param_state, query);
 
-    /*
-     * Get constants' lengths (core system only gives us locations).  Note
-     * this also ensures the items are sorted by location.
-     */
-    fillInConstantLengths(pstate, query);
-
-    /* Allocate result buffer, ensuring we limit result to allowed size */
-    maxOutputLen = Min(queryLen, g_instance.attr.attr_common.pgstat_track_activity_query_size - 1);
-    normQuery = static_cast<char*>(palloc0(maxOutputLen + 1));
-    for (i = 0; i < pstate->clocations_count; i++) {
-        /*
-         * off: Offset from start for cur tok
-         * tokLen: Length (in bytes) of that tok
-         */
-        int off, tokLen;
-        off = pstate->clocations[i].location;
-        tokLen = pstate->clocations[i].length;
-
-        if (tokLen < 0) {
-            continue; /* ignore any duplicates */
+    /* Reserve the terminator and never truncate SQL to the activity display limit. */
+    char* normalized = key->parameterized_query;
+    const int capacity = MAX_PARAM_QUERY_LEN;
+    const ParamState& paramState = paramInfo->param_state;
+    int queryOffset = 0;
+    int outputOffset = 0;
+    for (int i = 0; i < paramState.clocations_count; ++i) {
+        const ParamLocationLen& literal = paramState.clocations[i];
+        if (literal.length < 0) {
+            continue; /* Duplicate source location. */
         }
-        /* Copy next chunk, or as much as will fit */
-        lenToWrt = off - lastOff;
-        lenToWrt -= lastTokLen;
-        lenToWrt = Min(lenToWrt, maxOutputLen - nQuerLoc);
-        /* Should not happen, but for below SQL, Query struct and
-         * query string can't be matched(location in Query is bigger
-         * than query string)
-         *  - delete from plan_table where statement_id='test statement_id',
-         *    for sql 'delete plan_table', transformDeleteStmt method will
-         *    modify Query member.
-         */
-        if (lenToWrt <= 0) {
-            break;
+        /* A rewrite can leave locations outside the original SQL text. */
+        if (literal.length == 0 || literal.location < queryOffset || literal.location > queryLength - literal.length) {
+            return false;
         }
 
-        rc = memcpy_s(normQuery + nQuerLoc, maxOutputLen - nQuerLoc, query + querLoc, lenToWrt);
+        int copyLength = literal.location - queryOffset;
+        if (copyLength >= capacity - outputOffset) {
+            return false; /* The literal still needs one byte for '?'. */
+        }
+        if (copyLength > 0) {
+            errno_t rc = memcpy_s(normalized + outputOffset, capacity - outputOffset, query + queryOffset, copyLength);
+            securec_check(rc, "\0", "\0");
+            outputOffset += copyLength;
+        }
+        normalized[outputOffset++] = '?';
+        queryOffset = literal.location + literal.length;
+    }
+
+    int tailLength = queryLength - queryOffset;
+    if (tailLength > capacity - outputOffset) {
+        return false;
+    }
+    if (tailLength > 0) {
+        errno_t rc = memcpy_s(normalized + outputOffset, capacity - outputOffset, query + queryOffset, tailLength);
         securec_check(rc, "\0", "\0");
-        nQuerLoc += lenToWrt;
-
-        if (nQuerLoc < maxOutputLen) {
-            normQuery[nQuerLoc++] = '?';
-        }
-
-        querLoc = off + tokLen;
-        lastOff = off;
-        lastTokLen = tokLen;
-
-        /* If we run out of space, might as well stop iterating */
-        if (nQuerLoc >= maxOutputLen) {
-            break;
-        }
+        outputOffset += tailLength;
     }
-
-    /*
-     * We've copied up until the last ignorable constant.  Copy over the
-     * remaining bytes of the original query string, or at least as much as
-     * will fit.
-     */
-    lenToWrt = queryLen - querLoc;
-    lenToWrt = Min(lenToWrt, maxOutputLen - nQuerLoc);
-    if (lenToWrt > 0) {
-        rc = memcpy_s(normQuery + nQuerLoc, maxOutputLen - nQuerLoc, query + querLoc, lenToWrt);
-        securec_check(rc, "\0", "\0");
-        nQuerLoc += lenToWrt;
-    }
-
-    /*
-     * If we ran out of space, we need to do an encoding-aware truncation,
-     * just to make sure we don't have an incomplete character at the end.
-     */
-    if (nQuerLoc >= maxOutputLen) {
-        queryLen = pg_encoding_mbcliplen(encoding, normQuery, nQuerLoc,
-                                          g_instance.attr.attr_common.pgstat_track_activity_query_size - 1);
-    } else {
-        queryLen = nQuerLoc;
-    }
-
-    *queryLenP = queryLen;
-    return normQuery;
+    normalized[outputOffset] = '\0';
+    key->query_len = outputOffset;
+    key->num_param = paramInfo->param_count;
+    key->database_id = u_sess->proc_cxt.MyDatabaseId;
+    return true;
 }
 
-static void fillInConstantLengths(ParamState* pstate, const char* query)
+static int fillInConstantLengths(ParamState* pstate, const char* query)
 {
     ParamLocationLen* locs = NULL;
     core_yyscan_t yyscanner;
@@ -899,6 +860,8 @@ static void fillInConstantLengths(ParamState* pstate, const char* query)
 
     /* initialize the flex scanner --- should match raw_parser() */
     yyscanner = scanner_init(query, &yyextra, &ScanKeywords, ScanKeywordTokens);
+    /* Reuse the byte length of the original SQL captured by scanner_init. */
+    const int queryLength = static_cast<int>(yyextra.scanbuflen);
 
     void* coreYYlex = u_sess->hook_cxt.coreYYlexHook ? u_sess->hook_cxt.coreYYlexHook : (void*)core_yylex;
     /* Search for each constant, in sequence */
@@ -906,9 +869,12 @@ static void fillInConstantLengths(ParamState* pstate, const char* query)
         int loc = locs[i].location;
         int tok;
 
-        Assert(loc >= 0);
+        if (loc < 0 || loc >= queryLength) {
+            break; /* Leave this span unresolved so normalization falls back. */
+        }
 
         if (loc <= lastLoc) {
+            locs[i].length = -1;
             continue; /* Duplicate constant, ignore */
         }
         /* Lex tokens until we find the desired constant */
@@ -939,7 +905,7 @@ static void fillInConstantLengths(ParamState* pstate, const char* query)
             }
         }
 
-        /* If we hit end-of-string, give up, leaving remaining lengths -1 */
+        /* If we hit end-of-string, give up, leaving remaining spans unresolved. */
         if (tok == 0) {
             break;
         }
@@ -948,6 +914,7 @@ static void fillInConstantLengths(ParamState* pstate, const char* query)
     }
 
     scanner_finish(yyscanner);
+    return queryLength;
 }
 
 static inline int compLocation(const void* a, const void* b)
@@ -1139,127 +1106,113 @@ extern int cachedPlanKeyHashMatch(const void* key1, const void* key2, Size keysi
     return 0;
 }
 
-static bool composeParamInfo(ParameterizationInfo* paramInfo)
+static void setParameterNode(const ParamLocationLen& location, Node* node)
 {
-    if (paramInfo->param_state.clocations == NULL) {
-        return false;
+    if (location.lc == NULL) {
+        *location.node_addr = node;
+    } else {
+        lfirst(location.lc) = node;
     }
+}
 
-    A_Const* aconst;
-    paramInfo->param_types = (Oid*)palloc(sizeof(Oid) * paramInfo->param_count);
-    for (int i = 0; i < paramInfo->param_count; i++) {
-        Node* tmpNode = paramInfo->param_state.clocations[i].node;
-        aconst = (A_Const*)tmpNode;
-        int location = aconst->location;
-        Const* con = NULL;
-        Oid typeOid = 0;
-        con = make_const(NULL, &aconst->val, location);
-        typeOid = con->consttype;
-        paramInfo->param_types[i] = typeOid;
-        paramInfo->params = lappend(paramInfo->params, paramInfo->param_state.clocations[i].node);
-        ParamRef* paramRef = makeNode(ParamRef);
-        paramRef->location = location;
-        paramRef->number = i + 1;
-        if (paramInfo->param_state.clocations[i].lc == NULL) {
-            *(paramInfo->param_state.clocations[i].node_addr) = (Node*)paramRef;
-        } else {
-            lfirst(paramInfo->param_state.clocations[i].lc) = paramRef;
+static void replaceWithParamRef(const ParamLocationLen& location, int number)
+{
+    ParamRef* paramRef = makeNode(ParamRef);
+    paramRef->location = location.location;
+    paramRef->number = number;
+    setParameterNode(location, (Node*)paramRef);
+}
+
+static void composeParamInfo(ParameterizationInfo* paramInfo, ParamCachedKey* key)
+{
+    for (int i = 0; i < paramInfo->param_count; ++i) {
+        A_Const* literal = (A_Const*)paramInfo->param_state.clocations[i].node;
+        Const* constant = make_const(NULL, &literal->val, literal->location);
+        key->param_types[i] = constant->consttype;
+        paramInfo->param_state.params[i] = (Node*)constant;
+    }
+}
+
+static CachedPlanSource* buildParamCachedPlan(Node* parsetree, const char* queryString,
+                                              ParamCachedKey* paramCachedKey, ParameterizationInfo* paramInfo,
+                                              ParamListInfo* paramListInfo, bool* paramListOwned)
+{
+    /* Only a cache miss needs ParamRefs in the raw parse tree. */
+    for (int i = 0; i < paramInfo->param_count; ++i) {
+        const ParamLocationLen& location = paramInfo->param_state.clocations[i];
+        Node* current = location.lc == NULL ? *location.node_addr : (Node*)lfirst(location.lc);
+        if (current != location.node) {
+            /* A shared subtree may have exposed the same slot more than once. */
+            parsetreeRollBack(paramInfo, i);
+            return NULL;
         }
+        replaceWithParamRef(location, i + 1);
     }
-    return true;
-}
+    /* Analysis can rewrite subtrees, so restore the caller's tree before analyzing the copy. */
+    parsetree = (Node*)copyObject(parsetree);
+    parsetreeRollBack(paramInfo, paramInfo->param_count);
 
-static void makeParamKey(ParamCachedKey* paramCachedKey, ParameterizationInfo* paramInfo, char* parameterizedQuery)
-{
-    error_t rc = 0;
-    memset_s(paramCachedKey, sizeof(ParamCachedKey), 0, sizeof(ParamCachedKey));
-    int paramQueryLen = strlen(parameterizedQuery);
-    rc = memcpy_s(paramCachedKey->parameterized_query, MAX_PARAM_QUERY_LEN, parameterizedQuery, paramQueryLen);
-    securec_check(rc, "\0", "\0");
-    paramCachedKey->parameterized_query[paramQueryLen] = '\0';
-    rc = memcpy_s(paramCachedKey->param_types, sizeof(paramCachedKey->param_types), paramInfo->param_types,
-                  paramInfo->param_count * sizeof(Oid));
-    securec_check(rc, "\0", "\0");
-    paramCachedKey->database_id = u_sess->proc_cxt.MyDatabaseId;
-    paramCachedKey->query_len = paramQueryLen;
-    paramCachedKey->num_param = paramInfo->param_count;
-    return;
-}
-
-static CachedPlanSource* buildParamCachedPlan(Node* parsetree, const char* queryString, ParamCachedKey* paramCachedKey,
-                                              ParameterizationInfo* paramInfo, ParamListInfo* paramListInfo)
-{
-    Query* query = NULL;
-    CachedPlanSource* psrc = NULL;
-    List* queryList = NIL;
-    EState* estate = NULL;
-    bool fixedResult = false;
-    int nargs = 0;
-    ParamListInfo params = NULL;
-    MemoryContext oldContext = NULL;
-    int rc = 0;
-    oldContext = MemoryContextSwitchTo(u_sess->top_portal_cxt);
-    char CachedPlanName[NODENAMELEN];
-    rc = snprintf_s(CachedPlanName, NODENAMELEN, NODENAMELEN - 1, "anonymous_%lu_%d", t_thrd.proc_cxt.MyProcPid,
-                    u_sess->param_cxt.param_cached_plan_count);
+    MemoryContext oldContext = MemoryContextSwitchTo(u_sess->top_portal_cxt);
+    char cachedPlanName[NODENAMELEN];
+    int rc = snprintf_s(cachedPlanName, NODENAMELEN, NODENAMELEN - 1, "anonymous_%lu_%d", t_thrd.proc_cxt.MyProcPid,
+                        u_sess->param_cxt.param_cached_plan_count);
     securec_check_ss(rc, "", "");
-    psrc =
-        CreateCachedPlan(parsetree, paramCachedKey->parameterized_query, CachedPlanName, CreateCommandTag(parsetree));
+    CachedPlanSource* psrc =
+        CreateCachedPlan(parsetree, paramCachedKey->parameterized_query, cachedPlanName, CreateCommandTag(parsetree));
     MemoryContextSwitchTo(oldContext);
-    query = parse_analyze_varparams(parsetree, queryString, &paramInfo->param_types, &nargs);
+    /* Variable parameter analysis allocates and infers the target types independently of the key. */
+    Oid* paramTypes = NULL;
+    int nargs = 0;
+    Query* query = parse_analyze_varparams(parsetree, queryString, &paramTypes, &nargs);
     if (paramInfo->param_count != nargs) {
         return NULL;
     }
     /* check all parameter types that were determined */
-    if (!validateType(paramInfo->param_state.clocations, paramInfo->param_types, paramInfo->param_count)) {
+    if (!validateType(paramInfo->param_state.clocations, paramTypes, nargs)) {
         pfree_ext(psrc);
         return NULL;
     }
-    queryList = QueryRewrite(query);
+    List* queryList = QueryRewrite(query);
 
-    estate = CreateExecutorState();
-    estate->es_param_list_info = params;
-    *paramListInfo =
-        syncParams(paramInfo->param_types, paramInfo->param_count, paramInfo->params, psrc, queryString, estate);
+    *paramListInfo = syncParams(paramTypes, paramInfo, psrc, paramListOwned);
     if (*paramListInfo == NULL) {
         return NULL;
     }
     CompleteCachedPlan(psrc,
                        queryList,
                        NULL,
-                       paramInfo->param_types,
+                       paramTypes,
                        NULL,
                        paramInfo->param_count,
                        NULL,
                        NULL,
                        0,
-                       fixedResult,
-                       CachedPlanName);
+                       false,
+                       cachedPlanName);
 
     storeParamCachedPlan(paramCachedKey, psrc);
     u_sess->param_cxt.param_cached_plan_count++;
     return psrc;
 }
 
-static bool tryBypass(CachedPlanSource* psrc, ParameterizationInfo* paramInfo, DestReceiver* dest,
-                      ParamListInfo* paramListInfo, char* completionTag)
+static bool tryBypass(CachedPlanSource* psrc, DestReceiver* dest, ParamListInfo paramListInfo,
+                      char* completionTag, bool paramListOwned)
 {
-    OpFusion::clearForCplan((OpFusion*)psrc->opFusionObj, psrc);
-
-    if (psrc->opFusionObj != NULL) {
-        Assert(psrc->cplan == NULL);
-        (void)RevalidateCachedQuery(psrc);
-    }
-
-    if (psrc->opFusionObj != NULL) {
-        OpFusion* opFusionObj = (OpFusion*)(psrc->opFusionObj);
-        if (opFusionObj->IsGlobal()) {
+    OpFusion* opFusionObj = (OpFusion*)psrc->opFusionObj;
+    /* Borrowed parameters already belong to a revalidated local InsertFusion. */
+    Assert(paramListOwned || (opFusionObj != NULL && !opFusionObj->IsGlobal() &&
+                             opFusionObj->m_local.m_optype == INSERT_FUSION &&
+                             opFusionObj->m_local.m_outParams == NULL && opFusionObj->m_local.m_params == paramListInfo));
+    if (opFusionObj != NULL) {
+        if (paramListOwned && opFusionObj->IsGlobal()) {
             opFusionObj = (OpFusion *)OpFusion::FusionFactory(opFusionObj->m_global->m_type,
-                                                              u_sess->cache_mem_cxt, psrc, NULL, *paramListInfo);
+                                                              u_sess->cache_mem_cxt, psrc, NULL, paramListInfo);
             Assert(opFusionObj != NULL);
         }
         opFusionObj->setPreparedDestReceiver(dest);
-        opFusionObj->useOuterParameter(*paramListInfo);
+        if (paramListOwned) {
+            opFusionObj->useOuterParameter(paramListInfo);
+        }
         opFusionObj->setCurrentOpFusionObj(opFusionObj);
         opFusionObj->m_local.m_isFirst = true; // for check ExecCheckRTPerms
         refreshEstateFirstAutoInc(opFusionObj);
@@ -1296,13 +1249,11 @@ static bool executeParamQuery(CachedPlanSource* psrc, ParamListInfo paramListInf
     Portal portal = NULL;
     long count = FETCH_ALL;
     int eflags = 0;
-    char* query_string = NULL;
     portal = CreateNewPortal();
     portal->visible = false;
     if (cmdDest == DestRemote) {
         SetRemoteDestReceiverParams(dest, portal);
     }
-    query_string = MemoryContextStrdup(PortalGetHeapMemory(portal), psrc->query_string);
 
     if (ENABLE_CACHEDPLAN_MGR) {
         cplan = GetWiseCachedPlan(psrc, paramListInfo, false);
@@ -1383,19 +1334,12 @@ void saveParamCachedPlan(CachedPlanSource* plansource)
     END_CRIT_SECTION();
 }
 
-static void parsetreeRollBack(ParameterizationInfo* paramInfo)
+static void parsetreeRollBack(const ParameterizationInfo* paramInfo, int replacedCount)
 {
-    int paramCount = paramInfo->param_count;
-    for (int i = 0; i < paramCount; i++) {
-        Node* originNode = paramInfo->param_state.clocations[i].node;
-        if (paramInfo->param_state.clocations[i].lc == NULL) {
-            *(paramInfo->param_state.clocations[i].node_addr) = originNode;
-        } else {
-            lfirst(paramInfo->param_state.clocations[i].lc) = originNode;
-        }
+    for (int i = 0; i < replacedCount; ++i) {
+        const ParamLocationLen& location = paramInfo->param_state.clocations[i];
+        setParameterNode(location, location.node);
     }
-
-    return;
 }
 
 static bool isDataValid(Oid paramType, Node* node)
@@ -1467,7 +1411,37 @@ static bool validateType(ParamLocationLen clocations[], Oid* argTypes, int nargs
     return true;
 }
 
+static void initCachedParamValidation(ParamCachedPlan* entry)
+{
+    CachedPlanSource* psrc = entry->psrc;
+    int nargs = psrc->num_params;
+    Assert(nargs >= 0 && nargs <= MAX_PARAM_NODES);
+    Assert(nargs == entry->paramCachedKey.num_param);
+    Assert(nargs == 0 || psrc->param_types != NULL);
+
+    /* validateType() checked the fixed parameter types before the plan entered the cache. */
+    entry->valueCheckCount = 0;
+    for (int i = 0; i < nargs; ++i) {
+        Oid type = psrc->param_types[i];
+        if (type == INT1OID || type == INT2OID || type == INT4OID || type == INT8OID) {
+            entry->valueCheckIndexes[entry->valueCheckCount++] = (uint8)i;
+        }
+    }
+}
+
+static bool validateCachedParams(const ParamCachedPlan* entry, const ParameterizationInfo* paramInfo)
+{
+    for (int i = 0; i < entry->valueCheckCount; ++i) {
+        int index = entry->valueCheckIndexes[i];
+        if (!isDataValid(entry->psrc->param_types[index], paramInfo->param_state.clocations[index].node)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void GPCreplacePlan(ParamCachedPlan* entry, CachedPlanSource* psrc)
 {
     entry->psrc = psrc;
+    initCachedParamValidation(entry);
 }
