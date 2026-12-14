@@ -1,4 +1,19 @@
 CREATE EXTENSION gms_sql;
+do $$
+declare
+  c int;
+begin
+  for i in 1..3 loop
+    c := gms_sql.open_cursor();
+    gms_sql.parse(c, 'select 1 as x', gms_sql.native);
+    perform gms_sql.execute(c);
+    gms_sql.close_cursor(c);
+    if gms_sql.is_open(c) then
+      raise exception 'cursor % is still open', c;
+    end if;
+  end loop;
+end;
+$$;
 set gms_sql_max_open_cursor_count = 501;
 ERROR:  501 is outside the valid range for parameter "gms_sql_max_open_cursor_count" (10 .. 500)
 reset gms_sql_max_open_cursor_count;
