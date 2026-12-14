@@ -134,7 +134,7 @@ stages:
     select: selected_by_default
     jobs:
       pre_commit:
-        name: pre_commit
+        name: pre-commit
         if: ${{ jobs.Detect_file_changes.outputs.need_run_ut == 'yes' }}
         continue-on-error: true
         timeout-minutes: 30
@@ -150,7 +150,7 @@ stages:
               allow-unsafe-pr-checkout: true
               ref: refs/merge-requests/${{ env.pr_id }}/head
               fetch-depth: 0
-          - name: Run pre_commit
+          - name: Run pre-commit
             id: precommit
             uses: openlibing/pre-commit-action@v1.0.0
           # 检查失败时本步骤不执行，outputs.result 为空；成功时写入 0
