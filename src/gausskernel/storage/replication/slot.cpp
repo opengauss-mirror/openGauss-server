@@ -63,6 +63,7 @@
 #include "storage/procarray.h"
 #include "postmaster/postmaster.h"
 #include "gssignal/gs_signal.h"
+#include "parser/scansup.h"
 #include "utils/builtins.h"
 #include "replication/walsender_private.h"
 
@@ -75,7 +76,6 @@ static void ReplicationSlotTerminateSender(ThreadId pid);
 static void RestoreSlotFromDisk(const char *name);
 static void RecoverReplSlotFile(const ReplicationSlotOnDisk &cp, const char *name);
 static void SaveSlotToPath(ReplicationSlot *slot, const char *path, int elevel);
-static char *trim_str(char *str, int str_len, char sep);
 static char *get_application_name(void);
 static void ReleaseArchiveSlotInfo(ReplicationSlot *slot);
 static int cmp_slot_lsn(const void *a, const void *b);
@@ -2101,9 +2101,10 @@ char *get_my_slot_name(void)
         retcode = strncpy_s(slotname, NAMEDATALEN, u_sess->attr.attr_storage.PrimarySlotName, NAMEDATALEN - 1);
         securec_check(retcode, "\0", "\0");
     } else if (t_appilcation_name && strlen(t_appilcation_name) > 0) {
-        int rc = 0;
-        rc = snprintf_s(slotname, NAMEDATALEN, NAMEDATALEN - 1, "%s", t_appilcation_name);
-        securec_check_ss(rc, "\0", "\0");
+        /* Match set_rcv_slot_name(): reserve two double quotes and the terminating NUL. */
+        const size_t maxSlotNameLen = NAMEDATALEN - 3;
+        retcode = strncpy_s(slotname, NAMEDATALEN, t_appilcation_name, maxSlotNameLen);
+        securec_check(retcode, "\0", "\0");
     } else if (g_instance.attr.attr_common.PGXCNodeName != NULL) {
         int rc = 0;
         if (IS_DN_DUMMY_STANDYS_MODE()) {
@@ -2138,84 +2139,42 @@ static int cmp_slot_lsn(const void *a, const void *b)
 static char *get_application_name(void)
 {
 #define INVALID_LINES_IDX (int)(~0)
-    char **optlines = NULL;
-    int lines_index = 0;
-    int optvalue_off;
-    int optvalue_len;
-    char arg_str[NAMEDATALEN] = {0};
-    const char *config_para_build = "application_name";
-    int rc;
-    char conf_path[MAXPGPATH] = {0};
-    char *trim_app_name = NULL;
-    char *app_name = NULL;
-    app_name = (char *)palloc0(MAXPGPATH);
-    rc = snprintf_s(conf_path, MAXPGPATH, MAXPGPATH - 1, "%s/%s", t_thrd.proc_cxt.DataDir, "postgresql.conf");
+    const int quotePairLen = 2;
+    char confPath[MAXPGPATH] = {0};
+    int rc = snprintf_s(confPath, MAXPGPATH, MAXPGPATH - 1, "%s/%s", t_thrd.proc_cxt.DataDir, "postgresql.conf");
     securec_check_ss_c(rc, "\0", "\0");
 
-    if ((optlines = (char **)read_guc_file(conf_path)) != NULL) {
-        lines_index = find_guc_option(optlines, config_para_build, NULL, NULL, &optvalue_off, &optvalue_len, false);
-        if (lines_index != INVALID_LINES_IDX) {
-            rc = strncpy_s(arg_str, NAMEDATALEN, optlines[lines_index] + optvalue_off, optvalue_len);
-            securec_check_c(rc, "\0", "\0");
-        }
-        /* first free one-dimensional array memory in case memory leak */
-        int i = 0;
-        while (optlines[i] != NULL) {
-            selfpfree(const_cast<char *>(optlines[i]));
-            optlines[i] = NULL;
-            i++;
-        }
-        selfpfree(optlines);
-        optlines = NULL;
-    } else {
-        return app_name;
+    char **optLines = read_guc_file(confPath);
+    if (optLines == NULL) {
+        return pstrdup("");
     }
-    /* construct slotname */
-    trim_app_name = trim_str(arg_str, NAMEDATALEN, '\'');
-    if (trim_app_name != NULL) {
-        rc = snprintf_s(app_name, NAMEDATALEN, NAMEDATALEN - 1, "%s", trim_app_name);
-        securec_check_ss_c(rc, "\0", "\0");
-        pfree(trim_app_name);
-        trim_app_name = NULL;
-    }
-    return app_name;
-}
 
-/*
- * Get the string beside space or sep
- */
-static char *trim_str(char *str, int str_len, char sep)
-{
-    int len;
-    char *begin = NULL;
-    char *end = NULL;
-    char *cur = NULL;
-    char *cpyStr = NULL;
-    errno_t rc;
+    char *appName = NULL;
+    int valueOffset = 0;
+    int valueLength = 0;
+    int lineIndex = find_guc_option(optLines, "application_name", NULL, NULL, &valueOffset, &valueLength, false);
+    if (lineIndex != INVALID_LINES_IDX && valueLength > 0) {
+        const char *configValue = optLines[lineIndex] + valueOffset;
+        if (valueLength >= quotePairLen && configValue[0] == '\'' && configValue[valueLength - 1] == '\'') {
+            /* scanstr decodes the doubled quotes and backslash escapes used by GUC strings. */
+            char *quotedValue = pnstrdup(configValue + 1, valueLength - quotePairLen);
+            appName = scanstr(quotedValue);
+            pfree(quotedValue);
+        } else {
+            appName = pnstrdup(configValue, valueLength);
+        }
 
-    if (str == NULL || str_len <= 0) {
-        return NULL;
-    }
-    cpyStr = (char *)palloc(str_len);
-    begin = str;
-    while (begin != NULL && (isspace((int)*begin) || *begin == sep)) {
-        begin++;
-    }
-    for (end = cur = begin; *cur != '\0'; cur++) {
-        if (!isspace((int)*cur) && *cur != sep) {
-            end = cur;
+        /* Match application_name's GUC_IS_NAME length and check hook behavior. */
+        truncate_identifier(appName, strlen(appName), false);
+        for (char *p = appName; *p != '\0'; p++) {
+            if (*p < ' ' || *p > '~') {
+                *p = '?';
+            }
         }
     }
-    if (*begin == '\0') {
-        pfree(cpyStr);
-        cpyStr = NULL;
-        return NULL;
-    }
-    len = end - begin + 1;
-    rc = memmove_s(cpyStr, (uint32)str_len, begin, len);
-    securec_check_c(rc, "\0", "\0");
-    cpyStr[len] = '\0';
-    return cpyStr;
+
+    release_opt_lines(optLines);
+    return appName != NULL ? appName : pstrdup("");
 }
 
 char *formArchiveConfigStringFromStruct(ArchiveConfig *archive_config)
