@@ -31,6 +31,8 @@ sections:
         href: ./diskann.md
       - label: GV_GRAPH Vector Index
         href: ./gv_graph.md
+      - label: Ultra-Low-Memory Disk Retrieval
+        href: ./low_memory_disk_retrieval.md
       - label: LSG
         href: ./lsg.md
   - label: Full-Text Search Index
