@@ -732,8 +732,10 @@ static void freeConstraintList(List* list);
 static bool colHasPartialClusterKey(Relation rel, AttrNumber attNum);
 
 static void checkDistributeForExchange(Relation partTableRel, Relation ordTableRel);
+static void checkGlobalPrimaryKeyForExchange(Relation partTableRel, Relation ordTableRel,
+    Oid globalPrimaryIndexOid, Oid ordinaryPrimaryIndexOid);
 static void checkIndexForExchange(Relation partTableRel, Oid partOid, Relation ordTableRel, List** partIndexList,
-    List** ordIndexList, bool &hasPcrIndex);
+    List** ordIndexList, bool &hasPcrIndex, Oid ordinaryPrimaryIndexToRebuild = InvalidOid);
 static void checkValidationForExchange(Relation partTableRel, Relation ordTableRel, Oid partOid, bool exchangeVerbose);
 
 static void finishIndexSwap(List* partIndexList, List* ordIndexList);
@@ -3200,7 +3202,7 @@ ObjectAddress DefineRelation(CreateStmt* stmt, char relkind, Oid ownerId, Object
         InvalidOid,
         typbasetype,
         attrsExtra);
-    
+
     pfree_ext(attrsExtra);
     if (bucketinfo != NULL) {
         pfree_ext(bucketinfo->bucketcol);
@@ -5881,7 +5883,7 @@ static List* MergeAttributes(
                     def->update_default = newdef->update_default;
                 }
                 /*
-                 * Identity and default expr is never inherited. 
+                 * Identity and default expr is never inherited.
                  * The new column can have an identity definition,
                  * so we always just take that one.
                  */
@@ -7138,7 +7140,7 @@ void RenameRelationInternal(Oid myrelid, const char* newrelname, char* newschema
      */
     targetrelation = relation_open(myrelid, AccessExclusiveLock);
 
-    if (DB_IS_CMPT(A_FORMAT) && targetrelation->rd_rel->relkind == RELKIND_VIEW && 
+    if (DB_IS_CMPT(A_FORMAT) && targetrelation->rd_rel->relkind == RELKIND_VIEW &&
         targetrelation->rd_rules != NULL) {
         for (int i = 0; i < targetrelation->rd_rules->numLocks; i++) {
             if (targetrelation->rd_rules->rules[i]->enabled == RULE_INVALID_FORCE_VIEW) {
@@ -8670,7 +8672,7 @@ static void ATController(AlterTableStmt *parsetree, Relation rel, List* cmds, bo
             UnlockRelation(rel, AccessExclusiveLock);
         }
     }
-    
+
 #ifdef PGXC
     /* Invalidate cache for redistributed relation */
     if (doRedistribute) {
@@ -13695,7 +13697,7 @@ static ObjectAddress ATExecAddColumn(List** wqueue, AlteredTableInfo* tab, Relat
         return InvalidObjectAddress;
     }
 
-    /* 
+    /*
      * in D-format, one table only have one identity column
      * before add new column, check it.
      */
@@ -14008,9 +14010,9 @@ static ObjectAddress ATExecAddColumn(List** wqueue, AlteredTableInfo* tab, Relat
                 }
             } else if (!IsA(defval, NextValueExpr) &&
                        contain_specified_function((Node*)defval, NEXTVALFUNCOID)) {
-                /* We don't support alter table add column which default with nextval expression. */ 
-                ereport(ERROR, 
-                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+                /* We don't support alter table add column which default with nextval expression. */
+                ereport(ERROR,
+                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                          errmsg("It's not supported to alter table add column default with nextval expression.")));
             } else if (RelationIsCUFormat(rel)) {
                 ATExecAppendDefValExpr(attribute.attnum, defval, tab, colDef, false, false);
@@ -15030,7 +15032,7 @@ static ObjectAddress ATExecSetIdentity(Relation rel, const char *colName, Node *
     foreach(option, castNode(List, def))
     {
         DefElem    *defel = castNode(DefElem, lfirst(option));
- 
+
         if (strcmp(defel->defname, "generated") == 0)
         {
             if (generatedEl)
@@ -15223,7 +15225,7 @@ static bool CheckLastColumn(Relation rel, AttrNumber attrnum)
     return true;
 }
 
-/* 
+/*
  * in D format, check whether this relation
  * already has one identity column
  */
@@ -21481,7 +21483,7 @@ static void ATExecSetTableSpaceForPartitionP3(Oid tableOid, Oid partOid, Oid new
     if (RelationIsUstoreIndex(rel)) {
         isPcrIndex = UBTreeIndexIsPCRType(rel);
     }
- 
+
     Oid index_rel_oid = rel->rd_id;
     Oid part_rel_oid = partRel->rd_partHeapOid;
 
@@ -21719,7 +21721,7 @@ static void ATExecSetTableSpace(Oid tableOid, Oid newTableSpace, LOCKMODE lockmo
     if (RelationIsUstoreIndex(rel)) {
         isPcrIndex = UBTreeIndexIsPCRType(rel);
     }
- 
+
     Oid rel_id = rel->rd_id;
     relation_close(rel, NoLock);
 
@@ -22233,7 +22235,7 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
                 } else {
                     smgrextend(dest->rd_smgr, forkNum, dest_blkno, bufToWrite, false);
                 }
-                
+
             }
         }
 
@@ -29539,10 +29541,32 @@ static void ATExecExchangePartition(Relation partTableRel, AlterTableCmd* cmd)
     Relation ordTableRel = NULL;
     List* partIndexList = NIL;
     List* ordIndexList = NIL;
+    Oid ordinaryPrimaryIndexToRebuild = InvalidOid;
     TransactionId relfrozenxid = InvalidTransactionId;
     MultiXactId relminmxid = InvalidMultiXactId;
 
+    Oid globalPrimaryIndexOid = RelationGetPrimaryKeyIndex(partTableRel);
+    bool hasGlobalPrimaryKey = OidIsValid(globalPrimaryIndexOid) &&
+        get_rel_relkind(globalPrimaryIndexOid) == RELKIND_GLOBAL_INDEX;
+    /* Lock the parent before the ordinary table whenever a GPI rebuild may be
+     * needed. Do not probe the ordinary table with AccessShareLock first: two
+     * concurrent EXCHANGE commands could otherwise deadlock while upgrading
+     * that lock to AccessExclusiveLock. */
+    if (hasGlobalPrimaryKey) {
+        LockRelationOid(RelationGetRelid(partTableRel), AccessExclusiveLock);
+    }
     ordTableOid = RangeVarGetRelid(cmd->exchange_with_rel, AccessExclusiveLock, false);
+    ordTableRel = heap_open(ordTableOid, NoLock);
+    Oid ordinaryPrimaryIndexOid = RelationGetPrimaryKeyIndex(ordTableRel);
+    bool rebuildGlobalIndexes = hasGlobalPrimaryKey && OidIsValid(ordinaryPrimaryIndexOid);
+    if (hasGlobalPrimaryKey && OidIsValid(ordinaryPrimaryIndexOid)) {
+        /*
+         * A GPI cannot be swapped with an ordinary primary index: it also
+         * contains the other partitions. Rebuild the matching ordinary PK
+         * separately from the physical local-index swaps.
+         */
+        ordinaryPrimaryIndexToRebuild = ordinaryPrimaryIndexOid;
+    }
 
     partOid = getPartitionOid(partTableRel, cmd->name, cmd->def);
 
@@ -29558,8 +29582,6 @@ static void ATExecExchangePartition(Relation partTableRel, AlterTableCmd* cmd)
                 errmsg("ExchangePartition not support for rel enabled imcstore, please unimcstore first.")));
     }
 #endif
-
-    ordTableRel = heap_open(ordTableOid, NoLock);
 
     if (ordTableRel->rd_rel->relkind != RELKIND_RELATION ||
         ordTableRel->rd_rel->parttype == PARTTYPE_PARTITIONED_RELATION ||
@@ -29613,7 +29635,12 @@ static void ATExecExchangePartition(Relation partTableRel, AlterTableCmd* cmd)
 
     // Check number, type of index
     bool hasPcrIndex = false;
-    checkIndexForExchange(partTableRel, partOid, ordTableRel, &partIndexList, &ordIndexList, hasPcrIndex);
+    if (OidIsValid(ordinaryPrimaryIndexToRebuild)) {
+        checkGlobalPrimaryKeyForExchange(partTableRel, ordTableRel,
+            globalPrimaryIndexOid, ordinaryPrimaryIndexToRebuild);
+    }
+    checkIndexForExchange(partTableRel, partOid, ordTableRel, &partIndexList, &ordIndexList,
+        hasPcrIndex, ordinaryPrimaryIndexToRebuild);
 
     if (RelationIsUstoreFormat(partTableRel)) {
         ExecuteUndoActionsForExchangePartition(partTableRel, partOid, ordTableRel);
@@ -29652,7 +29679,29 @@ static void ATExecExchangePartition(Relation partTableRel, AlterTableCmd* cmd)
 
     heap_close(ordTableRel, NoLock);
 
-    if (!cmd->alterGPI) {
+    if (OidIsValid(ordinaryPrimaryIndexToRebuild)) {
+        /*
+         * Both heaps now contain their final rows. Build fresh physical
+         * indexes, with uniqueness checks, rather than consulting the old GPI
+         * entries for the partition that has just been exchanged out. This
+         * permits keys shared only with the outgoing partition, while still
+         * rejecting a conflict with a retained partition.
+         *
+         * REINDEX allocates transactionally replaced relfilenodes. An error
+         * or cancellation rolls back both heap swaps and all index rebuilds.
+         * Rebuild every GPI so that none retains TIDs into the exchanged heap.
+         * This runs even without UPDATE GLOBAL INDEX and intentionally scans
+         * the complete partitioned table while holding its AccessExclusiveLock.
+         */
+        CommandCounterIncrement();
+        reindex_index(ordinaryPrimaryIndexToRebuild, InvalidOid, false, NULL, false);
+        List* globalIndexList = RelationGetSpecificKindIndexList(partTableRel, true);
+        ListCell* cell = NULL;
+        foreach (cell, globalIndexList) {
+            reindex_index(lfirst_oid(cell), InvalidOid, false, NULL, false);
+        }
+        list_free_ext(globalIndexList);
+    } else if (!cmd->alterGPI) {
         // Unusable Global Index
         ATUnusableGlobalIndex(partTableRel);
     } else {
@@ -30276,192 +30325,253 @@ static void checkDistributeForExchange(Relation partTableRel, Relation ordTableR
     heap_close(pgxcClass, RowExclusiveLock);
 }
 
-// Description : Check index of two tables
-static void checkIndexForExchange(Relation partTableRel, Oid partOid, Relation ordTableRel, List** partIndexList,
-    List** ordIndexList, bool &hasPcrIndex)
+/*
+ * Only an ordinary primary index equivalent to the parent's global primary
+ * index may be rebuilt separately from the local-index exchange. Do not turn
+ * this into a general exemption for unmatched ordinary unique indexes.
+ */
+static void checkGlobalPrimaryKeyForExchange(Relation partTableRel, Relation ordTableRel,
+    Oid globalPrimaryIndexOid, Oid ordinaryPrimaryIndexOid)
 {
-    ListCell* oidCell = NULL;
-    ListCell* tupleCell = NULL;
-    List* partTableIndexOidList = NIL;
-    List* ordTableIndexOidList = NIL;
-    HeapTuple ordTableIndexTuple = NULL;
-    List* ordTableIndexTupleList = NIL;
-    bool* matchFlag = NULL;
+    Relation globalIndex = index_open(globalPrimaryIndexOid, AccessShareLock);
+    Relation ordinaryIndex = index_open(ordinaryPrimaryIndexOid, AccessShareLock);
+    Form_pg_index globalForm = globalIndex->rd_index;
+    Form_pg_index ordinaryForm = ordinaryIndex->rd_index;
+    int ordinaryNAttrs = IndexRelationGetNumberOfAttributes(ordinaryIndex);
+    int globalNAttrs = IndexRelationGetNumberOfAttributes(globalIndex);
+    int nkeys = IndexRelationGetNumberOfKeyAttributes(ordinaryIndex);
+    bool matches = RelationIsGlobalIndex(globalIndex) && !RelationIsGlobalIndex(ordinaryIndex) &&
+        IndexIsValid(globalForm) && IndexIsValid(ordinaryForm) &&
+        globalForm->indisprimary && ordinaryForm->indisprimary &&
+        globalForm->indisunique && ordinaryForm->indisunique &&
+        globalForm->indimmediate == ordinaryForm->indimmediate &&
+        !globalForm->indisexclusion && !ordinaryForm->indisexclusion &&
+        globalIndex->rd_rel->relam == ordinaryIndex->rd_rel->relam &&
+        nkeys == IndexRelationGetNumberOfKeyAttributes(globalIndex) &&
+        globalNAttrs == ordinaryNAttrs + 1 &&
+        RelationGetIndexExpressions(globalIndex) == NIL &&
+        RelationGetIndexExpressions(ordinaryIndex) == NIL &&
+        RelationGetIndexPredicate(globalIndex) == NIL &&
+        RelationGetIndexPredicate(ordinaryIndex) == NIL;
 
-    partTableIndexOidList = RelationGetSpecificKindIndexList(partTableRel, false);
-    ordTableIndexOidList = RelationGetIndexList(ordTableRel);
+    /* The extra GPI INCLUDE column is the local partition's tableoid. */
+    int ordinaryCol = 0;
+    int tableoidColumns = 0;
+    for (int globalCol = 0; matches && globalCol < globalNAttrs; globalCol++) {
+        if (globalForm->indkey.values[globalCol] == TableOidAttributeNumber && globalCol >= nkeys) {
+            tableoidColumns++;
+            continue;
+        }
+        if (ordinaryCol >= ordinaryNAttrs ||
+            globalForm->indkey.values[globalCol] != ordinaryForm->indkey.values[ordinaryCol] ||
+            globalIndex->rd_att->attrs[globalCol].atttypid != ordinaryIndex->rd_att->attrs[ordinaryCol].atttypid ||
+            globalIndex->rd_att->attrs[globalCol].atttypmod != ordinaryIndex->rd_att->attrs[ordinaryCol].atttypmod) {
+            matches = false;
+            break;
+        }
+        if (ordinaryCol < nkeys &&
+            (ordinaryForm->indkey.values[ordinaryCol] <= 0 ||
+             globalIndex->rd_opfamily[globalCol] != ordinaryIndex->rd_opfamily[ordinaryCol] ||
+             globalIndex->rd_opcintype[globalCol] != ordinaryIndex->rd_opcintype[ordinaryCol] ||
+             globalIndex->rd_indcollation[globalCol] != ordinaryIndex->rd_indcollation[ordinaryCol] ||
+             globalIndex->rd_indoption[globalCol] != ordinaryIndex->rd_indoption[ordinaryCol])) {
+            matches = false;
+            break;
+        }
+        ordinaryCol++;
+    }
+    matches = matches && ordinaryCol == ordinaryNAttrs && tableoidColumns == 1;
 
-    if (list_length(partTableIndexOidList) == 0 && list_length(ordTableIndexOidList) == 0) {
-        return;
+    List* globalConstraints = getConstraintList(RelationGetRelid(partTableRel), CONSTRAINT_PRIMARY);
+    List* ordinaryConstraints = getConstraintList(RelationGetRelid(ordTableRel), CONSTRAINT_PRIMARY);
+    if (list_length(globalConstraints) != 1 || list_length(ordinaryConstraints) != 1) {
+        matches = false;
+    } else {
+        Form_pg_constraint globalConstraint = (Form_pg_constraint)GETSTRUCT((HeapTuple)linitial(globalConstraints));
+        Form_pg_constraint ordinaryConstraint = (Form_pg_constraint)GETSTRUCT((HeapTuple)linitial(ordinaryConstraints));
+        matches = matches && globalConstraint->conindid == globalPrimaryIndexOid &&
+            ordinaryConstraint->conindid == ordinaryPrimaryIndexOid &&
+            globalConstraint->convalidated && ordinaryConstraint->convalidated &&
+            !globalConstraint->consoft && !ordinaryConstraint->consoft &&
+            globalConstraint->condeferrable == ordinaryConstraint->condeferrable &&
+            globalConstraint->condeferred == ordinaryConstraint->condeferred;
+    }
+    freeConstraintList(globalConstraints);
+    freeConstraintList(ordinaryConstraints);
+    index_close(globalIndex, AccessShareLock);
+    index_close(ordinaryIndex, AccessShareLock);
+
+    if (!matches) {
+        ereport(ERROR,
+            (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                errmsg("primary key mismatch for tables in ALTER TABLE EXCHANGE PARTITION"),
+                errdetail("The global and ordinary primary keys must be valid and have matching columns, "
+                          "types, collations, operator families, ordering and constraint properties.")));
+    }
+}
+
+/* Catalog definitions of the index files that may be swapped. */
+struct ExchangeIndexDefinition {
+    HeapTuple indexTuple;
+    Oid accessMethod;
+    int nkeys;
+    const oidvector* collations;
+    const oidvector* opclasses;
+    const int2vector* columnOptions;
+    Node* expressions;
+    Node* predicate;
+    bool usable;
+    bool isPcr;
+};
+
+static Node* readExchangeIndexTree(HeapTuple indexTuple, AttrNumber attr)
+{
+    bool isNull = false;
+    Datum value = SysCacheGetAttr(INDEXRELID, indexTuple, attr, &isNull);
+    if (isNull) {
+        return NULL;
     }
 
-    if (list_length(partTableIndexOidList) != list_length(ordTableIndexOidList)) {
+    /* Compare stored definitions without constant folding or invoking SQL functions. */
+    char* str = TextDatumGetCString(value);
+    Node* tree = (Node*)stringToNode(str);
+    pfree(str);
+    return tree;
+}
+
+static void readExchangeIndexDefinition(Oid indexOid, ExchangeIndexDefinition* def)
+{
+    HeapTuple indexTuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexOid));
+    if (!HeapTupleIsValid(indexTuple)) {
+        ereport(ERROR,
+            (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for index %u", indexOid)));
+    }
+    HeapTuple classTuple = SearchSysCache1(RELOID, ObjectIdGetDatum(indexOid));
+    if (!HeapTupleIsValid(classTuple)) {
+        ereport(ERROR,
+            (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for relation %u", indexOid)));
+    }
+
+    def->indexTuple = indexTuple;
+    def->accessMethod = ((Form_pg_class)GETSTRUCT(classTuple))->relam;
+    def->nkeys = GetIndexKeyAttsByTuple(NULL, indexTuple);
+    def->usable = IndexIsValid((Form_pg_index)GETSTRUCT(indexTuple));
+
+    bool isNull = false;
+    def->collations = (const oidvector*)DatumGetPointer(
+        SysCacheGetAttr(INDEXRELID, indexTuple, Anum_pg_index_indcollation, &isNull));
+    Assert(!isNull);
+    def->opclasses = (const oidvector*)DatumGetPointer(
+        SysCacheGetAttr(INDEXRELID, indexTuple, Anum_pg_index_indclass, &isNull));
+    Assert(!isNull);
+    def->columnOptions = (const int2vector*)DatumGetPointer(
+        SysCacheGetAttr(INDEXRELID, indexTuple, Anum_pg_index_indoption, &isNull));
+    Assert(!isNull);
+
+    def->expressions = readExchangeIndexTree(indexTuple, Anum_pg_index_indexprs);
+    def->predicate = readExchangeIndexTree(indexTuple, Anum_pg_index_indpred);
+    Datum options = SysCacheGetAttr(RELOID, classTuple, Anum_pg_class_reloptions, &isNull);
+    List* reloptions = isNull ? NIL : untransformRelOptions(options);
+    const char* indexType = def->accessMethod == UBTREE_AM_OID ? getIndexType(reloptions) : NULL;
+    def->isPcr = indexType != NULL && pg_strcasecmp(indexType, UBTREE_INDEX_TYPE_PCR) == 0;
+    ReleaseSysCache(classTuple);
+}
+
+static bool ExchangeIndexDefinitionsMatch(const ExchangeIndexDefinition* part,
+                                          const ExchangeIndexDefinition* ord)
+{
+    Form_pg_index partForm = (Form_pg_index)GETSTRUCT(part->indexTuple);
+    Form_pg_index ordForm = (Form_pg_index)GETSTRUCT(ord->indexTuple);
+    if (part->usable != ord->usable || part->accessMethod != ord->accessMethod || part->nkeys != ord->nkeys ||
+        partForm->indnatts != ordForm->indnatts || partForm->indisunique != ordForm->indisunique ||
+        partForm->indisprimary != ordForm->indisprimary || partForm->indimmediate != ordForm->indimmediate ||
+        partForm->indisexclusion != ordForm->indisexclusion || IndexIsReady(partForm) != IndexIsReady(ordForm)) {
+        return false;
+    }
+
+    /* checkColumnForExchange has already verified the matching heap attribute numbers. */
+    return partForm->indkey.dim1 == ordForm->indkey.dim1 &&
+        memcmp(partForm->indkey.values, ordForm->indkey.values, partForm->indkey.dim1 * sizeof(int16)) == 0 &&
+        memcmp(part->collations->values, ord->collations->values, part->nkeys * sizeof(Oid)) == 0 &&
+        memcmp(part->opclasses->values, ord->opclasses->values, part->nkeys * sizeof(Oid)) == 0 &&
+        memcmp(part->columnOptions->values, ord->columnOptions->values, part->nkeys * sizeof(int16)) == 0 &&
+        equal(part->expressions, ord->expressions) && equal(part->predicate, ord->predicate) &&
+        /* Only the index type changes the on-disk index format. */
+        part->isPcr == ord->isPcr;
+}
+
+static void checkIndexForExchange(Relation partTableRel, Oid partOid, Relation ordTableRel, List** partIndexList,
+    List** ordIndexList, bool &hasPcrIndex, Oid ordinaryPrimaryIndexToRebuild)
+{
+    List* partIndexes = RelationGetSpecificKindIndexList(partTableRel, false);
+    List* ordIndexes = RelationGetIndexList(ordTableRel);
+    if (OidIsValid(ordinaryPrimaryIndexToRebuild)) {
+        ordIndexes = list_delete_oid(ordIndexes, ordinaryPrimaryIndexToRebuild);
+    }
+
+    int count = list_length(ordIndexes);
+    if (list_length(partIndexes) != count) {
         ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 errmsg("tables in ALTER TABLE EXCHANGE PARTITION must have the same number of indexs")));
     }
-
-    foreach (oidCell, ordTableIndexOidList) {
-        Oid ordTableIndexOid = lfirst_oid(oidCell);
-        ordTableIndexTuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(ordTableIndexOid));
-        if (!HeapTupleIsValid(ordTableIndexTuple)) {
-            ereport(ERROR,
-                (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for index %u", ordTableIndexOid)));
-        }
-
-        ordTableIndexTupleList = lappend(ordTableIndexTupleList, ordTableIndexTuple);
+    if (count == 0) {
+        return;
     }
 
-    matchFlag = (bool*)palloc0(list_length(partTableIndexOidList) * sizeof(bool));
+    MemoryContext matchContext = AllocSetContextCreate(CurrentMemoryContext, "Exchange index definitions",
+        ALLOCSET_SMALL_SIZES);
+    MemoryContext oldContext = MemoryContextSwitchTo(matchContext);
+    ExchangeIndexDefinition* ordinary = (ExchangeIndexDefinition*)palloc0(count * sizeof(ExchangeIndexDefinition));
+    bool* matched = (bool*)palloc0(count * sizeof(bool));
 
-    foreach (oidCell, partTableIndexOidList) {
-        Oid partTableIndexOid = lfirst_oid(oidCell);
-        Oid partIndexOid = InvalidOid;
-        HeapTuple indexPartTuple = NULL;
-        Form_pg_partition indexPartForm = NULL;
-        HeapTuple partTalbeIndexTuple = NULL;
-        Form_pg_index partTalbeIndexForm = NULL;
-        Form_pg_index ordTalbeIndexForm = NULL;
-        bool isMatch = false;
-        bool partTableIndexPartUsable = true;
-        int matchFlagIndex = -1;
+    ListCell* cell = NULL;
+    int i = 0;
+    foreach (cell, ordIndexes) {
+        readExchangeIndexDefinition(lfirst_oid(cell), &ordinary[i++]);
+    }
 
-        // step 1: check index 'indisusable' state
-        partTalbeIndexTuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(partTableIndexOid));
-        partTalbeIndexForm = (Form_pg_index)GETSTRUCT(partTalbeIndexTuple);
-        if (!IndexIsValid(partTalbeIndexForm)) {
-            partTableIndexPartUsable = false;
+    foreach (cell, partIndexes) {
+        Oid indexOid = lfirst_oid(cell);
+        Oid leafOid = getPartitionIndexOid(indexOid, partOid);
+        HeapTuple leafTuple = SearchSysCache1(PARTRELID, ObjectIdGetDatum(leafOid));
+        if (!HeapTupleIsValid(leafTuple)) {
+            ereport(ERROR,
+                (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for partition %u", leafOid)));
         }
+        ExchangeIndexDefinition local;
+        readExchangeIndexDefinition(indexOid, &local);
+        local.usable = local.usable && ((Form_pg_partition)GETSTRUCT(leafTuple))->indisusable;
+        ReleaseSysCache(leafTuple);
 
-        partIndexOid = getPartitionIndexOid(partTableIndexOid, partOid);
-        // step 2: check index partition 'indisusable' state
-        if (partTableIndexPartUsable) {
-            indexPartTuple = SearchSysCache1(PARTRELID, ObjectIdGetDatum(partIndexOid));
-            if (!HeapTupleIsValid(indexPartTuple)) {
-                ereport(ERROR,
-                    (errcode(ERRCODE_CACHE_LOOKUP_FAILED),
-                        errmodule(MOD_HDFS),
-                            errmsg("cache lookup failed from %u", PARTRELID)));
-            }
-            indexPartForm = (Form_pg_partition)GETSTRUCT(indexPartTuple);
-
-            if (!indexPartForm->indisusable) {
-                partTableIndexPartUsable = false;
-            }
-            ReleaseSysCache(indexPartTuple);
-        }
-
-        // step 3: check whether 2 index are matching
-        foreach (tupleCell, ordTableIndexTupleList) {
-            Oid ordTableIndexOid = InvalidOid;
-            HeapTuple partTableIndexClassTuple = NULL;
-            HeapTuple ordTableIndexClassTuple = NULL;
-            Form_pg_class partTableIndexClassForm = NULL;
-            Form_pg_class ordTableIndexClassForm = NULL;
-            bool ordTableIndexUsable = true;
-
-            isMatch = false;
-
-            matchFlagIndex++;
-
-            if (matchFlag[matchFlagIndex]) {
+        for (i = 0; i < count; ++i) {
+            if (matched[i] || !ExchangeIndexDefinitionsMatch(&local, &ordinary[i])) {
                 continue;
             }
-
-            ordTableIndexTuple = (HeapTuple)lfirst(tupleCell);
-            ordTalbeIndexForm = (Form_pg_index)GETSTRUCT(ordTableIndexTuple);
-
-            ordTableIndexOid = ordTalbeIndexForm->indexrelid;
-            if (!IndexIsValid(ordTalbeIndexForm)) {
-                ordTableIndexUsable = false;
-            }
-            if (partTableIndexPartUsable != ordTableIndexUsable) {
-                continue;
-            }
-
-            partTableIndexClassTuple = SearchSysCache1(RELOID, ObjectIdGetDatum(partTableIndexOid));
-            ordTableIndexClassTuple = SearchSysCache1(RELOID, ObjectIdGetDatum(ordTableIndexOid));
-            partTableIndexClassForm = (Form_pg_class)GETSTRUCT(partTableIndexClassTuple);
-            ordTableIndexClassForm = (Form_pg_class)GETSTRUCT(ordTableIndexClassTuple);
-
-            // index access method
-            if (partTableIndexClassForm->relam != ordTableIndexClassForm->relam) {
-                ReleaseSysCache(partTableIndexClassTuple);
-                ReleaseSysCache(ordTableIndexClassTuple);
-                continue;
-            }
-
-            /* Check reloptions for currently matched indexes. */
-            if (isMatch) {
-                bool ordIsNull = false;
-                bool partIsNull = false;
-                Datum ordIndexOptionDatum = SysCacheGetAttr(RELOID, ordTableIndexClassTuple,
-                    Anum_pg_class_reloptions, &ordIsNull);
-                Datum partIndexOptionDatum = SysCacheGetAttr(RELOID, partTableIndexClassTuple,
-                    Anum_pg_class_reloptions, &partIsNull);
-                bool isOrdPcr = false;
-                bool isPartPcr = false;
-                if (!ordIsNull) {
-                    List *opts = untransformRelOptions(ordIndexOptionDatum);
-                    char* ordIndexType = getIndexType(opts);
-                    isOrdPcr = (ordIndexType != NULL && pg_strcasecmp(ordIndexType, "pcr") == 0);
-                    list_free_ext(opts);
-                }
-                if (!partIsNull) {
-                    List *opts = untransformRelOptions(partIndexOptionDatum);
-                    char* partIndexType = getIndexType(opts);
-                    isPartPcr = (partIndexType != NULL && pg_strcasecmp(partIndexType, "pcr") == 0);
-                    list_free_ext(opts);
-                }
-                isMatch = (isOrdPcr == isPartPcr);
-                hasPcrIndex = isOrdPcr || isPartPcr;
-            }
-
-            ReleaseSysCache(partTableIndexClassTuple);
-            ReleaseSysCache(ordTableIndexClassTuple);
-
-            if ((ordTalbeIndexForm->indnatts == partTalbeIndexForm->indnatts) &&
-                (ordTalbeIndexForm->indisunique == partTalbeIndexForm->indisunique) &&
-                (ordTalbeIndexForm->indisprimary == partTalbeIndexForm->indisprimary)) {
-                int i = 0;
-                isMatch = true;
-
-                for (i = 0; i < partTalbeIndexForm->indkey.dim1; i++) {
-                    if (ordTalbeIndexForm->indkey.values[i] != partTalbeIndexForm->indkey.values[i]) {
-                        isMatch = false;
-                        break;
-                    }
-                }
-            }
-
-            if (isMatch) {
-                *partIndexList = lappend_oid(*partIndexList, partIndexOid);
-                *ordIndexList = lappend_oid(*ordIndexList, ordTableIndexOid);
-
-                matchFlag[matchFlagIndex] = true;
-                break;
-            }
+            matched[i] = true;
+            hasPcrIndex = hasPcrIndex || local.isPcr;
+            MemoryContextSwitchTo(oldContext);
+            *partIndexList = lappend_oid(*partIndexList, leafOid);
+            *ordIndexList = lappend_oid(*ordIndexList, ((Form_pg_index)GETSTRUCT(ordinary[i].indexTuple))->indexrelid);
+            MemoryContextSwitchTo(matchContext);
+            break;
         }
 
-        ReleaseSysCache(partTalbeIndexTuple);
-
-        if (!isMatch) {
+        ReleaseSysCache(local.indexTuple);
+        if (i == count) {
             ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("index mismatch for tables in ALTER TABLE EXCHANGE PARTITION")));
         }
     }
 
-    foreach (tupleCell, ordTableIndexTupleList) {
-        ordTableIndexTuple = (HeapTuple)lfirst(tupleCell);
-        ReleaseSysCache(ordTableIndexTuple);
+    for (i = 0; i < count; ++i) {
+        ReleaseSysCache(ordinary[i].indexTuple);
     }
-
-    list_free_ext(partTableIndexOidList);
-    list_free_ext(ordTableIndexOidList);
-    list_free_ext(ordTableIndexTupleList);
-
-    pfree_ext(matchFlag);
+    MemoryContextSwitchTo(oldContext);
+    MemoryContextDelete(matchContext);
+    list_free_ext(partIndexes);
+    list_free_ext(ordIndexes);
 }
 
 // Description : Check all tuples of ordinary whether locate the partition
@@ -31886,7 +31996,14 @@ static void freeDestPartBoundaryList(List* list1, List* list2)
     foreach (cell, list2) {
         List* partKeyList = (List*)lfirst(cell);
 
-        list_free_deep(partKeyList);
+        /*
+         * transformConstIntoTargetType() can borrow a Const from the command's
+         * boundary list, including MAXVALUE and values requiring no cast. The
+         * command is copied by EventTriggerCollectAlterTableSubcmd() after the
+         * SPLIT completes, so free only these temporary list cells here. All
+         * Const nodes remain owned by the surrounding memory context.
+         */
+        list_free_ext(partKeyList);
     }
 
     list_free_ext(list2);
