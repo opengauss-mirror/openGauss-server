@@ -26,6 +26,7 @@
 #define INSTRUMENT_H
 
 #include "portability/instr_time.h"
+#include "executor/pgss_instrument.h"
 #include "nodes/pg_list.h"
 #include "nodes/plannodes.h"
 #include "lib/stringinfo.h"
@@ -276,6 +277,7 @@ typedef struct Instrumentation {
     double nfiltered2;                /* # tuples removed by "other" quals OR
                                        * # tuples updated by MERGE */
     BufferUsage bufusage;             /* Total buffer usage */
+    PgssInstrumentation* pgssUsage;   /* optional statement-only instrumentation */
     CPUUsage cpuusage_start;          /* CPU usage at start */
     CPUUsage cpuusage;                /* Total CPU usage */
     SortHashInfo sorthashinfo;        /* Sort/hash operator perf data*/

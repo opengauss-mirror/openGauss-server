@@ -2946,6 +2946,8 @@ typedef struct knl_t_postmaster_context {
 
     struct knl_t_postmaster_addr_cold_context* addr_cold;
 
+    void (*worker_tick_hook)(bool canStart, bool reload);
+
     /* flag when process startup packet for logic conn */
     bool ProcessStartupPacketForLogicConn;
 

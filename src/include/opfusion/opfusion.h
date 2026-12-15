@@ -263,9 +263,13 @@ public:
         ResourceOwner m_resOwner;
 
         bool m_has_init_param;
+
+        struct Instrumentation* mPgssInstr;
     };
 
     OpFusionLocaleVariable m_local;
+
+    void reportPgss();
 
     bool m_hasRelationLock;
 private:

@@ -217,6 +217,9 @@ typedef struct PlannedStmt {
     struct PlanSlice *slices;
     int *subplan_sliceIds;
 #endif
+    /* Stable fingerprint owned by pg_stat_statements; queryId is rewritten
+     * by the native executor to identify each individual execution. */
+    uint64 pgssQueryId;
 } PlannedStmt;
 
 typedef struct NodeGroupInfoContext {

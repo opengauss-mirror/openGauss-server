@@ -158,7 +158,7 @@ TrackDesc trackdesc[] = {
 
     {CNNET_INIT, "coordinator get datanode connection", true, TRACK_TIME | TRACK_COUNT},
 
-    {CN_CHECK_AND_UPDATE_NODEDEF, "Coordinator check and update node definition", true, TRACK_TIME | TRACK_COUNT}, 
+    {CN_CHECK_AND_UPDATE_NODEDEF, "Coordinator check and update node definition", true, TRACK_TIME | TRACK_COUNT},
 
     {CN_SERIALIZE_PLAN, "Coordinator serialize plan", true, TRACK_TIME | TRACK_COUNT},
 
@@ -533,6 +533,9 @@ void InstrStartNode(Instrumentation* instr)
     /* save buffer usage totals at node entry, if needed */
     if (instr->need_bufusage)
         instr->bufusage_start = *u_sess->instr_cxt.pg_buffer_usage;
+    if (instr->pgssUsage && u_sess->instr_cxt.pgssUsage) {
+        instr->pgssUsage->start = *u_sess->instr_cxt.pgssUsage;
+    }
 }
 
 /*
@@ -591,11 +594,14 @@ void InstrStopNode(Instrumentation* instr, double n_tuples, bool containMemory)
     if ((t_thrd.spq_ctx.spq_role == ROLE_UTILITY && !u_sess->attr.attr_common.enable_seqscan_fusion)
         || t_thrd.spq_ctx.spq_role != ROLE_UTILITY)
 #endif
-        CPUUsageGetCurrent(&cpu_usage);  
+        CPUUsageGetCurrent(&cpu_usage);
 
     /* Add delta of buffer usage since entry to node's totals */
     if (instr->need_bufusage) {
         BufferUsageAccumDiff(&instr->bufusage, u_sess->instr_cxt.pg_buffer_usage, &instr->bufusage_start);
+    }
+    if (instr->pgssUsage && u_sess->instr_cxt.pgssUsage) {
+        PgssUsageAccumDiff(&instr->pgssUsage->total, u_sess->instr_cxt.pgssUsage, &instr->pgssUsage->start);
     }
 
 #if !defined(ENABLE_MULTIPLE_NODES) && !defined(USE_SPQ)
@@ -766,9 +772,9 @@ void StreamEndLoop(StreamTime* instr)
     instr->tuplecount = 0;
 }
 
-/* 
+/*
  * BufferUsageAccumDiff
- * calculate every element of dst like: dst += add - sub 
+ * calculate every element of dst like: dst += add - sub
  */
 static void BufferUsageAccumDiff(BufferUsage* dst, const BufferUsage* add, const BufferUsage* sub)
 {
@@ -2602,7 +2608,7 @@ void StreamInstrumentation::aggregate(int plannode_num)
         for (int dn = 0; dn < dn_idx; dn++) {
             ThreadInstrumentation* thread_instr = m_threadInstrArray[1 + dn * dn_num_streams + offset];
             int* instr_array_map = thread_instr->m_instrArrayMap;
-            
+
             if (instr_array_map[node_id - 1] == -1)
                 continue;
             InstrStreamPlanData* instr_data = &(thread_instr->m_instrArray[instr_array_map[node_id - 1]].instr);

@@ -1488,7 +1488,7 @@ void PageListBackWrite(uint32 *buf_list, int32 nbufs, uint32 flags = 0, SMgrRela
             Assert(smgrReln->smgr_rnode.node.relNode == bufHdr->tag.rnode.relNode);
             Assert(smgrReln->smgr_rnode.node.bucketNode == bufHdr->tag.rnode.bucketNode);
             Assert(smgrReln->smgr_rnode.node.opt == bufHdr->tag.rnode.opt);
-            
+
             /* PageListBackWrite: jeh XLogFlush blocking? */
             /*
              * Force XLOG flush up to buffer's LSN.  This implements the basic WAL
@@ -1803,7 +1803,7 @@ Buffer MultiReadBufferExtend(Relation reln, ForkNumber fork_num, BlockNumber blo
          * Due to vacuum_bulk_read_size can be writed into postgres.conf,
          * we should try to load max_vacuum_bulk_read_size at first.
          */
-        u_sess->storage_cxt.max_vacuum_bulk_read_size = Max(u_sess->storage_cxt.max_vacuum_bulk_read_size, 
+        u_sess->storage_cxt.max_vacuum_bulk_read_size = Max(u_sess->storage_cxt.max_vacuum_bulk_read_size,
             u_sess->attr.attr_storage.vacuum_bulk_read_size);
 
         u_sess->storage_cxt.bulk_buf_vacuum = (char*)palloc(u_sess->storage_cxt.max_vacuum_bulk_read_size * BLCKSZ);
@@ -1813,7 +1813,7 @@ Buffer MultiReadBufferExtend(Relation reln, ForkNumber fork_num, BlockNumber blo
 
     bufRead = isVacuum ? u_sess->storage_cxt.bulk_buf_vacuum : u_sess->storage_cxt.bulk_buf_read;
     buf = MultiBulkReadBufferCommon(reln->rd_smgr, reln->rd_rel->relpersistence, fork_num, block_num, mode, strategy, &hit, maxBulkCount, NULL, paramNum, bufRead);
-    
+
     if (hit) {
         /* Update pgstat counters to reflect a cache hit */
         pgstat_count_buffer_hit(reln);
@@ -1918,7 +1918,7 @@ Buffer buffer_read_extended_internal(Relation reln, ForkNumber fork_num, BlockNu
  */
 Buffer ReadBufferExtended(Relation reln, ForkNumber fork_num, BlockNumber block_num, ReadBufferMode mode,
                           BufferAccessStrategy strategy)
-{   
+{
     /* In ss replication dorado cluster mode, it is not supported that standby read in extreme rto. */
     if (IsDefaultExtremeRtoMode() && RecoveryInProgress() && IsExtremeRtoRunning() && is_exrto_standby_read_worker()) {
         return standby_read_buf(reln, fork_num, block_num, mode, strategy);
@@ -1941,8 +1941,8 @@ Buffer ReadBufferFast(SegSpace *spc, RelFileNode rnode, ForkNumber forkNum, Bloc
  *		a relcache entry for the relation.
  *
  * NB: At present, this function may only be used on permanent relations, which
- * is OK, because we only use it during XLOG replay and segment-page copy relation data.  
- * If in the future we want to use it on temporary or unlogged relations, we could pass 
+ * is OK, because we only use it during XLOG replay and segment-page copy relation data.
+ * If in the future we want to use it on temporary or unlogged relations, we could pass
  * additional parameters.
  */
 Buffer ReadBufferWithoutRelcache(const RelFileNode &rnode, ForkNumber fork_num, BlockNumber block_num,
@@ -1957,7 +1957,7 @@ Buffer ReadBufferWithoutRelcache(const RelFileNode &rnode, ForkNumber fork_num, 
     return ReadBuffer_common(smgr, RELPERSISTENCE_PERMANENT, fork_num, block_num, mode, strategy, &hit, pblk);
 }
 
-Buffer ReadUndoBufferWithoutRelcache(const RelFileNode& rnode, ForkNumber forkNum, 
+Buffer ReadUndoBufferWithoutRelcache(const RelFileNode& rnode, ForkNumber forkNum,
     BlockNumber blockNum, ReadBufferMode mode, BufferAccessStrategy strategy,
     char relpersistence)
 {
@@ -2240,8 +2240,19 @@ static bool ReadBuffer_common_ReadBlock(SMgrRelation smgr, char relpersistence, 
     if (isExtend) {
         /* new buffers are zero-filled */
         MemSet((char *)bufBlock, 0, BLCKSZ);
+        instr_time pgss_start;
+        bool pgssTiming = u_sess->instr_cxt.pgssUsage && u_sess->attr.attr_common.track_io_timing;
+        if (pgssTiming) {
+            INSTR_TIME_SET_CURRENT(pgss_start);
+        }
         smgrextend(smgr, forkNum, blockNum, (char *)bufBlock, false);
-
+        if (pgssTiming) {
+            instr_time end;
+            INSTR_TIME_SET_CURRENT(end);
+            instr_time* dst = SmgrIsTemp(smgr) ? &u_sess->instr_cxt.pgssUsage->localBlkWriteTime
+                                               : &u_sess->instr_cxt.pgssUsage->sharedBlkWriteTime;
+            INSTR_TIME_ACCUM_DIFF(*dst, end, pgss_start);
+        }
 
         /*
          * NB: we're *not* doing a ScheduleBufferTagForWriteback here;
@@ -2309,6 +2320,11 @@ static bool ReadBuffer_common_ReadBlock(SMgrRelation smgr, char relpersistence, 
                 INSTR_TIME_SUBTRACT(io_time, io_start);
                 pgstat_count_buffer_read_time(INSTR_TIME_GET_MICROSEC(io_time));
                 INSTR_TIME_ADD(u_sess->instr_cxt.pg_buffer_usage->blk_read_time, io_time);
+                if (u_sess->instr_cxt.pgssUsage) {
+                    instr_time* dst = SmgrIsTemp(smgr) ? &u_sess->instr_cxt.pgssUsage->localBlkReadTime
+                                                       : &u_sess->instr_cxt.pgssUsage->sharedBlkReadTime;
+                    INSTR_TIME_ADD(*dst, io_time);
+                }
                 pgstatCountBlocksReadTime4SessionLevel(INSTR_TIME_GET_MICROSEC(io_time));
             } else {
                 INSTR_TIME_SET_CURRENT(io_time);
@@ -2389,7 +2405,7 @@ static bool ReadBuffer_common_ReadBlock(SMgrRelation smgr, char relpersistence, 
                                 Page page = (Page)bufBlock;
                                 PageHeader phdr = (PageHeader)page;
                                 OffsetNumber nline = PageGetMaxOffsetNumber(page);
-                            
+
                                 ereport(WARNING, (errcode(ERRCODE_DATA_CORRUPTED),
                                     errmsg("reportRelationInfo: totalBlkNumByCache: %u, totalBlkNum: %u, blocknum: %u."
                                     "reportPageInfo: lsn:%X/%X, pd_checksum:%u, flags:%u, lower:%u, upper:%u, "
@@ -2554,8 +2570,8 @@ static inline void BufferDescSetPBLK(BufferDesc *buf, const XLogPhyBlock *pblk)
     }
 }
 
-/* 
- * 
+/*
+ *
  * MultiBulkReadBufferCommon
  * This function is prepared for pre-read, and it cant be use to allocate new buffer
  */
@@ -2577,7 +2593,7 @@ Buffer MultiBulkReadBufferCommon(SMgrRelation smgr, char relpersistence, ForkNum
 
     maxBulkCount = Min(paramNum, maxBulkCount);
 
-    if (firstBlockNum == P_NEW || maxBulkCount <= 1 || mode != RBM_NORMAL || IsSegmentFileNode(smgr->smgr_rnode.node) 
+    if (firstBlockNum == P_NEW || maxBulkCount <= 1 || mode != RBM_NORMAL || IsSegmentFileNode(smgr->smgr_rnode.node)
         || IS_COMPRESSED_MAINFORK(smgr, forkNum) || ENABLE_DSS) {
         /* If dont have qualify to pre-read (PS: including DSS)*/
         return ReadBuffer_common(smgr, relpersistence, forkNum, firstBlockNum, mode, strategy, hit, pblk);
@@ -2597,11 +2613,11 @@ Buffer MultiBulkReadBufferCommon(SMgrRelation smgr, char relpersistence, ForkNum
         u_sess->storage_cxt.bulk_io_is_for_input = (bool*)palloc(MAX_BULK_IO_SIZE * sizeof(u_sess->storage_cxt.bulk_io_is_for_input[0]));
         (void) MemoryContextSwitchTo(oldContext);
         Assert(u_sess->storage_cxt.bulk_io_is_for_input != NULL);
-    } 
+    }
 
     *hit = false;
     /* Make sure we will have room to remember the buffer pin */
-    ResourceOwnerEnlargeBuffers(t_thrd.utils_cxt.CurrentResourceOwner);   
+    ResourceOwnerEnlargeBuffers(t_thrd.utils_cxt.CurrentResourceOwner);
     /* IO compand operation */
 
     TRACE_POSTGRESQL_BUFFER_READ_START(forkNum, firstBlockNum, smgr->smgr_rnode.node.spcNode, smgr->smgr_rnode.node.dbNode,
@@ -2632,7 +2648,7 @@ Buffer MultiBulkReadBufferCommon(SMgrRelation smgr, char relpersistence, ForkNum
         }
         if (g_instance.attr.attr_security.enable_tde &&
             IS_PGXC_DATANODE) {
-            bufHdr->extra->encrypt = smgr->encrypt ? true : false; 
+            bufHdr->extra->encrypt = smgr->encrypt ? true : false;
         }
         if (found) {
             u_sess->instr_cxt.pg_buffer_usage->shared_blks_hit++;
@@ -2717,7 +2733,7 @@ Buffer MultiBulkReadBufferCommon(SMgrRelation smgr, char relpersistence, ForkNum
     } else {
         buf_read = bufRead;
     }
-    
+
     /* Bulk-read function, read a batch of pages from disk */
     bool trackIoCtx = PgstatThreadIoEnabled();
     ThreadIOContextType saved_io_context = IO_CONTEXT_NORMAL;
@@ -2725,11 +2741,28 @@ Buffer MultiBulkReadBufferCommon(SMgrRelation smgr, char relpersistence, ForkNum
         saved_io_context = t_thrd.cur_thread_io_context;
         t_thrd.cur_thread_io_context = get_io_context_from_strategy(strategy);
     }
+    PgssUsage* pgssUsage = u_sess->instr_cxt.pgssUsage;
+    instr_time pgss_bulk_start;
+    bool pgssBulkTiming = pgssUsage && u_sess->attr.attr_common.track_io_timing;
+    if (pgssBulkTiming) {
+        INSTR_TIME_SET_CURRENT(pgss_bulk_start);
+    }
     smgrbulkread(smgr, forkNum, firstBlockNum, actual_bulk_count, buf_read);
+    if (pgssUsage) {
+        /* The existing counters already include the first buffer only. */
+        uint64* count = isLocalBuf ? &pgssUsage->localReadExtra : &pgssUsage->sharedReadExtra;
+        *count += actual_bulk_count - 1;
+        if (pgssBulkTiming) {
+            instr_time end;
+            INSTR_TIME_SET_CURRENT(end);
+            instr_time* dst = isLocalBuf ? &pgssUsage->localBlkReadTime : &pgssUsage->sharedBlkReadTime;
+            INSTR_TIME_ACCUM_DIFF(*dst, end, pgss_bulk_start);
+        }
+    }
     if (trackIoCtx) {
         t_thrd.cur_thread_io_context = saved_io_context;
     }
-    
+
     /* We start to get blocks from buf_read one by one */
     for (index = 0; index < actual_bulk_count; index++) {
         BlockNumber blockNum = firstBlockNum + index;
@@ -2782,7 +2815,7 @@ Buffer MultiBulkReadBufferCommon(SMgrRelation smgr, char relpersistence, ForkNum
 
         t_thrd.vacuum_cxt.VacuumPageMiss++;
         if (t_thrd.vacuum_cxt.VacuumCostActive) {
-            t_thrd.vacuum_cxt.VacuumCostBalance += u_sess->attr.attr_storage.VacuumCostPageMiss; 
+            t_thrd.vacuum_cxt.VacuumCostBalance += u_sess->attr.attr_storage.VacuumCostPageMiss;
         }
     }
     TRACE_POSTGRESQL_BUFFER_READ_DONE(forkNum, firstBlockNum, smgr->smgr_rnode.node.spcNode, smgr->smgr_rnode.node.dbNode,
@@ -2970,7 +3003,7 @@ found_branch:
      */
     if (found) {
 
-        
+
         if (ENABLE_DMS && !isLocalBuf) {
             MarkReadPblk(bufHdr->buf_id, pblk);
         }
@@ -4032,7 +4065,7 @@ retry:
         PinBuffer_Locked(buf);
 
         if (!SSPageCheckIfCanEliminate(buf, old_flags)) {
-            // for dms this page cannot eliminate, get another one 
+            // for dms this page cannot eliminate, get another one
             UnpinBuffer(buf, true);
             continue;
         }
@@ -4325,7 +4358,7 @@ smb_retry_new_buffer:
         LWLockRelease(new_partition_lock);
         UnpinBuffer(buf, true);
     }
-    
+
 #ifdef USE_ASSERT_CHECKING
     PageCheckWhenChosedElimination(buf, old_flags);
 #endif
@@ -4384,7 +4417,7 @@ smb_retry_new_buffer:
     }
     LWLockRelease(new_partition_lock);
     UnlockBufHdr(buf, buf_state);
-    
+
 
     /*
     * Checkpoint if buffer need to redo and try hashMap partition lock,
@@ -4804,6 +4837,11 @@ static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber
      *
      * We don't need to set checksum for all-zero pages.
      */
+    instr_time pgss_extend_start;
+    bool pgssExtendTiming = u_sess->instr_cxt.pgssUsage && u_sess->attr.attr_common.track_io_timing;
+    if (pgssExtendTiming) {
+        INSTR_TIME_SET_CURRENT(pgss_extend_start);
+    }
     if (IsSegmentFileNode(BMR_GET_SMGR(bmr)->smgr_rnode.node)) {
         /* Segment-page extension must update the segment head and WAL for each
          * page through seg_extend; it has no zero-extend storage API. */
@@ -4814,6 +4852,11 @@ static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber
         }
     } else {
         smgrzeroextend(BMR_GET_SMGR(bmr), fork, first_block, extend_by, false);
+    }
+    if (pgssExtendTiming) {
+        instr_time end;
+        INSTR_TIME_SET_CURRENT(end);
+        INSTR_TIME_ACCUM_DIFF(u_sess->instr_cxt.pgssUsage->sharedBlkWriteTime, end, pgss_extend_start);
     }
 
     /*
@@ -4874,7 +4917,7 @@ static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber
  * to acquire the necessary locks; if so, don't mess it up.
  */
 void InvalidateBuffer(BufferDesc *buf)
-{    
+{
     BufferTag old_tag;
     uint32 old_hash;                   /* hash value for oldTag */
     LWLock *old_partition_lock = NULL; /* buffer partition lock for it */
@@ -6319,7 +6362,7 @@ void InitBufferPoolAccess(void)
 {
     HASHCTL hash_ctl;
     errno_t rc = EOK;
-    
+
     rc = memset_s(t_thrd.storage_cxt.PrivateRefCountArray, REFCOUNT_ARRAY_ENTRIES * sizeof(PrivateRefCountEntry), 0,
                   REFCOUNT_ARRAY_ENTRIES * sizeof(PrivateRefCountEntry));
     securec_check(rc, "\0", "\0");
@@ -6886,6 +6929,11 @@ void FlushBuffer(void *buf, SMgrRelation reln, ReadBufferMethod flushmethod, boo
 
     if (u_sess->attr.attr_common.track_io_timing) {
         PG_STAT_TRACK_IO_TIMING(io_time, io_start);
+        if (u_sess->instr_cxt.pgssUsage) {
+            instr_time* dst = flushmethod == WITH_LOCAL_CACHE ? &u_sess->instr_cxt.pgssUsage->localBlkWriteTime
+                                                              : &u_sess->instr_cxt.pgssUsage->sharedBlkWriteTime;
+            INSTR_TIME_ADD(*dst, io_time);
+        }
     } else {
         INSTR_TIME_SET_CURRENT(io_time);
         INSTR_TIME_SUBTRACT(io_time, io_start);
@@ -7366,7 +7414,7 @@ void DropRelFileNodeAllBuffersUsingHash(HTAB *relfilenode_hashtbl)
         } else {
             equal = RelFileNodeEquals(buf_desc->tag.rnode, rd_node_snapshot);
         }
-        
+
         if (equal == true) {
             InvalidateBuffer(buf_desc); /* releases spinlock */
         } else {
@@ -7494,7 +7542,7 @@ static FORCE_INLINE void ScanCompareAndInvalidateBuffer(const RelFileNode *rnode
     if (!find_dir) {
         match_idx = CheckRnodeMatchResult(rnodes, rnode_len, &tag_rnode);
     }
-    
+
     if (SECUREC_LIKELY(-1 == match_idx)) {
         return;
     }
@@ -7557,7 +7605,7 @@ void DropDatabaseBuffers(Oid dbid)
      * database isn't our own.
      */
     gstrace_entry(GS_TRC_ID_DropDatabaseBuffers);
-    
+
     for (i = 0; i < TOTAL_BUFFER_NUM; i++) {
         BufferDesc *buf_desc = GetBufferDescriptor(i);
         uint64 buf_state;
@@ -7875,7 +7923,7 @@ void MarkBufferDirtyHint(Buffer buffer, bool buffer_std)
         buf_state = pg_atomic_read_u64(&buf_desc->state);
         //  temp buf just for old page version, could not write to disk
         if (BUCKET_NODE_IS_EXRTO_READ(buf_desc->tag.rnode.bucketNode)) {
-            return; 
+            return;
         }
 
         /*
@@ -8144,19 +8192,19 @@ retry:
             }
 
             /*
-             * If two standby sessions request to read a page at the same time, and the primary session  
+             * If two standby sessions request to read a page at the same time, and the primary session
              * requests to write to the page, it is easy to enter a deadlock state.
              *
              * Because the two sessions on the standby node will hold the content lock at the shared level,
              * at the same time, even if one of them fails, release the lock and sleep, the other will hold
-             * it during this time, and the MES thread from the host will never get the exclusive lock on 
+             * it during this time, and the MES thread from the host will never get the exclusive lock on
              * this page.
              *
-             * However, the session on the primary side holds the exclusive lock, which prevents the MES 
+             * However, the session on the primary side holds the exclusive lock, which prevents the MES
              * for standby from taking the shared lock, which eventually leads to a deadlock.
              *
-             * Therefore, after the standby session failed to get the page from dms for the first time, 
-             * the local content lock is changed to exclusive, in this way, the standby session will not 
+             * Therefore, after the standby session failed to get the page from dms for the first time,
+             * the local content lock is changed to exclusive, in this way, the standby session will not
              * hold the content shared lock all the time, give the MES from the primary a chance to get it,
              * and the timeout time of the primary and standby servers is modified to open the unlocking
              * time window.
@@ -9586,7 +9634,7 @@ void RelationInsertTdeInfoToCache(Relation reln)
     /* insert tde info to cache */
     result = InsertTdeInfoToCache(reln->rd_node, &tde_info);
     if (!result) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
             errmsg("insert tde info to cache failed, relation RelFileNode is %u/%u/%u",
                    reln->rd_node.spcNode, reln->rd_node.dbNode, reln->rd_node.relNode),
             errdetail("N/A"),
@@ -9604,7 +9652,7 @@ void PartitionInsertTdeInfoToCache(Relation reln, Partition p)
     /* insert tde info to cache */
     result = InsertTdeInfoToCache(p->pd_node, &tde_info);
     if (!result) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
             errmsg("insert tde info to cache failed, partition RelFileNode is %u/%u/%u",
                    p->pd_node.spcNode, p->pd_node.dbNode, p->pd_node.relNode),
             errdetail("N/A"),

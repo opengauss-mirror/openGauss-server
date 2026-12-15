@@ -4157,6 +4157,15 @@ static bool IsNeedStartXlogCopyer()
     return false;
 }
 
+postmaster_worker_tick_hook_type RegisterPostmasterWorkerTickHook(postmaster_worker_tick_hook_type hook)
+{
+    postmaster_worker_tick_hook_type previous = t_thrd.postmaster_cxt.worker_tick_hook;
+    t_thrd.postmaster_cxt.worker_tick_hook = hook;
+    return previous;
+}
+
+static volatile sig_atomic_t g_extensionWorkerReloadPending = false;
+
 /*
  * Main idle loop of postmaster
  */
@@ -4206,6 +4215,18 @@ static int ServerLoop(void)
     for (;;) {
         fd_set rmask;
         int selres;
+
+        postmaster_worker_tick_hook_type workerTickHook = t_thrd.postmaster_cxt.worker_tick_hook;
+        if (workerTickHook != NULL) {
+            bool reload = g_extensionWorkerReloadPending;
+            g_extensionWorkerReloadPending = false;
+            workerTickHook(pmState == PM_RUN && g_instance.status == NoShutdown &&
+                               g_instance.demotion == NoDemote &&
+                               (t_thrd.postmaster_cxt.HaShmData->current_mode == NORMAL_MODE ||
+                                t_thrd.postmaster_cxt.HaShmData->current_mode == PRIMARY_MODE) &&
+                               !SS_STANDBY_MODE && !SS_IN_REFORM,
+                           reload);
+        }
 
         if (t_thrd.postmaster_cxt.HaShmData->current_mode != NORMAL_MODE || IS_SHARED_STORAGE_MODE || SS_DISASTER_CLUSTER) {
             check_and_reset_ha_listen_port();
@@ -4324,7 +4345,7 @@ static int ServerLoop(void)
             /* must set timeout each time; some OSes change it! */
             struct timeval timeout;
 
-            timeout.tv_sec = PM_POLL_TIMEOUT_SECOND;
+            timeout.tv_sec = workerTickHook != NULL ? 1 : PM_POLL_TIMEOUT_SECOND;
             timeout.tv_usec = 0;
 
             ereport(DEBUG4, (errmsg("postmaster poll start, fd nums:%d", nSockets)));
@@ -6277,6 +6298,7 @@ static void SIGHUP_handler(SIGNAL_ARGS)
 
         sync_config_file();
         ProcessConfigFile(PGC_SIGHUP);
+        g_extensionWorkerReloadPending = true;
         release_file_lock(&filelock);
         LWLockRelease(ConfigFileLock);
         NotifyGscSigHup();
@@ -6485,7 +6507,7 @@ static void SIGHUP_handler(SIGNAL_ARGS)
                 }
             }
         }
-        
+
         if (g_instance.pid_cxt.rackMemCleanerPID != 0) {
             signal_child(g_instance.pid_cxt.rackMemCleanerPID, SIGHUP);
         }
@@ -8129,7 +8151,7 @@ static void reaper(SIGNAL_ARGS)
 
                 if (g_instance.pid_cxt.CfsShrinkerPID != 0)
                     signal_child(g_instance.pid_cxt.CfsShrinkerPID, SIGQUIT);
-                
+
                 if (g_instance.pid_cxt.rackMemCleanerPID != 0)
                     signal_child(g_instance.pid_cxt.rackMemCleanerPID, SIGQUIT);
 
@@ -9332,18 +9354,18 @@ void SigtermWalsenderToStoppingState()
         /* use volatile pointer to prevent code rearrangement */
         volatile WalSnd *walsnd = &t_thrd.walsender_cxt.WalSndCtl->walsnds[i];
         ThreadId pid;
- 
+
         SpinLockAcquire(&walsnd->mutex);
         pid = walsnd->pid;
         SpinLockRelease(&walsnd->mutex);
- 
+
         if (pid == 0 || walsnd-> sendRole != SNDROLE_LOGICAL_SENDER) {
             continue;
         }
         signal_child(pid, SIGTERM);
     }
 }
- 
+
 /*
  *
  * wait until all logical walsenders to move to a state where no further WAL can be
@@ -9357,13 +9379,13 @@ static void WaitUntilWalsenderReceiveSigterm()
         for (i = 0; i < g_instance.attr.attr_storage.max_wal_senders; i++) {
             /* use volatile pointer to prevent code rearrangement */
             volatile WalSnd *walsnd = &t_thrd.walsender_cxt.WalSndCtl->walsnds[i];
- 
+
             SpinLockAcquire(&walsnd->mutex);
             if (walsnd->pid == 0) {
                 SpinLockRelease(&walsnd->mutex);
                 continue;
             }
- 
+
             if (walsnd-> sendRole == SNDROLE_LOGICAL_SENDER && walsnd->state != WALSNDSTATE_STOPPING) {
                 isDone = false;
                 SpinLockRelease(&walsnd->mutex);
@@ -9503,7 +9525,7 @@ static void PostmasterStateMachine(void)
                         }
                     }
                 }
-                
+
                 WaitUntilPagewriterReceiveSigterm();
                 /* wait all logical walsenders ready to shutdown */
                 SigtermWalsenderToStoppingState();
@@ -15040,7 +15062,7 @@ int GaussDbAuxiliaryThreadMain(knl_thread_arg* arg)
             undo::UndoRecycleMain();
             proc_exit(1);
             break;
-         
+
         case SHARE_STORAGE_XLOG_COPYER:
             SharedStorageXlogCopyBackendMain();
             proc_exit(1);
@@ -15852,7 +15874,7 @@ int GaussDbThreadMain(knl_thread_arg* arg)
             UndoWorkerMain();
             proc_exit(0);
         } break;
-        
+
         case OGAI_LAUNCHER: {
             t_thrd.proc_cxt.MyPMChildSlot = AssignPostmasterChildSlot();
             if (t_thrd.proc_cxt.MyPMChildSlot == -1) {

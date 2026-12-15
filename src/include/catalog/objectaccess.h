@@ -22,6 +22,8 @@
 #ifndef OBJECTACCESS_H
 #define OBJECTACCESS_H
 
+#include "catalog/pg_proc.h"
+
 /*
  * Object access hooks are intended to be called just before or just after
  * performing certain actions on a SQL object.	This is intended as
@@ -36,10 +38,10 @@
  *
  * Other types may be added in the future.
  */
-typedef enum ObjectAccessType
-{
-	OAT_POST_CREATE,
-	OAT_DROP,
+typedef enum ObjectAccessType {
+    OAT_POST_CREATE,
+    OAT_DROP,
+    OAT_FUNCTION_EXECUTE,
 } ObjectAccessType;
 
 /*
@@ -72,6 +74,9 @@ extern THR_LOCAL PGDLLIMPORT object_access_hook_type object_access_hook;
 								  (objectId),(subId),(arg));		\
 	} while(0)
 
-#define InvokeFunctionExecuteHook(objectId)
+static inline void InvokeFunctionExecuteHook(Oid objectId)
+{
+    InvokeObjectAccessHook(OAT_FUNCTION_EXECUTE, ProcedureRelationId, objectId, 0, NULL);
+}
 
 #endif   /* OBJECTACCESS_H */

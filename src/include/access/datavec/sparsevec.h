@@ -53,6 +53,7 @@ Datum sparsevec_cmp(PG_FUNCTION_ARGS);
 Datum sparsevec_l2_squared_distance(PG_FUNCTION_ARGS);
 Datum sparsevec_negative_inner_product(PG_FUNCTION_ARGS);
 Datum sparsevec(PG_FUNCTION_ARGS);
+Datum array_to_sparsevec(PG_FUNCTION_ARGS);
 Datum vector_to_sparsevec(PG_FUNCTION_ARGS);
 Datum sparsevec_to_vector(PG_FUNCTION_ARGS);
 Datum halfvec_to_sparsevec(PG_FUNCTION_ARGS);

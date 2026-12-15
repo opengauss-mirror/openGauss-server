@@ -1725,6 +1725,7 @@ static void knl_t_tsearch_init(knl_t_tsearch_context* tsearch_cxt)
 static void knl_t_postmaster_init(knl_t_postmaster_context* postmaster_cxt)
 {
     knl_t_postmaster_addr_cold_init(postmaster_cxt);
+    postmaster_cxt->worker_tick_hook = NULL;
     postmaster_cxt->ProcessStartupPacketForLogicConn = false;
     postmaster_cxt->sock_for_libcomm = -1;
     postmaster_cxt->port_for_libcomm = NULL;

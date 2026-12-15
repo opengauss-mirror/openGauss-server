@@ -443,7 +443,7 @@ void _outBitmapset(StringInfo str, Bitmapset* bms)
     appendStringInfoChar(str, 'b');
     tmpset = bms_copy(bms);
     while ((x = bms_first_member(tmpset)) >= 0) {
-        appendStringInfo(str, " %d", x);   
+        appendStringInfo(str, " %d", x);
     }
     bms_free_ext(tmpset);
     appendStringInfoChar(str, ')');
@@ -566,6 +566,9 @@ static void _outPlannedStmt(StringInfo str, PlannedStmt* node)
 
     WRITE_ENUM_FIELD(commandType, CmdType);
     WRITE_UINT64_FIELD(queryId);
+    if (node->pgssQueryId != 0) {
+        appendStringInfo(str, " :pgss_query_id %lu", node->pgssQueryId);
+    }
     WRITE_BOOL_FIELD(hasReturning);
     WRITE_BOOL_FIELD(hasModifyingCTE);
     if (t_thrd.proc->workingVersionNum >= KEYWORD_IGNORE_COMPART_VERSION_NUM) {
@@ -1007,7 +1010,7 @@ static void _outModifyTable(StringInfo str, ModifyTable* node)
     if (t_thrd.proc->workingVersionNum >= MULTI_MODIFY_VERSION_NUM) {
         _outArbiterIndexes(str, node);
     }
-#endif		
+#endif
     if (t_thrd.proc->workingVersionNum >= SUPPORT_VIEW_AUTO_UPDATABLE) {
         WRITE_NODE_FIELD(withCheckOptionLists);
     }
@@ -1367,7 +1370,7 @@ static void _outCommonRemoteQueryPart(StringInfo str, T* node)
     for (i = 0; i < node->rq_num_params; i++) {
         appendStringInfo(str, " %d", node->rq_param_types[i]);
     }
-    
+
     WRITE_BOOL_FIELD(rq_params_internal);
 
     WRITE_ENUM_FIELD(exec_type, RemoteQueryExecType);
@@ -1401,7 +1404,7 @@ static void _outCommonRemoteQueryPart(StringInfo str, T* node)
     }
     if (t_thrd.proc->workingVersionNum >= FIX_SQL_ADD_RELATION_REF_COUNT) {
         WRITE_NODE_FIELD(relationOids);
-    }  
+    }
 }
 static void _outRemoteQuery(StringInfo str, RemoteQuery* node)
 {
@@ -2665,7 +2668,7 @@ static void _outParam(StringInfo str, Param* node)
     WRITE_OID_FIELD(paramcollid);
     WRITE_LOCATION_FIELD(location);
     WRITE_TYPEINFO_FIELD(paramtype);
-    
+
     if (t_thrd.proc->workingVersionNum >= COMMENT_ROWTYPE_TABLEOF_VERSION_NUM) {
         WRITE_OID_FIELD(tableOfIndexType);
     }
@@ -3318,7 +3321,7 @@ static void _outInfiniteTest(StringInfo str, InfiniteTest* node)
 static void _outSetVariableExpr(StringInfo str, SetVariableExpr* node)
 {
     WRITE_NODE_TYPE("SetVariableExpr");
-    
+
     WRITE_STRING_FIELD(name);
     WRITE_NODE_FIELD(value);
     WRITE_BOOL_FIELD(is_session);
@@ -3418,7 +3421,7 @@ static void _outTargetEntry(StringInfo str, TargetEntry* node)
         WRITE_UINT_FIELD(rtindex);
     }
     if (t_thrd.proc->workingVersionNum >= MAT_VIEW_RECURSIVE_VERSION_NUM) {
-        WRITE_BOOL_FIELD(isStartWithPseudo);        
+        WRITE_BOOL_FIELD(isStartWithPseudo);
     }
 }
 
@@ -4509,7 +4512,7 @@ static void _outInsertStmt(StringInfo str, InsertStmt* node)
     }
 #else
 	WRITE_NODE_FIELD(upsertClause);
-#endif	
+#endif
     WRITE_NODE_FIELD(hintState);
     if (t_thrd.proc->workingVersionNum >= KEYWORD_IGNORE_COMPART_VERSION_NUM) {
         WRITE_BOOL_FIELD(hasIgnore);
@@ -5314,7 +5317,7 @@ static void _outQuery(StringInfo str, Query* node)
     WRITE_INT_FIELD(mergeTarget_relation);
     WRITE_NODE_FIELD(mergeSourceTargetList);
     WRITE_NODE_FIELD(mergeActionList);
-#ifdef ENABLE_MULTIPLE_NODES	
+#ifdef ENABLE_MULTIPLE_NODES
     if (t_thrd.proc->workingVersionNum >= UPSERT_TO_MERGE_VERSION_NUM) {
         WRITE_NODE_FIELD(upsertQuery);
     }
@@ -5324,7 +5327,7 @@ static void _outQuery(StringInfo str, Query* node)
 #else
         WRITE_NODE_FIELD(upsertQuery);
         WRITE_NODE_FIELD(upsertClause);
-#endif	
+#endif
     WRITE_BOOL_FIELD(isRowTriggerShippable);
     WRITE_BOOL_FIELD(use_star_targets);
     WRITE_BOOL_FIELD(is_from_full_join_rewrite);
@@ -5960,7 +5963,7 @@ static void _outWindowDef(StringInfo str, WindowDef* node)
     WRITE_LOCATION_FIELD(location);
 }
 
-static void _outRotateInfo(StringInfo str, RotateClause* node) 
+static void _outRotateInfo(StringInfo str, RotateClause* node)
 {
     WRITE_NODE_TYPE("ROTATEINFO");
 
@@ -6720,7 +6723,7 @@ static void OutTimeCapsuleStmt(StringInfo str, TimeCapsuleStmt* node)
     WRITE_NODE_FIELD(relation);
     WRITE_STRING_FIELD(new_relname);
 
-    WRITE_NODE_FIELD(tvver); 
+    WRITE_NODE_FIELD(tvver);
     WRITE_ENUM_FIELD(tvtype, TvVersionType);
 }
 

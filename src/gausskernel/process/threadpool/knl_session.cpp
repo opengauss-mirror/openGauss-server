@@ -281,6 +281,7 @@ static void knl_u_instrument_init(knl_u_instrument_context* instr_cxt)
     instr_cxt->obs_instr = NULL;
     instr_cxt->gs_query_id = (Qpid*)palloc0(sizeof(Qpid));
     instr_cxt->pg_buffer_usage = (BufferUsage*)palloc0(sizeof(BufferUsage));
+    instr_cxt->pgssUsage = NULL;
     instr_cxt->plan_size = 0;
 }
 

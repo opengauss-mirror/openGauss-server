@@ -49,6 +49,7 @@
 #include "pgstat.h"
 #include "access/ustore/knl_upage.h"
 #include "access/smb.h"
+#include "executor/pgss_instrument.h"
 
 /*
  * For each block reference registered with XLogRegisterBuffer, we fill in
@@ -81,8 +82,9 @@ typedef struct registered_buffer {
     sizeof(XLogRecPtr) + sizeof(uint8) + sizeof(BlockNumber)) * (XLR_MAX_BLOCK_ID + 1) + \
     SizeOfXLogRecordDataHeaderLong + SizeOfXlogOrigin + sizeof(uint8) + sizeof(TransactionId))
 
-static XLogRecData *XLogRecordAssemble(RmgrId rmid, uint8 info, XLogFPWInfo fpw_info, XLogRecPtr *fpw_lsn,
-                                       int bucket_id = -1, bool istoast = false, TransactionId xid = InvalidTransactionId);
+static XLogRecData* XLogRecordAssemble(RmgrId rmid, uint8 info, XLogFPWInfo fpw_info, XLogRecPtr* fpw_lsn,
+                                       uint32* num_fpi, int bucket_id = -1, bool istoast = false,
+                                       TransactionId xid = InvalidTransactionId);
 static void XLogResetLogicalPage(void);
 
 /*
@@ -290,7 +292,7 @@ void XLogRegisterBuffer(uint8 block_id, Buffer buffer, uint8 flags, TdeInfo* tde
             return;
         }
         BufferDesc *bufDesc = GetBufferDescriptor(buffer - 1);
-        if (bufDesc->extra->seg_fileno != EXTENT_INVALID) {  
+        if (bufDesc->extra->seg_fileno != EXTENT_INVALID) {
             // buffer descriptor contains the physical location
             SegmentCheck(bufDesc->extra->seg_fileno <= EXTENT_TYPES);
             regbuf->seg_file_no = bufDesc->extra->seg_fileno;
@@ -535,7 +537,7 @@ XLogRecPtr XLogInsert(RmgrId rmid, uint8 info, int bucket_id, bool istoast, Tran
 {
     XLogRecPtr EndPos;
     bool isSwitchoverBarrier = ((rmid == RM_BARRIER_ID) && (info == XLOG_BARRIER_SWITCHOVER));
-    if (g_instance.archive_obs_cxt.in_switchover == true || 
+    if (g_instance.archive_obs_cxt.in_switchover == true ||
         g_instance.streaming_dr_cxt.isInSwitchover == true) {
         LWLockAcquire(HadrSwitchoverLock, LW_EXCLUSIVE);
         if (isSwitchoverBarrier)
@@ -569,6 +571,8 @@ XLogRecPtr XLogInsert(RmgrId rmid, uint8 info, int bucket_id, bool istoast, Tran
         XLogRecPtr fpw_lsn;
         XLogFPWInfo fpw_info;
         XLogRecData *rdt = NULL;
+        uint32 num_fpi = 0;
+        PgssUsage* usage = u_sess->instr_cxt.pgssUsage;
 
         /*
          * Get values needed to decide whether to do full-page writes. Since we
@@ -577,9 +581,16 @@ XLogRecPtr XLogInsert(RmgrId rmid, uint8 info, int bucket_id, bool istoast, Tran
          */
         GetFullPageWriteInfo(&fpw_info);
 
-        rdt = XLogRecordAssemble(rmid, info, fpw_info, &fpw_lsn, bucket_id, istoast, xid);
+        rdt = XLogRecordAssemble(rmid, info, fpw_info, &fpw_lsn, usage ? &num_fpi : NULL, bucket_id, istoast, xid);
 
         EndPos = XLogInsertRecord(rdt, fpw_lsn, need_flush);
+        /* Count only the successfully inserted attempt, not FPW retries.
+         * xl_tot_len excludes inter-record alignment and WAL page headers. */
+        if (usage && !XLByteEQ(EndPos, InvalidXLogRecPtr)) {
+            usage->walRecords++;
+            usage->walFpi += num_fpi;
+            usage->walBytes += ((XLogRecord*)rdt->data)->xl_tot_len;
+        }
     } while (XLByteEQ(EndPos, InvalidXLogRecPtr));
 
     /*
@@ -595,7 +606,7 @@ XLogRecPtr XLogInsert(RmgrId rmid, uint8 info, int bucket_id, bool istoast, Tran
             registered_buffer *regbuf = &t_thrd.xlog_cxt.registered_buffers[i];
             if (!regbuf->in_use)
                 continue;
-            
+
             smb_recovery::SMBMarkDirty(BlockGetBuffer(regbuf->page), EndPos);
         }
     }
@@ -606,9 +617,9 @@ XLogRecPtr XLogInsert(RmgrId rmid, uint8 info, int bucket_id, bool istoast, Tran
      * backuped page if any. Caller must hold the buffer lock.
      */
     XLogResetLogicalPage();
-    
+
     /* Switchover Barrier log will not release the lock */
-    if ((g_instance.archive_obs_cxt.in_switchover == true || 
+    if ((g_instance.archive_obs_cxt.in_switchover == true ||
         g_instance.streaming_dr_cxt.isInSwitchover == true)) {
         if (!isSwitchoverBarrier) {
             LWLockRelease(HadrSwitchoverLock);
@@ -637,13 +648,13 @@ XLogRecPtr XLogInsert(RmgrId rmid, uint8 info, int bucket_id, bool istoast, Tran
  * Clearing a visibility map bit is WAL-logged together with heap_insert/heap_update/heap_delete.
  * Tools like Roach can calculate modified VM block according to heap block in heap-disk, which is
  * not possible in segment-page storage. Thus, we need to add additional VM physical location if
- * necessary 
+ * necessary
  */
 static bool XLogNeedVMPhysicalLocation(RmgrId rmi, uint8 info, int blockId)
 {
     bool isinit = info & XLOG_HEAP_INIT_PAGE;
     XLogRecData *rdata = t_thrd.xlog_cxt.mainrdata_head;
-    
+
     if (rmi == RM_HEAP_ID) {
         switch (info & XLOG_HEAP_OPMASK) {
             case XLOG_HEAP_INSERT: {
@@ -683,7 +694,7 @@ static bool XLogNeedVMPhysicalLocation(RmgrId rmi, uint8 info, int blockId)
     } else if (rmi == RM_HEAP2_ID) {
         if ((info & XLOG_HEAP_OPMASK) == XLOG_HEAP2_MULTI_INSERT) {
             XLOG_GET_UDI_RDATA(xl_heap_multi_insert);
-            
+
             Assert(blockId == 0);
             return (xlrec->flags & XLH_INSERT_ALL_VISIBLE_CLEARED) != 0;
         }
@@ -711,7 +722,7 @@ static bool XLogNeedVMPhysicalLocation(RmgrId rmi, uint8 info, int blockId)
  * of all of them, *fpw_lsn is set to the lowest LSN among such pages. This
  * signals that the assembled record is only good for insertion on the
  * assumption that the RedoRecPtr and doPageWrites values were up-to-date.
- * 
+ *
  * After introducing segment-page storage, BlockNumber and RelFileNode in xlog
  * are logical block number and relation file node. In some scenario, e.g.,
  * incremental buiild and incremental backup (Roach), these tools need to parse
@@ -719,10 +730,10 @@ static bool XLogNeedVMPhysicalLocation(RmgrId rmi, uint8 info, int blockId)
  * However, the block map tree (BMT) of related segment may be recycled at the
  * moment these tools parsing the xlog. Thus, we add physical locaiton info
  * (file + blocknumber, 5 Bytes in total) for each block in a xlog.
- * 
+ *
  */
-static XLogRecData *XLogRecordAssemble(RmgrId rmid, uint8 info, XLogFPWInfo fpw_info, XLogRecPtr *fpw_lsn,
-    int bucket_id, bool istoast, TransactionId xid)
+static XLogRecData* XLogRecordAssemble(RmgrId rmid, uint8 info, XLogFPWInfo fpw_info, XLogRecPtr* fpw_lsn,
+                                       uint32* num_fpi, int bucket_id, bool istoast, TransactionId xid)
 {
     XLogRecData *rdt = NULL;
     uint32 total_len = 0;
@@ -825,6 +836,9 @@ static XLogRecData *XLogRecordAssemble(RmgrId rmid, uint8 info, XLogFPWInfo fpw_
             bkpb.fork_flags |= BKPBLOCK_WILL_INIT;
 
         if (needs_backup) {
+            if (num_fpi) {
+                (*num_fpi)++;
+            }
             Page page = regbuf->page;
 
             /* check for garbage data. for memory check, It means data modify error in memory. */
@@ -974,7 +988,7 @@ static XLogRecData *XLogRecordAssemble(RmgrId rmid, uint8 info, XLogFPWInfo fpw_
 
             if (vm_loc) {
                 // logic block number of visibility map block
-                BlockNumber vm_block = HEAPBLK_TO_MAPBLOCK(regbuf->block);  
+                BlockNumber vm_block = HEAPBLK_TO_MAPBLOCK(regbuf->block);
                 SegPageLocation loc = seg_get_physical_location(regbuf->rnode, VISIBILITYMAP_FORKNUM, vm_block);
                 uint8 vm_segfileno = (uint8) EXTENT_SIZE_TO_TYPE(loc.extent_size);
 

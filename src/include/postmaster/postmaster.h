@@ -272,4 +272,10 @@ extern int SSCountAndPrintChildren(int target);
 #ifdef ENABLE_NEON
 extern void InitProcessGlovbals(void);
 #endif
+/* Register from the postmaster during shared library preload. Returns the previous hook.
+ * Called in the postmaster main loop. Hooks must not block or raise ERROR.
+ * canStart is false during recovery, shutdown and role transitions.
+ * reload reports a completed postmaster configuration reload. */
+typedef void (*postmaster_worker_tick_hook_type)(bool canStart, bool reload);
+extern postmaster_worker_tick_hook_type RegisterPostmasterWorkerTickHook(postmaster_worker_tick_hook_type hook);
 #endif /* _POSTMASTER_H */

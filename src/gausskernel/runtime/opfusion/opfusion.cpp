@@ -164,6 +164,7 @@ void OpFusion::InitLocals(MemoryContext context)
         ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
     m_local.m_localContext = AllocSetContextCreate(context, "OpfusionLocalContext", ALLOCSET_DEFAULT_MINSIZE,
         ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
+    m_local.mPgssInstr = NULL;
     m_local.m_outParams = NULL;
     m_local.m_isFirst = true;
     m_local.m_rformats = NULL;
@@ -205,7 +206,6 @@ void OpFusion::SaveInGPC(OpFusion *obj)
     if (u_sess->opfusion_reuse_ctx.opfusionObj == obj) {
         u_sess->opfusion_reuse_ctx.opfusionObj = NULL;
     }
-    
 }
 
 void OpFusion::DropGlobalOpfusion(OpFusion *obj)
@@ -245,6 +245,11 @@ FusionType OpFusion::getFusionType(CachedPlan *plan, ParamListInfo params, List 
     }
 
     if (!u_sess->attr.attr_sql.enable_opfusion) {
+        return NONE_FUSION;
+    }
+
+    /* Permission hooks can depend on the normal executor's query context. */
+    if (ExecutorCheckPerms_hook != NULL) {
         return NONE_FUSION;
     }
 
@@ -454,6 +459,27 @@ bool OpFusion::executeEnd(const char *portal_name, bool *isQueryCompleted, long 
     return has_completed;
 }
 
+/* Keep bypass execution visible to optional statement instrumentation without
+ * disabling fusion. A suspended portal accumulates until completion/close. */
+void OpFusion::reportPgss()
+{
+    Instrumentation* instr = m_local.mPgssInstr;
+    if (instr == NULL) {
+        return;
+    }
+    m_local.mPgssInstr = NULL;
+    PgssUsage* usage = u_sess->instr_cxt.pgssUsage;
+    if (usage && usage->fusionReport && usage->fusionEnabled()) {
+        InstrEndLoop(instr);
+        const char* source = m_global->m_psrc ? m_global->m_psrc->query_string : t_thrd.postgres_cxt.debug_query_string;
+        usage->fusionCalls++;
+        usage->fusionReport(m_global->m_planstmt->pgssQueryId, source ? source : "", instr->total * MSECS_PER_SEC,
+                            (uint64)instr->ntuples, &instr->bufusage, &instr->pgssUsage->total);
+    }
+    pfree(instr->pgssUsage);
+    pfree(instr);
+}
+
 void OpFusion::fusionExecute(const char* portalName, long maxRows, char *completionTag, bool isTopLevel,
     bool *isQueryCompleted)
 {
@@ -497,6 +523,16 @@ void OpFusion::fusionExecute(const char* portalName, long maxRows, char *complet
         WLMSetCollectInfoStatus(WLM_STATUS_RUNNING);
     }
     ResourceOwner saveResourceOwner = t_thrd.utils_cxt.CurrentResourceOwner;
+    PgssUsage* pgssUsage = u_sess->instr_cxt.pgssUsage;
+    if (pgssUsage && pgssUsage->fusionEnabled && pgssUsage->fusionEnabled() && m_global->m_planstmt->pgssQueryId != 0) {
+        if (m_local.mPgssInstr == NULL) {
+            MemoryContext old_pgss_context = MemoryContextSwitchTo(m_local.m_localContext);
+            m_local.mPgssInstr = InstrAlloc(1, INSTRUMENT_ALL);
+            m_local.mPgssInstr->pgssUsage = (PgssInstrumentation*)palloc0(sizeof(PgssInstrumentation));
+            MemoryContextSwitchTo(old_pgss_context);
+        }
+        InstrStartNode(m_local.mPgssInstr);
+    }
     PG_TRY();
     {
         t_thrd.utils_cxt.CurrentResourceOwner = u_sess->exec_cxt.CurrentOpFusionObj->m_local.m_resOwner;
@@ -504,6 +540,16 @@ void OpFusion::fusionExecute(const char* portalName, long maxRows, char *complet
             opfusion_unified_audit_executor_hook(u_sess->exec_cxt.CurrentOpFusionObj->m_global->m_planstmt);
         }
         u_sess->exec_cxt.CurrentOpFusionObj->execute(max_rows, completionTag);
+        if (m_local.mPgssInstr) {
+            uint64 pgss_rows = 0;
+            if (completionTag && sscanf(completionTag, "INSERT %*u " UINT64_FORMAT, &pgss_rows) != 1 &&
+                sscanf(completionTag, "SELECT " UINT64_FORMAT, &pgss_rows) != 1 &&
+                sscanf(completionTag, "UPDATE " UINT64_FORMAT, &pgss_rows) != 1 &&
+                sscanf(completionTag, "DELETE " UINT64_FORMAT, &pgss_rows) != 1) {
+                pgss_rows = 0;
+            }
+            InstrStopNode(m_local.mPgssInstr, pgss_rows);
+        }
 #ifndef ENABLE_MULTIPLE_NODES
         /* CN would do it in multiple nodes */
         report_iud_time_for_opfusion(u_sess->exec_cxt.CurrentOpFusionObj->m_global->m_planstmt);
@@ -511,6 +557,9 @@ void OpFusion::fusionExecute(const char* portalName, long maxRows, char *complet
         u_sess->exec_cxt.need_track_resource = old_status;
         gstrace_exit(GS_TRC_ID_BypassExecutor);
         completed = u_sess->exec_cxt.CurrentOpFusionObj->executeEnd(portal_name, isQueryCompleted, max_rows);
+        if (completed) {
+            reportPgss();
+        }
         if (completed && u_sess->exec_cxt.CurrentOpFusionObj->IsGlobal()) {
             Assert(ENABLE_GPC);
             tearDown(u_sess->exec_cxt.CurrentOpFusionObj);
@@ -522,6 +571,11 @@ void OpFusion::fusionExecute(const char* portalName, long maxRows, char *complet
     }
     PG_CATCH();
     {
+        if (m_local.mPgssInstr) {
+            pfree(m_local.mPgssInstr->pgssUsage);
+            pfree(m_local.mPgssInstr);
+            m_local.mPgssInstr = NULL;
+        }
         t_thrd.utils_cxt.CurrentResourceOwner = saveResourceOwner;
         if (!(g_instance.status > NoShutdown) && opfusion_unified_audit_flush_logs_hook != NULL) {
             opfusion_unified_audit_flush_logs_hook(AUDIT_FAILED);
@@ -667,7 +721,7 @@ static void* TryReuseOpfusionObj(FusionType ftype, MemoryContext context, Cached
     if (!u_sess->attr.attr_sql.enable_opfusion_reuse){
         return NULL;
     }
-    /* 
+    /*
      * we save the obj without FusionType check in FusionFactory
      * so must check here
      */
@@ -696,7 +750,7 @@ static void* TryReuseOpfusionObj(FusionType ftype, MemoryContext context, Cached
        heap_close(rel, NoLock);
        return NULL;
     }
-    
+
     heap_close(rel, NoLock);
 
     /* call specific reset function here*/
@@ -717,7 +771,7 @@ void *OpFusion::FusionFactory(FusionType ftype, MemoryContext context, CachedPla
         return NULL;
     }
 
-    void *opfusionObj = NULL; 
+    void *opfusionObj = NULL;
     /*
      * try to reuse opfusion object
      */
@@ -954,6 +1008,7 @@ void OpFusion::tearDown(OpFusion *opfusion)
         return;
     }
 
+    opfusion->reportPgss();
     removeFusionFromHtab(opfusion->m_local.m_portalName);
 
     if (!opfusion->IsGlobal()) {
@@ -1139,6 +1194,7 @@ void OpFusion::ClearInSubUnexpectSituation(ResourceOwner owner)
 
 void OpFusion::clean()
 {
+    reportPgss();
     ResourceOwner oldResourceOwner = t_thrd.utils_cxt.CurrentResourceOwner;
     bool hasChangeResOwner = false;
     if (m_local.m_resOwner && m_local.m_resOwner != oldResourceOwner) {
@@ -1355,7 +1411,7 @@ void FreeExecutorStateForOpfusion(EState* estate)
  */
 void AtEOXact_OpfusionReuse()
 {
-    /* 
+    /*
      * no need to delete the memory context
      * the are the sub nodes of the top transaction ctx
      */

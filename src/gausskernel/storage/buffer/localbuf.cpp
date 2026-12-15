@@ -99,7 +99,17 @@ void LocalBufferWrite(BufferDesc *bufHdr)
     PageSetChecksumInplace((Page)bufToWrite, bufHdr->tag.blockNum);
 
     /* And write... */
+    instr_time pgss_start;
+    bool pgssTiming = u_sess->instr_cxt.pgssUsage && u_sess->attr.attr_common.track_io_timing;
+    if (pgssTiming) {
+        INSTR_TIME_SET_CURRENT(pgss_start);
+    }
     smgrwrite(oreln, bufHdr->tag.forkNum, bufHdr->tag.blockNum, bufToWrite, false);
+    if (pgssTiming) {
+        instr_time end;
+        INSTR_TIME_SET_CURRENT(end);
+        INSTR_TIME_ACCUM_DIFF(u_sess->instr_cxt.pgssUsage->localBlkWriteTime, end, pgss_start);
+    }
 }
 
 void LocalBufferFlushForExtremRTO(BufferDesc *bufHdr)
@@ -293,7 +303,7 @@ BufferDesc *LocalBufferAlloc(SMgrRelation smgr, ForkNumber forkNum, BlockNumber 
     buf_desc->extra->seg_fileno = EXTENT_INVALID;
 
     *foundPtr = FALSE;
-    if (u_sess->storage_cxt.bulk_io_is_in_progress) {   
+    if (u_sess->storage_cxt.bulk_io_is_in_progress) {
         /* If not found, we record this buf */
         u_sess->storage_cxt.bulk_io_in_progress_buf[u_sess->storage_cxt.bulk_io_in_progress_count] = buf_desc;
         u_sess->storage_cxt.bulk_io_is_for_input[u_sess->storage_cxt.bulk_io_in_progress_count] = true;
@@ -416,6 +426,9 @@ BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, u
     if (u_sess->attr.attr_common.track_io_timing) {
         pgstat_count_buffer_write_time(INSTR_TIME_GET_MICROSEC(io_time));
         INSTR_TIME_ADD(u_sess->instr_cxt.pg_buffer_usage->blk_write_time, io_time);
+        if (u_sess->instr_cxt.pgssUsage) {
+            INSTR_TIME_ADD(u_sess->instr_cxt.pgssUsage->localBlkWriteTime, io_time);
+        }
     }
     pgstatCountBlocksWriteTime4SessionLevel(INSTR_TIME_GET_MICROSEC(io_time));
 

@@ -362,7 +362,7 @@ void InitDBSD()
     DBSD_Callbacks cb;
     cb.memAlloc = palloc_func;
     cb.memFree = pfree;
-    
+
     char* rootDir = gs_getenv_r("GAUSSLOG");
     char logRootDir[PATH_MAX + 1] = {'\0'};
     if (rootDir == NULL) {
@@ -3049,7 +3049,7 @@ static void exec_simple_query(const char* query_string, MessageType messageType,
             ReleaseCurrentSubTransaction();
             u_sess->is_xact_abort_sub = false;
         }
-        
+
         /* D_FORMAT xact_abort off ReleaseCurrentSubTransaction */
         if (DB_IS_CMPT(D_FORMAT) && !u_sess->attr.attr_common.enable_xact_abort &&
             TransactionBlockStatusCode() == 'T' && !IsA(parsetree, TransactionStmt) &&
@@ -3218,10 +3218,41 @@ static void exec_simple_query(const char* query_string, MessageType messageType,
          * @hdfs
          * If we received a hybridmessage, we use sql_query_string to analyze and rewrite.
          */
-        if (HYBRID_MESSAGE != messageType)
-            querytree_list = pg_analyze_and_rewrite(parsetree, query_string, NULL, 0, NULL, true);
-        else
-            querytree_list = pg_analyze_and_rewrite(parsetree, sql_query_string, NULL, 0);
+        /* pg_stat_statements needs original offsets while analyzing each
+         * statement in a batch. Keep the parser/error positions unchanged. */
+        PgssUsage* pgssUsage = u_sess->instr_cxt.pgssUsage;
+        const char* saved_pgss_source = pgssUsage ? pgssUsage->querySource : NULL;
+        int saved_pgss_location = pgssUsage ? pgssUsage->queryLocation : 0;
+        int saved_pgss_len = pgssUsage ? pgssUsage->queryLen : 0;
+        if (pgssUsage) {
+            pgssUsage->querySource = query_string;
+            pgssUsage->queryLocation =
+                is_multistmt && stmt_num > 1 ? list_nth_int(query_string_locationlist, stmt_num - 2) + 1 : 0;
+            pgssUsage->queryLen = is_multistmt ? strlen(query_string_single[stmt_num - 1]) : strlen(query_string);
+        }
+        PG_TRY();
+        {
+            if (HYBRID_MESSAGE != messageType) {
+                querytree_list = pg_analyze_and_rewrite(parsetree, query_string, NULL, 0, NULL, true);
+            } else {
+                querytree_list = pg_analyze_and_rewrite(parsetree, sql_query_string, NULL, 0);
+            }
+        }
+        PG_CATCH();
+        {
+            if (pgssUsage) {
+                pgssUsage->querySource = saved_pgss_source;
+                pgssUsage->queryLocation = saved_pgss_location;
+                pgssUsage->queryLen = saved_pgss_len;
+            }
+            PG_RE_THROW();
+        }
+        PG_END_TRY();
+        if (pgssUsage) {
+            pgssUsage->querySource = saved_pgss_source;
+            pgssUsage->queryLocation = saved_pgss_location;
+            pgssUsage->queryLen = saved_pgss_len;
+        }
 
         if (g_instance.sqlLimit_cxt.entryCount > 0) {
             LimitCurrentQuery(commandTag, query_string);
@@ -5067,7 +5098,7 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
     MemoryContextSwitchTo(valueCtx);
     for (paramno = 0; paramno < numParams; paramno++) {
         Oid ptype = psrc->param_types[paramno];
-#ifndef ENABLE_MULTIPLE_NODES			
+#ifndef ENABLE_MULTIPLE_NODES
         char* pmode = NULL;
         if (psrc->param_modes != NULL) {
             pmode = &(psrc->param_modes[paramno]);
@@ -5222,7 +5253,7 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
             }
 #else
             pval = OidReceiveFunctionCall(typreceive, bufptr, typioparam, -1);
-#endif               
+#endif
 
             /* Trouble if it didn't eat the whole buffer */
             if (!isNull && pbuf.cursor != pbuf.len)
@@ -6527,7 +6558,7 @@ static void exec_describe_portal_message(const char* portal_name)
             (psrc != NULL) ? CachedPlanGetTargetList(psrc) : FetchPortalTargetList(portal),
             portal->formats,
             psrc);
-    } else if (u_sess->hook_cxt.pluginCheckSelectProcHook && 
+    } else if (u_sess->hook_cxt.pluginCheckSelectProcHook &&
                 ((bool (*)(void))u_sess->hook_cxt.pluginCheckSelectProcHook)() &&
                     portal->commandTag && strcasecmp(portal->commandTag, "call") == 0) {
         /* nothing input */
@@ -8631,7 +8662,7 @@ void deal_fronted_lost()
  }
 
 // Update ATF global task counter when Session executes a task
-void GlobalTaskCounterInc() 
+void GlobalTaskCounterInc()
 {
     if (!ENABLE_ATF_TIMEOUT) {
         return;
@@ -9718,7 +9749,7 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
             if (BEENTRY_STMEMENET_CXT.nettime_trace_is_working) {
                 send_dbtime_to_driver(BEENTRY_STMEMENET_CXT.total_db_time);
                 BEENTRY_STMEMENET_CXT.total_db_time = 0;
-            } 
+            }
 
             /*
              * If connection to client is lost, we do not need to send message to client.
@@ -9879,7 +9910,7 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
 #endif
         if (!query_started) {
             query_started = true;
-            BEENTRY_STMEMENET_CXT.nettime_trace_is_working = nettime_trace_is_working();        
+            BEENTRY_STMEMENET_CXT.nettime_trace_is_working = nettime_trace_is_working();
         }
 
         /* update our elapsed time statistics. */
@@ -10138,7 +10169,7 @@ static void ProcessCommandLowerU(StringInfo input_message, volatile bool& send_r
         /* we use session memory context to remember all node info in this cluster. */
         MemoryContext old = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_EXECUTOR));
 
-        ResourceOwner tmpOwner = 
+        ResourceOwner tmpOwner =
                 ResourceOwnerCreate(t_thrd.utils_cxt.CurrentResourceOwner, "CheckUserOid",
                     THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_SECURITY));
         t_thrd.utils_cxt.CurrentResourceOwner = tmpOwner;
@@ -13661,7 +13692,7 @@ static void ProcessCommandLowerN(StringInfo input_message, volatile bool& send_r
 {
     errno_t rc = EOK;
     uint64 csn = 0;
-    
+
     /* Get the csn passed down */
     rc = memcpy_s(&csn, sizeof(uint64), pq_getmsgbytes(input_message, sizeof(uint64)), sizeof(uint64));
     securec_check(rc, "", "");
@@ -13691,7 +13722,7 @@ static void ProcessCommandUpperN(StringInfo input_message, volatile bool& send_r
 {
     errno_t rc = EOK;
     uint64 csn = 0;
-    
+
     /* Set the commit csn passed down */
     rc = memcpy_s(&csn, sizeof(uint64), pq_getmsgbytes(input_message, sizeof(uint64)), sizeof(uint64));
     securec_check(rc, "", "");
