@@ -20,44 +20,43 @@
 #include "postgres.h"
 #include "knl/knl_variable.h"
 
+#include <math.h>
+
 #include "access/gist.h"
+#include "access/reloptions.h"
 #include "access/skey.h"
-#include "port/pg_bitutils.h"
 #include "crc32.h"
 #include "ltree.h"
+#include "port/pg_bitutils.h"
+#include "utils/array.h"
 
-PG_FUNCTION_INFO_V1(_ltree_compress);
 extern "C" Datum _ltree_compress(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(_ltree_same);
+PG_FUNCTION_INFO_V1(_ltree_compress);
 extern "C" Datum _ltree_same(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(_ltree_union);
+PG_FUNCTION_INFO_V1(_ltree_same);
 extern "C" Datum _ltree_union(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(_ltree_penalty);
+PG_FUNCTION_INFO_V1(_ltree_union);
 extern "C" Datum _ltree_penalty(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(_ltree_picksplit);
+PG_FUNCTION_INFO_V1(_ltree_penalty);
 extern "C" Datum _ltree_picksplit(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(_ltree_consistent);
+PG_FUNCTION_INFO_V1(_ltree_picksplit);
 extern "C" Datum _ltree_consistent(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(_ltree_consistent);
 
 #define GETENTRY(vec, pos) ((ltree_gist*)DatumGetPointer((vec)->vector[(pos)].key))
 #define NEXTVAL(x) ((ltree*)((char*)(x) + INTALIGN(VARSIZE(x))))
 
 #define WISH_F(a, b, c) (double)(-(double)(((a) - (b)) * ((a) - (b)) * ((a) - (b))) * (c))
 
-static void hashing(BITVECP sign, ltree* t)
+static void Hashing(BITVECP sign, ltree* t, int siglen)
 {
     int tlen = t->numlevel;
     ltree_level* cur = LTREE_FIRST(t);
     int hash;
 
     while (tlen > 0) {
-        hash = ltree_crc32_sz(cur->name, cur->len);
-        AHASH(sign, hash);
+        hash = LtreeCrc32Sz(cur->name, cur->len);
+        HashArraySignature(sign, hash, siglen);
         cur = LEVEL_NEXT(cur);
         tlen--;
     }
@@ -67,50 +66,40 @@ Datum _ltree_compress(PG_FUNCTION_ARGS)
 {
     GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
     GISTENTRY* retval = entry;
-
+    int siglen = LtreeArraySignatureLength();
     if (entry->leafkey) { /* ltree */
-        ltree_gist* key = NULL;
+        ltree_gist* key;
         ArrayType* val = DatumGetArrayTypeP(entry->key);
-        int4 len = LTG_HDRSIZE + ASIGLEN;
         int num = ArrayGetNItems(ARR_NDIM(val), ARR_DIMS(val));
         ltree* item = (ltree*)ARR_DATA_PTR(val);
-
         if (ARR_NDIM(val) > 1)
             ereport(ERROR, (errcode(ERRCODE_ARRAY_SUBSCRIPT_ERROR), errmsg("array must be one-dimensional")));
         if (array_contains_nulls(val))
             ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("array must not contain nulls")));
 
-        key = (ltree_gist*)palloc(len);
-        SET_VARSIZE(key, len);
-        key->flag = 0;
+        key = LtreeGistAlloc(false, NULL, siglen, NULL, NULL);
 
-        MemSet(LTG_SIGN(key), 0, ASIGLEN);
         while (num > 0) {
-            hashing(LTG_SIGN(key), item);
+            Hashing(LTG_SIGN(key), item, siglen);
             num--;
             item = NEXTVAL(item);
         }
 
         retval = (GISTENTRY*)palloc(sizeof(GISTENTRY));
-        gistentryinit(*retval, PointerGetDatum(key), entry->rel, entry->page, entry->offset, FALSE);
+        gistentryinit(*retval, PointerGetDatum(key), entry->rel, entry->page, entry->offset, false);
     } else if (!LTG_ISALLTRUE(entry->key)) {
-        int4 i, len;
-        ltree_gist* key = NULL;
-
+        int32 i;
+        ltree_gist* key;
         BITVECP sign = LTG_SIGN(DatumGetPointer(entry->key));
 
-        ALOOPBYTE
-        {
+        for (i = 0; i < siglen; i++) {
             if ((sign[i] & 0xff) != 0xff)
                 PG_RETURN_POINTER(retval);
         }
-        len = LTG_HDRSIZE;
-        key = (ltree_gist*)palloc(len);
-        SET_VARSIZE(key, len);
-        key->flag = LTG_ALLTRUE;
 
+        key = LtreeGistAlloc(true, sign, siglen, NULL, NULL);
         retval = (GISTENTRY*)palloc(sizeof(GISTENTRY));
-        gistentryinit(*retval, PointerGetDatum(key), entry->rel, entry->page, entry->offset, FALSE);
+        gistentryinit(*retval, PointerGetDatum(key), entry->rel, entry->page, entry->offset, false);
     }
     PG_RETURN_POINTER(retval);
 }
@@ -120,7 +109,7 @@ Datum _ltree_same(PG_FUNCTION_ARGS)
     ltree_gist* a = (ltree_gist*)PG_GETARG_POINTER(0);
     ltree_gist* b = (ltree_gist*)PG_GETARG_POINTER(1);
     bool* result = (bool*)PG_GETARG_POINTER(2);
-
+    int siglen = LtreeArraySignatureLength();
     if (LTG_ISALLTRUE(a) && LTG_ISALLTRUE(b))
         *result = true;
     else if (LTG_ISALLTRUE(a))
@@ -128,12 +117,11 @@ Datum _ltree_same(PG_FUNCTION_ARGS)
     else if (LTG_ISALLTRUE(b))
         *result = false;
     else {
-        int4 i;
+        int32 i;
         BITVECP sa = LTG_SIGN(a), sb = LTG_SIGN(b);
 
         *result = true;
-        ALOOPBYTE
-        {
+        for (i = 0; i < siglen; i++) {
             if (sa[i] != sb[i]) {
                 *result = false;
                 break;
@@ -143,16 +131,16 @@ Datum _ltree_same(PG_FUNCTION_ARGS)
     PG_RETURN_POINTER(result);
 }
 
-static int4 unionkey(BITVECP sbase, ltree_gist* add)
+static int32 unionkey(BITVECP sbase, ltree_gist* add, int siglen)
 {
-    int4 i;
+    int32 i;
     BITVECP sadd = LTG_SIGN(add);
-
     if (LTG_ISALLTRUE(add))
         return 1;
 
-    ALOOPBYTE
-    sbase[i] |= sadd[i];
+    for (i = 0; i < siglen; i++) {
+        sbase[i] |= sadd[i];
+    }
     return 0;
 }
 
@@ -160,59 +148,52 @@ Datum _ltree_union(PG_FUNCTION_ARGS)
 {
     GistEntryVector* entryvec = (GistEntryVector*)PG_GETARG_POINTER(0);
     int* size = (int*)PG_GETARG_POINTER(1);
-    ABITVEC base;
-    int4 i, len;
-    int4 flag = 0;
-    ltree_gist* result = NULL;
+    int siglen = LtreeArraySignatureLength();
+    int32 i;
+    ltree_gist* result = LtreeGistAlloc(false, NULL, siglen, NULL, NULL);
+    BITVECP base = LTG_SIGN(result);
 
-    MemSet((void*)base, 0, sizeof(ABITVEC));
     for (i = 0; i < entryvec->n; i++) {
-        if (unionkey(base, GETENTRY(entryvec, i))) {
-            flag = LTG_ALLTRUE;
+        if (unionkey(base, GETENTRY(entryvec, i), siglen)) {
+            result->flag |= LTG_ALLTRUE;
+            SET_VARSIZE(result, LTG_HDRSIZE);
             break;
         }
     }
 
-    len = LTG_HDRSIZE + ((flag & LTG_ALLTRUE) ? 0 : ASIGLEN);
-    result = (ltree_gist*)palloc(len);
-    SET_VARSIZE(result, len);
-    result->flag = flag;
-    if (!LTG_ISALLTRUE(result))
-        memcpy((void*)LTG_SIGN(result), (void*)base, sizeof(ABITVEC));
-    *size = len;
+    *size = VARSIZE(result);
 
     PG_RETURN_POINTER(result);
 }
 
-static int4 sizebitvec(BITVECP sign)
+static int32 sizebitvec(BITVECP sign, int siglen)
 {
-    return pg_popcount((const char *) sign, ASIGLEN);
+    return pg_popcount((const char*)sign, siglen);
 }
 
-static int hemdistsign(BITVECP a, BITVECP b)
+static int Hemdistsign(BITVECP a, BITVECP b, int siglen)
 {
     int i, diff, dist = 0;
 
-    ALOOPBYTE
-    {
+    for (i = 0; i < siglen; i++) {
         diff = (unsigned char)(a[i] ^ b[i]);
-		/* Using the popcount functions here isn't likely to win */
+        /* Using the popcount functions here isn't likely to win */
         dist += pg_number_of_ones[diff];
     }
     return dist;
 }
 
-static int hemdist(ltree_gist* a, ltree_gist* b)
+static int Hemdist(ltree_gist* a, ltree_gist* b, int siglen)
 {
     if (LTG_ISALLTRUE(a)) {
         if (LTG_ISALLTRUE(b))
             return 0;
         else
-            return ASIGLENBIT - sizebitvec(LTG_SIGN(b));
+            return ArraySignatureBitCount(siglen) - sizebitvec(LTG_SIGN(b), siglen);
     } else if (LTG_ISALLTRUE(b))
-        return ASIGLENBIT - sizebitvec(LTG_SIGN(a));
+        return ArraySignatureBitCount(siglen) - sizebitvec(LTG_SIGN(a), siglen);
 
-    return hemdistsign(LTG_SIGN(a), LTG_SIGN(b));
+    return Hemdistsign(LTG_SIGN(a), LTG_SIGN(b), siglen);
 }
 
 Datum _ltree_penalty(PG_FUNCTION_ARGS)
@@ -220,17 +201,18 @@ Datum _ltree_penalty(PG_FUNCTION_ARGS)
     ltree_gist* origval = (ltree_gist*)DatumGetPointer(((GISTENTRY*)PG_GETARG_POINTER(0))->key);
     ltree_gist* newval = (ltree_gist*)DatumGetPointer(((GISTENTRY*)PG_GETARG_POINTER(1))->key);
     float* penalty = (float*)PG_GETARG_POINTER(2);
+    int siglen = LtreeArraySignatureLength();
 
-    *penalty = hemdist(origval, newval);
+    *penalty = Hemdist(origval, newval, siglen);
     PG_RETURN_POINTER(penalty);
 }
 
 typedef struct {
     OffsetNumber pos;
-    int4 cost;
+    int32 cost;
 } SPLITCOST;
 
-static int comparecost(const void* a, const void* b)
+static int Comparecost(const void* a, const void* b)
 {
     return ((const SPLITCOST*)a)->cost - ((const SPLITCOST*)b)->cost;
 }
@@ -239,18 +221,21 @@ Datum _ltree_picksplit(PG_FUNCTION_ARGS)
 {
     GistEntryVector* entryvec = (GistEntryVector*)PG_GETARG_POINTER(0);
     GIST_SPLITVEC* v = (GIST_SPLITVEC*)PG_GETARG_POINTER(1);
+    int siglen = LtreeArraySignatureLength();
     OffsetNumber k, j;
     ltree_gist *datum_l, *datum_r;
     BITVECP union_l, union_r;
-    int4 size_alpha, size_beta;
-    int4 size_waste, waste = -1;
-    int4 nbytes;
+    int32 size_alpha;
+    int32 size_beta;
+    int32 size_waste;
+    int32 waste = -1;
+    int32 nbytes;
     OffsetNumber seed_1 = 0, seed_2 = 0;
     OffsetNumber *left, *right;
     OffsetNumber maxoff;
     BITVECP ptr;
     int i;
-    SPLITCOST* costvector = NULL;
+    SPLITCOST* costvector;
     ltree_gist *_k, *_j;
 
     maxoff = entryvec->n - 2;
@@ -261,7 +246,7 @@ Datum _ltree_picksplit(PG_FUNCTION_ARGS)
     for (k = FirstOffsetNumber; k < maxoff; k = OffsetNumberNext(k)) {
         _k = GETENTRY(entryvec, k);
         for (j = OffsetNumberNext(k); j <= maxoff; j = OffsetNumberNext(j)) {
-            size_waste = hemdist(_k, GETENTRY(entryvec, j));
+            size_waste = Hemdist(_k, GETENTRY(entryvec, j), siglen);
             if (size_waste > waste) {
                 waste = size_waste;
                 seed_1 = k;
@@ -281,26 +266,11 @@ Datum _ltree_picksplit(PG_FUNCTION_ARGS)
     }
 
     /* form initial .. */
-    if (LTG_ISALLTRUE(GETENTRY(entryvec, seed_1))) {
-        datum_l = (ltree_gist*)palloc(LTG_HDRSIZE);
-        SET_VARSIZE(datum_l, LTG_HDRSIZE);
-        datum_l->flag = LTG_ALLTRUE;
-    } else {
-        datum_l = (ltree_gist*)palloc(LTG_HDRSIZE + ASIGLEN);
-        SET_VARSIZE(datum_l, LTG_HDRSIZE + ASIGLEN);
-        datum_l->flag = 0;
-        memcpy((void*)LTG_SIGN(datum_l), (void*)LTG_SIGN(GETENTRY(entryvec, seed_1)), sizeof(ABITVEC));
-    }
-    if (LTG_ISALLTRUE(GETENTRY(entryvec, seed_2))) {
-        datum_r = (ltree_gist*)palloc(LTG_HDRSIZE);
-        SET_VARSIZE(datum_r, LTG_HDRSIZE);
-        datum_r->flag = LTG_ALLTRUE;
-    } else {
-        datum_r = (ltree_gist*)palloc(LTG_HDRSIZE + ASIGLEN);
-        SET_VARSIZE(datum_r, LTG_HDRSIZE + ASIGLEN);
-        datum_r->flag = 0;
-        memcpy((void*)LTG_SIGN(datum_r), (void*)LTG_SIGN(GETENTRY(entryvec, seed_2)), sizeof(ABITVEC));
-    }
+    datum_l = LtreeGistAlloc(LTG_ISALLTRUE(GETENTRY(entryvec, seed_1)), LTG_SIGN(GETENTRY(entryvec, seed_1)), siglen,
+                             NULL, NULL);
+
+    datum_r = LtreeGistAlloc(LTG_ISALLTRUE(GETENTRY(entryvec, seed_2)), LTG_SIGN(GETENTRY(entryvec, seed_2)), siglen,
+                             NULL, NULL);
 
     maxoff = OffsetNumberNext(maxoff);
     /* sort before ... */
@@ -308,11 +278,11 @@ Datum _ltree_picksplit(PG_FUNCTION_ARGS)
     for (j = FirstOffsetNumber; j <= maxoff; j = OffsetNumberNext(j)) {
         costvector[j - 1].pos = j;
         _j = GETENTRY(entryvec, j);
-        size_alpha = hemdist(datum_l, _j);
-        size_beta = hemdist(datum_r, _j);
-        costvector[j - 1].cost = Abs(size_alpha - size_beta);
+        size_alpha = Hemdist(datum_l, _j, siglen);
+        size_beta = Hemdist(datum_r, _j, siglen);
+        costvector[j - 1].cost = abs(size_alpha - size_beta);
     }
-    qsort((void*)costvector, maxoff, sizeof(SPLITCOST), comparecost);
+    qsort(costvector, maxoff, sizeof(SPLITCOST), Comparecost);
 
     union_l = LTG_SIGN(datum_l);
     union_r = LTG_SIGN(datum_r);
@@ -329,28 +299,31 @@ Datum _ltree_picksplit(PG_FUNCTION_ARGS)
             continue;
         }
         _j = GETENTRY(entryvec, j);
-        size_alpha = hemdist(datum_l, _j);
-        size_beta = hemdist(datum_r, _j);
-
+        size_alpha = Hemdist(datum_l, _j, siglen);
+        size_beta = Hemdist(datum_r, _j, siglen);
         if (size_alpha < size_beta + WISH_F(v->spl_nleft, v->spl_nright, 0.00001)) {
             if (LTG_ISALLTRUE(datum_l) || LTG_ISALLTRUE(_j)) {
-                if (!LTG_ISALLTRUE(datum_l))
-                    MemSet((void*)union_l, 0xff, sizeof(ABITVEC));
+                if (!LTG_ISALLTRUE(datum_l)) {
+                    LtreeSetMemory(union_l, 0xff, siglen);
+                }
             } else {
                 ptr = LTG_SIGN(_j);
-                ALOOPBYTE
-                union_l[i] |= ptr[i];
+                for (i = 0; i < siglen; i++) {
+                    union_l[i] |= ptr[i];
+                }
             }
             *left++ = j;
             v->spl_nleft++;
         } else {
             if (LTG_ISALLTRUE(datum_r) || LTG_ISALLTRUE(_j)) {
-                if (!LTG_ISALLTRUE(datum_r))
-                    MemSet((void*)union_r, 0xff, sizeof(ABITVEC));
+                if (!LTG_ISALLTRUE(datum_r)) {
+                    LtreeSetMemory(union_r, 0xff, siglen);
+                }
             } else {
                 ptr = LTG_SIGN(_j);
-                ALOOPBYTE
-                union_r[i] |= ptr[i];
+                for (i = 0; i < siglen; i++) {
+                    union_r[i] |= ptr[i];
+                }
             }
             *right++ = j;
             v->spl_nright++;
@@ -365,7 +338,7 @@ Datum _ltree_picksplit(PG_FUNCTION_ARGS)
     PG_RETURN_POINTER(v);
 }
 
-static bool gist_te(ltree_gist* key, ltree* query)
+static bool GistTe(ltree_gist* key, ltree* query, int siglen)
 {
     ltree_level* curq = LTREE_FIRST(query);
     BITVECP sign = LTG_SIGN(key);
@@ -376,9 +349,10 @@ static bool gist_te(ltree_gist* key, ltree* query)
         return true;
 
     while (qlen > 0) {
-        hv = ltree_crc32_sz(curq->name, curq->len);
-        if (!GETBIT(sign, AHASHVAL(hv)))
+        hv = LtreeCrc32Sz(curq->name, curq->len);
+        if (!GETBIT(sign, ArraySignatureHashValue(hv, siglen))) {
             return false;
+        }
         curq = LEVEL_NEXT(curq);
         qlen--;
     }
@@ -386,20 +360,30 @@ static bool gist_te(ltree_gist* key, ltree* query)
     return true;
 }
 
-static bool checkcondition_bit(void* checkval, ITEM* val)
+typedef struct LtreeSignature {
+    BITVECP sign;
+    int siglen;
+} LtreeSignature;
+
+static bool CheckconditionBit(LtreeSignature* sig, ITEM* val)
 {
-    return (FLG_CANLOOKSIGN(val->flag)) ? GETBIT(checkval, AHASHVAL(val->val)) : true;
+    return (FLG_CANLOOKSIGN(val->flag)) ? GETBIT(sig->sign, ArraySignatureHashValue(val->val, sig->siglen)) : true;
 }
 
-static bool gist_qtxt(ltree_gist* key, ltxtquery* query)
+static bool GistQtxt(ltree_gist* key, ltxtquery* query, int siglen)
 {
+    LtreeSignature sig;
+
     if (LTG_ISALLTRUE(key))
         return true;
 
-    return ltree_execute(GETQUERY(query), (void*)LTG_SIGN(key), false, checkcondition_bit);
+    sig.sign = LTG_SIGN(key);
+    sig.siglen = siglen;
+
+    return LtreeExecute(GETQUERY(query), &sig, false, CheckconditionBit);
 }
 
-static bool gist_qe(ltree_gist* key, lquery* query)
+static bool GistQe(ltree_gist* key, lquery* query, int siglen)
 {
     lquery_level* curq = LQUERY_FIRST(query);
     BITVECP sign = LTG_SIGN(key);
@@ -415,7 +399,7 @@ static bool gist_qe(ltree_gist* key, lquery* query)
             lquery_variant* curv = LQL_FIRST(curq);
 
             while (vlen > 0) {
-                if (GETBIT(sign, AHASHVAL(curv->val))) {
+                if (GETBIT(sign, ArraySignatureHashValue(curv->val, siglen))) {
                     isexist = true;
                     break;
                 }
@@ -433,19 +417,19 @@ static bool gist_qe(ltree_gist* key, lquery* query)
     return true;
 }
 
-static bool _arrq_cons(ltree_gist* key, ArrayType* _query)
+static bool _arrq_cons(ltree_gist* key, ArrayType* _query, int siglen)
 {
     lquery* query = (lquery*)ARR_DATA_PTR(_query);
     int num = ArrayGetNItems(ARR_NDIM(_query), ARR_DIMS(_query));
-
     if (ARR_NDIM(_query) > 1)
         ereport(ERROR, (errcode(ERRCODE_ARRAY_SUBSCRIPT_ERROR), errmsg("array must be one-dimensional")));
     if (array_contains_nulls(_query))
         ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("array must not contain nulls")));
 
     while (num > 0) {
-        if (gist_qe(key, query))
+        if (GistQe(key, query, siglen)) {
             return true;
+        }
         num--;
         query = (lquery*)NEXTVAL(query);
     }
@@ -455,10 +439,11 @@ static bool _arrq_cons(ltree_gist* key, ArrayType* _query)
 Datum _ltree_consistent(PG_FUNCTION_ARGS)
 {
     GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
-    char* query = (char*)DatumGetPointer(PG_DETOAST_DATUM(PG_GETARG_DATUM(1)));
+    void* query = (void*)PG_DETOAST_DATUM(PG_GETARG_DATUM(1));
     StrategyNumber strategy = (StrategyNumber)PG_GETARG_UINT16(2);
 
     bool* recheck = (bool*)PG_GETARG_POINTER(4);
+    int siglen = LtreeArraySignatureLength();
     ltree_gist* key = (ltree_gist*)DatumGetPointer(entry->key);
     bool res = false;
 
@@ -468,19 +453,19 @@ Datum _ltree_consistent(PG_FUNCTION_ARGS)
     switch (strategy) {
         case 10:
         case 11:
-            res = gist_te(key, (ltree*)query);
+            res = GistTe(key, (ltree*)query, siglen);
             break;
         case 12:
         case 13:
-            res = gist_qe(key, (lquery*)query);
+            res = GistQe(key, (lquery*)query, siglen);
             break;
         case 14:
         case 15:
-            res = gist_qtxt(key, (ltxtquery*)query);
+            res = GistQtxt(key, (ltxtquery*)query, siglen);
             break;
         case 16:
         case 17:
-            res = _arrq_cons(key, (ArrayType*)query);
+            res = _arrq_cons(key, (ArrayType*)query, siglen);
             break;
         default:
             /* internal error */
