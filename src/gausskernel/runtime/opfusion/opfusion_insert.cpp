@@ -33,6 +33,7 @@
 #include "executor/executor.h"
 #include "executor/node/nodeModifyTable.h"
 #include "executor/node/nodeSeqscan.h"
+#include "optimizer/var.h"
 #include "parser/parse_coerce.h"
 #include "utils/partitionmap.h"
 #include "instruments/instr_handle_mgr.h"
@@ -49,10 +50,15 @@ static TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot
 void InsertFusion::InitBaseParam(List* targetList) {
     ListCell* lc = NULL;
     int i = 0;
-    FuncExpr* func = NULL;
     TargetEntry* res = NULL;
     Expr* expr = NULL;
-    OpExpr* opexpr = NULL;
+    MemoryContext context = m_global->m_context;
+    const int natts = m_global->m_natts;
+
+    m_c_global->m_targetParamNum = 0;
+    m_c_global->m_targetFuncNum = 0;
+    m_c_global->m_targetConstNum = 0;
+    m_c_global->m_needCurVar = false;
     foreach (lc, targetList) {
         res = (TargetEntry*)lfirst(lc);
         expr = res->expr;
@@ -62,40 +68,49 @@ void InsertFusion::InitBaseParam(List* targetList) {
             expr = ((RelabelType*)expr)->arg;
         }
 
-        m_c_global->m_targetConstLoc[i].constLoc = -1;
-        if (IsA(expr, FuncExpr)) {
-            func = (FuncExpr*)expr;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].resno = res->resno;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].resname = res->resname;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].funcid = func->funcid;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].args = func->args;
-            if (func->funcid != InvalidOid) {
-                fmgr_info(func->funcid, &m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].m_finfo);
+        if (IsA(expr, Param)) {
+            if (m_global->m_paramLoc == NULL) {
+                m_global->m_paramLoc = (ParamLoc*)MemoryContextAllocZero(context, natts * sizeof(ParamLoc));
             }
-            ++m_c_global->m_targetFuncNum;
-        } else if (IsA(expr, Param)) {
             Param* param = (Param*)expr;
             m_global->m_paramLoc[m_c_global->m_targetParamNum].paramId = param->paramid;
             m_global->m_paramLoc[m_c_global->m_targetParamNum++].scanKeyIndx = i;
         } else if (IsA(expr, Const)) {
-            Assert(IsA(expr, Const));
-            m_c_global->m_targetConstLoc[i].constValue = ((Const*)expr)->constvalue;
-            m_c_global->m_targetConstLoc[i].constIsNull = ((Const*)expr)->constisnull;
-            m_c_global->m_targetConstLoc[i].constLoc = i;
-        } else if (IsA(expr, OpExpr)) {
-            opexpr = (OpExpr*)expr;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].resno = res->resno;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].resname = res->resname;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].funcid = opexpr->opfuncid;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].args = opexpr->args;
-            if (opexpr->opfuncid != InvalidOid) {
-                fmgr_info(opexpr->opfuncid, &m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].m_finfo);
+            if (m_c_global->m_targetConstLoc == NULL) {
+                m_c_global->m_targetConstLoc = (ConstLoc*)MemoryContextAllocZero(context, natts * sizeof(ConstLoc));
             }
-            ++m_c_global->m_targetFuncNum;
+            const Const* constant = (const Const*)expr;
+            ConstLoc* location = &m_c_global->m_targetConstLoc[m_c_global->m_targetConstNum++];
+            location->constLoc = i;
+            location->constValue = constant->constvalue;
+            location->constIsNull = constant->constisnull;
+        } else if (IsA(expr, FuncExpr) || IsA(expr, OpExpr)) {
+            if (m_c_global->m_targetFuncNodes == NULL) {
+                m_c_global->m_targetFuncNodes =
+                    (FuncExprInfo*)MemoryContextAllocZero(context, natts * sizeof(FuncExprInfo));
+            }
+            FuncExprInfo* info = &m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum++];
+            info->resno = res->resno;
+            info->resname = res->resname;
+            if (IsA(expr, FuncExpr)) {
+                const FuncExpr* func = (const FuncExpr*)expr;
+                info->funcid = func->funcid;
+                info->args = func->args;
+            } else {
+                const OpExpr* op = (const OpExpr*)expr;
+                info->funcid = op->opfuncid;
+                info->args = op->args;
+            }
+            if (info->funcid != InvalidOid) {
+                /* EvalSimpleArg reads the row for any Var, regardless of varlevelsup. */
+                if (!m_c_global->m_needCurVar) {
+                    m_c_global->m_needCurVar = contain_vars_of_level_or_above((Node*)info->args, 0);
+                }
+                fmgr_info(info->funcid, &info->m_finfo);
+            }
         }
         i++;
     }
-    m_c_global->m_targetConstNum = i;
 }
 
 void InsertFusion::InitGlobals()
@@ -118,18 +133,21 @@ void InsertFusion::InitGlobals()
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
     heap_close(rel, AccessShareLock);
 
-    /* init param func const */
     m_global->m_paramNum = 0;
-    m_global->m_paramLoc = (ParamLoc*)palloc0(m_global->m_natts * sizeof(ParamLoc));
-    m_c_global->m_targetParamNum = 0;
-    m_c_global->m_targetFuncNum = 0;
-    m_c_global->m_targetFuncNodes = (FuncExprInfo*)palloc0(m_global->m_natts * sizeof(FuncExprInfo));
-    m_c_global->m_targetConstNum = 0;
-    m_c_global->m_targetConstLoc = (ConstLoc*)palloc0(m_global->m_natts * sizeof(ConstLoc));
-
     InitBaseParam(targetList);
-
 }
+
+void InsertFusion::InitPreRefreshRowBuffer()
+{
+    int natts = m_global->m_natts;
+    if (m_c_global->m_needCurVar && m_c_local.m_curVarValue == NULL) {
+        Size valueSize = natts * sizeof(Datum);
+        Size nullSize = natts * sizeof(bool);
+        m_c_local.m_curVarValue = (Datum*)MemoryContextAllocZero(m_local.m_localContext, valueSize + nullSize);
+        m_c_local.m_curVarIsnull = (bool*)(m_c_local.m_curVarValue + natts);
+    }
+}
+
 void InsertFusion::InitLocals(ParamListInfo params)
 {
     m_c_local.m_estate = CreateExecutorStateForOpfusion(m_local.m_localContext, m_local.m_tmpContext);
@@ -141,8 +159,9 @@ void InsertFusion::InitLocals(ParamListInfo params)
     }
     m_local.m_values = (Datum*)palloc0(m_global->m_natts * sizeof(Datum));
     m_local.m_isnull = (bool*)palloc0(m_global->m_natts * sizeof(bool));
-    m_c_local.m_curVarValue = (Datum*)palloc0(m_global->m_natts * sizeof(Datum));
-    m_c_local.m_curVarIsnull = (bool*)palloc0(m_global->m_natts * sizeof(bool));
+    m_c_local.m_curVarValue = NULL;
+    m_c_local.m_curVarIsnull = NULL;
+    InitPreRefreshRowBuffer();
     initParams(params);
     m_local.m_receiver = NULL;
     m_local.m_isInsideRec = true;
@@ -169,21 +188,20 @@ void InsertFusion::refreshParameterIfNecessary()
 {
     ParamListInfo parms = m_local.m_outParams != NULL ? m_local.m_outParams : m_local.m_params;
     bool func_isnull = false;
-    /* save cur var value */
-    if (likely(m_global->m_tupDesc->natts > 0)) {
-        int rc = memcpy_s(m_c_local.m_curVarValue, m_global->m_tupDesc->natts * sizeof(Datum),
-            m_local.m_values, m_global->m_tupDesc->natts * sizeof(Datum));
+    /* Expressions may read values from before the target row is refreshed. */
+    if (unlikely(m_c_global->m_needCurVar)) {
+        int natts = m_global->m_natts;
+        Size valueSize = natts * sizeof(Datum);
+        Size nullSize = natts * sizeof(bool);
+        errno_t rc = memcpy_s(m_c_local.m_curVarValue, valueSize, m_local.m_values, valueSize);
         securec_check(rc, "\0", "\0");
-        rc = memcpy_s(m_c_local.m_curVarIsnull, m_global->m_tupDesc->natts * sizeof(bool),
-            m_local.m_isnull, m_global->m_tupDesc->natts * sizeof(bool));
+        rc = memcpy_s(m_c_local.m_curVarIsnull, nullSize, m_local.m_isnull, nullSize);
         securec_check(rc, "\0", "\0");
     }
-    /* refresh const value */
-    for (int i = 0; i < m_c_global->m_targetConstNum; i++) {
-        if (m_c_global->m_targetConstLoc[i].constLoc >= 0) {
-            m_local.m_values[m_c_global->m_targetConstLoc[i].constLoc] = m_c_global->m_targetConstLoc[i].constValue;
-            m_local.m_isnull[m_c_global->m_targetConstLoc[i].constLoc] = m_c_global->m_targetConstLoc[i].constIsNull;
-        }
+    for (int i = 0; i < m_c_global->m_targetConstNum; ++i) {
+        const ConstLoc* constant = &m_c_global->m_targetConstLoc[i];
+        m_local.m_values[constant->constLoc] = constant->constValue;
+        m_local.m_isnull[constant->constLoc] = constant->constIsNull;
     }
     /* calculate func result */
     for (int i = 0; i < m_c_global->m_targetFuncNum; ++i) {
@@ -227,7 +245,7 @@ PartKeyExprResult ComputePartKeyExprTuple(Relation rel, EState *estate, TupleTab
     ExprState* exprstate = NULL;
     bool needFreeEstate = false;
     if (partExprKeyStr && pg_strcasecmp(partExprKeyStr, "") != 0) {
-        partkeyexpr = (Node*)stringToNode_skip_extern_fields(partExprKeyStr);                      
+        partkeyexpr = (Node*)stringToNode_skip_extern_fields(partExprKeyStr);
     } else {
         ereport(ERROR, (errcode(ERRCODE_PARTITION_ERROR), errmsg("The partition expr key can't be null for table %s", NameStr(rel->rd_rel->relname))));
     }
@@ -528,7 +546,7 @@ bool InsertFusion::execute(long max_rows, char* completionTag)
     if (u_sess->hook_cxt.rowcountHook) {
         ((RowcountHook)(u_sess->hook_cxt.rowcountHook))(nprocessed);
     }
-    
+
     return success;
 }
 
@@ -538,7 +556,7 @@ bool InsertFusion::execute(long max_rows, char* completionTag)
  * insert into t values (1, 'a');
  * insert into t values (2, 'b');
  * only need to replace the planstmt
- */ 
+ */
 bool InsertFusion::ResetReuseFusion(MemoryContext context, CachedPlanSource* psrc, List* plantree_list, ParamListInfo params)
 {
     PlannedStmt *curr_plan = (PlannedStmt *)linitial(plantree_list);
@@ -548,10 +566,9 @@ bool InsertFusion::ResetReuseFusion(MemoryContext context, CachedPlanSource* psr
     BaseResult* baseresult = (BaseResult*)linitial(node->plans);
     List* targetList = baseresult->plan.targetlist;
 
-    m_c_global->m_targetFuncNum = 0;
-    m_c_global->m_targetParamNum = 0;
-
     InitBaseParam(targetList);
+    /* A reused Fusion can gain expressions with the new target list. */
+    InitPreRefreshRowBuffer();
 
     // local
     m_local.m_reslot->tts_tam_ops = GetTableAmRoutine(m_global->m_table_type);
@@ -658,7 +675,7 @@ InsertSubFusion::InsertSubFusion(MemoryContext context, CachedPlanSource* psrc, 
     MemoryContextSwitchTo(old_context);
 }
 
-/* 
+/*
  * ExecInsertIndexTuplesOpfusion
  *
  * This routine takes care of inserting index tuples
