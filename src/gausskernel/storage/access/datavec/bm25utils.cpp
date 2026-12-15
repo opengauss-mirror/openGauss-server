@@ -34,6 +34,7 @@
 #include "tokenizer.h"
 #include "utils/lsyscache.h"
 #include "utils/partcache.h"
+#include "utils/syscache.h"
 
 BM25TokenizedDocData BM25DocumentTokenize(const char* doc, const char* dictPath, bool cutForSearch)
 {
@@ -566,8 +567,19 @@ void BM25BatchInsertAbort()
         return;
     }
 
-    foreach (lc, u_sess->bm25_ctx.indexOids) {
+    /* Detach before doing I/O: an error during abort cleanup must not retry
+     * the same broken index recursively on the next AbortTransaction call.
+     */
+    List* indexOids = u_sess->bm25_ctx.indexOids;
+    u_sess->bm25_ctx.indexOids = NIL;
+    BM25BatchInsertResetRecord();
+    foreach (lc, indexOids) {
         Oid indexOid = (Oid)lfirst_oid(lc);
+        /* Indexes created by the aborted transaction no longer exist. */
+        if (!SearchSysCacheExists1(PARTRELID, ObjectIdGetDatum(indexOid)) &&
+            !SearchSysCacheExists1(RELOID, ObjectIdGetDatum(indexOid))) {
+            continue;
+        }
         Relation rootIndex = NULL;
         List *handles = NIL;
         Relation index = BM25OpenIndexByOid(indexOid, &rootIndex, &handles);
@@ -579,11 +591,13 @@ void BM25BatchInsertAbort()
             GenericXLogAbort(state);
             UnlockReleaseBuffer(buf);
             BM25CloseIndexByOid(rootIndex, handles);
-            elog(ERROR, "bm25 index is not valid");
+            ereport(WARNING,
+                (errmsg("bm25 index %u is not valid, skip abort cleanup", indexOid)));
+            continue;
         }
         metapBuf->lastBacthInsertFailed = true;
         BM25CommitBuf(buf, &state, false);
         BM25CloseIndexByOid(rootIndex, handles);
     }
-    BM25BatchInsertResetRecord();
+    list_free(indexOids);
 }
