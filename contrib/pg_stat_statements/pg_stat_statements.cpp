@@ -13,30 +13,24 @@
 /*-------------------------------------------------------------------------
  *
  * pg_stat_statements.c
- *		Track statement execution times across a whole database cluster.
+ *		Track statement planning and execution times as well as resource
+ *		usage across a whole database cluster.
  *
- * Execution costs are totalled for each distinct source query, and kept in
- * a shared hashtable.	(We track only as many distinct queries as will fit
+ * Execution costs are totaled for each distinct source query, and kept in
+ * a shared hashtable.  (We track only as many distinct queries as will fit
  * in the designated amount of shared memory.)
  *
- * As of Postgres 9.2, this module normalizes query entries.  Normalization
- * is a process whereby similar queries, typically differing only in their
- * constants (though the exact rules are somewhat more subtle than that) are
- * recognized as equivalent, and are tracked as a single entry.  This is
- * particularly useful for non-prepared queries.
+ * Starting in Postgres 9.2, this module normalized query entries.  As of
+ * Postgres 14, the normalization is done by the core if compute_query_id is
+ * enabled, or optionally by third-party modules. This openGauss adaptation
+ * keeps query-tree normalization in the extension.
  *
- * Normalization is implemented by fingerprinting queries, selectively
- * serializing those fields of each query tree's nodes that are judged to be
- * essential to the query.	This is referred to as a query jumble.	This is
- * distinct from a regular serialization in that various extraneous
- * information is ignored as irrelevant or not essential to the query, such
- * as the collations of Vars and, most notably, the values of constants.
- *
- * This jumble is acquired at the end of parse analysis of each query, and
- * a 32-bit hash of it is stored into the query's Query.queryId field.
- * The server then copies this value around, making it available in plan
- * tree(s) generated from the query.  The executor can then use this value
- * to blame query costs on the proper queryId.
+ * To facilitate presenting entries to users, we create "representative" query
+ * strings in which constants are replaced with parameter symbols ($n), to
+ * make it clearer what a normalized entry can represent.  To save on shared
+ * memory, and to avoid having to truncate oversized query strings, we store
+ * these strings in a temporary external query-texts file.  Offsets into this
+ * file are kept in shared memory.
  *
  * Note about locking issues: to create or delete an entry in the shared
  * hashtable, one must hold pgss->lock exclusively.  Modifying any field
@@ -44,9 +38,16 @@
  * one must hold the lock shared.  To read or update the counters within
  * an entry, one must hold the lock shared or exclusive (so the entry doesn't
  * disappear!) and also take the entry's mutex spinlock.
+ * The shared state variable pgss->extent (the next free spot in the external
+ * query-text file) should be accessed only while holding either the
+ * pgss->mutex spinlock, or exclusive lock on pgss->lock.  We use the mutex to
+ * allow reserving file space while holding only shared lock on pgss->lock.
+ * Rewriting the entire external query-text file, eg for garbage collection,
+ * requires holding pgss->lock exclusively; this allows individual entries
+ * in the file to be read or written while holding only shared lock.
  *
  *
- * Copyright (c) 2008-2012, PostgreSQL Global Development Group
+ * Copyright (c) 2008-2024, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
  *	  contrib/pg_stat_statements/pg_stat_statements.c
@@ -55,215 +56,421 @@
  */
 #include "postgres.h"
 #include "knl/knl_variable.h"
+#include "access/hash.h"
+#include "storage/smgr/fd.h"
+#include "storage/lock/lwlock.h"
+#include "storage/shmem.h"
+#include "pgss_opengauss.h"
 
+#include <math.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
-#include "access/hash.h"
+#include "catalog/pg_authid.h"
 #include "executor/instrument.h"
 #include "funcapi.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
+#include "optimizer/planner.h"
+#include "optimizer/pgxcplan.h"
 #include "parser/analyze.h"
 #include "parser/parsetree.h"
 #include "parser/scanner.h"
+#include "parser/scansup.h"
 #include "pgstat.h"
-#include "storage/smgr/fd.h"
-#include "storage/copydir.h"
 #include "storage/ipc.h"
 #include "storage/spin.h"
 #include "tcop/utility.h"
+#include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/memutils.h"
+#include "utils/timestamp.h"
+
+static const int PGSS_DEFAULT_MAX_STATEMENTS = 5000;
+static const int PGSS_QUERY_BUFFER_INITIAL_SIZE = 2048;
+static const int PGSS_MIN_STATEMENTS = 100;
+static const int PGSS_CAPACITY_GROWTH = 2;
+static const int PGSS_RESET_QUERYID_ARGUMENT = 2;
+static const int PGSS_RESET_MINMAX_ARGUMENT = 3;
+static const int PGSS_JIT_FIELDS_BEFORE_V11 = 8;
+static const int PGSS_MEDIAN_DIVISOR = 2;
+static const int PGSS_QUERY_FILE_SLACK_FACTOR = 2;
+static const int PGSS_PARAMETER_EXTRA_BYTES = 10;
 
 PG_MODULE_MAGIC;
 
-/* Location of stats file */
+/* Location of permanent stats file (valid when database is shut down) */
 #define PGSS_DUMP_FILE "global/pg_stat_statements.stat"
 
-/* This constant defines the magic number in the stats file header */
-static const uint32 PGSS_FILE_HEADER = 0x20120328;
+/*
+ * Location of external query text file.
+ */
+#define PGSS_TEXT_FILE "global/pgss_query_texts.stat"
+
+/* Magic number identifying the stats file format */
+static const uint32 PGSS_FILE_HEADER = 0x20261116;
+
+/* PostgreSQL major version number, changes in which invalidate all entries */
+static const uint32 PGSS_PG_MAJOR_VERSION = PG_VERSION_NUM / 100;
 
 /* XXX: Should USAGE_EXEC reflect execution time and/or buffer usage? */
 #define USAGE_EXEC(duration) (1.0)
 #define USAGE_INIT (1.0)              /* including initial planning */
 #define ASSUMED_MEDIAN_INIT (10.0)    /* initial assumed median usage */
+#define ASSUMED_LENGTH_INIT 1024      /* initial assumed mean query length */
 #define USAGE_DECREASE_FACTOR (0.99)  /* decreased every entry_dealloc */
 #define STICKY_DECREASE_FACTOR (0.50) /* factor for sticky entries */
 #define USAGE_DEALLOC_PERCENT 5       /* free this % of entries at once */
 
-#define JUMBLE_SIZE 1024 /* query serialization buffer size */
+/*
+ * Extension version number, for supporting older extension versions' objects
+ */
+typedef enum PgssVersion {
+    PGSS_V1_0 = 0,
+    PGSS_V1_1,
+    PGSS_V1_2,
+    PGSS_V1_3,
+    PGSS_V1_8,
+    PGSS_V1_9,
+    PGSS_V1_10,
+    PGSS_V1_11,
+} PgssVersion;
+
+typedef enum PgssStoreKind {
+    PGSS_INVALID = -1,
+
+    /*
+     * PGSS_PLAN and PGSS_EXEC must be respectively 0 and 1 as they're used to
+     * reference the underlying values in the arrays in the Counters struct,
+     * and this order is required in pg_stat_statements_internal().
+     */
+    PGSS_PLAN = 0,
+    PGSS_EXEC,
+
+    PGSS_NUMKIND /* Must be last value of this enum */
+} PgssStoreKind;
 
 /*
  * Hashtable key that defines the identity of a hashtable entry.  We separate
  * queries by user and by database even if they are otherwise identical.
  *
- * Presently, the query encoding is fully determined by the source database
- * and so we don't really need it to be in the key.  But that might not always
- * be true. Anyway it's notationally convenient to pass it as part of the key.
+ * If you add a new key to this struct, make sure to teach pgss_store() to
+ * zero the padding bytes.  Otherwise, things will break, because pgss_hash is
+ * created using HASH_BLOBS, and thus tag_hash is used to hash this.
+
  */
 typedef struct pgssHashKey {
     Oid userid;     /* user OID */
     Oid dbid;       /* database OID */
-    int encoding;   /* query encoding */
-    uint32 queryid; /* query identifier */
+    uint64 queryid; /* query identifier */
+    bool toplevel;  /* query executed at top level */
 } pgssHashKey;
 
 /*
  * The actual stats counters kept within pgssEntry.
  */
 typedef struct Counters {
-    int64 calls;               /* # of times executed */
-    double total_time;         /* total execution time, in msec */
-    int64 rows;                /* total # of retrieved or affected rows */
-    int64 shared_blks_hit;     /* # of shared buffer hits */
-    int64 shared_blks_read;    /* # of shared disk blocks read */
-    int64 shared_blks_dirtied; /* # of shared disk blocks dirtied */
-    int64 shared_blks_written; /* # of shared disk blocks written */
-    int64 local_blks_hit;      /* # of local buffer hits */
-    int64 local_blks_read;     /* # of local disk blocks read */
-    int64 local_blks_dirtied;  /* # of local disk blocks dirtied */
-    int64 local_blks_written;  /* # of local disk blocks written */
-    int64 temp_blks_read;      /* # of temp blocks read */
-    int64 temp_blks_written;   /* # of temp blocks written */
-    double blk_read_time;      /* time spent reading, in msec */
-    double blk_write_time;     /* time spent writing, in msec */
-    double usage;              /* usage factor */
+    int64 calls[PGSS_NUMKIND];       /* # of times planned/executed */
+    double totalTime[PGSS_NUMKIND];  /* total planning/execution time,
+                                             * in msec */
+    double minTime[PGSS_NUMKIND];    /* minimum planning/execution time in
+                                         * msec since min/max reset */
+    double maxTime[PGSS_NUMKIND];    /* maximum planning/execution time in
+                                         * msec since min/max reset */
+    double meanTime[PGSS_NUMKIND];   /* mean planning/execution time in
+                                             * msec */
+    double sumVarTime[PGSS_NUMKIND]; /* sum of variances in
+                                             * planning/execution time in msec */
+    int64 rows;                      /* total # of retrieved or affected rows */
+    int64 sharedBlksHit;             /* # of shared buffer hits */
+    int64 sharedBlksRead;            /* # of shared disk blocks read */
+    int64 sharedBlksDirtied;         /* # of shared disk blocks dirtied */
+    int64 sharedBlksWritten;         /* # of shared disk blocks written */
+    int64 localBlksHit;              /* # of local buffer hits */
+    int64 localBlksRead;             /* # of local disk blocks read */
+    int64 localBlksDirtied;          /* # of local disk blocks dirtied */
+    int64 localBlksWritten;          /* # of local disk blocks written */
+    int64 tempBlksRead;              /* # of temp blocks read */
+    int64 tempBlksWritten;           /* # of temp blocks written */
+    double sharedBlkReadTime;        /* time spent reading shared blocks,
+                                         * in msec */
+    double sharedBlkWriteTime;       /* time spent writing shared blocks,
+                                         * in msec */
+    double localBlkReadTime;         /* time spent reading local blocks, in
+                                         * msec */
+    double localBlkWriteTime;        /* time spent writing local blocks, in
+                                         * msec */
+    double tempBlkReadTime;          /* time spent reading temp blocks, in msec */
+    double tempBlkWriteTime;         /* time spent writing temp blocks, in
+                                         * msec */
+    double usage;                    /* usage factor */
+    int64 walRecords;                /* # of WAL records generated */
+    int64 walFpi;                    /* # of WAL full page images generated */
+    uint64 walBytes;                 /* total amount of WAL generated in bytes */
+    int64 jitFunctions;              /* total number of JIT functions emitted */
+    double jitGenerationTime;        /* total time to generate jit code */
+    int64 jitInliningCount;          /* number of times inlining time has been
+                                     * > 0 */
+    double jitDeformTime;            /* total time to deform tuples in jit code */
+    int64 jitDeformCount;            /* number of times deform time has been >
+                                     * 0 */
+
+    double jitInliningTime;     /* total time to inline jit code */
+    int64 jitOptimizationCount; /* number of times optimization time
+                                         * has been > 0 */
+    double jitOptimizationTime; /* total time to optimize jit code */
+    int64 jitEmissionCount;     /* number of times emission time has been
+                                     * > 0 */
+    double jitEmissionTime;     /* total time to emit jit code */
 } Counters;
+
+static inline bool IsSticky(const Counters& counters)
+{
+    return counters.calls[PGSS_PLAN] + counters.calls[PGSS_EXEC] == 0;
+}
+
+/*
+ * Global statistics for pg_stat_statements
+ */
+typedef struct pgssGlobalStats {
+    int64 dealloc;          /* # of times entries were deallocated */
+    TimestampTz statsReset; /* timestamp with all stats reset */
+} pgssGlobalStats;
 
 /*
  * Statistics per statement
  *
- * NB: see the file read/write code before changing field order here.
+ * Note: in event of a failure in garbage collection of the query text file,
+ * we reset query_offset to zero and query_len to -1.  This will be seen as
+ * an invalid state by qtext_fetch().
  */
 typedef struct pgssEntry {
-    pgssHashKey key;   /* hash key of entry - MUST BE FIRST */
-    Counters counters; /* the statistics for this query */
-    int query_len;     /* # of valid bytes in query string */
-    slock_t mutex;     /* protects the counters only */
-    char query[1];     /* VARIABLE LENGTH ARRAY - MUST BE LAST */
-                       /* Note: the allocated length of query[] is actually pgss->query_size */
+    pgssHashKey key;              /* hash key of entry - MUST BE FIRST */
+    Counters counters;            /* the statistics for this query */
+    Size queryOffset;             /* query text offset in external file */
+    int queryLen;                 /* # of valid bytes in query string, or -1 */
+    int encoding;                 /* query text encoding */
+    TimestampTz statsSince;       /* timestamp of entry allocation */
+    TimestampTz minmaxStatsSince; /* timestamp of last min/max values reset */
+    slock_t mutex;                /* protects the counters only */
 } pgssEntry;
 
 /*
  * Global shared state
  */
 typedef struct pgssSharedState {
-    LWLock* lock;           /* protects hashtable search/modification */
-    int query_size;          /* max query length in bytes */
-    double cur_median_usage; /* current median usage in hashtable */
+    LWLock* lock;          /* protects hashtable search/modification */
+    double curMedianUsage; /* current median usage in hashtable */
+    Size meanQueryLen;     /* current mean entry text length */
+    slock_t mutex;         /* protects following fields only: */
+    Size extent;           /* current extent of query file */
+    int nWriters;          /* number of active writers to query file */
+    int gcCount;           /* query file garbage collection cycle count */
+    pgssGlobalStats stats; /* global statistics for pgss */
 } pgssSharedState;
-
-/*
- * Struct for tracking locations/lengths of constants during normalization
- */
-typedef struct pgssLocationLen {
-    int location; /* start offset in query text */
-    int length;   /* length in bytes, or -1 to ignore */
-} pgssLocationLen;
-
-/*
- * Working state for computing a query jumble and producing a normalized
- * query string
- */
-typedef struct pgssJumbleState {
-    /* Jumble of current query tree */
-    unsigned char* jumble;
-
-    /* Number of bytes used in jumble[] */
-    Size jumble_len;
-
-    /* Array of locations of constants that should be removed */
-    pgssLocationLen* clocations;
-
-    /* Allocated length of clocations array */
-    int clocations_buf_size;
-
-    /* Current number of valid entries in clocations array */
-    int clocations_count;
-} pgssJumbleState;
 
 /*---- Local variables ----*/
 
-/* Current nesting depth of ExecutorRun+ProcessUtility calls */
-static int nested_level = 0;
-
 /* Saved hook values in case of unload */
-static shmem_startup_hook_type prev_shmem_startup_hook = NULL;
-static post_parse_analyze_hook_type prev_post_parse_analyze_hook = NULL;
-static ExecutorStart_hook_type prev_ExecutorStart = NULL;
-static ExecutorRun_hook_type prev_ExecutorRun = NULL;
-static ExecutorFinish_hook_type prev_ExecutorFinish = NULL;
-static ExecutorEnd_hook_type prev_ExecutorEnd = NULL;
-static ProcessUtility_hook_type prev_ProcessUtility = NULL;
+
+static THR_LOCAL shmem_startup_hook_type prev_shmem_startup_hook = NULL;
+static THR_LOCAL post_parse_analyze_hook_type prev_post_parse_analyze_hook = NULL;
+static THR_LOCAL ExecutorStart_hook_type prev_ExecutorStart = NULL;
+static THR_LOCAL ExecutorRun_hook_type prev_ExecutorRun = NULL;
+static THR_LOCAL ExecutorFinish_hook_type prev_ExecutorFinish = NULL;
+static THR_LOCAL ExecutorEnd_hook_type prev_ExecutorEnd = NULL;
+static THR_LOCAL ProcessUtility_hook_type prev_ProcessUtility = NULL;
 
 /* Links to shared memory state */
-static pgssSharedState* pgss = NULL;
-static HTAB* pgss_hash = NULL;
+static THR_LOCAL pgssSharedState* pgss = NULL;
+static THR_LOCAL HTAB* pgss_hash = NULL;
 
 /*---- GUC variables ----*/
 
 typedef enum {
     PGSS_TRACK_NONE, /* track no statements */
     PGSS_TRACK_TOP,  /* only top level statements */
-    PGSS_TRACK_ALL   /* all statements, including nested ones */
+    PGSS_TRACK_ALL,  /* all statements, including nested ones */
 } PGSSTrackLevel;
 
 static const struct config_enum_entry track_options[] = {
     {"none", PGSS_TRACK_NONE, false}, {"top", PGSS_TRACK_TOP, false}, {"all", PGSS_TRACK_ALL, false}, {NULL, 0, false}};
 
-static int pgss_max;            /* max # statements to track */
-static int pgss_track;          /* tracking level */
-static bool pgss_track_utility; /* whether to track utility commands */
-static bool pgss_save;          /* whether to save stats across shutdown */
+/* Configuration and instrumentation follow the logical session, not its
+ * current pool worker. Hook chains and shared-memory attachments remain
+ * worker-local because those kernel hooks are thread-local. */
+typedef struct PgssSessionState {
+    bool initialized;
+    int nesting;
+    int capacity;
+    int track;
+    bool utility;
+    bool planning;
+    bool save;
+    planner_hook_type previousPlanner;
+    PgssUsage *usage;
+} PgssSessionState;
 
-#define pgss_enabled() (pgss_track == PGSS_TRACK_ALL || (pgss_track == PGSS_TRACK_TOP && nested_level == 0))
+static PgssSessionState *PgssSession(void)
+{
+    void **slot = find_rendezvous_variable("pg_stat_statements.session");
+    if (*slot == NULL) {
+        PgssSessionState *state = (PgssSessionState *)MemoryContextAllocZero(
+            u_sess->top_mem_cxt, sizeof(PgssSessionState));
+        state->capacity = PGSS_DEFAULT_MAX_STATEMENTS;
+        state->track = PGSS_TRACK_TOP;
+        state->utility = true;
+        state->save = true;
+        *slot = state;
+    }
+    return (PgssSessionState *)*slot;
+}
+
+static PgssUsage *&PgssSessionUsageSlot(void)
+{
+    return PgssSession()->usage;
+}
+
+#define nesting_level (PgssSession()->nesting)
+#define pgss_max (PgssSession()->capacity)
+#define pgss_track (PgssSession()->track)
+#define pgss_track_utility (PgssSession()->utility)
+#define pgss_track_planning (PgssSession()->planning)
+#define pgss_save (PgssSession()->save)
+#define prev_planner_hook (PgssSession()->previousPlanner)
+
+static inline bool PgssEnabled(int level)
+{
+    return pgss_track == PGSS_TRACK_ALL || (pgss_track == PGSS_TRACK_TOP && level == 0);
+}
+
+static inline void RecordGcQtexts(void)
+{
+    pgssSharedState* state = pgss;
+    SpinLockAcquire(&state->mutex);
+    state->gcCount++;
+    SpinLockRelease(&state->mutex);
+}
 
 /*---- Function declarations ----*/
 
-void _PG_init(void);
-void _PG_fini(void);
-
-Datum pg_stat_statements_reset(PG_FUNCTION_ARGS);
-Datum pg_stat_statements(PG_FUNCTION_ARGS);
-
+extern "C" Datum pg_stat_statements_reset(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_reset_1_7(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_reset_1_11(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_1_2(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_1_3(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_1_8(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_1_9(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_1_10(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_1_11(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements(PG_FUNCTION_ARGS);
+extern "C" Datum pg_stat_statements_info(PG_FUNCTION_ARGS);
+extern "C" void _PG_init(void);
+extern "C" void _PG_fini(void);
 PG_FUNCTION_INFO_V1(pg_stat_statements_reset);
+PG_FUNCTION_INFO_V1(pg_stat_statements_reset_1_7);
+PG_FUNCTION_INFO_V1(pg_stat_statements_reset_1_11);
+PG_FUNCTION_INFO_V1(pg_stat_statements_1_2);
+PG_FUNCTION_INFO_V1(pg_stat_statements_1_3);
+PG_FUNCTION_INFO_V1(pg_stat_statements_1_8);
+PG_FUNCTION_INFO_V1(pg_stat_statements_1_9);
+PG_FUNCTION_INFO_V1(pg_stat_statements_1_10);
+PG_FUNCTION_INFO_V1(pg_stat_statements_1_11);
 PG_FUNCTION_INFO_V1(pg_stat_statements);
+PG_FUNCTION_INFO_V1(pg_stat_statements_info);
 
-static void pgss_shmem_startup(void);
+static void PgssShmemStartup(void);
 static void pgss_shmem_shutdown(int code, Datum arg);
-static void pgss_post_parse_analyze(ParseState* pstate, Query* query);
-static void pgss_ExecutorStart(QueryDesc* queryDesc, int eflags);
-static void pgss_ExecutorRun(QueryDesc* queryDesc, ScanDirection direction, long count);
-static void pgss_ExecutorFinish(QueryDesc* queryDesc);
-static void pgss_ExecutorEnd(QueryDesc* queryDesc);
-static void pgss_ProcessUtility(processutility_context* processutility_cxt,
-    DestReceiver* dest,
+static void pgss_post_parse_analyze(ParseState*, Query*);
+static PlannedStmt* pgss_planner(Query*, int, ParamListInfo);
+static void pgss_ExecutorStart(QueryDesc*, int);
+static void pgss_ExecutorRun(QueryDesc*, ScanDirection, long);
+static void pgss_ExecutorFinish(QueryDesc*);
+static void pgss_ExecutorEnd(QueryDesc*);
+static void pgss_ProcessUtility(processutility_context*, DestReceiver*,
 #ifdef PGXC
-    bool sentToRemote,
-#endif /* PGXC */
-    char* completionTag,
-    ProcessUtilityContext context,
-    bool isCTAS);
-static uint32 pgss_hash_fn(const void* key, Size keysize);
-static int pgss_match_fn(const void* key1, const void* key2, Size keysize);
-static uint32 pgss_hash_string(const char* str);
-static void pgss_store(const char* query, uint32 queryId, double total_time, uint64 rows, const BufferUsage* bufusage,
-    pgssJumbleState* jstate);
+                                bool,
+#endif
+                                char*, ProcessUtilityContext, bool);
+static void pgss_store(const char* query, uint64 queryId, int queryLocation, int queryLen, PgssStoreKind kind,
+                       double totalTime, uint64 rows, const PgssBufferUsage* bufusage, const WalUsage* walusage,
+                       const struct JitInstrumentation* jitusage, JumbleState* jstate);
+static void pg_stat_statements_internal(FunctionCallInfo fcinfo, PgssVersion apiVersion, bool showtext);
 static Size pgss_memsize(void);
-static pgssEntry* entry_alloc(pgssHashKey* key, const char* query, int query_len, bool sticky);
-static void entry_dealloc(void);
-static void entry_reset(void);
-static void AppendJumble(pgssJumbleState* jstate, const unsigned char* item, Size size);
-static void JumbleQuery(pgssJumbleState* jstate, Query* query);
-static void JumbleRangeTable(pgssJumbleState* jstate, List* rtable);
-static void JumbleExpr(pgssJumbleState* jstate, Node* node);
-static void RecordConstLocation(pgssJumbleState* jstate, int location);
-static char* generate_normalized_query(pgssJumbleState* jstate, const char* query, int* query_len_p, int encoding);
-static void fill_in_constant_lengths(pgssJumbleState* jstate, const char* query);
-static int comp_location(const void* a, const void* b);
+static pgssEntry* entry_alloc(pgssHashKey* key, Size query_offset, int queryLen, int encoding, bool sticky);
+static void EntryDealloc(void);
+static bool qtext_store(const char* query, int queryLen, Size* query_offset, int* gcCount);
+static char* qtext_load_file(Size* buffer_size);
+static char* qtext_fetch(Size query_offset, int queryLen, char* buffer, Size buffer_size);
+static bool NeedGcQtexts(void);
+static void GcQtexts(void);
+static TimestampTz entry_reset(Oid userid, Oid dbid, uint64 queryid, bool minmaxOnly);
+static char* GenerateNormalizedQuery(JumbleState* jstate, const char* query, int queryLoc, int* queryLenP);
+static void FillInConstantLengths(JumbleState* jstate, const char* query, int queryLoc);
+static int CompLocation(const void* a, const void* b);
 
-/*
- * Module load callback
- */
+/* Initialize logical-session GUCs and instrumentation independently of the
+ * worker-local hooks installed by shared preload. */
+static void PgssInitSession(void)
+{
+    /* A pool worker can initialize several independent logical sessions. */
+    if (PgssSession()->initialized) {
+        return;
+    }
+    MemoryContext oldctx = MemoryContextSwitchTo(u_sess->top_mem_cxt);
+    pgss_session_usage = (PgssUsage*)palloc0(sizeof(PgssUsage));
+    pgss_session_usage->fusionEnabled = PgssFusionEnabled;
+    pgss_session_usage->fusionReport = pgss_fusion_report;
+    u_sess->instr_cxt.pgssUsage = pgss_session_usage;
+    MemoryContextSwitchTo(oldctx);
+
+    /*
+     * Define (or redefine) custom GUC variables.
+     */
+    /* A preloaded module's startup-only GUC must also be registered in each
+     * real pool session. Limit the preload flag to this registration scope;
+     * user SET commands still see the original POSTMASTER restrictions. */
+    bool wasPreloading = u_sess->misc_cxt.process_shared_preload_libraries_in_progress;
+    u_sess->misc_cxt.process_shared_preload_libraries_in_progress = true;
+    PG_TRY();
+    {
+        DefineCustomIntVariable("pg_stat_statements.max",
+                                "Sets the maximum number of statements tracked by pg_stat_statements.", NULL, &pgss_max,
+                                PGSS_DEFAULT_MAX_STATEMENTS, PGSS_MIN_STATEMENTS, INT_MAX / PGSS_CAPACITY_GROWTH,
+                                PGC_POSTMASTER, 0, NULL, PgssMaxAssign, NULL);
+
+        DefineCustomEnumVariable("pg_stat_statements.track", "Selects which statements are tracked by pg_stat_statements.",
+                                 NULL, &pgss_track, PGSS_TRACK_TOP, track_options, PGC_SUSET, 0, NULL, PgssTrackAssign,
+                                 NULL);
+
+        DefineCustomBoolVariable("pg_stat_statements.track_utility",
+                                 "Selects whether utility commands are tracked by pg_stat_statements.", NULL,
+                                 &pgss_track_utility, true, PGC_SUSET, 0, NULL, NULL, NULL);
+
+        DefineCustomBoolVariable("pg_stat_statements.track_planning",
+                                 "Selects whether planning duration is tracked by pg_stat_statements.", NULL,
+                                 &pgss_track_planning, false, PGC_SUSET, 0, NULL, NULL, NULL);
+
+        DefineCustomBoolVariable("pg_stat_statements.save", "Save pg_stat_statements statistics across server shutdowns.",
+                                 NULL, &pgss_save, true, PGC_SIGHUP, 0, NULL, NULL, NULL);
+    }
+    PG_CATCH();
+    {
+        u_sess->misc_cxt.process_shared_preload_libraries_in_progress = wasPreloading;
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    u_sess->misc_cxt.process_shared_preload_libraries_in_progress = wasPreloading;
+
+    EmitWarningsOnPlaceholders("pg_stat_statements");
+
+    /* The planner callback is session-owned; the other callbacks belong to
+     * the worker and must not chain back to themselves on its next session. */
+    prev_planner_hook = (planner_hook_type)u_sess->hook_cxt.pluginPlannerHook;
+    u_sess->hook_cxt.pluginPlannerHook = (void *)pgss_planner;
+    PgssSession()->initialized = true;
+}
+
 void _PG_init(void)
 {
     /*
@@ -274,74 +481,24 @@ void _PG_init(void)
      * module isn't active.  The functions must protect themselves against
      * being called then, however.)
      */
-    if (!process_shared_preload_libraries_in_progress)
+    if (!u_sess->misc_cxt.process_shared_preload_libraries_in_progress) {
         return;
+    }
 
-    /*
-     * Define (or redefine) custom GUC variables.
-     */
-    DefineCustomIntVariable("pg_stat_statements.max",
-        "Sets the maximum number of statements tracked by pg_stat_statements.",
-        NULL,
-        &pgss_max,
-        1000,
-        100,
-        INT_MAX,
-        PGC_POSTMASTER,
-        0,
-        NULL,
-        NULL,
-        NULL);
-
-    DefineCustomEnumVariable("pg_stat_statements.track",
-        "Selects which statements are tracked by pg_stat_statements.",
-        NULL,
-        &pgss_track,
-        PGSS_TRACK_TOP,
-        track_options,
-        PGC_SUSET,
-        0,
-        NULL,
-        NULL,
-        NULL);
-
-    DefineCustomBoolVariable("pg_stat_statements.track_utility",
-        "Selects whether utility commands are tracked by pg_stat_statements.",
-        NULL,
-        &pgss_track_utility,
-        true,
-        PGC_SUSET,
-        0,
-        NULL,
-        NULL,
-        NULL);
-
-    DefineCustomBoolVariable("pg_stat_statements.save",
-        "Save pg_stat_statements statistics across server shutdowns.",
-        NULL,
-        &pgss_save,
-        true,
-        PGC_SIGHUP,
-        0,
-        NULL,
-        NULL,
-        NULL);
-
-    EmitWarningsOnPlaceholders("pg_stat_statements");
-
-    /*
-     * Request additional shared resources.  (These are no-ops if we're not in
-     * the postmaster process.)  We'll allocate or attach to the shared
-     * resources in pgss_shmem_startup().
-     */
-    RequestAddinShmemSpace(pgss_memsize());
-    RequestAddinLWLocks(1);
+    PgssInitSession();
+    static THR_LOCAL bool hooksInitialized = false;
+    if (hooksInitialized) {
+        return;
+    }
+    hooksInitialized = true;
 
     /*
      * Install hooks.
      */
+    RequestAddinShmemSpace(pgss_memsize());
+    RequestAddinLWLocks(1);
     prev_shmem_startup_hook = t_thrd.storage_cxt.shmem_startup_hook;
-    t_thrd.storage_cxt.shmem_startup_hook = pgss_shmem_startup;
+    t_thrd.storage_cxt.shmem_startup_hook = PgssShmemStartup;
     prev_post_parse_analyze_hook = post_parse_analyze_hook;
     post_parse_analyze_hook = pgss_post_parse_analyze;
     prev_ExecutorStart = ExecutorStart_hook;
@@ -354,41 +511,33 @@ void _PG_init(void)
     ExecutorEnd_hook = pgss_ExecutorEnd;
     prev_ProcessUtility = ProcessUtility_hook;
     ProcessUtility_hook = pgss_ProcessUtility;
-}
-
-/*
- * Module unload callback
- */
-void _PG_fini(void)
-{
-    /* Uninstall hooks. */
-    t_thrd.storage_cxt.shmem_startup_hook = prev_shmem_startup_hook;
-    post_parse_analyze_hook = prev_post_parse_analyze_hook;
-    ExecutorStart_hook = prev_ExecutorStart;
-    ExecutorRun_hook = prev_ExecutorRun;
-    ExecutorFinish_hook = prev_ExecutorFinish;
-    ExecutorEnd_hook = prev_ExecutorEnd;
-    ProcessUtility_hook = prev_ProcessUtility;
+    /* Backend threads attach after InitProcess/InitShmemAccess, at their
+     * first parsed statement. Preload also runs in auxiliary threads before
+     * they have a PGPROC, so attaching here would corrupt LWLock state. */
 }
 
 /*
  * shmem_startup hook: allocate or attach to shared memory,
  * then load any pre-existing statistics from file.
+ * Also create and load the query-texts file, which is expected to exist
+ * (even if empty) while the module is enabled.
  */
-static void pgss_shmem_startup(void)
+static void PgssShmemStartup(void)
 {
-    bool found = false;
+    bool found;
     HASHCTL info;
     FILE* file = NULL;
+    FILE* qfile = NULL;
     uint32 header;
     int32 num;
+    int32 pgver;
     int32 i;
-    int query_size;
     int buffer_size;
     char* buffer = NULL;
 
-    if (prev_shmem_startup_hook)
+    if (!IsUnderPostmaster && prev_shmem_startup_hook) {
         prev_shmem_startup_hook();
+    }
 
     /* reset in case this is a restart within the postmaster */
     pgss = NULL;
@@ -400,24 +549,22 @@ static void pgss_shmem_startup(void)
     LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
 
     pgss = (pgssSharedState*)ShmemInitStruct("pg_stat_statements", sizeof(pgssSharedState), &found);
-
     if (!found) {
         /* First time through ... */
-        pgss->lock = LWLockAssign();
-        pgss->query_size = g_instance.attr.attr_common.pgstat_track_activity_query_size;
-        pgss->cur_median_usage = ASSUMED_MEDIAN_INIT;
+        pgss->lock = LWLockAssign(LWTRANCHE_EXTEND);
+        pgss->curMedianUsage = ASSUMED_MEDIAN_INIT;
+        pgss->meanQueryLen = ASSUMED_LENGTH_INIT;
+        SpinLockInit(&pgss->mutex);
+        pgss->extent = 0;
+        pgss->nWriters = 0;
+        pgss->gcCount = 0;
+        pgss->stats.dealloc = 0;
+        pgss->stats.statsReset = GetCurrentTimestamp();
     }
 
-    /* Be sure everyone agrees on the hash table entry size */
-    query_size = pgss->query_size;
-
-    memset(&info, 0, sizeof(info));
     info.keysize = sizeof(pgssHashKey);
-    info.entrysize = offsetof(pgssEntry, query) + query_size;
-    info.hash = pgss_hash_fn;
-    info.match = pgss_match_fn;
-    pgss_hash =
-        ShmemInitHash("pg_stat_statements hash", pgss_max, pgss_max, &info, HASH_ELEM | HASH_FUNCTION | HASH_COMPARE);
+    info.entrysize = sizeof(pgssEntry);
+    pgss_hash = ShmemInitHash("pg_stat_statements hash", pgss_max, pgss_max, &info, HASH_ELEM | HASH_BLOBS);
 
     LWLockRelease(AddinShmemInitLock);
 
@@ -429,86 +576,158 @@ static void pgss_shmem_startup(void)
         on_shmem_exit(pgss_shmem_shutdown, (Datum)0);
 
     /*
-     * Attempt to load old statistics from the dump file, if this is the first
-     * time through and we weren't told not to.
+     * Done if some other process already completed our initialization.
      */
-    if (found || !pgss_save)
+    if (found) {
         return;
+    }
 
     /*
      * Note: we don't bother with locks here, because there should be no other
      * processes running when this code is reached.
      */
-    file = AllocateFile(PGSS_DUMP_FILE, PG_BINARY_R);
-    if (file == NULL) {
-        if (errno == ENOENT)
-            return; /* ignore not-found error */
-        goto error;
+
+    /* Unlink query text file possibly left over from crash */
+    unlink(PGSS_TEXT_FILE);
+
+    /* Allocate new query text temp file */
+    qfile = AllocateFile(PGSS_TEXT_FILE, PG_BINARY_W);
+    if (qfile == NULL) {
+        goto write_error;
     }
 
-    buffer_size = query_size;
-    buffer = (char*)palloc(buffer_size);
+    /*
+     * If we were told not to load old statistics, we're done.  (Note we do
+     * not try to unlink any old dump file in this case.  This seems a bit
+     * questionable but it's the historical behavior.)
+     */
+    if (!pgss_save) {
+        FreeFile(qfile);
+        return;
+    }
 
-    if (fread(&header, sizeof(uint32), 1, file) != 1 || header != PGSS_FILE_HEADER ||
-        fread(&num, sizeof(int32), 1, file) != 1)
-        goto error;
+    /*
+     * Attempt to load old statistics from the dump file.
+     */
+    file = AllocateFile(PGSS_DUMP_FILE, PG_BINARY_R);
+    if (file == NULL) {
+        if (errno != ENOENT) {
+            goto read_error;
+        }
+        /* No existing persisted stats file, so we're done */
+        FreeFile(qfile);
+        return;
+    }
+
+    buffer_size = PGSS_QUERY_BUFFER_INITIAL_SIZE;
+    buffer = (char*)palloc(buffer_size);
+    if (fread(&header, sizeof(uint32), 1, file) != 1 || fread(&pgver, sizeof(uint32), 1, file) != 1 ||
+        fread(&num, sizeof(int32), 1, file) != 1) {
+        goto read_error;
+    }
+
+    if (header != PGSS_FILE_HEADER || pgver != PGSS_PG_MAJOR_VERSION) {
+        goto data_error;
+    }
 
     for (i = 0; i < num; i++) {
         pgssEntry temp;
-        pgssEntry* entry = NULL;
+        pgssEntry* entry;
+        Size query_offset;
 
-        if (fread(&temp, offsetof(pgssEntry, mutex), 1, file) != 1)
-            goto error;
-
-        /* Encoding is the only field we can easily sanity-check */
-        if (!PG_VALID_BE_ENCODING(temp.key.encoding))
-            goto error;
-
-        /* Previous incarnation might have had a larger query_size */
-        if (temp.query_len >= buffer_size) {
-            buffer = (char*)repalloc(buffer, temp.query_len + 1);
-            buffer_size = temp.query_len + 1;
+        if (fread(&temp, sizeof(pgssEntry), 1, file) != 1) {
+            goto read_error;
         }
 
-        if (fread(buffer, 1, temp.query_len, file) != temp.query_len)
-            goto error;
-        buffer[temp.query_len] = '\0';
+        /* Encoding is the only field we can easily sanity-check */
+        if (!PG_VALID_BE_ENCODING(temp.encoding)) {
+            goto data_error;
+        }
+
+        /* Resize buffer as needed */
+        if (temp.queryLen >= buffer_size) {
+            buffer_size = Max(buffer_size * PGSS_CAPACITY_GROWTH, temp.queryLen + 1);
+            buffer = (char*)repalloc(buffer, buffer_size);
+        }
+
+        if (fread(buffer, 1, temp.queryLen + 1, file) != temp.queryLen + 1) {
+            goto read_error;
+        }
+
+        /* Should have a trailing null, but let's make sure */
+        buffer[temp.queryLen] = '\0';
 
         /* Skip loading "sticky" entries */
-        if (temp.counters.calls == 0)
+        if (IsSticky(temp.counters)) {
             continue;
+        }
 
-        /* Clip to available length if needed */
-        if (temp.query_len >= query_size)
-            temp.query_len = pg_encoding_mbcliplen(temp.key.encoding, buffer, temp.query_len, query_size - 1);
+        /* Store the query text */
+        query_offset = pgss->extent;
+        if (fwrite(buffer, 1, temp.queryLen + 1, qfile) != temp.queryLen + 1) {
+            goto write_error;
+        }
+        pgss->extent += temp.queryLen + 1;
 
         /* make the hashtable entry (discards old entries if too many) */
-        entry = entry_alloc(&temp.key, buffer, temp.query_len, false);
+        entry = entry_alloc(&temp.key, query_offset, temp.queryLen, temp.encoding, false);
 
         /* copy in the actual stats */
         entry->counters = temp.counters;
+        entry->statsSince = temp.statsSince;
+        entry->minmaxStatsSince = temp.minmaxStatsSince;
+    }
+
+    /* Read global statistics for pg_stat_statements */
+    if (fread(&pgss->stats, sizeof(pgssGlobalStats), 1, file) != 1) {
+        goto read_error;
     }
 
     pfree(buffer);
     FreeFile(file);
+    FreeFile(qfile);
 
     /*
-     * Remove the file so it's not included in backups/replication slaves,
-     * etc. A new file will be written on next shutdown.
+     * Remove the persisted stats file so it's not included in
+     * backups/replication standbys, etc.  A new file will be written on next
+     * shutdown.
+     *
+     * Note: it's okay if the PGSS_TEXT_FILE is included in a basebackup,
+     * because we remove that file on startup; it acts inversely to
+     * PGSS_DUMP_FILE, in that it is only supposed to be around when the
+     * server is running, whereas PGSS_DUMP_FILE is only supposed to be around
+     * when the server is not running.  Leaving the file creates no danger of
+     * a newly restored database having a spurious record of execution costs,
+     * which is what we're really concerned about here.
      */
     unlink(PGSS_DUMP_FILE);
 
     return;
 
-error:
-    ereport(
-        LOG, (errcode_for_file_access(), errmsg("could not read pg_stat_statement file \"%s\": %m", PGSS_DUMP_FILE)));
+read_error:
+    ereport(LOG, (errcode_for_file_access(), errmsg("could not read file \"%s\": %m", PGSS_DUMP_FILE)));
+    goto fail;
+data_error:
+    ereport(LOG,
+            (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("ignoring invalid data in file \"%s\"", PGSS_DUMP_FILE)));
+    goto fail;
+write_error:
+    ereport(LOG, (errcode_for_file_access(), errmsg("could not write file \"%s\": %m", PGSS_TEXT_FILE)));
+fail:
     if (buffer)
         pfree(buffer);
     if (file)
         FreeFile(file);
+    if (qfile) {
+        FreeFile(qfile);
+    }
     /* If possible, throw away the bogus file; ignore any error */
     unlink(PGSS_DUMP_FILE);
+
+    /*
+     * Don't unlink PGSS_TEXT_FILE here; it should always be around while the
+     * server is running with pg_stat_statements enabled
+     */
 }
 
 /*
