@@ -2784,6 +2784,7 @@ typedef struct SortState {
     bool sort_Done;       /* sort completed yet? */
     bool bounded_Done;    /* value of bounded we did the sort with */
     bool datumSort;       /* Datum sort instead of tuple sort? */
+    bool usedMultikeyGroupSort; /* at least one equal group loaded a later key */
     int64 bound_Done;     /* value of bound we did the sort with */
     void* tuplesortstate; /* private state of tuplesort.c */
     struct SortSupportData* presortedKeys; /* comparators for the input's ordered prefix */

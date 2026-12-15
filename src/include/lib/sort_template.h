@@ -24,6 +24,14 @@
  *-------------------------------------------------------------------------
  */
 
+/*
+ * Optional callbacks for lexicographic sorts that compare one key per level.
+ * ST_SORT_EQUAL receives the entire pivot group after partitioning.  Paths
+ * without a partition report their sorted range to ST_SORT_RUNS instead.
+ * ST_SET_EQUAL records adjacent ties during insertion or a presort check.
+ * Ignore partial marks when the check fails. Both sort callbacks may change
+ * the key in place once this level is done with the range.
+ */
 #define ST_MAKE_PREFIX(a) CppConcat(a,_)
 #define ST_MAKE_NAME(a,b) ST_MAKE_NAME_(ST_MAKE_PREFIX(a),b)
 #define ST_MAKE_NAME_(a,b) CppConcat(a,b)
@@ -148,121 +156,137 @@ ST_SWAPN(ST_POINTER_TYPE *a, ST_POINTER_TYPE *b, size_t n)
 
 ST_SCOPE void
 ST_SORT(ST_ELEMENT_TYPE *data, size_t n
-		ST_SORT_PROTO_ELEMENT_SIZE
-		ST_SORT_PROTO_COMPARE
-		ST_SORT_PROTO_ARG)
+    ST_SORT_PROTO_ELEMENT_SIZE
+    ST_SORT_PROTO_COMPARE
+    ST_SORT_PROTO_ARG)
 {
-	ST_POINTER_TYPE *a = (ST_POINTER_TYPE *) data,
-			   *pa,
-			   *pb,
-			   *pc,
-			   *pd,
-			   *pl,
-			   *pm,
-			   *pn;
-	size_t		d1,
-				d2;
-	int			r,
-				presorted;
+    const size_t minQuickSortSize = 7;
+    const size_t medianOfNineThreshold = 40;
+    const size_t sampleIntervals = 8;
+    ST_POINTER_TYPE *a = (ST_POINTER_TYPE *)data;
+    ST_POINTER_TYPE *pa;
+    ST_POINTER_TYPE *pb;
+    ST_POINTER_TYPE *pc;
+    ST_POINTER_TYPE *pd;
+    ST_POINTER_TYPE *pl;
+    ST_POINTER_TYPE *pm;
+    ST_POINTER_TYPE *pn;
+    size_t d1;
+    size_t d2;
+    int r = 0;
+    int presorted;
 
 loop:
-	DO_CHECK_FOR_INTERRUPTS();
-	if (n < 7)
-	{
-		for (pm = a + ST_POINTER_STEP; pm < a + n * ST_POINTER_STEP;
-			 pm += ST_POINTER_STEP)
-			for (pl = pm; pl > a && DO_COMPARE(pl - ST_POINTER_STEP, pl) > 0;
-				 pl -= ST_POINTER_STEP)
-				DO_SWAP(pl, pl - ST_POINTER_STEP);
-		return;
-	}
-	presorted = 1;
-	for (pm = a + ST_POINTER_STEP; pm < a + n * ST_POINTER_STEP;
-		 pm += ST_POINTER_STEP)
-	{
-		DO_CHECK_FOR_INTERRUPTS();
-		if (DO_COMPARE(pm - ST_POINTER_STEP, pm) > 0)
-		{
-			presorted = 0;
-			break;
-		}
-	}
-	if (presorted)
-		return;
-	pm = a + (n / 2) * ST_POINTER_STEP;
-	if (n > 7)
-	{
-		pl = a;
-		pn = a + (n - 1) * ST_POINTER_STEP;
-		if (n > 40)
-		{
-			size_t		d = (n / 8) * ST_POINTER_STEP;
+    DO_CHECK_FOR_INTERRUPTS();
+    if (n < minQuickSortSize) {
+#ifdef ST_SET_EQUAL
+        /* The first row can move right, carrying its flag with it. */
+        if (n > 0) {
+            ST_SET_EQUAL(a, false);
+        }
+#endif
+        for (pm = a + ST_POINTER_STEP; pm < a + n * ST_POINTER_STEP; pm += ST_POINTER_STEP) {
+            for (pl = pm; pl > a && (r = DO_COMPARE(pl - ST_POINTER_STEP, pl)) > 0; pl -= ST_POINTER_STEP) {
+                DO_SWAP(pl, pl - ST_POINTER_STEP);
+            }
+#ifdef ST_SET_EQUAL
+            /* Only strictly greater rows shift, so existing tie groups stay intact. */
+            ST_SET_EQUAL(pl, pl > a && r == 0);
+#endif
+        }
+#ifdef ST_SORT_RUNS
+        ST_SORT_RUNS(a, n, arg);
+#endif
+        return;
+    }
+    presorted = 1;
+    for (pm = a + ST_POINTER_STEP; pm < a + n * ST_POINTER_STEP; pm += ST_POINTER_STEP) {
+        DO_CHECK_FOR_INTERRUPTS();
+        r = DO_COMPARE(pm - ST_POINTER_STEP, pm);
+        if (r > 0) {
+            presorted = 0;
+            break;
+        }
+#ifdef ST_SET_EQUAL
+        ST_SET_EQUAL(pm, r == 0);
+#endif
+    }
+    if (presorted) {
+#ifdef ST_SORT_RUNS
+        ST_SORT_RUNS(a, n, arg);
+#endif
+        return;
+    }
+    pm = a + (n / 2) * ST_POINTER_STEP;
+    if (n > minQuickSortSize) {
+        pl = a;
+        pn = a + (n - 1) * ST_POINTER_STEP;
+        if (n > medianOfNineThreshold) {
+            size_t d = (n / sampleIntervals) * ST_POINTER_STEP;
 
-			pl = DO_MED3(pl, pl + d, pl + 2 * d);
-			pm = DO_MED3(pm - d, pm, pm + d);
-			pn = DO_MED3(pn - 2 * d, pn - d, pn);
-		}
-		pm = DO_MED3(pl, pm, pn);
-	}
-	DO_SWAP(a, pm);
-	pa = pb = a + ST_POINTER_STEP;
-	pc = pd = a + (n - 1) * ST_POINTER_STEP;
-	for (;;)
-	{
-		while (pb <= pc && (r = DO_COMPARE(pb, a)) <= 0)
-		{
-			if (r == 0)
-			{
-				DO_SWAP(pa, pb);
-				pa += ST_POINTER_STEP;
-			}
-			pb += ST_POINTER_STEP;
-			DO_CHECK_FOR_INTERRUPTS();
-		}
-		while (pb <= pc && (r = DO_COMPARE(pc, a)) >= 0)
-		{
-			if (r == 0)
-			{
-				DO_SWAP(pc, pd);
-				pd -= ST_POINTER_STEP;
-			}
-			pc -= ST_POINTER_STEP;
-			DO_CHECK_FOR_INTERRUPTS();
-		}
-		if (pb > pc)
-			break;
-		DO_SWAP(pb, pc);
-		pb += ST_POINTER_STEP;
-		pc -= ST_POINTER_STEP;
-	}
-	pn = a + n * ST_POINTER_STEP;
-	d1 = Min(pa - a, pb - pa);
-	DO_SWAPN(a, pb - d1, d1);
-	d1 = Min(pd - pc, pn - pd - ST_POINTER_STEP);
-	DO_SWAPN(pb, pn - d1, d1);
-	d1 = pb - pa;
-	d2 = pd - pc;
-	if (d1 <= d2)
-	{
-		if (d1 > ST_POINTER_STEP)
-			DO_SORT(a, d1 / ST_POINTER_STEP);
-		if (d2 > ST_POINTER_STEP)
-		{
-			a = pn - d2;
-			n = d2 / ST_POINTER_STEP;
-			goto loop;
-		}
-	}
-	else
-	{
-		if (d2 > ST_POINTER_STEP)
-			DO_SORT(pn - d2, d2 / ST_POINTER_STEP);
-		if (d1 > ST_POINTER_STEP)
-		{
-			n = d1 / ST_POINTER_STEP;
-			goto loop;
-		}
-	}
+            pl = DO_MED3(pl, pl + d, pl + 2 * d);
+            pm = DO_MED3(pm - d, pm, pm + d);
+            pn = DO_MED3(pn - 2 * d, pn - d, pn);
+        }
+        pm = DO_MED3(pl, pm, pn);
+    }
+    DO_SWAP(a, pm);
+    pa = pb = a + ST_POINTER_STEP;
+    pc = pd = a + (n - 1) * ST_POINTER_STEP;
+    for (;;) {
+        while (pb <= pc && (r = DO_COMPARE(pb, a)) <= 0) {
+            if (r == 0) {
+                DO_SWAP(pa, pb);
+                pa += ST_POINTER_STEP;
+            }
+            pb += ST_POINTER_STEP;
+            DO_CHECK_FOR_INTERRUPTS();
+        }
+        while (pb <= pc && (r = DO_COMPARE(pc, a)) >= 0) {
+            if (r == 0) {
+                DO_SWAP(pc, pd);
+                pd -= ST_POINTER_STEP;
+            }
+            pc -= ST_POINTER_STEP;
+            DO_CHECK_FOR_INTERRUPTS();
+        }
+        if (pb > pc) {
+            break;
+        }
+        DO_SWAP(pb, pc);
+        pb += ST_POINTER_STEP;
+        pc -= ST_POINTER_STEP;
+    }
+    pn = a + n * ST_POINTER_STEP;
+    d1 = Min(pa - a, pb - pa);
+    DO_SWAPN(a, pb - d1, d1);
+    d1 = Min(pd - pc, pn - pd - ST_POINTER_STEP);
+    DO_SWAPN(pb, pn - d1, d1);
+    d1 = pb - pa;
+    d2 = pd - pc;
+#ifdef ST_SORT_EQUAL
+    if (n - d1 - d2 > 1) {
+        ST_SORT_EQUAL(a + d1, n - d1 - d2, arg);
+    }
+#endif
+    if (d1 <= d2) {
+        if (d1 > ST_POINTER_STEP) {
+            DO_SORT(a, d1 / ST_POINTER_STEP);
+        }
+        if (d2 > ST_POINTER_STEP) {
+            a = pn - d2;
+            n = d2 / ST_POINTER_STEP;
+            goto loop;
+        }
+    } else {
+        if (d2 > ST_POINTER_STEP) {
+            DO_SORT(pn - d2, d2 / ST_POINTER_STEP);
+        }
+        if (d1 > ST_POINTER_STEP) {
+            n = d1 / ST_POINTER_STEP;
+            goto loop;
+        }
+    }
 }
 #endif
 
@@ -286,6 +310,9 @@ loop:
 #undef ST_POINTER_TYPE
 #undef ST_SCOPE
 #undef ST_SORT
+#undef ST_SORT_EQUAL
+#undef ST_SET_EQUAL
+#undef ST_SORT_RUNS
 #undef ST_SORT_INVOKE_ARG
 #undef ST_SORT_INVOKE_COMPARE
 #undef ST_SORT_INVOKE_ELEMENT_SIZE

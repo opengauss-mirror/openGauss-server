@@ -377,6 +377,7 @@ hot_standby = on			# "on" allows queries during recovery
 #enable_nestloop = on
 #enable_seqscan = on
 #enable_sort = on
+#enable_multikey_group_sort = off
 #enable_tidscan = on
 enable_kill_query = off			# optional: [on, off], default: off
 # - Planner Cost Constants -
