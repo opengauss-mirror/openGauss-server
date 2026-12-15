@@ -173,7 +173,7 @@ stages:
           - name: run_fastcheck_a_arm
             id: run_fastcheck_a_arm
             run: |
-              PART_TYPE=A
+              export PART_TYPE=A
               sh /usr/local/bin/entrypoint_llt.sh 
               if [ "$?" == "0" ]; then
                 echo "result=0" >> "$ATOMGIT_OUTPUT"
@@ -197,7 +197,7 @@ stages:
           - name: run_fastcheck_b_arm
             id: run_fastcheck_b_arm
             run: |
-              PART_TYPE=B
+              export PART_TYPE=B
               sh /usr/local/bin/entrypoint_llt.sh 
               if [ "$?" == "0" ]; then
                 echo "result=0" >> "$ATOMGIT_OUTPUT"
@@ -221,7 +221,7 @@ stages:
           - name: run_fastcheck_c_arm
             id: run_fastcheck_c_arm
             run: |
-              PART_TYPE=C
+              export PART_TYPE=C
               sh /usr/local/bin/entrypoint_llt.sh 
               if [ "$?" == "0" ]; then
                 echo "result=0" >> "$ATOMGIT_OUTPUT"
@@ -245,7 +245,7 @@ stages:
           - name: run_fastcheck_a_x86
             id: run_fastcheck_a_x86
             run: |
-              PART_TYPE=A
+              export PART_TYPE=A
               sh /usr/local/bin/entrypoint_llt.sh 
               if [ "$?" == "0" ]; then
                 echo "result=0" >> "$ATOMGIT_OUTPUT"
@@ -269,7 +269,7 @@ stages:
           - name: run_fastcheck_b_x86
             id: run_fastcheck_b_x86
             run: |
-              PART_TYPE=B
+              export PART_TYPE=B
               sh /usr/local/bin/entrypoint_llt.sh 
               if [ "$?" == "0" ]; then
                 echo "result=0" >> "$ATOMGIT_OUTPUT"
@@ -293,7 +293,7 @@ stages:
           - name: run_fastcheck_c_x86
             id: run_fastcheck_c_x86
             run: |
-              PART_TYPE=C
+              export PART_TYPE=C
               sh /usr/local/bin/entrypoint_llt.sh 
               if [ "$?" == "0" ]; then
                 echo "result=0" >> "$ATOMGIT_OUTPUT"
