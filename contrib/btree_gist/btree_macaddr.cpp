@@ -15,6 +15,7 @@
  */
 #include "postgres.h"
 #include "knl/knl_variable.h"
+#include "btree_gist.h"
 
 #include "btree_gist.h"
 #include "btree_utils_num.h"
@@ -24,50 +25,53 @@
 typedef struct {
     macaddr lower;
     macaddr upper;
+    char pad[4]; /* make struct size = sizeof(gbtreekey16) */
 } macKEY;
 
 /*
-** OID ops
-*/
-PG_FUNCTION_INFO_V1(gbt_macad_compress);
-PG_FUNCTION_INFO_V1(gbt_macad_union);
-PG_FUNCTION_INFO_V1(gbt_macad_picksplit);
-PG_FUNCTION_INFO_V1(gbt_macad_consistent);
-PG_FUNCTION_INFO_V1(gbt_macad_penalty);
-PG_FUNCTION_INFO_V1(gbt_macad_same);
-
+ ** OID ops
+ */
 extern "C" Datum gbt_macad_compress(PG_FUNCTION_ARGS);
+extern "C" Datum gbt_macad_fetch(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_macad_union(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_macad_picksplit(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_macad_consistent(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_macad_penalty(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_macad_same(PG_FUNCTION_ARGS);
 
-static bool gbt_macadgt(const void* a, const void* b)
+PG_FUNCTION_INFO_V1(gbt_macad_compress);
+PG_FUNCTION_INFO_V1(gbt_macad_fetch);
+PG_FUNCTION_INFO_V1(gbt_macad_union);
+PG_FUNCTION_INFO_V1(gbt_macad_picksplit);
+PG_FUNCTION_INFO_V1(gbt_macad_consistent);
+PG_FUNCTION_INFO_V1(gbt_macad_penalty);
+PG_FUNCTION_INFO_V1(gbt_macad_same);
+
+static bool gbt_macadgt(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2(macaddr_gt, PointerGetDatum(a), PointerGetDatum(b)));
 }
-static bool gbt_macadge(const void* a, const void* b)
+static bool gbt_macadge(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2(macaddr_ge, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static bool gbt_macadeq(const void* a, const void* b)
+static bool gbt_macadeq(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2(macaddr_eq, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static bool gbt_macadle(const void* a, const void* b)
+static bool gbt_macadle(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2(macaddr_le, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static bool gbt_macadlt(const void* a, const void* b)
+static bool gbt_macadlt(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2(macaddr_lt, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static int gbt_macadkey_cmp(const void* a, const void* b)
+static int gbt_macadkey_cmp(const Nsrt* a, const Nsrt* b, FmgrInfo* flinfo)
 {
     macKEY* ia = (macKEY*)(((const Nsrt*)a)->t);
     macKEY* ib = (macKEY*)(((const Nsrt*)b)->t);
@@ -81,15 +85,9 @@ static int gbt_macadkey_cmp(const void* a, const void* b)
     return res;
 }
 
-static const gbtree_ninfo tinfo = {gbt_t_macad,
-    sizeof(macaddr),
-    gbt_macadgt,
-    gbt_macadge,
-    gbt_macadeq,
-    gbt_macadle,
-    gbt_macadlt,
-    gbt_macadkey_cmp,
-    NULL};
+static const gbtree_ninfo TINFO = {gbt_t_macad, sizeof(macaddr),  16, /* sizeof(gbtreekey16) */
+                                   gbt_macadgt, gbt_macadge,      gbt_macadeq, gbt_macadle,
+                                   gbt_macadlt, gbt_macadkey_cmp, NULL};
 
 /**************************************************
  * macaddr ops
@@ -109,9 +107,15 @@ static uint64 mac_2_uint64(macaddr* m)
 Datum gbt_macad_compress(PG_FUNCTION_ARGS)
 {
     GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
-    GISTENTRY* retval = NULL;
 
-    PG_RETURN_POINTER(gbt_num_compress(retval, entry, &tinfo));
+    PG_RETURN_POINTER(gbt_num_compress(entry, &TINFO));
+}
+
+Datum gbt_macad_fetch(PG_FUNCTION_ARGS)
+{
+    GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
+
+    PG_RETURN_POINTER(gbt_num_fetch(entry, &TINFO));
 }
 
 Datum gbt_macad_consistent(PG_FUNCTION_ARGS)
@@ -130,16 +134,17 @@ Datum gbt_macad_consistent(PG_FUNCTION_ARGS)
     key.lower = (GBT_NUMKEY*)&kkk->lower;
     key.upper = (GBT_NUMKEY*)&kkk->upper;
 
-    PG_RETURN_BOOL(gbt_num_consistent(&key, (void*)query, &strategy, GIST_LEAF(entry), &tinfo));
+    PG_RETURN_BOOL(
+        gbt_num_consistent(&key, (const GBT_NUMKEY*)query, &strategy, GIST_LEAF(entry), &TINFO, fcinfo->flinfo));
 }
 
 Datum gbt_macad_union(PG_FUNCTION_ARGS)
 {
     GistEntryVector* entryvec = (GistEntryVector*)PG_GETARG_POINTER(0);
-    void* out = palloc(sizeof(macKEY));
+    void* out = palloc0(sizeof(macKEY));
 
     *(int*)PG_GETARG_POINTER(1) = sizeof(macKEY);
-    PG_RETURN_POINTER(gbt_num_union((GBT_NUMKEY*)out, entryvec, &tinfo));
+    PG_RETURN_POINTER(gbt_num_union((GBT_NUMKEY*)out, entryvec, &TINFO, fcinfo->flinfo));
 }
 
 Datum gbt_macad_penalty(PG_FUNCTION_ARGS)
@@ -161,8 +166,8 @@ Datum gbt_macad_penalty(PG_FUNCTION_ARGS)
 
 Datum gbt_macad_picksplit(PG_FUNCTION_ARGS)
 {
-    PG_RETURN_POINTER(
-        gbt_num_picksplit((GistEntryVector*)PG_GETARG_POINTER(0), (GIST_SPLITVEC*)PG_GETARG_POINTER(1), &tinfo));
+    PG_RETURN_POINTER(gbt_num_picksplit((GistEntryVector*)PG_GETARG_POINTER(0), (GIST_SPLITVEC*)PG_GETARG_POINTER(1),
+                                        &TINFO, fcinfo->flinfo));
 }
 
 Datum gbt_macad_same(PG_FUNCTION_ARGS)
@@ -171,6 +176,6 @@ Datum gbt_macad_same(PG_FUNCTION_ARGS)
     macKEY* b2 = (macKEY*)PG_GETARG_POINTER(1);
     bool* result = (bool*)PG_GETARG_POINTER(2);
 
-    *result = gbt_num_same((GBT_NUMKEY*)b1, (GBT_NUMKEY*)b2, &tinfo);
+    *result = gbt_num_same((const GBT_NUMKEY*)b1, (const GBT_NUMKEY*)b2, &TINFO, fcinfo->flinfo);
     PG_RETURN_POINTER(result);
 }
