@@ -5878,7 +5878,7 @@ static bool is_pg_catalog_bypass_user(Oid roleid)
 */
 static bool is_namespace_bypass_user(Oid roleid)
 {
-    return superuser_arg(roleid) || systemDBA_arg(roleid) ||
+    return superuser_arg(roleid) ||
         (isOperatoradmin(roleid) && u_sess->attr.attr_security.operation_mode);
 }
 
