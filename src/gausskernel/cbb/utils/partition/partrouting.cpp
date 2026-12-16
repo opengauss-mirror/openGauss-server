@@ -56,6 +56,8 @@
 #include "utils/datum.h"
 #include "utils/knl_relcache.h"
 
+#define PARTITION_CACHED_FIND_THRESHOLD 16
+
 /*****************************************************************************
  *
  *	   partition routing entry point
@@ -73,7 +75,7 @@
 Oid heapTupleGetPartitionOid(Relation rel, void *tuple, int *partitionno, bool isDDL, bool canIgnore, bool partExprKeyIsNull)
 {
     Oid partitionOid = InvalidOid;
-    
+
     /* get routing result */
     partitionRoutingForTuple(rel, tuple, u_sess->catalog_cxt.route, canIgnore, partExprKeyIsNull);
 
@@ -179,54 +181,106 @@ void partitionRoutingForTuple(Relation rel, void *tuple, PartitionIdentifier *pa
         ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("inserted partition key does not map to any partition"),
                         errdetail("inserted partition key cannot be NULL for interval-partitioned table")));
     }
-    partitionRoutingForValue((rel), values, partkey_column_n, true, false, partIdentfier);
+    partitionRoutingForValue(rel, values, partkey_column_n, true, false, partIdentfier, true);
+}
+
+static Oid getListPartitionOidForTuple(PartitionMap *map, Const **keyValue, int valueLen, int32 *partSeq)
+{
+    ListPartitionMap *listMap = (ListPartitionMap *)map;
+    Oid oid = InvalidOid;
+
+    if (listMap->lastFoundCount >= PARTITION_CACHED_FIND_THRESHOLD) {
+        incre_partmap_refcount(map);
+        ListElementHashEntry *last = listMap->lastFoundEntry;
+        PartitionKey key = {valueLen, keyValue};
+        if (ListPartKeyCompare(&key, &last->key.partKey) == 0) {
+            *partSeq = last->partSeq;
+            oid = last->partRelOid;
+        }
+        decre_partmap_refcount(map);
+        if (OidIsValid(oid)) {
+            return oid;
+        }
+    }
+
+    ListElementHashEntry *entry = NULL;
+    oid = getListPartitionOid(map, keyValue, valueLen, partSeq, &entry);
+    if (entry != NULL) {
+        listMap->lastFoundCount = (entry == listMap->lastFoundEntry) ? listMap->lastFoundCount + 1 : 1;
+        listMap->lastFoundEntry = entry;
+    }
+    return oid;
+}
+
+static Oid getRangePartitionOidForTuple(PartitionMap *map, Const **keyValue, int valueLen, int32 *partSeq)
+{
+    RangePartitionMap *rangeMap = (RangePartitionMap *)map;
+    const int lastSeq = rangeMap->lastFoundPartSeq;
+    const int lastCount = rangeMap->lastFoundCount;
+    Oid oid = InvalidOid;
+
+    if (lastCount >= PARTITION_CACHED_FIND_THRESHOLD) {
+        incre_partmap_refcount(map);
+        const bool hit = isPartKeyValuesInPartition(rangeMap, keyValue, valueLen, lastSeq);
+        if (hit) {
+            *partSeq = lastSeq;
+            oid = rangeMap->rangeElements[lastSeq].partitionOid;
+        }
+        decre_partmap_refcount(map);
+        if (hit) {
+            return oid;
+        }
+    }
+
+    oid = getRangePartitionOid(map, keyValue, partSeq, true);
+    if (*partSeq >= 0) {
+        rangeMap->lastFoundCount = (*partSeq == lastSeq) ? lastCount + 1 : 1;
+        rangeMap->lastFoundPartSeq = *partSeq;
+    }
+    return oid;
 }
 
 void partitionRoutingForValue(Relation rel, Const **keyValue, int valueLen, bool topClosed, bool missIsOk,
-                              PartitionIdentifier *result)
+                              PartitionIdentifier *result, bool forTuple)
 {
-    if ((rel)->partMap->type == PART_TYPE_RANGE || (rel)->partMap->type == PART_TYPE_INTERVAL) {
-        if ((rel)->partMap->type == PART_TYPE_RANGE) {
-            (result)->partArea = PART_AREA_RANGE;
-        } else {
-            Assert((valueLen) == 1);
-            (result)->partArea = PART_AREA_INTERVAL;
-        }
-        (result)->partitionId = getRangePartitionOid((rel)->partMap, (keyValue), &((result)->partSeq), topClosed);
-        if ((result)->partSeq < 0) {
-            (result)->fileExist = false;
-        } else {
-            (result)->fileExist = true;
-            RangePartitionMap *partMap = (RangePartitionMap *)((rel)->partMap);
-            if (partMap->rangeElements[(result)->partSeq].isInterval &&
-                !ValueSatisfyLowBoudary(keyValue, &partMap->rangeElements[(result)->partSeq], partMap->intervalValue,
-                                        topClosed)) {
-                (result)->partSeq = -1;
-                (result)->partitionId = InvalidOid;
-                (result)->fileExist = false;
+    PartitionMap *map = rel->partMap;
+    switch (map->type) {
+        case PART_TYPE_LIST:
+            result->partArea = PART_AREA_LIST;
+            if (forTuple) {
+                result->partitionId = getListPartitionOidForTuple(map, keyValue, valueLen, &result->partSeq);
+            } else {
+                result->partitionId = getListPartitionOid(map, keyValue, valueLen, &result->partSeq);
             }
+            break;
+        case PART_TYPE_RANGE:
+        case PART_TYPE_INTERVAL: {
+            const bool isRange = PartitionMapIsRange(map);
+            Assert(isRange || valueLen == 1);
+            result->partArea = isRange ? PART_AREA_RANGE : PART_AREA_INTERVAL;
+            if (isRange && forTuple) {
+                result->partitionId = getRangePartitionOidForTuple(map, keyValue, valueLen, &result->partSeq);
+                break;
+            }
+
+            result->partitionId = getRangePartitionOid(map, keyValue, &result->partSeq, topClosed);
+            RangePartitionMap *rangeMap = (RangePartitionMap *)map;
+            if (result->partSeq >= 0 && rangeMap->rangeElements[result->partSeq].isInterval &&
+                !ValueSatisfyLowBoudary(keyValue, &rangeMap->rangeElements[result->partSeq], rangeMap->intervalValue,
+                                        topClosed)) {
+                result->partSeq = -1;
+                result->partitionId = InvalidOid;
+            }
+            break;
         }
-    } else if ((rel)->partMap->type == PART_TYPE_LIST) {
-        (result)->partArea = PART_AREA_LIST;
-        (result)->partitionId =
-            getListPartitionOid(((rel)->partMap), (keyValue), (valueLen), &((result)->partSeq));
-        if ((result)->partSeq < 0) {
-            (result)->fileExist = false;
-        } else {
-            (result)->fileExist = true;
-        }
-    } else if ((rel)->partMap->type == PART_TYPE_HASH) {
-        (result)->partArea = PART_AREA_HASH;
-        (result)->partitionId = getHashPartitionOid(rel->partMap, keyValue, &result->partSeq);
-        if ((result)->partSeq < 0) {
-            (result)->fileExist = false;
-        } else {
-            (result)->fileExist = true;
-        }
-    } else {
-        ereport(ERROR,
-                (errcode(ERRCODE_INTERNAL_ERROR), errmsg("Unsupported partition strategy:%d", (rel)->partMap->type)));
+        case PART_TYPE_HASH:
+            result->partArea = PART_AREA_HASH;
+            result->partitionId = getHashPartitionOid(map, keyValue, &result->partSeq);
+            break;
+        default:
+            ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("Unsupported partition strategy:%d", map->type)));
     }
+    result->fileExist = (result->partSeq >= 0);
 }
 
 /*
@@ -247,7 +301,7 @@ Oid getRangePartitionOid(PartitionMap *partitionmap, Const** partKeyValue, int32
     int local_part_id = 0;
     int compare = 0;
     Const** boundary = NULL;
-    
+
     Assert(PointerIsValid(partitionmap));
     Assert(PointerIsValid(partKeyValue));
 
@@ -307,14 +361,15 @@ Oid getRangePartitionOid(PartitionMap *partitionmap, Const** partKeyValue, int32
     return result;
 }
 
-Oid getListPartitionOid(PartitionMap *partMap, Const **partKeyValue, int partKeyCount, int32 *partSeq)
+Oid getListPartitionOid(PartitionMap *partMap, Const **partKeyValue, int partKeyCount, int32 *partSeq,
+                        ListElementHashEntry **matchedEntry)
 {
     Assert(PointerIsValid(partMap));
     Assert(PointerIsValid(partKeyValue));
-    
+
     ListPartitionMap* listMap = (ListPartitionMap *)partMap;
     Oid result = InvalidOid;
-    
+
     incre_partmap_refcount(partMap);
 
     PartEntryKey key;
@@ -348,6 +403,9 @@ Oid getListPartitionOid(PartitionMap *partMap, Const **partKeyValue, int partKey
         result = listMap->defaultPartRelOid;
     }
 
+    if (matchedEntry != NULL) {
+        *matchedEntry = entry;
+    }
     decre_partmap_refcount(partMap);
     return result;
 }
@@ -407,7 +465,7 @@ Oid getHashPartitionOid(PartitionMap* partMap, Const** partKeyValue, int32* part
     int keyNums = 0;
     int hit = -1;
     bool hasNull = false;
-    
+
     Assert(PointerIsValid(partMap));
     Assert(PointerIsValid(partKeyValue));
 
@@ -415,7 +473,7 @@ Oid getHashPartitionOid(PartitionMap* partMap, Const** partKeyValue, int32* part
     hashPartMap = (HashPartitionMap*)(partMap);
 
     keyNums = hashPartMap->base.partitionKey->dim1;
-    
+
     int i = 0;
     uint32 hash_value = 0;
     while (i < keyNums) {

@@ -299,6 +299,7 @@ static PartitionMap *CopyRangePartitionMap(RangePartitionMap *src_rpm)
     RangePartitionMap *dst_rpm = (RangePartitionMap *)palloc(sizeof(RangePartitionMap));
 
     *dst_rpm = *src_rpm;
+    dst_rpm->lastFoundCount = 0;
 
     dst_rpm->base.partitionKey = int2vectorCopy(src_rpm->base.partitionKey);
 
@@ -682,7 +683,7 @@ Relation BuildRelationFromPartRel(Relation rel, Partition part, bytea* merge_rel
     relation->rd_att->tdrefcount = 0;
 
     relation->rd_partHeapOid = part->pd_part->indextblid;
-    
+
     relation->rd_indextuple = heap_copytuple(rel->rd_indextuple);
     if (relation->rd_indextuple != NULL) {
         relation->rd_index = (Form_pg_index)GETSTRUCT(relation->rd_indextuple);

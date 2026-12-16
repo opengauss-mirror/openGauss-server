@@ -103,6 +103,8 @@ typedef struct RangePartitionMap {
     RangeElement* rangeElements;   /* array of RangeElement */
     Interval* intervalValue;       /* valid for interval partition */
     oidvector* intervalTablespace; /* valid for interval partition */
+    int lastFoundPartSeq;          /* index in rangeElements when lastFoundCount is positive */
+    int lastFoundCount;            /* zero on a cold map, capped at the lookup threshold */
 } RangePartitionMap;
 
 #define IS_NULL_CONST(x) (x->constisnull)
@@ -140,6 +142,8 @@ typedef struct ListPartitionMap {
     HTAB *ht;
     Oid   defaultPartRelOid;
     int   defaultPartSeqNo;
+    ListElementHashEntry *lastFoundEntry; /* last explicit key matched in this map's hash table */
+    int lastFoundCount;
 } ListPartitionMap;
 
 typedef struct HashPartitionMap {
@@ -165,7 +169,7 @@ extern char *PartKeyGetCstring(Const* c);
 void partitionRoutingForTuple(Relation rel, void *tuple, PartitionIdentifier *partIdentfier, bool canIgnore,
                               bool partExprKeyIsNull);
 void partitionRoutingForValue(Relation rel, Const **keyValue, int valueLen, bool topClosed, bool missIsOk,
-                              PartitionIdentifier *result);
+                              PartitionIdentifier *result, bool forTuple = false);
 
 /*
  * search >/>= keyValue partition if direction is true
