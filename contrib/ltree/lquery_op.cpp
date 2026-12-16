@@ -21,64 +21,56 @@
 #include <ctype.h>
 
 #include "catalog/pg_collation.h"
-#include "utils/formatting.h"
 #include "ltree.h"
-
-PG_FUNCTION_INFO_V1(ltq_regex);
-PG_FUNCTION_INFO_V1(ltq_rregex);
-
-PG_FUNCTION_INFO_V1(lt_q_regex);
-PG_FUNCTION_INFO_V1(lt_q_rregex);
+#include "miscadmin.h"
+#include "utils/array.h"
+#include "utils/formatting.h"
 
 extern "C" Datum ltq_regex(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ltq_regex);
 extern "C" Datum ltq_rregex(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ltq_rregex);
+
 extern "C" Datum lt_q_regex(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(lt_q_regex);
 extern "C" Datum lt_q_rregex(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(lt_q_rregex);
 
 #define NEXTVAL(x) ((lquery*)((char*)(x) + INTALIGN(VARSIZE(x))))
 
-typedef struct {
-    lquery_level* q;
-    int nq;
-    ltree_level* t;
-    int nt;
-    int posq;
-    int post;
-} FieldNot;
-
-static char* getlexeme(char* start, char* end, int* len)
+static char* Getlexeme(char* start, char* end, int* len)
 {
-    char* ptr = NULL;
-    int charlen;
+    char* ptr;
 
-    while (start < end && (charlen = pg_mblen(start)) == 1 && t_iseq(start, '_'))
-        start += charlen;
+    while (start < end && t_iseq(start, '_')) {
+        start += pg_mblen(start);
+    }
 
     ptr = start;
     if (ptr >= end)
         return NULL;
 
-    while (ptr < end && !((charlen = pg_mblen(ptr)) == 1 && t_iseq(ptr, '_')))
-        ptr += charlen;
+    while (ptr < end && !t_iseq(ptr, '_')) {
+        ptr += pg_mblen(ptr);
+    }
 
     *len = ptr - start;
     return start;
 }
 
-bool compare_subnode(ltree_level* t, char* qn, int len, int (*cmpptr)(const char*, const char*, size_t), bool anyend)
+bool CompareSubnode(ltree_level* t, char* qn, int len, int (*cmpptr)(const char*, const char*, size_t), bool anyend)
 {
     char* endt = t->name + t->len;
     char* endq = qn + len;
-    char* tn = NULL;
+    char* tn;
     int lent, lenq;
-    bool isok = false;
+    bool isok;
 
-    while ((qn = getlexeme(qn, endq, &lenq)) != NULL) {
+    while ((qn = Getlexeme(qn, endq, &lenq)) != NULL) {
         tn = t->name;
         isok = false;
-        while ((tn = getlexeme(tn, endt, &lent)) != NULL) {
+        while ((tn = Getlexeme(tn, endt, &lent)) != NULL) {
             if ((lent == lenq || (lent > lenq && anyend)) && (*cmpptr)(qn, tn, lenq) == 0) {
-
                 isok = true;
                 break;
             }
@@ -93,7 +85,7 @@ bool compare_subnode(ltree_level* t, char* qn, int len, int (*cmpptr)(const char
     return true;
 }
 
-int ltree_strncasecmp(const char* a, const char* b, size_t s)
+int LtreeStrncasecmp(const char* a, const char* b, size_t s)
 {
     char* al = str_tolower(a, s, DEFAULT_COLLATION_OID);
     char* bl = str_tolower(b, s, DEFAULT_COLLATION_OID);
@@ -107,175 +99,132 @@ int ltree_strncasecmp(const char* a, const char* b, size_t s)
     return res;
 }
 
-static bool checkLevel(lquery_level* curq, ltree_level* curt)
+/*
+ * See if an lquery_level matches an ltree_level
+ *
+ * This accounts for all flags including LQL_NOT, but does not
+ * consider repetition counts.
+ */
+static bool CheckLevel(lquery_level* curq, ltree_level* curt)
 {
-    int (*cmpptr)(const char*, const char*, size_t);
     lquery_variant* curvar = LQL_FIRST(curq);
-    int i;
+    bool success;
 
-    for (i = 0; i < curq->numvar; i++) {
-        cmpptr = (curvar->flag & LVAR_INCASE) ? ltree_strncasecmp : strncmp;
+    success = (curq->flag & LQL_NOT) ? false : true;
 
+    /* numvar == 0 means '*' which matches anything */
+    if (curq->numvar == 0) {
+        return success;
+    }
+
+    for (int i = 0; i < curq->numvar; i++) {
+        int (*cmpptr)(const char*, const char*, size_t);
+
+        cmpptr = (curvar->flag & LVAR_INCASE) ? LtreeStrncasecmp : strncmp;
         if (curvar->flag & LVAR_SUBLEXEME) {
-            if (compare_subnode(curt, curvar->name, curvar->len, cmpptr, (curvar->flag & LVAR_ANYEND)))
-                return true;
+            if (CompareSubnode(curt, curvar->name, curvar->len, cmpptr, (curvar->flag & LVAR_ANYEND))) {
+                return success;
+            }
         } else if ((curvar->len == curt->len || (curt->len > curvar->len && (curvar->flag & LVAR_ANYEND))) &&
                    (*cmpptr)(curvar->name, curt->name, curvar->len) == 0) {
-
-            return true;
+            return success;
         }
+
         curvar = LVAR_NEXT(curvar);
     }
-    return false;
+    return !success;
 }
 
-static struct {
-    bool muse;
-    uint32 high_pos;
-} SomeStack =
-
-    {
-        false,
-        0,
-};
-
-static bool checkCond(lquery_level* curq, int query_numlevel, ltree_level* curt, int tree_numlevel, FieldNot* ptr)
+/*
+ * Try to match an lquery (of qlen items) to an ltree (of tlen items)
+ */
+static bool CheckCond(lquery_level* curq, int qlen, ltree_level* curt, int tlen)
 {
-    uint32 low_pos = 0, high_pos = 0, cur_tpos = 0;
-    int tlen = tree_numlevel, qlen = query_numlevel;
-    int isok;
-    lquery_level* prevq = NULL;
-    ltree_level* prevt = NULL;
+    /* Since this function recurses, it could be driven to stack overflow */
+    check_stack_depth();
 
-    if (SomeStack.muse) {
-        high_pos = SomeStack.high_pos;
-        qlen--;
-        prevq = curq;
-        curq = LQL_NEXT(curq);
-        SomeStack.muse = false;
-    }
+    /* Pathological patterns could take awhile, too */
+    CHECK_FOR_INTERRUPTS();
 
-    while (tlen > 0 && qlen > 0) {
-        if (curq->numvar) {
-            prevt = curt;
-            while (cur_tpos < low_pos) {
-                curt = LEVEL_NEXT(curt);
-                tlen--;
-                cur_tpos++;
-                if (tlen == 0)
-                    return false;
-                if (ptr && ptr->q)
-                    ptr->nt++;
-            }
-
-            if (ptr && curq->flag & LQL_NOT) {
-                if (!(prevq && prevq->numvar == 0))
-                    prevq = curq;
-                if (ptr->q == NULL) {
-                    ptr->t = prevt;
-                    ptr->q = prevq;
-                    ptr->nt = 1;
-                    ptr->nq = 1 + ((prevq == curq) ? 0 : 1);
-                    ptr->posq = query_numlevel - qlen - ((prevq == curq) ? 0 : 1);
-                    ptr->post = cur_tpos;
-                } else {
-                    ptr->nt++;
-                    ptr->nq++;
-                }
-
-                if (qlen == 1 && ptr->q->numvar == 0)
-                    ptr->nt = tree_numlevel - ptr->post;
-                curt = LEVEL_NEXT(curt);
-                tlen--;
-                cur_tpos++;
-                if (high_pos < cur_tpos)
-                    high_pos++;
-            } else {
-                isok = false;
-                while (cur_tpos <= high_pos && tlen > 0 && !isok) {
-                    isok = checkLevel(curq, curt);
-                    curt = LEVEL_NEXT(curt);
-                    tlen--;
-                    cur_tpos++;
-                    if (isok && prevq && prevq->numvar == 0 && tlen > 0 && cur_tpos <= high_pos) {
-                        FieldNot tmpptr;
-
-                        if (ptr)
-                            memcpy(&tmpptr, ptr, sizeof(FieldNot));
-                        SomeStack.high_pos = high_pos - cur_tpos;
-                        SomeStack.muse = true;
-                        if (checkCond(prevq, qlen + 1, curt, tlen, (ptr) ? &tmpptr : NULL))
-                            return true;
-                    }
-                    if (!isok && ptr)
-                        ptr->nt++;
-                }
-                if (!isok)
-                    return false;
-
-                if (ptr && ptr->q) {
-                    if (checkCond(ptr->q, ptr->nq, ptr->t, ptr->nt, NULL))
-                        return false;
-                    ptr->q = NULL;
-                }
-                low_pos = cur_tpos;
-                high_pos = cur_tpos;
-            }
-        } else {
-            low_pos = cur_tpos + curq->low;
-            high_pos = cur_tpos + curq->high;
-            if (ptr && ptr->q) {
-                ptr->nq++;
-                if (qlen == 1)
-                    ptr->nt = tree_numlevel - ptr->post;
-            }
-        }
-
-        prevq = curq;
-        curq = LQL_NEXT(curq);
-        qlen--;
-    }
-
-    if (low_pos > tree_numlevel || tree_numlevel > high_pos)
-        return false;
-
+    /* Loop while we have query items to consider */
     while (qlen > 0) {
-        if (curq->numvar) {
-            if (!(curq->flag & LQL_NOT))
-                return false;
+        int low;
+        int high;
+        lquery_level* nextq;
+
+        /*
+         * Get min and max repetition counts for this query item, dealing with
+         * the backwards-compatibility hack that the low/high fields aren't
+         * meaningful for non-'*' items unless LQL_COUNT is set.
+         */
+        if ((curq->flag & LQL_COUNT) || curq->numvar == 0) {
+            low = curq->low, high = curq->high;
         } else {
-            low_pos = cur_tpos + curq->low;
-            high_pos = cur_tpos + curq->high;
+            low = high = 1;
         }
 
-        curq = LQL_NEXT(curq);
+        /*
+         * We may limit "high" to the remaining text length; this avoids
+         * separate tests below.
+         */
+        if (high > tlen) {
+            high = tlen;
+        }
+
+        /* Fail if a match of required number of items is impossible */
+        if (high < low) {
+            return false;
+        }
+
+        /*
+         * Recursively check the rest of the pattern against each possible
+         * start point following some of this item's match(es).
+         */
+        nextq = LQL_NEXT(curq);
         qlen--;
+
+        for (int matchcnt = 0; matchcnt < high; matchcnt++) {
+            /*
+             * If we've consumed an acceptable number of matches of this item,
+             * and the rest of the pattern matches beginning here, we're good.
+             */
+            if (matchcnt >= low && CheckCond(nextq, qlen, curt, tlen)) {
+                return true;
+            }
+
+            /*
+             * Otherwise, try to match one more text item to this query item.
+             */
+            if (!CheckLevel(curq, curt)) {
+                return false;
+            }
+
+            curt = LEVEL_NEXT(curt);
+            tlen--;
+        }
+
+        /*
+         * Once we've consumed "high" matches, we can succeed only if the rest
+         * of the pattern matches beginning here.  Loop around (if you prefer,
+         * think of this as tail recursion).
+         */
+        curq = nextq;
     }
 
-    if (low_pos > tree_numlevel || tree_numlevel > high_pos)
-        return false;
-
-    if (ptr && ptr->q && checkCond(ptr->q, ptr->nq, ptr->t, ptr->nt, NULL))
-        return false;
-
-    return true;
+    /*
+     * Once we're out of query items, we match only if there's no remaining
+     * text either.
+     */
+    return (tlen == 0);
 }
 
 Datum ltq_regex(PG_FUNCTION_ARGS)
 {
-    ltree* tree = PG_GETARG_LTREE(0);
-    lquery* query = PG_GETARG_LQUERY(1);
-    bool res = false;
+    ltree* tree = GetLtreeArgument(fcinfo, 0);
+    lquery* query = GetLqueryArgument(fcinfo, 1);
+    bool res;
 
-    if (query->flag & LQUERY_HASNOT) {
-        FieldNot fn;
-
-        fn.q = NULL;
-
-        res = checkCond(LQUERY_FIRST(query), query->numlevel, LTREE_FIRST(tree), tree->numlevel, &fn);
-    } else {
-        res = checkCond(LQUERY_FIRST(query), query->numlevel, LTREE_FIRST(tree), tree->numlevel, NULL);
-    }
+    res = CheckCond(LQUERY_FIRST(query), query->numlevel, LTREE_FIRST(tree), tree->numlevel);
 
     PG_FREE_IF_COPY(tree, 0);
     PG_FREE_IF_COPY(query, 1);
@@ -289,12 +238,11 @@ Datum ltq_rregex(PG_FUNCTION_ARGS)
 
 Datum lt_q_regex(PG_FUNCTION_ARGS)
 {
-    ltree* tree = PG_GETARG_LTREE(0);
+    ltree* tree = GetLtreeArgument(fcinfo, 0);
     ArrayType* _query = PG_GETARG_ARRAYTYPE_P(1);
     lquery* query = (lquery*)ARR_DATA_PTR(_query);
     bool res = false;
     int num = ArrayGetNItems(ARR_NDIM(_query), ARR_DIMS(_query));
-
     if (ARR_NDIM(_query) > 1)
         ereport(ERROR, (errcode(ERRCODE_ARRAY_SUBSCRIPT_ERROR), errmsg("array must be one-dimensional")));
     if (array_contains_nulls(_query))
@@ -302,7 +250,6 @@ Datum lt_q_regex(PG_FUNCTION_ARGS)
 
     while (num > 0) {
         if (DatumGetBool(DirectFunctionCall2(ltq_regex, PointerGetDatum(tree), PointerGetDatum(query)))) {
-
             res = true;
             break;
         }

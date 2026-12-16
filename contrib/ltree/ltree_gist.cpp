@@ -19,52 +19,83 @@
 #include "knl/knl_variable.h"
 
 #include "access/gist.h"
+#include "access/reloptions.h"
 #include "access/skey.h"
 #include "crc32.h"
 #include "ltree.h"
+#include "utils/array.h"
 
 #define NEXTVAL(x) ((lquery*)((char*)(x) + INTALIGN(VARSIZE(x))))
+#define ISEQ(a, b) ((a)->numlevel == (b)->numlevel && LtreeCompare(a, b) == 0)
 
-PG_FUNCTION_INFO_V1(ltree_gist_in);
 extern "C" Datum ltree_gist_in(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(ltree_gist_out);
+PG_FUNCTION_INFO_V1(ltree_gist_in);
 extern "C" Datum ltree_gist_out(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ltree_gist_out);
 
 Datum ltree_gist_in(PG_FUNCTION_ARGS)
 {
-    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("ltree_gist_in() not implemented")));
-    PG_RETURN_DATUM(0);
+    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("cannot accept a value of type %s", "ltree_gist")));
+
+    PG_RETURN_VOID(); /* keep compiler quiet */
 }
 
 Datum ltree_gist_out(PG_FUNCTION_ARGS)
 {
-    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("ltree_gist_out() not implemented")));
-    PG_RETURN_DATUM(0);
+    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("cannot display a value of type %s", "ltree_gist")));
+
+    PG_RETURN_VOID(); /* keep compiler quiet */
 }
 
-PG_FUNCTION_INFO_V1(ltree_compress);
+ltree_gist* LtreeGistAlloc(bool isalltrue, BITVECP sign, int siglen, ltree* left, ltree* right)
+{
+    int32 size = LTG_HDRSIZE + (isalltrue ? 0 : siglen) + (left ? VARSIZE(left) + (right ? VARSIZE(right) : 0) : 0);
+    ltree_gist* result = (ltree_gist*)palloc(size);
+
+    SET_VARSIZE(result, size);
+    if (siglen) {
+        result->flag = 0;
+
+        if (isalltrue) {
+            result->flag |= LTG_ALLTRUE;
+        } else if (sign) {
+            LtreeCopyMemory(LTG_SIGN(result), sign, siglen);
+        } else {
+            LtreeSetMemory(LTG_SIGN(result), 0, siglen);
+        }
+
+        if (left) {
+            LtreeCopyMemory(LtreeLeftNode(result, siglen), left, VARSIZE(left));
+            if (!right || left == right || ISEQ(left, right)) {
+                result->flag |= LTG_NORIGHT;
+            } else {
+                LtreeCopyMemory(LtreeRightNode(result, siglen), right, VARSIZE(right));
+            }
+        }
+    } else {
+        Assert(left);
+        result->flag = LTG_ONENODE;
+        LtreeCopyMemory(LTG_NODE(result), left, VARSIZE(left));
+    }
+
+    return result;
+}
+
 extern "C" Datum ltree_compress(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(ltree_decompress);
+PG_FUNCTION_INFO_V1(ltree_compress);
 extern "C" Datum ltree_decompress(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(ltree_same);
+PG_FUNCTION_INFO_V1(ltree_decompress);
 extern "C" Datum ltree_same(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(ltree_union);
+PG_FUNCTION_INFO_V1(ltree_same);
 extern "C" Datum ltree_union(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(ltree_penalty);
+PG_FUNCTION_INFO_V1(ltree_union);
 extern "C" Datum ltree_penalty(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(ltree_picksplit);
+PG_FUNCTION_INFO_V1(ltree_penalty);
 extern "C" Datum ltree_picksplit(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(ltree_consistent);
+PG_FUNCTION_INFO_V1(ltree_picksplit);
 extern "C" Datum ltree_consistent(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(ltree_consistent);
 
-#define ISEQ(a, b) ((a)->numlevel == (b)->numlevel && ltree_compare(a, b) == 0)
 #define GETENTRY(vec, pos) ((ltree_gist*)DatumGetPointer((vec)->vector[(pos)].key))
 
 Datum ltree_compress(PG_FUNCTION_ARGS)
@@ -73,17 +104,11 @@ Datum ltree_compress(PG_FUNCTION_ARGS)
     GISTENTRY* retval = entry;
 
     if (entry->leafkey) { /* ltree */
-        ltree_gist* key = NULL;
-        ltree* val = (ltree*)DatumGetPointer(PG_DETOAST_DATUM(entry->key));
-        int4 len = LTG_HDRSIZE + VARSIZE(val);
-
-        key = (ltree_gist*)palloc(len);
-        SET_VARSIZE(key, len);
-        key->flag = LTG_ONENODE;
-        memcpy((void*)LTG_NODE(key), (void*)val, VARSIZE(val));
+        ltree* val = DatumGetLtreeP(entry->key);
+        ltree_gist* key = LtreeGistAlloc(false, NULL, 0, val, 0);
 
         retval = (GISTENTRY*)palloc(sizeof(GISTENTRY));
-        gistentryinit(*retval, PointerGetDatum(key), entry->rel, entry->page, entry->offset, FALSE);
+        gistentryinit(*retval, PointerGetDatum(key), entry->rel, entry->page, entry->offset, false);
     }
     PG_RETURN_POINTER(retval);
 }
@@ -91,12 +116,11 @@ Datum ltree_compress(PG_FUNCTION_ARGS)
 Datum ltree_decompress(PG_FUNCTION_ARGS)
 {
     GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
-    ltree_gist* key = (ltree_gist*)DatumGetPointer(PG_DETOAST_DATUM(entry->key));
-
+    ltree_gist* key = (ltree_gist*)PG_DETOAST_DATUM(entry->key);
     if (PointerGetDatum(key) != entry->key) {
         GISTENTRY* retval = (GISTENTRY*)palloc(sizeof(GISTENTRY));
 
-        gistentryinit(*retval, PointerGetDatum(key), entry->rel, entry->page, entry->offset, FALSE);
+        gistentryinit(*retval, PointerGetDatum(key), entry->rel, entry->page, entry->offset, false);
         PG_RETURN_POINTER(retval);
     }
     PG_RETURN_POINTER(entry);
@@ -107,29 +131,28 @@ Datum ltree_same(PG_FUNCTION_ARGS)
     ltree_gist* a = (ltree_gist*)PG_GETARG_POINTER(0);
     ltree_gist* b = (ltree_gist*)PG_GETARG_POINTER(1);
     bool* result = (bool*)PG_GETARG_POINTER(2);
+    int siglen = LtreeSignatureLength();
 
     *result = false;
     if (LTG_ISONENODE(a) != LTG_ISONENODE(b))
         PG_RETURN_POINTER(result);
-
     if (LTG_ISONENODE(a))
-        *result = (ISEQ(LTG_NODE(a), LTG_NODE(b))) ? true : false;
+        *result = ISEQ(LTG_NODE(a), LTG_NODE(b));
     else {
-        int4 i;
+        int32 i;
         BITVECP sa = LTG_SIGN(a), sb = LTG_SIGN(b);
-
         if (LTG_ISALLTRUE(a) != LTG_ISALLTRUE(b))
             PG_RETURN_POINTER(result);
-
-        if (!ISEQ(LTG_LNODE(a), LTG_LNODE(b)))
+        if (!ISEQ(LtreeLeftNode(a, siglen), LtreeLeftNode(b, siglen))) {
             PG_RETURN_POINTER(result);
-        if (!ISEQ(LTG_RNODE(a), LTG_RNODE(b)))
+        }
+        if (!ISEQ(LtreeRightNode(a, siglen), LtreeRightNode(b, siglen))) {
             PG_RETURN_POINTER(result);
+        }
 
         *result = true;
         if (!LTG_ISALLTRUE(a)) {
-            LOOPBYTE
-            {
+            for (i = 0; i < siglen; i++) {
                 if (sa[i] != sb[i]) {
                     *result = false;
                     break;
@@ -141,15 +164,15 @@ Datum ltree_same(PG_FUNCTION_ARGS)
     PG_RETURN_POINTER(result);
 }
 
-static void hashing(BITVECP sign, ltree* t)
+static void Hashing(BITVECP sign, ltree* t, int siglen)
 {
     int tlen = t->numlevel;
     ltree_level* cur = LTREE_FIRST(t);
     int hash;
 
     while (tlen > 0) {
-        hash = ltree_crc32_sz(cur->name, cur->len);
-        HASH(sign, hash);
+        hash = LtreeCrc32Sz(cur->name, cur->len);
+        HashSignature(sign, hash, siglen);
         cur = LEVEL_NEXT(cur);
         tlen--;
     }
@@ -159,45 +182,50 @@ Datum ltree_union(PG_FUNCTION_ARGS)
 {
     GistEntryVector* entryvec = (GistEntryVector*)PG_GETARG_POINTER(0);
     int* size = (int*)PG_GETARG_POINTER(1);
-    BITVEC base;
-    int4 i, j;
+    int siglen = LtreeSignatureLength();
+    BITVECP base = (BITVECP)palloc0(siglen);
+    int32 i;
+    int32 j;
     ltree_gist *result, *cur;
     ltree *left = NULL, *right = NULL, *curtree;
     bool isalltrue = false;
-    bool isleqr = false;
 
-    MemSet((void*)base, 0, sizeof(BITVEC));
     for (j = 0; j < entryvec->n; j++) {
         cur = GETENTRY(entryvec, j);
         if (LTG_ISONENODE(cur)) {
             curtree = LTG_NODE(cur);
-            hashing(base, curtree);
-            if (!left || ltree_compare(left, curtree) > 0)
+            Hashing(base, curtree, siglen);
+            if (!left || LtreeCompare(left, curtree) > 0) {
                 left = curtree;
-            if (!right || ltree_compare(right, curtree) < 0)
+            }
+            if (!right || LtreeCompare(right, curtree) < 0) {
                 right = curtree;
+            }
         } else {
             if (isalltrue || LTG_ISALLTRUE(cur))
                 isalltrue = true;
             else {
                 BITVECP sc = LTG_SIGN(cur);
 
-                LOOPBYTE((unsigned char*)base)[i] |= sc[i];
+                for (i = 0; i < siglen; i++) {
+                    ((unsigned char*)base)[i] |= sc[i];
+                }
             }
 
-            curtree = LTG_LNODE(cur);
-            if (!left || ltree_compare(left, curtree) > 0)
+            curtree = LtreeLeftNode(cur, siglen);
+            if (!left || LtreeCompare(left, curtree) > 0) {
                 left = curtree;
-            curtree = LTG_RNODE(cur);
-            if (!right || ltree_compare(right, curtree) < 0)
+            }
+            curtree = LtreeRightNode(cur, siglen);
+            if (!right || LtreeCompare(right, curtree) < 0) {
                 right = curtree;
+            }
         }
     }
 
     if (isalltrue == false) {
         isalltrue = true;
-        LOOPBYTE
-        {
+        for (i = 0; i < siglen; i++) {
             if (((unsigned char*)base)[i] != 0xff) {
                 isalltrue = false;
                 break;
@@ -205,23 +233,9 @@ Datum ltree_union(PG_FUNCTION_ARGS)
         }
     }
 
-    isleqr = (left == right || ISEQ(left, right)) ? true : false;
-    *size = LTG_HDRSIZE + ((isalltrue) ? 0 : SIGLEN) + VARSIZE(left) + ((isleqr) ? 0 : VARSIZE(right));
+    result = LtreeGistAlloc(isalltrue, base, siglen, left, right);
 
-    result = (ltree_gist*)palloc(*size);
-    SET_VARSIZE(result, *size);
-    result->flag = 0;
-
-    if (isalltrue)
-        result->flag |= LTG_ALLTRUE;
-    else
-        memcpy((void*)LTG_SIGN(result), base, SIGLEN);
-
-    memcpy((void*)LTG_LNODE(result), (void*)left, VARSIZE(left));
-    if (isleqr)
-        result->flag |= LTG_NORIGHT;
-    else
-        memcpy((void*)LTG_RNODE(result), (void*)right, VARSIZE(right));
+    *size = VARSIZE(result);
 
     PG_RETURN_POINTER(result);
 }
@@ -231,10 +245,12 @@ Datum ltree_penalty(PG_FUNCTION_ARGS)
     ltree_gist* origval = (ltree_gist*)DatumGetPointer(((GISTENTRY*)PG_GETARG_POINTER(0))->key);
     ltree_gist* newval = (ltree_gist*)DatumGetPointer(((GISTENTRY*)PG_GETARG_POINTER(1))->key);
     float* penalty = (float*)PG_GETARG_POINTER(2);
-    int4 cmpr, cmpl;
+    int siglen = LtreeSignatureLength();
+    int32 cmpr;
+    int32 cmpl;
 
-    cmpl = ltree_compare(LTG_GETLNODE(origval), LTG_GETLNODE(newval));
-    cmpr = ltree_compare(LTG_GETRNODE(newval), LTG_GETRNODE(origval));
+    cmpl = LtreeCompare(LtreeGetLeftNode(origval, siglen), LtreeGetLeftNode(newval, siglen));
+    cmpr = LtreeCompare(LtreeGetRightNode(newval, siglen), LtreeGetRightNode(origval, siglen));
 
     *penalty = Max(cmpl, 0) + Max(cmpr, 0);
 
@@ -247,28 +263,28 @@ typedef struct rix {
     ltree* r;
 } RIX;
 
-static int treekey_cmp(const void* a, const void* b)
+static int TreekeyCmp(const void* a, const void* b)
 {
-    return ltree_compare(((const RIX*)a)->r, ((const RIX*)b)->r);
+    return LtreeCompare(((const RIX*)a)->r, ((const RIX*)b)->r);
 }
 
 Datum ltree_picksplit(PG_FUNCTION_ARGS)
 {
     GistEntryVector* entryvec = (GistEntryVector*)PG_GETARG_POINTER(0);
     GIST_SPLITVEC* v = (GIST_SPLITVEC*)PG_GETARG_POINTER(1);
+    int siglen = LtreeSignatureLength();
     OffsetNumber j;
-    int4 i;
-    RIX* array = NULL;
+    int32 i;
+    RIX* array;
     OffsetNumber maxoff;
     int nbytes;
-    int size;
     ltree *lu_l, *lu_r, *ru_l, *ru_r;
     ltree_gist *lu, *ru;
-    BITVEC ls, rs;
-    bool lisat = false, risat = false, isleqr;
+    BITVECP ls = (BITVECP)palloc0(siglen);
+    BITVECP rs = (BITVECP)palloc0(siglen);
+    bool lisat = false;
+    bool risat = false;
 
-    memset((void*)ls, 0, sizeof(BITVEC));
-    memset((void*)rs, 0, sizeof(BITVEC));
     maxoff = entryvec->n - 1;
     nbytes = (maxoff + 2) * sizeof(OffsetNumber);
     v->spl_left = (OffsetNumber*)palloc(nbytes);
@@ -281,10 +297,10 @@ Datum ltree_picksplit(PG_FUNCTION_ARGS)
     for (j = FirstOffsetNumber; j <= maxoff; j = OffsetNumberNext(j)) {
         array[j].index = j;
         lu = GETENTRY(entryvec, j); /* use as tmp val */
-        array[j].r = LTG_GETLNODE(lu);
+        array[j].r = LtreeGetLeftNode(lu, siglen);
     }
 
-    qsort((void*)&array[FirstOffsetNumber], maxoff - FirstOffsetNumber + 1, sizeof(RIX), treekey_cmp);
+    qsort(&array[FirstOffsetNumber], maxoff - FirstOffsetNumber + 1, sizeof(RIX), TreekeyCmp);
 
     lu_l = lu_r = ru_l = ru_r = NULL;
     for (j = FirstOffsetNumber; j <= maxoff; j = OffsetNumberNext(j)) {
@@ -292,33 +308,39 @@ Datum ltree_picksplit(PG_FUNCTION_ARGS)
         if (j <= (maxoff - FirstOffsetNumber + 1) / 2) {
             v->spl_left[v->spl_nleft] = array[j].index;
             v->spl_nleft++;
-            if (lu_r == NULL || ltree_compare(LTG_GETRNODE(lu), lu_r) > 0)
-                lu_r = LTG_GETRNODE(lu);
+            if (lu_r == NULL || LtreeCompare(LtreeGetRightNode(lu, siglen), lu_r) > 0) {
+                lu_r = LtreeGetRightNode(lu, siglen);
+            }
             if (LTG_ISONENODE(lu))
-                hashing(ls, LTG_NODE(lu));
+                Hashing(ls, LTG_NODE(lu), siglen);
             else {
                 if (lisat || LTG_ISALLTRUE(lu))
                     lisat = true;
                 else {
                     BITVECP sc = LTG_SIGN(lu);
 
-                    LOOPBYTE((unsigned char*)ls)[i] |= sc[i];
+                    for (i = 0; i < siglen; i++) {
+                        ((unsigned char*)ls)[i] |= sc[i];
+                    }
                 }
             }
         } else {
             v->spl_right[v->spl_nright] = array[j].index;
             v->spl_nright++;
-            if (ru_r == NULL || ltree_compare(LTG_GETRNODE(lu), ru_r) > 0)
-                ru_r = LTG_GETRNODE(lu);
+            if (ru_r == NULL || LtreeCompare(LtreeGetRightNode(lu, siglen), ru_r) > 0) {
+                ru_r = LtreeGetRightNode(lu, siglen);
+            }
             if (LTG_ISONENODE(lu))
-                hashing(rs, LTG_NODE(lu));
+                Hashing(rs, LTG_NODE(lu), siglen);
             else {
                 if (risat || LTG_ISALLTRUE(lu))
                     risat = true;
                 else {
                     BITVECP sc = LTG_SIGN(lu);
 
-                    LOOPBYTE((unsigned char*)rs)[i] |= sc[i];
+                    for (i = 0; i < siglen; i++) {
+                        ((unsigned char*)rs)[i] |= sc[i];
+                    }
                 }
             }
         }
@@ -326,8 +348,7 @@ Datum ltree_picksplit(PG_FUNCTION_ARGS)
 
     if (lisat == false) {
         lisat = true;
-        LOOPBYTE
-        {
+        for (i = 0; i < siglen; i++) {
             if (((unsigned char*)ls)[i] != 0xff) {
                 lisat = false;
                 break;
@@ -337,8 +358,7 @@ Datum ltree_picksplit(PG_FUNCTION_ARGS)
 
     if (risat == false) {
         risat = true;
-        LOOPBYTE
-        {
+        for (i = 0; i < siglen; i++) {
             if (((unsigned char*)rs)[i] != 0xff) {
                 risat = false;
                 break;
@@ -346,37 +366,14 @@ Datum ltree_picksplit(PG_FUNCTION_ARGS)
         }
     }
 
-    lu_l = LTG_GETLNODE(GETENTRY(entryvec, array[FirstOffsetNumber].index));
-    isleqr = (lu_l == lu_r || ISEQ(lu_l, lu_r)) ? true : false;
-    size = LTG_HDRSIZE + ((lisat) ? 0 : SIGLEN) + VARSIZE(lu_l) + ((isleqr) ? 0 : VARSIZE(lu_r));
-    lu = (ltree_gist*)palloc(size);
-    SET_VARSIZE(lu, size);
-    lu->flag = 0;
-    if (lisat)
-        lu->flag |= LTG_ALLTRUE;
-    else
-        memcpy((void*)LTG_SIGN(lu), ls, SIGLEN);
-    memcpy((void*)LTG_LNODE(lu), (void*)lu_l, VARSIZE(lu_l));
-    if (isleqr)
-        lu->flag |= LTG_NORIGHT;
-    else
-        memcpy((void*)LTG_RNODE(lu), (void*)lu_r, VARSIZE(lu_r));
+    lu_l = LtreeGetLeftNode(GETENTRY(entryvec, array[FirstOffsetNumber].index), siglen);
+    lu = LtreeGistAlloc(lisat, ls, siglen, lu_l, lu_r);
 
-    ru_l = LTG_GETLNODE(GETENTRY(entryvec, array[1 + ((maxoff - FirstOffsetNumber + 1) / 2)].index));
-    isleqr = (ru_l == ru_r || ISEQ(ru_l, ru_r)) ? true : false;
-    size = LTG_HDRSIZE + ((risat) ? 0 : SIGLEN) + VARSIZE(ru_l) + ((isleqr) ? 0 : VARSIZE(ru_r));
-    ru = (ltree_gist*)palloc(size);
-    SET_VARSIZE(ru, size);
-    ru->flag = 0;
-    if (risat)
-        ru->flag |= LTG_ALLTRUE;
-    else
-        memcpy((void*)LTG_SIGN(ru), rs, SIGLEN);
-    memcpy((void*)LTG_LNODE(ru), (void*)ru_l, VARSIZE(ru_l));
-    if (isleqr)
-        ru->flag |= LTG_NORIGHT;
-    else
-        memcpy((void*)LTG_RNODE(ru), (void*)ru_r, VARSIZE(ru_r));
+    ru_l = LtreeGetLeftNode(GETENTRY(entryvec, array[1 + ((maxoff - FirstOffsetNumber + 1) / 2)].index), siglen);
+    ru = LtreeGistAlloc(risat, rs, siglen, ru_l, ru_r);
+
+    pfree(ls);
+    pfree(rs);
 
     v->spl_ldatum = PointerGetDatum(lu);
     v->spl_rdatum = PointerGetDatum(ru);
@@ -384,14 +381,15 @@ Datum ltree_picksplit(PG_FUNCTION_ARGS)
     PG_RETURN_POINTER(v);
 }
 
-static bool gist_isparent(ltree_gist* key, ltree* query)
+static bool GistIsparent(ltree_gist* key, ltree* query, int siglen)
 {
-    int4 numlevel = query->numlevel;
+    int32 numlevel = query->numlevel;
     int i;
 
     for (i = query->numlevel; i >= 0; i--) {
         query->numlevel = i;
-        if (ltree_compare(query, LTG_GETLNODE(key)) >= 0 && ltree_compare(query, LTG_GETRNODE(key)) <= 0) {
+        if (LtreeCompare(query, LtreeGetLeftNode(key, siglen)) >= 0 &&
+            LtreeCompare(query, LtreeGetRightNode(key, siglen)) <= 0) {
             query->numlevel = numlevel;
             return true;
         }
@@ -401,31 +399,35 @@ static bool gist_isparent(ltree_gist* key, ltree* query)
     return false;
 }
 
-static ltree* copy_ltree(ltree* src)
+static ltree* CopyLtree(ltree* src)
 {
-    ltree* dst = (ltree*)palloc(VARSIZE(src));
+    Size bytes = VARSIZE(src);
+    ltree* dst = (ltree*)palloc0(bytes);
 
-    memcpy(dst, src, VARSIZE(src));
+    errno_t copyRc = memcpy_s(dst, bytes, src, bytes);
+    securec_check(copyRc, "", "");
     return dst;
 }
 
-static bool gist_ischild(ltree_gist* key, ltree* query)
+static bool GistIschild(ltree_gist* key, ltree* query, int siglen)
 {
-    ltree* left = copy_ltree(LTG_GETLNODE(key));
-    ltree* right = copy_ltree(LTG_GETRNODE(key));
+    ltree* left = CopyLtree(LtreeGetLeftNode(key, siglen));
+    ltree* right = CopyLtree(LtreeGetRightNode(key, siglen));
     bool res = true;
 
     if (left->numlevel > query->numlevel)
         left->numlevel = query->numlevel;
 
-    if (ltree_compare(query, left) < 0)
+    if (LtreeCompare(query, left) < 0) {
         res = false;
+    }
 
     if (right->numlevel > query->numlevel)
         right->numlevel = query->numlevel;
 
-    if (res && ltree_compare(query, right) > 0)
+    if (res && LtreeCompare(query, right) > 0) {
         res = false;
+    }
 
     pfree(left);
     pfree(right);
@@ -433,7 +435,7 @@ static bool gist_ischild(ltree_gist* key, ltree* query)
     return res;
 }
 
-static bool gist_qe(ltree_gist* key, lquery* query)
+static bool GistQe(ltree_gist* key, lquery* query, int siglen)
 {
     lquery_level* curq = LQUERY_FIRST(query);
     BITVECP sign = LTG_SIGN(key);
@@ -449,7 +451,7 @@ static bool gist_qe(ltree_gist* key, lquery* query)
             lquery_variant* curv = LQL_FIRST(curq);
 
             while (vlen > 0) {
-                if (GETBIT(sign, HASHVAL(curv->val))) {
+                if (GETBIT(sign, SignatureHashValue(curv->val, siglen))) {
                     isexist = true;
                     break;
                 }
@@ -467,11 +469,11 @@ static bool gist_qe(ltree_gist* key, lquery* query)
     return true;
 }
 
-static int gist_tqcmp(ltree* t, lquery* q)
+static int GistTqcmp(ltree* t, lquery* q)
 {
     ltree_level* al = LTREE_FIRST(t);
     lquery_level* ql = LQUERY_FIRST(q);
-    lquery_variant* bl = NULL;
+    lquery_variant* bl;
     int an = t->numlevel;
     int bn = q->firstgood;
     int res = 0;
@@ -492,46 +494,58 @@ static int gist_tqcmp(ltree* t, lquery* q)
     return Min(t->numlevel, q->firstgood) - q->firstgood;
 }
 
-static bool gist_between(ltree_gist* key, lquery* query)
+static bool GistBetween(ltree_gist* key, lquery* query, int siglen)
 {
     if (query->firstgood == 0)
         return true;
 
-    if (gist_tqcmp(LTG_GETLNODE(key), query) > 0)
+    if (GistTqcmp(LtreeGetLeftNode(key, siglen), query) > 0) {
         return false;
+    }
 
-    if (gist_tqcmp(LTG_GETRNODE(key), query) < 0)
+    if (GistTqcmp(LtreeGetRightNode(key, siglen), query) < 0) {
         return false;
+    }
 
     return true;
 }
 
-static bool checkcondition_bit(void* checkval, ITEM* val)
+typedef struct LtreeSignature {
+    BITVECP sign;
+    int siglen;
+} LtreeSignature;
+
+static bool CheckconditionBit(LtreeSignature* sig, ITEM* val)
 {
-    return (FLG_CANLOOKSIGN(val->flag)) ? GETBIT(checkval, HASHVAL(val->val)) : true;
+    return (FLG_CANLOOKSIGN(val->flag)) ? GETBIT(sig->sign, SignatureHashValue(val->val, sig->siglen)) : true;
 }
 
-static bool gist_qtxt(ltree_gist* key, ltxtquery* query)
+static bool GistQtxt(ltree_gist* key, ltxtquery* query, int siglen)
 {
+    LtreeSignature sig;
+
     if (LTG_ISALLTRUE(key))
         return true;
 
-    return ltree_execute(GETQUERY(query), (void*)LTG_SIGN(key), false, checkcondition_bit);
+    sig.sign = LTG_SIGN(key);
+    sig.siglen = siglen;
+
+    return LtreeExecute(GETQUERY(query), &sig, false, CheckconditionBit);
 }
 
-static bool arrq_cons(ltree_gist* key, ArrayType* _query)
+static bool arrq_cons(ltree_gist* key, ArrayType* _query, int siglen)
 {
     lquery* query = (lquery*)ARR_DATA_PTR(_query);
     int num = ArrayGetNItems(ARR_NDIM(_query), ARR_DIMS(_query));
-
     if (ARR_NDIM(_query) > 1)
         ereport(ERROR, (errcode(ERRCODE_ARRAY_SUBSCRIPT_ERROR), errmsg("array must be one-dimensional")));
     if (array_contains_nulls(_query))
         ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("array must not contain nulls")));
 
     while (num > 0) {
-        if (gist_qe(key, query) && gist_between(key, query))
+        if (GistQe(key, query, siglen) && GistBetween(key, query, siglen)) {
             return true;
+        }
         num--;
         query = NEXTVAL(query);
     }
@@ -544,6 +558,7 @@ Datum ltree_consistent(PG_FUNCTION_ARGS)
     StrategyNumber strategy = (StrategyNumber)PG_GETARG_UINT16(2);
 
     bool* recheck = (bool*)PG_GETARG_POINTER(4);
+    int siglen = LtreeSignatureLength();
     ltree_gist* key = (ltree_gist*)DatumGetPointer(entry->key);
     void* query = NULL;
     bool res = false;
@@ -553,65 +568,67 @@ Datum ltree_consistent(PG_FUNCTION_ARGS)
 
     switch (strategy) {
         case BTLessStrategyNumber:
-            query = PG_GETARG_LTREE(1);
-            res = (GIST_LEAF(entry)) ? (ltree_compare((ltree*)query, LTG_NODE(key)) > 0)
-                                     : (ltree_compare((ltree*)query, LTG_GETLNODE(key)) >= 0);
+            query = GetLtreeArgument(fcinfo, 1);
+            res = (GIST_LEAF(entry)) ? (LtreeCompare((ltree*)query, LTG_NODE(key)) > 0)
+                                     : (LtreeCompare((ltree*)query, LtreeGetLeftNode(key, siglen)) >= 0);
             break;
         case BTLessEqualStrategyNumber:
-            query = PG_GETARG_LTREE(1);
-            res = (ltree_compare((ltree*)query, LTG_GETLNODE(key)) >= 0);
+            query = GetLtreeArgument(fcinfo, 1);
+            res = (LtreeCompare((ltree*)query, LtreeGetLeftNode(key, siglen)) >= 0);
             break;
         case BTEqualStrategyNumber:
-            query = PG_GETARG_LTREE(1);
+            query = GetLtreeArgument(fcinfo, 1);
             if (GIST_LEAF(entry))
-                res = (ltree_compare((ltree*)query, LTG_NODE(key)) == 0);
+                res = (LtreeCompare((ltree*)query, LTG_NODE(key)) == 0);
             else
-                res = (ltree_compare((ltree*)query, LTG_GETLNODE(key)) >= 0 &&
-                       ltree_compare((ltree*)query, LTG_GETRNODE(key)) <= 0);
+                res = (LtreeCompare((ltree*)query, LtreeGetLeftNode(key, siglen)) >= 0 &&
+                       LtreeCompare((ltree*)query, LtreeGetRightNode(key, siglen)) <= 0);
             break;
         case BTGreaterEqualStrategyNumber:
-            query = PG_GETARG_LTREE(1);
-            res = (ltree_compare((ltree*)query, LTG_GETRNODE(key)) <= 0);
+            query = GetLtreeArgument(fcinfo, 1);
+            res = (LtreeCompare((ltree*)query, LtreeGetRightNode(key, siglen)) <= 0);
             break;
         case BTGreaterStrategyNumber:
-            query = PG_GETARG_LTREE(1);
-            res = (GIST_LEAF(entry)) ? (ltree_compare((ltree*)query, LTG_GETRNODE(key)) < 0)
-                                     : (ltree_compare((ltree*)query, LTG_GETRNODE(key)) <= 0);
+            query = GetLtreeArgument(fcinfo, 1);
+            res = (GIST_LEAF(entry)) ? (LtreeCompare((ltree*)query, LtreeGetRightNode(key, siglen)) < 0)
+                                     : (LtreeCompare((ltree*)query, LtreeGetRightNode(key, siglen)) <= 0);
             break;
         case 10:
-            query = PG_GETARG_LTREE_COPY(1);
-            res = (GIST_LEAF(entry)) ? inner_isparent((ltree*)query, LTG_NODE(key)) : gist_isparent(key, (ltree*)query);
+            query = GetLtreeArgumentCopy(fcinfo, 1);
+            res = (GIST_LEAF(entry)) ? InnerIsparent((ltree*)query, LTG_NODE(key))
+                                     : GistIsparent(key, (ltree*)query, siglen);
             break;
         case 11:
-            query = PG_GETARG_LTREE(1);
-            res = (GIST_LEAF(entry)) ? inner_isparent(LTG_NODE(key), (ltree*)query) : gist_ischild(key, (ltree*)query);
+            query = GetLtreeArgument(fcinfo, 1);
+            res = (GIST_LEAF(entry)) ? InnerIsparent(LTG_NODE(key), (ltree*)query)
+                                     : GistIschild(key, (ltree*)query, siglen);
             break;
         case 12:
         case 13:
-            query = PG_GETARG_LQUERY(1);
+            query = GetLqueryArgument(fcinfo, 1);
             if (GIST_LEAF(entry))
                 res = DatumGetBool(
                     DirectFunctionCall2(ltq_regex, PointerGetDatum(LTG_NODE(key)), PointerGetDatum((lquery*)query)));
             else
-                res = (gist_qe(key, (lquery*)query) && gist_between(key, (lquery*)query));
+                res = (GistQe(key, (lquery*)query, siglen) && GistBetween(key, (lquery*)query, siglen));
             break;
         case 14:
         case 15:
-            query = PG_GETARG_LQUERY(1);
+            query = GetLtxtqueryArgument(fcinfo, 1);
             if (GIST_LEAF(entry))
-                res = DatumGetBool(
-                    DirectFunctionCall2(ltxtq_exec, PointerGetDatum(LTG_NODE(key)), PointerGetDatum((lquery*)query)));
+                res = DatumGetBool(DirectFunctionCall2(ltxtq_exec, PointerGetDatum(LTG_NODE(key)),
+                                                       PointerGetDatum((ltxtquery*)query)));
             else
-                res = gist_qtxt(key, (ltxtquery*)query);
+                res = GistQtxt(key, (ltxtquery*)query, siglen);
             break;
         case 16:
         case 17:
-            query = DatumGetPointer(PG_DETOAST_DATUM(PG_GETARG_DATUM(1)));
+            query = PG_GETARG_ARRAYTYPE_P(1);
             if (GIST_LEAF(entry))
-                res = DatumGetBool(DirectFunctionCall2(
-                    lt_q_regex, PointerGetDatum(LTG_NODE(key)), PointerGetDatum((ArrayType*)query)));
+                res = DatumGetBool(DirectFunctionCall2(lt_q_regex, PointerGetDatum(LTG_NODE(key)),
+                                                       PointerGetDatum((ArrayType*)query)));
             else
-                res = arrq_cons(key, (ArrayType*)query);
+                res = arrq_cons(key, (ArrayType*)query, siglen);
             break;
         default:
             /* internal error */
