@@ -184,10 +184,10 @@ static THR_LOCAL const ObjectPropertyType ObjectProperty[] = {
         true
     },
     {
-        DataSourceRelationId, 
-        DataSourceOidIndexId, 
+        DataSourceRelationId,
+        DataSourceOidIndexId,
         DATASOURCEOID,
-        -1, 
+        -1,
         Anum_pg_extension_data_source_srcname,
         InvalidAttrNumber,
         Anum_pg_extension_data_source_srcowner,
@@ -268,7 +268,7 @@ static THR_LOCAL const ObjectPropertyType ObjectProperty[] = {
         true
     },
     {
-        LargeObjectMetadataRelationId, 
+        LargeObjectMetadataRelationId,
         LargeObjectMetadataOidIndexId,
         -1,
         -1,
@@ -278,7 +278,7 @@ static THR_LOCAL const ObjectPropertyType ObjectProperty[] = {
         Anum_pg_largeobject_metadata_lomacl,
         OBJECT_LARGEOBJECT,
         false
-        
+
     },
     {
         OperatorClassRelationId,
@@ -295,7 +295,7 @@ static THR_LOCAL const ObjectPropertyType ObjectProperty[] = {
     {
         ModelRelationId,
         GsModelOidIndexId,
-        DB4AI_MODEL, 
+        DB4AI_MODEL,
         -1,
         Anum_gs_model_model_name,
         InvalidAttrNumber,
@@ -461,7 +461,7 @@ static THR_LOCAL const ObjectPropertyType ObjectProperty[] = {
         true
     },
     {
-        TSTemplateRelationId,                                                                                                                                                                 
+        TSTemplateRelationId,
         TSTemplateOidIndexId,
         TSTEMPLATEOID,
         TSTEMPLATENAMENSP,
@@ -476,7 +476,7 @@ static THR_LOCAL const ObjectPropertyType ObjectProperty[] = {
         RlsPolicyRelationId,
         PgRlspolicyOidIndex,
         -1,
-        -1,  
+        -1,
         InvalidAttrNumber,        /* attnum_name */
         InvalidAttrNumber,        /* attnum_namespace */
         InvalidAttrNumber,
@@ -617,7 +617,7 @@ ObjectTypeMap[] =
     /* OCLASS_EVENT_TRIGGER */
     { "event trigger", OBJECT_EVENT_TRIGGER }
 };
- 
+
 const ObjectAddress InvalidObjectAddress =
 {
     InvalidOid,
@@ -658,18 +658,18 @@ getOpFamilyIdentity(StringInfo buffer, Oid opfid, List **objname)
     HeapTuple   amTup;
     Form_pg_am  amForm;
     char       *schema;
- 
+
     opfTup = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opfid));
     if (!HeapTupleIsValid(opfTup))
         elog(ERROR, "cache lookup failed for opfamily %u", opfid);
     opfForm = (Form_pg_opfamily) GETSTRUCT(opfTup);
- 
+
     amTup = SearchSysCache1(AMOID, ObjectIdGetDatum(opfForm->opfmethod));
     if (!HeapTupleIsValid(amTup))
         elog(ERROR, "cache lookup failed for access method %u",
              opfForm->opfmethod);
     amForm = (Form_pg_am) GETSTRUCT(amTup);
- 
+
     schema = get_namespace_name_or_temp(opfForm->opfnamespace);
     appendStringInfo(buffer, "%s for %s",
                      quote_qualified_identifier(schema,
@@ -679,11 +679,11 @@ getOpFamilyIdentity(StringInfo buffer, Oid opfid, List **objname)
         *objname = list_make3(pstrdup(NameStr(amForm->amname)),
                               pstrdup(schema),
                               pstrdup(NameStr(opfForm->opfname)));
-        
+
     ReleaseSysCache(amTup);
     ReleaseSysCache(opfTup);
 }
- 
+
  /*
   * Append the relation identity (quoted qualified name) to the given
   * StringInfo.
@@ -694,13 +694,13 @@ getRelationIdentity(StringInfo buffer, Oid relid, List **object)
     HeapTuple   relTup;
     Form_pg_class relForm;
     char       *schema;
- 
+
     relTup = SearchSysCache1(RELOID,
                              ObjectIdGetDatum(relid));
     if (!HeapTupleIsValid(relTup))
         elog(ERROR, "cache lookup failed for relation %u", relid);
     relForm = (Form_pg_class) GETSTRUCT(relTup);
- 
+
     schema = get_namespace_name_or_temp(relForm->relnamespace);
     appendStringInfo(buffer, "%s",
                      quote_qualified_identifier(schema,
@@ -708,7 +708,7 @@ getRelationIdentity(StringInfo buffer, Oid relid, List **object)
 
     if (object)
         *object = list_make2(schema, pstrdup(NameStr(relForm->relname)));
- 
+
     ReleaseSysCache(relTup);
 }
 
@@ -797,7 +797,7 @@ ObjectAddress get_object_address(
                     char           *constrname;
 
                     domaddr = get_object_address_type(OBJECT_DOMAIN, objname, missing_ok);
-                    constrname = strVal(linitial(objargs));   
+                    constrname = strVal(linitial(objargs));
                     address.classId = ConstraintRelationId;
                     address.objectId = get_domain_constraint_oid(domaddr.objectId,
                                                constrname, missing_ok);
@@ -817,7 +817,7 @@ ObjectAddress get_object_address(
             case OBJECT_DATA_SOURCE:
             case OBJECT_PUBLICATION:
             case OBJECT_SUBSCRIPTION:
-            case OBJECT_EVENT_TRIGGER:    
+            case OBJECT_EVENT_TRIGGER:
             case OBJECT_ACCESS_METHOD:
                 address = get_object_address_unqualified(objtype, objname, missing_ok);
                 break;
@@ -832,7 +832,7 @@ ObjectAddress get_object_address(
 
                 address.classId = ProcedureRelationId;
                 address.objectId = LookupAggNameTypeNames(objname, objargs_agg, missing_ok);
-                address.objectSubId = 0;                 
+                address.objectSubId = 0;
                 break;
 
             case OBJECT_FUNCTION:
@@ -928,7 +928,7 @@ ObjectAddress get_object_address(
                 address = get_object_address_usermapping(objname, objargs,
                                                          missing_ok);
                 break;
-                
+
             default:
                 ereport(
                     ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), errmsg("unrecognized objtype: %d", (int)objtype)));
@@ -1613,7 +1613,7 @@ get_object_address_opf_member(ObjectType objtype,
     Oid     typeoids[2];
     int     membernum;
     int     i;
- 
+
     /*
      * The last element of the objname list contains the strategy or procedure
      * number.  We need to strip that out before getting the opclass/family
@@ -1621,14 +1621,14 @@ get_object_address_opf_member(ObjectType objtype,
      */
     membernum = atoi(strVal(llast(objname)));
     copy = list_truncate(list_copy(objname), list_length(objname) - 1);
- 
+
     /* no missing_ok support here */
     famaddr = get_object_address_opcf(OBJECT_OPFAMILY, copy, false);
- 
+
     /* find out left/right type names and OIDs */
     i = 0;
     /* Build a tmpobjname for get_object_address_type()*/
-    List* tmpobjname = list_make1(NULL); 
+    List* tmpobjname = list_make1(NULL);
     foreach (cell, objargs) {
         ObjectAddress   typaddr;
         Node* node = (Node*)lfirst(cell);
@@ -1644,10 +1644,10 @@ get_object_address_opf_member(ObjectType objtype,
         case OBJECT_AMOP:
             {
                 HeapTuple   tp;
- 
+
                 ObjectAddressSet(address, AccessMethodOperatorRelationId,
                                  InvalidOid);
- 
+
                 tp = SearchSysCache4(AMOPSTRATEGY,
                                      ObjectIdGetDatum(famaddr.objectId),
                                      ObjectIdGetDatum(typeoids[0]),
@@ -1667,14 +1667,14 @@ get_object_address_opf_member(ObjectType objtype,
                 }
             }
             break;
- 
+
         case OBJECT_AMPROC:
             {
                 HeapTuple   tp;
- 
+
                 ObjectAddressSet(address, AccessMethodProcedureRelationId,
                                  InvalidOid);
- 
+
                 tp = SearchSysCache4(AMPROCNUM,
                                      ObjectIdGetDatum(famaddr.objectId),
                                      ObjectIdGetDatum(typeoids[0]),
@@ -1697,10 +1697,10 @@ get_object_address_opf_member(ObjectType objtype,
         default:
             elog(ERROR, "unrecognized objtype: %d", (int) objtype);
     }
- 
+
     return address;
 }
- 
+
 /*
  * Check ownership of an object previously identified by get_object_address.
  */
@@ -2058,7 +2058,7 @@ char *getObjectTypeDescription(const ObjectAddress *object)
         case OCLASS_CONSTRAINT:
                          getConstraintTypeDescription(&buffer, object->objectId);
             break;
- 
+
         case OCLASS_CLASS:
             getRelationTypeDescription(&buffer, object->objectId,
                                         object->objectSubId);
@@ -2189,11 +2189,11 @@ char *getObjectTypeDescription(const ObjectAddress *object)
 
 		case OCLASS_PUBLICATION_REL:
 			appendStringInfoString(&buffer, "publication relation");
-			break;      
+			break;
 
 		case OCLASS_SUBSCRIPTION:
 			appendStringInfoString(&buffer, "subscription");
-			break;                  
+			break;
 
         default:
             appendStringInfoString(&buffer, "unsupport type");
@@ -2229,7 +2229,7 @@ static void getProcedureTypeDescription(StringInfo buffer, Oid procid)
         appendStringInfoString(buffer, "aggregate");
     else if (PROC_IS_PRO(prokind))
         appendStringInfoString(buffer, "procedure");
-    else 
+    else
         appendStringInfoString(buffer, "function");
 
     ReleaseSysCache(procTup);
@@ -2328,16 +2328,16 @@ bool
 is_objectclass_supported(Oid class_id)
 {
     size_t         index;
- 
+
     for (index = 0; index < lengthof(ObjectProperty); index++) {
         if (ObjectProperty[index].class_oid == class_id)
             return true;
     }
- 
+
     return false;
 }
 
- 
+
  /*
   * Return a copy of the tuple for the object with the given object OID, from
   * the given catalog (which must have been opened by the caller and suitably
@@ -2351,7 +2351,7 @@ get_catalog_object_by_oid(Relation catalog, Oid objectId)
     HeapTuple   tuple;
     Oid         classId = RelationGetRelid(catalog);
     int         oidCacheId = get_object_catcache_oid(classId);
- 
+
     if (oidCacheId > 0) {
         tuple = SearchSysCacheCopy1(oidCacheId, ObjectIdGetDatum(objectId));
         if (!HeapTupleIsValid(tuple))  /* should not happen */
@@ -2361,14 +2361,14 @@ get_catalog_object_by_oid(Relation catalog, Oid objectId)
         Oid         oidIndexId = get_object_oid_index(classId);
         SysScanDesc scan;
         ScanKeyData skey;
- 
+
         Assert(OidIsValid(oidIndexId));
- 
+
         ScanKeyInit(&skey,
                     ObjectIdAttributeNumber,
                     BTEqualStrategyNumber, F_OIDEQ,
                     ObjectIdGetDatum(objectId));
- 
+
         scan = systable_beginscan(catalog, oidIndexId, true,
                                   SnapshotNow, 1, &skey);
         tuple = systable_getnext(scan);
@@ -2377,13 +2377,13 @@ get_catalog_object_by_oid(Relation catalog, Oid objectId)
             return NULL;
         }
         tuple = heap_copytuple(tuple);
- 
+
         systable_endscan(scan);
     }
- 
+
     return tuple;
 }
- 
+
  /*
   * Return a palloc'ed string that identifies an object.
   *
@@ -2391,9 +2391,9 @@ get_catalog_object_by_oid(Relation catalog, Oid objectId)
   * schema-qualified when appropriate.
   */
 char *
-getObjectIdentity(const ObjectAddress *object) 
+getObjectIdentity(const ObjectAddress *object)
 {
-    return getObjectIdentityParts(object, NULL, NULL);    
+    return getObjectIdentityParts(object, NULL, NULL);
 }
 /*
  * As above, but more detailed.
@@ -2897,7 +2897,7 @@ getObjectIdentityParts(const ObjectAddress *object,
                     *objname = list_make1(nspname);
                 break;
             }
- 
+
         case OCLASS_TSPARSER:
             {
                 HeapTuple   tup;
@@ -3238,7 +3238,7 @@ getObjectIdentityParts(const ObjectAddress *object,
                 systable_endscan(scanDesc);
                 heap_close(rel, RowExclusiveLock);
 				break;
-			}      
+			}
 
 		case OCLASS_SUBSCRIPTION:
 			{
@@ -3259,8 +3259,8 @@ getObjectIdentityParts(const ObjectAddress *object,
                              object->objectSubId);
             break;
     }
- 
- 
+
+
     /*
      * If a get_object_address representation was requested, make sure we are
      * providing one.  We don't check objargs, because many of the cases above
@@ -3288,11 +3288,11 @@ pg_identify_object(PG_FUNCTION_ARGS)
     bool        nulls[4];
     TupleDesc   tupdesc;
     HeapTuple   htup;
- 
+
     address.classId = classid;
     address.objectId = objid;
     address.objectSubId = subobjid;
- 
+
     /*
      * Construct a tuple descriptor for the result row.  This must match this
      * function's pg_proc entry!
@@ -3306,19 +3306,19 @@ pg_identify_object(PG_FUNCTION_ARGS)
                        TEXTOID, -1, 0);
     TupleDescInitEntry(tupdesc, (AttrNumber) 4, "identity",
                        TEXTOID, -1, 0);
- 
+
     tupdesc = BlessTupleDesc(tupdesc);
- 
+
     if (is_objectclass_supported(address.classId)) {
         HeapTuple   objtup;
         Relation    catalog = heap_open(address.classId, AccessShareLock);
- 
+
         objtup = get_catalog_object_by_oid(catalog, address.objectId);
         if (objtup != NULL) {
             bool        isnull;
             AttrNumber  nspAttnum;
             AttrNumber  nameAttnum;
- 
+
             nspAttnum = get_object_attnum_namespace(address.classId);
             if (nspAttnum != InvalidAttrNumber) {
                 schema_oid = heap_getattr(objtup, nspAttnum,
@@ -3327,7 +3327,7 @@ pg_identify_object(PG_FUNCTION_ARGS)
                     elog(ERROR, "invalid null namespace in object %u/%u/%d",
                          address.classId, address.objectId, address.objectSubId);
             }
- 
+
             /*
              * We only return the object name if it can be used (together
              * with the schema name, if any) as an unique identifier.
@@ -3336,7 +3336,7 @@ pg_identify_object(PG_FUNCTION_ARGS)
                 nameAttnum = get_object_attnum_name(address.classId);
                 if (nameAttnum != InvalidAttrNumber) {
                     Datum   nameDatum;
- 
+
                     nameDatum = heap_getattr(objtup, nameAttnum,
                                              RelationGetDescr(catalog), &isnull);
                     if (isnull)
@@ -3346,24 +3346,24 @@ pg_identify_object(PG_FUNCTION_ARGS)
                 }
             }
         }
- 
+
         heap_close(catalog, AccessShareLock);
     }
- 
+
     /* object type */
     values[0] = CStringGetTextDatum(getObjectTypeDescription(&address));
     nulls[0] = false;
- 
+
     /* schema name */
     if (OidIsValid(schema_oid)) {
         const char  *schema = quote_identifier(get_namespace_name(schema_oid));
- 
+
         values[1] = CStringGetTextDatum(schema);
         nulls[1] = false;
     }
     else
         nulls[1] = true;
- 
+
     /* object name */
     if (objname) {
         values[2] = CStringGetTextDatum(objname);
@@ -3371,13 +3371,13 @@ pg_identify_object(PG_FUNCTION_ARGS)
     }
     else
         nulls[2] = true;
- 
+
     /* object identity */
     values[3] = CStringGetTextDatum(getObjectIdentity(&address));
     nulls[3] = false;
- 
+
     htup = heap_form_tuple(tupdesc, values, nulls);
- 
+
     PG_RETURN_DATUM(HeapTupleGetDatum(htup));
 }
 
@@ -3397,7 +3397,7 @@ get_object_address_attrdef(ObjectType objtype, List *objname,
     AttrNumber  attnum;
     TupleDesc   tupdesc;
     Oid         defoid;
- 
+
     /* Extract relation name and open relation. */
     if (list_length(objname) < 2)
         ereport(ERROR,
@@ -3408,9 +3408,9 @@ get_object_address_attrdef(ObjectType objtype, List *objname,
     /* XXX no missing_ok support here */
     relation = relation_openrv(makeRangeVarFromNameList(relname), lockmode);
     reloid = RelationGetRelid(relation);
- 
+
     tupdesc = RelationGetDescr(relation);
- 
+
     /* Look up attribute number and scan pg_attrdef to find its tuple */
     attnum = get_attnum(reloid, attname);
     defoid = InvalidOid;
@@ -3419,7 +3419,7 @@ get_object_address_attrdef(ObjectType objtype, List *objname,
         ScanKeyData keys[2];
         SysScanDesc scan;
         HeapTuple   tup;
- 
+
         attrdef = relation_open(AttrDefaultRelationId, AccessShareLock);
         ScanKeyInit(&keys[0],
                     Anum_pg_attrdef_adrelid,
@@ -3435,7 +3435,7 @@ get_object_address_attrdef(ObjectType objtype, List *objname,
                                   NULL, 2, keys);
         if (HeapTupleIsValid(tup = systable_getnext(scan)))
             defoid = HeapTupleGetOid(tup);
- 
+
         systable_endscan(scan);
         relation_close(attrdef, AccessShareLock);
     }
@@ -3445,22 +3445,22 @@ get_object_address_attrdef(ObjectType objtype, List *objname,
                     (errcode(ERRCODE_UNDEFINED_COLUMN),
                      errmsg("default value for column \"%s\" of relation \"%s\" does not exist",
                             attname, NameListToString(relname))));
- 
+
         address.classId = AttrDefaultRelationId;
         address.objectId = InvalidOid;
         address.objectSubId = InvalidAttrNumber;
         relation_close(relation, lockmode);
         return address;
     }
- 
+
     address.classId = AttrDefaultRelationId;
     address.objectId = defoid;
     address.objectSubId = 0;
- 
+
     *relp = relation;
     return address;
 }
- 
+
  /*
   * Convert an array of TEXT into a List of string Values, as emitted by the
   * parser, which is what get_object_address uses as input.
@@ -3473,10 +3473,10 @@ textarray_to_strvaluelist(ArrayType *arr)
     int     nelems;
     List   *list = NIL;
     int     i;
- 
+
     deconstruct_array(arr, TEXTOID, -1, false, 'i',
                       &elems, &nulls, &nelems);
- 
+
     for (i = 0; i < nelems; i++) {
         if (nulls[i])
             ereport(ERROR,
@@ -3484,10 +3484,10 @@ textarray_to_strvaluelist(ArrayType *arr)
                      errmsg("name or argument lists may not contain nulls")));
         list = lappend(list, makeString(TextDatumGetCString(elems[i])));
     }
- 
+
     return list;
 }
- 
+
  /*
   * SQL-callable version of get_object_address
   */
@@ -3507,7 +3507,7 @@ pg_get_object_address(PG_FUNCTION_ARGS)
     bool    nulls[3];
     HeapTuple htup;
     Relation    relation;
- 
+
     /* Decode object type, raise error if unknown */
     ttype = TextDatumGetCString(PG_GETARG_TEXT_P(0));
     itype = read_objtype_from_string(ttype);
@@ -3516,7 +3516,7 @@ pg_get_object_address(PG_FUNCTION_ARGS)
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("unsupported object type \"%s\"", ttype)));
     type = (ObjectType) itype;
- 
+
     /*
      * Convert the text array to the representation appropriate for the
      * given object type.  Most use a simple string Values list, but there
@@ -3527,7 +3527,7 @@ pg_get_object_address(PG_FUNCTION_ARGS)
         Datum   *elems;
         bool    *nulls;
         int     nelems;
- 
+
         deconstruct_array(namearr, TEXTOID, -1, false, 'i',
                           &elems, &nulls, &nelems);
         if (nelems != 1)
@@ -3544,7 +3544,7 @@ pg_get_object_address(PG_FUNCTION_ARGS)
         Datum      *elems;
         bool       *nulls;
         int         nelems;
- 
+
         deconstruct_array(namearr, TEXTOID, -1, false, 'i',
                           &elems, &nulls, &nelems);
         if (nelems != 1)
@@ -3564,7 +3564,7 @@ pg_get_object_address(PG_FUNCTION_ARGS)
                     (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                      errmsg("name list must be of length at least %d", 1)));
     }
- 
+
     /*
      * If args are given, decode them according to the object type.
      */
@@ -3579,10 +3579,10 @@ pg_get_object_address(PG_FUNCTION_ARGS)
         bool   *nulls;
         int     nelems;
         int     i;
- 
+
         deconstruct_array(argsarr, TEXTOID, -1, false, 'i',
                           &elems, &nulls, &nelems);
- 
+
         args = NIL;
         for (i = 0; i < nelems; i++) {
             if (nulls[i])
@@ -3600,7 +3600,7 @@ pg_get_object_address(PG_FUNCTION_ARGS)
         /* For all other object types, use string Values */
         args = textarray_to_strvaluelist(argsarr);
     }
- 
+
     /*
      * get_object_name is pretty sensitive to the length its input lists;
      * check that they're what it wants.
@@ -3643,14 +3643,14 @@ pg_get_object_address(PG_FUNCTION_ARGS)
         default:
             break;
     }
- 
+
     addr = get_object_address(type, name, args,
                               &relation, AccessShareLock, false);
- 
+
     /* We don't need the relcache entry, thank you very much */
     if (relation)
         relation_close(relation, AccessShareLock);
- 
+
     tupdesc = CreateTemplateTupleDesc(3, false);
     TupleDescInitEntry(tupdesc, (AttrNumber) 1, "classid",
                        OIDOID, -1, 0);
@@ -3659,16 +3659,16 @@ pg_get_object_address(PG_FUNCTION_ARGS)
     TupleDescInitEntry(tupdesc, (AttrNumber) 3, "objsubid",
                        INT4OID, -1, 0);
     tupdesc = BlessTupleDesc(tupdesc);
- 
+
     values[0] = ObjectIdGetDatum(addr.classId);
     values[1] = ObjectIdGetDatum(addr.objectId);
     values[2] = Int32GetDatum(addr.objectSubId);
     nulls[0] = false;
     nulls[1] = false;
     nulls[2] = false;
- 
+
     htup = heap_form_tuple(tupdesc, values, nulls);
- 
+
     PG_RETURN_DATUM(HeapTupleGetDatum(htup));
 }
 
@@ -3683,7 +3683,7 @@ read_objtype_from_string(const char *objtype)
 {
     ObjectType  type;
     unsigned int  i;
- 
+
     for (i = 0; i < lengthof(ObjectTypeMap); i++) {
         if (strcmp(ObjectTypeMap[i].tm_name, objtype) == 0) {
             type = ObjectTypeMap[i].tm_type;
@@ -3694,10 +3694,10 @@ read_objtype_from_string(const char *objtype)
         ereport(ERROR,
                (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("unrecognized object type \"%s\"", objtype)));
- 
+
     return type;
 }
- 
+
 /*
  * Auxiliary function to build a TEXT array out of a list of C-strings.
  */
@@ -3756,13 +3756,13 @@ get_object_address_usermapping(List *objname, List *objargs, bool missing_ok)
     char       *servername;
     ForeignServer *server;
     HeapTuple   tp;
- 
+
     ObjectAddressSet(address, UserMappingRelationId, InvalidOid);
- 
+
     /* fetch string names from input lists, for error messages */
     username = strVal(linitial(objname));
     servername = strVal(linitial(objargs));
- 
+
     /* look up pg_authid OID of mapped user; InvalidOid if PUBLIC */
     if (strcmp(username, "public") == 0)
         userid = InvalidOid;
@@ -3801,14 +3801,14 @@ get_object_address_usermapping(List *objname, List *objargs, bool missing_ok)
                             username, servername)));
         return address;
     }
- 
+
     address.objectId = HeapTupleGetOid(tp);
- 
+
     ReleaseSysCache(tp);
- 
+
     return address;
 }
- 
+
 Oid get_object_package(const ObjectAddress* address)
 {
     const ObjectPropertyType* property = NULL;

@@ -635,7 +635,7 @@ void PunchHoleForCompressedFile(FILE* file, const char *filename)
     if (!IsCompressedFile(filename, strlen(filename))) {
         return;
     }
-    
+
     /* punch hole ext by ext */
     if (fseek(file, 0L, SEEK_END) < 0) {
         return;

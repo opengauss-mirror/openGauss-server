@@ -407,7 +407,7 @@ ObjectAddress DefineOpClass(CreateOpClassStmt* stmt)
             /*
              * Create it ... again no need for more permissions ...
              */
-            ObjectAddress tmpAddr; 
+            ObjectAddress tmpAddr;
             tmpAddr = CreateOpFamily(stmt->amname, opcname, namespaceoid, amoid);
             opfamilyoid = tmpAddr.objectId;
         }
@@ -450,7 +450,7 @@ ObjectAddress DefineOpClass(CreateOpClassStmt* stmt)
                 }
 
                 if (item->order_family)
-                    sortfamilyOid = get_opfamily_oid(BTREE_AM_OID, item->order_family, false); 
+                    sortfamilyOid = get_opfamily_oid(BTREE_AM_OID, item->order_family, false);
                 else
                     sortfamilyOid = InvalidOid;
 
@@ -794,7 +794,7 @@ static void AlterOpFamilyAdd(
                 }
 
                 if (item->order_family)
-                    sortfamilyOid = get_opfamily_oid(BTREE_AM_OID, item->order_family, false); 
+                    sortfamilyOid = get_opfamily_oid(BTREE_AM_OID, item->order_family, false);
                 else
                     sortfamilyOid = InvalidOid;
 
@@ -866,7 +866,7 @@ static void AlterOpFamilyAdd(
     /* make information available to event triggers */
     EventTriggerCollectAlterOpFam(stmt, opfamilyoid,
                                   operators, procedures);
-    
+
 }
 
 /*
@@ -935,11 +935,11 @@ static void AlterOpFamilyDrop(
      */
     dropOperators(stmt->opfamilyname, amoid, opfamilyoid, operators);
     dropProcedures(stmt->opfamilyname, amoid, opfamilyoid, procedures);
- 
+
     /* make information available to event triggers */
     EventTriggerCollectAlterOpFam(stmt, opfamilyoid,
                                   operators, procedures);
-    
+
 }
 
 /*
@@ -1666,7 +1666,7 @@ char *
 get_am_name(Oid amOid)
 {
     HeapTuple   tup;
-    char       *result = NULL;    
+    char       *result = NULL;
     tup = SearchSysCache1(AMOID, ObjectIdGetDatum(amOid));
     if (HeapTupleIsValid(tup)) {
         result = pstrdup(NameStr(((Form_pg_am) GETSTRUCT(tup))->amname));
@@ -1691,7 +1691,7 @@ get_am_name(Oid amOid)
                               ObjectIdGetDatum(opcmethod),
                               CStringGetDatum(opcname),
                               ObjectIdGetDatum(opcnamespace)))
-                            
+
     {
         ereport(ERROR,
             (errcode(ERRCODE_DUPLICATE_OBJECT),
@@ -1723,7 +1723,7 @@ IsThereOpFamilyInNamespace(const char *opfname, Oid opfmethod,
                         opfname,
                         get_am_name(opfmethod),
                         get_namespace_name(opfnamespace))));
-        
+
 }
 
 /*

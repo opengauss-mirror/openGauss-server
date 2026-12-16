@@ -1639,7 +1639,7 @@ ObjectAddress  AlterTSConfiguration(AlterTSConfigurationStmt* stmt)
 
     /* Update dependencies */
     makeConfigurationDependencies(tup, true, relMap);
-    
+
     ObjectAddressSet(address, TSConfigRelationId, cfgId);
     heap_close(relMap, RowExclusiveLock);
     ReleaseSysCache(tup);

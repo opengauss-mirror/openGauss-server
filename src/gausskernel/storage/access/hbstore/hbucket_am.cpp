@@ -455,7 +455,7 @@ Relation cbi_bitmapheap_scan_getbucket(const HBktTblScanDesc hpscan, const GPISc
     /* vailidation check */
     if (lookupHBucketid(hpscan->hBktList, 0, bucketid) == -1) {
         return NULL;
-    } 
+    }
 
     if (cbi_scan_need_change_bucket(cbiscan, bucketid)) {
         if (gpiscan != NULL && gpiscan->partition != NULL) {
@@ -695,7 +695,7 @@ RedisMergeItem *hbkt_get_one_merge_item(char* merge_list,
 
     array.length = length;
     /* array.itemarray will not be used in get one item mode */
-    array.itemarray = NULL; 
+    array.itemarray = NULL;
     return hbkt_get_merge_item_internal(merge_list, merge_list_length,
                                         &array, bucketid);
 }
@@ -893,12 +893,12 @@ TableScanDesc scan_handler_tbl_beginscan_sampling(Relation relation, Snapshot sn
     }
 
     if (RELATION_CREATE_BUCKET(relation)) {
-        return hbkt_tbl_beginscan_sampling(relation, snapshot, 
+        return hbkt_tbl_beginscan_sampling(relation, snapshot,
             nkeys, key, allow_strat, allow_sync, sstate);
     }
 
     RangeScanInRedis rangeScanInRedis = reset_scan_qual(relation, sstate);
-    return tableam_scan_begin_sampling(relation, snapshot, nkeys, key, 
+    return tableam_scan_begin_sampling(relation, snapshot, nkeys, key,
         allow_strat, allow_sync, rangeScanInRedis);
 }
 

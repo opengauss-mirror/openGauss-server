@@ -995,7 +995,7 @@ static void ReplicationOriginExitCleanup(int code, Datum arg)
             u_sess->reporigin_cxt.curRepState->remote_lsn = InvalidXLogRecPtr;
             u_sess->reporigin_cxt.curRepState->local_lsn = InvalidXLogRecPtr;
         }
-        
+
         u_sess->reporigin_cxt.curRepState = NULL;
     }
 

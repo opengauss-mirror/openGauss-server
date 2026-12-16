@@ -1161,7 +1161,7 @@ int CMPQPacketSend(CM_Conn* conn, char pack_type, const void* buf, size_t buf_le
  /**
   * @brief Conninfo parser routine. Defaults are supplied (from a service file, environment variables, etc)
   * for unspecified options, but only if use_defaults is TRUE.
-  * 
+  *
   * @return CMPQconninfoOption* If successful, a malloc'd CMPQconninfoOption array is returned.
   * If not successful, NULL is returned and an error message is left in errorMessage.
   */

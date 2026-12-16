@@ -977,7 +977,7 @@ XLogRecord *XLogParallelReadNextRecord(XLogReaderState *xlogreader)
                 /* In SS_DISASTER_STANDBY_CLUSTER mode, loop back to retry. */
                 xlogreader->preReadStartPtr = InvalidXlogPreReadStartPtr;
             }
-           
+
             /* No valid record available from this source */
             t_thrd.xlog_cxt.failedSources |= t_thrd.xlog_cxt.readSource;
 

@@ -181,7 +181,7 @@ static void* CommProxyMainFunc(void* ptr)
     /* Set CPU affinity */
     /* comm proxy should select other cpu core except ltran bind */
     SetCPUAffinity(comm->m_bind_core);
-    
+
     comm->CeateCommEpoll(comm->m_group_id);
     ereport(DEBUG2, (errmodule(MOD_COMM_PROXY), errmsg("%s create epoll fd: %d",
         t_thrd.proxy_cxt.identifier, comm->m_epoll_fd)));

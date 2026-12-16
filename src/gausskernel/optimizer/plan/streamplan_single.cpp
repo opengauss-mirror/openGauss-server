@@ -239,14 +239,14 @@ char* SpqDecompressSerializedPlan(const char* comp_plan_string, int cLen, int oL
 {
     char* serializedPlan = (char*)palloc0(oLen);
     int returnLen = LZ4_decompress_safe(comp_plan_string, serializedPlan, cLen, oLen);
- 
+
     if (returnLen < 0) {
         ereport(ERROR,
             (errmodule(MOD_OPT),
                 errcode(ERRCODE_DATA_CORRUPTED),
                 errmsg("LZ4 decompressing serialize plan failed, decompressing result %d", returnLen)));
     }
- 
+
     if (returnLen != oLen) {
         ereport(ERROR,
             (errmodule(MOD_OPT),
@@ -259,7 +259,7 @@ char* SpqDecompressSerializedPlan(const char* comp_plan_string, int cLen, int oL
                 errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
                 errmsg("LZ4 decompressing serialize plan failed, length of serializedPlan not euqal with oLen.")));
     }
- 
+
     return serializedPlan;
 }
 static bool IsModifyTable(PlannedStmt* planned_stmt, Plan* node)
@@ -272,11 +272,11 @@ static bool IsModifyTable(PlannedStmt* planned_stmt, Plan* node)
      */
     if (IsA(node, RowToVec) || IsA(node, VecToRow))
         node = node->lefttree;
- 
+
     if (IsA(node, ModifyTable) || IsA(node, VecModifyTable) ||
         (CMD_SELECT != planned_stmt->commandType && IsModifyTableForDfsTable(node)))
         return true;
- 
+
     return false;
 }
 /*
@@ -289,15 +289,15 @@ void set_node_ref_subplan_walker(Plan* result_plan, set_node_ref_subplan_context
 {
     if (NULL == result_plan)
         return;
- 
+
     ListCell* lc = NULL;
     List* subplan_list = check_subplan_list(result_plan); /* find all subplan exprs from main plan */
- 
+
     foreach (lc, subplan_list) {
         Node* pnode = (Node*)lfirst(lc);
         SubPlan* subplan = NULL;
         Plan* plan = NULL;
- 
+
         if (IsA(pnode, SubPlan)) {
             subplan = (SubPlan*)lfirst(lc);
             /* this is for the case that initplan hidden in testexpr of subplan */
@@ -314,14 +314,14 @@ void set_node_ref_subplan_walker(Plan* result_plan, set_node_ref_subplan_context
             if (subplan == NULL || lc2 == NULL)
                 continue;
         }
- 
+
         plan = (Plan*)list_nth(context->org_subplans, subplan->plan_id - 1);
         set_node_ref_subplan_walker(plan, context);
- 
+
         /* We should serialize the subplans only if current node reference the subplan */
         context->subplan_plan_ids = lappend_int(context->subplan_plan_ids, subplan->plan_id);
     }
- 
+
     switch (nodeTag(result_plan)) {
         case T_Append:
         case T_VecAppend: {
@@ -364,7 +364,7 @@ void set_node_ref_subplan_walker(Plan* result_plan, set_node_ref_subplan_context
                 set_node_ref_subplan_walker(plan, context);
             }
         } break;
- 
+
         case T_BitmapOr:
         case T_CStoreIndexOr: {
             BitmapOr* bo = (BitmapOr*)result_plan;
@@ -386,19 +386,19 @@ void set_node_ref_subplan_walker(Plan* result_plan, set_node_ref_subplan_context
             ListCell* lc9 = NULL;
             foreach(lc9, sequence->subplans) {
                 Plan* plan = (Plan*)lfirst(lc9);
-                set_node_ref_subplan_walker(plan, context);    
+                set_node_ref_subplan_walker(plan, context);
             }
         } break;
 #endif
         default: {
             if (result_plan->lefttree)
                 set_node_ref_subplan_walker(result_plan->lefttree, context);
- 
+
             if (result_plan->righttree)
                 set_node_ref_subplan_walker(result_plan->righttree, context);
         } break;
     }
- 
+
     return;
 }
 static void set_node_ref_subplan(Plan* plan, PlannedStmt* planned_stmt, PlannedStmt* ship_planned_stmt)
@@ -406,36 +406,36 @@ static void set_node_ref_subplan(Plan* plan, PlannedStmt* planned_stmt, PlannedS
     List *ret_subplans = NIL, *ret_initPlans = NIL;
     ListCell *lc1 = NULL, *lc2 = NULL;
     set_node_ref_subplan_context context;
- 
+
     /* Construct context members. */
     context.org_subplans = planned_stmt->subplans;
     context.org_initPlan = planned_stmt->initPlan;
     context.subplan_plan_ids = NIL;
- 
+
     set_node_ref_subplan_walker(plan, &context);
- 
+
     /* Set non-referenced subplans of the current plan as NULL. */
     foreach (lc2, planned_stmt->subplans) {
         if (NIL == context.subplan_plan_ids)
             ret_subplans = lappend(ret_subplans, NULL);
         else {
             Plan* tmp_plan = NULL;
- 
+
             foreach (lc1, context.subplan_plan_ids) {
                 int planid = lfirst_int(lc1);
                 tmp_plan = (Plan*)list_nth(planned_stmt->subplans, planid - 1);
- 
+
                 if (((Plan*)lfirst(lc2))->plan_node_id == tmp_plan->plan_node_id)
                     break;
             }
- 
+
             if (NULL == lc1)
                 ret_subplans = lappend(ret_subplans, NULL);
             else
                 ret_subplans = lappend(ret_subplans, tmp_plan);
         }
     }
- 
+
     /* Set non-referenced initPlans of the current plan as NULL. */
     foreach (lc2, planned_stmt->initPlan) {
         if (NIL == context.subplan_plan_ids)
@@ -448,11 +448,11 @@ static void set_node_ref_subplan(Plan* plan, PlannedStmt* planned_stmt, PlannedS
                 ret_initPlans = lappend(ret_initPlans, NULL);
         }
     }
- 
+
     ship_planned_stmt->subplans = ret_subplans;
     ship_planned_stmt->initPlan = ret_initPlans;
 }
- 
+
 /*
  * Serialized the plan tree to string
  */
@@ -461,7 +461,7 @@ void SpqSerializePlan(Plan* node, PlannedStmt* planned_stmt, StringInfoData* str
 {
     PlannedStmt* ShipPlannedStmt = NULL;
     ShipPlannedStmt = makeNode(PlannedStmt);
- 
+
     if (planned_stmt->commandType != CMD_SELECT && IsModifyTable(planned_stmt, node)) {
         ShipPlannedStmt->commandType = planned_stmt->commandType;
         ShipPlannedStmt->hasReturning = planned_stmt->hasReturning;
@@ -469,7 +469,7 @@ void SpqSerializePlan(Plan* node, PlannedStmt* planned_stmt, StringInfoData* str
         ShipPlannedStmt->commandType = CMD_SELECT;
         ShipPlannedStmt->hasReturning = false;
     }
- 
+
     ShipPlannedStmt->queryId = queryId;
     ShipPlannedStmt->spq_session_id = planned_stmt->spq_session_id;
     ShipPlannedStmt->current_id = planned_stmt->current_id;
@@ -485,7 +485,7 @@ void SpqSerializePlan(Plan* node, PlannedStmt* planned_stmt, StringInfoData* str
     ShipPlannedStmt->query_mem[0] = planned_stmt->query_mem[0];
     ShipPlannedStmt->assigned_query_mem[0] = planned_stmt->assigned_query_mem[0];
     ShipPlannedStmt->assigned_query_mem[1] = planned_stmt->assigned_query_mem[1];
- 
+
     /*
      * Currently, when delete/update operator applied Dfs table, the append
      * plan node will be pushed down, so set ShipPlannedStmt->resultRelations is
@@ -495,9 +495,9 @@ void SpqSerializePlan(Plan* node, PlannedStmt* planned_stmt, StringInfoData* str
         ShipPlannedStmt->resultRelations = planned_stmt->resultRelations;
     else
         ShipPlannedStmt->resultRelations = NIL;
- 
+
     ShipPlannedStmt->utilityStmt = planned_stmt->utilityStmt;
- 
+
     /* If have subplan, we should set non-referenced subplans of the current plan as NULL, so we don't serialized them
      */
     if (push_subplan) {
@@ -509,7 +509,7 @@ void SpqSerializePlan(Plan* node, PlannedStmt* planned_stmt, StringInfoData* str
             ShipPlannedStmt->initPlan = planned_stmt->initPlan;
         }
     }
- 
+
     ShipPlannedStmt->subplan_ids = planned_stmt->subplan_ids;
     ShipPlannedStmt->rewindPlanIDs = planned_stmt->rewindPlanIDs;
     ShipPlannedStmt->rowMarks = planned_stmt->rowMarks;
@@ -528,20 +528,20 @@ void SpqSerializePlan(Plan* node, PlannedStmt* planned_stmt, StringInfoData* str
         ShipPlannedStmt->instrument_option = planned_stmt->instrument_option;
     } else
         ShipPlannedStmt->instrument_option = 0;
- 
+
     ShipPlannedStmt->num_plannodes = planned_stmt->num_plannodes;
     ShipPlannedStmt->query_string = planned_stmt->query_string;
     ShipPlannedStmt->in_compute_pool = planned_stmt->in_compute_pool;
     ShipPlannedStmt->has_obsrel = planned_stmt->has_obsrel;
     ShipPlannedStmt->num_bucketmaps = planned_stmt->num_bucketmaps;
     ShipPlannedStmt->query_dop = planned_stmt->query_dop;
- 
+
     appendStringInfoChar(str, FLAG_SERIALIZED_PLAN);  // Flag to indicate it's serialized plan
     for (int i = 0; i < ShipPlannedStmt->num_bucketmaps; i++) {
         ShipPlannedStmt->bucketMap[i] = planned_stmt->bucketMap[i];
         ShipPlannedStmt->bucketCnt[i] = planned_stmt->bucketCnt[i];
     }
- 
+
     /* not ship planB */
     ShipPlannedStmt->ng_num = planned_stmt->ng_num;
     ShipPlannedStmt->ng_queryMem = planned_stmt->ng_queryMem;
@@ -964,7 +964,7 @@ static void mark_distribute_setop_distribution(PlannerInfo* root, Node* node, Pl
                     newplan = make_stream_plan(root, subPlan, list_make1(con), 0, redistributeDistribution);
                 } else {
                     newplan = make_stream_plan(root, subPlan, distribute_keys, 0, newDistribution);
-                    /* We should use the original redistributeDistribution as the 
+                    /* We should use the original redistributeDistribution as the
                      * stream->consumer_nodes->distribution
                      * to make sure all the subplans of append has the same distributeion.
                      */
@@ -1167,4 +1167,3 @@ void SerializePlan(
 {
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();
 }
-

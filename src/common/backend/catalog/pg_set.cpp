@@ -209,7 +209,7 @@ Datum GetSetDefineStr(Oid settypid)
     while (HeapTupleIsValid(tup = systable_getnext_ordered(scan, ForwardScanDirection))) {
         setlabel = (text*)heap_getattr(tup, Anum_pg_set_setlabel, pg_set->rd_att, &isnull);
         label = text_to_cstring(setlabel);
-        
+
         if (needdelimt) {
             appendStringInfoString(&buf, ", ");
         } else {

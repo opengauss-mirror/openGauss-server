@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #ifdef HAVE_CE
 
 #include "postgres_fe.h"
@@ -106,9 +106,9 @@ int deprocess_copy_line(PGconn *conn, const char *in_buffer, int msg_length, cha
             return -1;
         }
         /*
-         * lines with processed data must be longer than 3, 
-         * so it is easier to detect special lines that 
-         * we do not touch like EOF. 
+         * lines with processed data must be longer than 3,
+         * so it is easier to detect special lines that
+         * we do not touch like EOF.
          */
         if (msg_length < 3) {
             return -1;
@@ -1360,7 +1360,7 @@ static void dumpsofar(const char *start, char *ptr, char *&quoted_text, size_t *
     *quoted_text_size += size;
 }
 
-static bool csv_need_quote(PreparedStatement *entry, char *string, bool use_quote) 
+static bool csv_need_quote(PreparedStatement *entry, char *string, bool use_quote)
 {
     CopyStateData *cstate = entry->copy_state;
     bool single_attr = entry->original_data_types_oids_size == 1;
@@ -1420,7 +1420,7 @@ static char *escape_and_quote_csv(PGconn *conn, PreparedStatement *entry, char *
 
     CopyStateData *cstate = entry->copy_state;
     use_quote = csv_need_quote(entry, string, use_quote);
-    
+
     char *ptr = NULL;
     char *start = NULL;
     char c;
@@ -1572,7 +1572,7 @@ static char *escape_and_quote_txt(PGconn *conn, PreparedStatement *entry, char *
              */
             if (deal_ctl_char(&c, delimc, &ptr)) {
                 continue;
-            } 
+            }
             /* if we get here, we need to convert the control char */
             dumpsofar(start, ptr, quoted_text, quoted_text_size, &quoted_text_allocated);
             if (*quoted_text_size + 2 >= quoted_text_allocated) {
@@ -1701,7 +1701,7 @@ static bool deprocess_and_replace(PGconn *conn, PreparedStatement *entry, const 
     size_t plaintext_len;
     ProcessStatus process_status = ONLY_VALUE;
     if (ValuesProcessor::deprocess_value(conn, (const unsigned char *)processed_bytea, processed_bytea_size,
-        entry->original_data_types_oids[entry->copy_state->fieldno], 0, &plaintext, plaintext_len, process_status) == 
+        entry->original_data_types_oids[entry->copy_state->fieldno], 0, &plaintext, plaintext_len, process_status) ==
         DEC_DATA_SUCCEED) {
         size_t escaped_size = 0;
         char *escaped = escape_and_quote(conn, entry, plaintext, is_quoted, &escaped_size);

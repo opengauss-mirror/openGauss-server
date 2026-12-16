@@ -406,7 +406,7 @@ void gs_stat_free_stat_node_without_beentry(PgBackendStatusNode* node, PgBackend
     PgBackendStatusNode* tmpNode = node;
     PgBackendStatusNode* freeNode = NULL;
     PgBackendStatus* beentry = NULL;
- 
+
     while (tmpNode != NULL) {
         beentry = tmpNode->data;
         if (outbeentry != beentry) {
@@ -435,4 +435,3 @@ void gs_stat_free_stat_beentry(PgBackendStatus* beentry)
     pfree_ext(beentry->row_desc_cache_stats);
     pfree_ext(beentry);
 }
-

@@ -10,11 +10,11 @@
  * See the Mulan PSL v2 for more details.
  *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * callback.cpp
- * 
- * 
- * 
+ *
+ *
+ *
  * IDENTIFICATION
  *        src/bin/license_checker/callback.cpp
  *

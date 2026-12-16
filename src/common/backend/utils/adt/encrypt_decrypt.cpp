@@ -151,7 +151,7 @@ static bool gs_aes_encrypt(unsigned char *src, size_t src_len, unsigned char *ds
     bool res = true;
     int dst_len, bytes_written;
     const EVP_CIPHER *cipher = get_cipher(mode);
-    
+
     size_t realkey_len = g_aes_block_mode_key_size[mode % NUM_KEY_SIZE] / BYTE_SIZE;
     unsigned char *realkey = (unsigned char *)OPENSSL_malloc(realkey_len);
     if (realkey == NULL) {
@@ -161,7 +161,7 @@ static bool gs_aes_encrypt(unsigned char *src, size_t src_len, unsigned char *ds
 
     errno_t rc = memset_s(realkey, realkey_len, 0, realkey_len);
     securec_check(rc, "\0", "\0");
-    
+
     create_fixed_length_aes_key(key, key_len, realkey, realkey_len);
 
     if (cipher == NULL || (EVP_CIPHER_iv_length(cipher) > 0 && !init_vector)) {
@@ -251,7 +251,7 @@ Datum aes_encrypt(PG_FUNCTION_ARGS)
 
     aeslen = get_aes_resultlen(str_len, (AesBlockMode)block_encryption_mode);
     result = (text *)palloc(aeslen + VARHDRSZ);
-    
+
     res = gs_aes_encrypt((unsigned char *)str, str_len,
         (unsigned char *)VARDATA(result),
         (unsigned char *)key, key_len,
@@ -264,7 +264,7 @@ Datum aes_encrypt(PG_FUNCTION_ARGS)
         ereport(LOG, (errmsg("encrypt failed.")));
         PG_RETURN_NULL();
     }
-    
+
     clear_pass_key_iv(str, str_len, key, key_len, init_vector, iv_len);
     SET_VARSIZE(result, VARHDRSZ + resultlen);
     PG_RETURN_TEXT_P(result);
@@ -277,7 +277,7 @@ static bool gs_aes_decrypt(unsigned char *src, size_t src_len, unsigned char *ds
     bool res = true;
     int dst_len, bytes_written;
     const EVP_CIPHER *cipher = get_cipher(mode);
-    
+
     size_t realkey_len = g_aes_block_mode_key_size[mode % NUM_KEY_SIZE] / BYTE_SIZE;
     unsigned char *realkey = (unsigned char *)OPENSSL_malloc(realkey_len);
     if (realkey == NULL) {
@@ -328,7 +328,7 @@ static bool gs_aes_decrypt(unsigned char *src, size_t src_len, unsigned char *ds
         EVP_CIPHER_CTX_free(ctx);
         return false;
     }
-    
+
     OPENSSL_free(realkey);
     EVP_CIPHER_CTX_free(ctx);
     *resultlen = dst_len;

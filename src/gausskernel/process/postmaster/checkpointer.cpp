@@ -1100,18 +1100,18 @@ void RequestCheckpoint(int flags)
                             errmsg("could not request checkpoint because checkpointer not running")));
                 } else {
                     ereport(LOG, (errmsg("could not request checkpoint because checkpointer not running")));
-                }   
+                }
                 break;
             }
         } else if (gs_signal_send(t_thrd.checkpoint_cxt.CheckpointerShmem->checkpointer_pid, SIGINT) != 0) {
             /* max wait CheckPointWaitTime secs */
-            if (ntries >= (u_sess->attr.attr_storage.CheckPointWaitTimeOut * 10)) { 
+            if (ntries >= (u_sess->attr.attr_storage.CheckPointWaitTimeOut * 10)) {
                 if (flags & CHECKPOINT_WAIT) {
                     ereport(ERROR,
                         (errcode(ERRCODE_WITH_CHECK_OPTION_VIOLATION), errmsg("could not signal for checkpoint: %m")));
                 } else {
                     ereport(LOG, (errmsg("could not signal for checkpoint: %m")));
-                } 
+                }
                 break;
             }
         } else {

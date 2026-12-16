@@ -4284,7 +4284,7 @@ int GetTableCountByDatabase(const char* database_name, char* query)
             (errcode(ERRCODE_SYSTEM_ERROR), errmsg("execute statement: %s failed: %s", query, PQerrorMessage(pgconn))));
     }
     if (PQntuples(res) <= 0) {
-        ereport(ERROR, (errcode(ERRCODE_SYSTEM_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_SYSTEM_ERROR),
             errmsg("PQtuples num is invalid : %d", PQntuples(res))));
     }
 

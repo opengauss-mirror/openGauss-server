@@ -326,4 +326,3 @@ void procsignal_sigusr1_handler(SIGNAL_ARGS)
 
     errno = save_errno;
 }
-

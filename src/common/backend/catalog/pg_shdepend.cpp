@@ -1415,7 +1415,7 @@ void shdepReassignOwned(List* roleids, Oid newrole)
                 case EventTriggerRelationId:
                     AlterEventTriggerOwner_oid(sdepForm->objid, newrole);
                     break;
-                    
+
                 case ExtensionRelationId:
                     AlterExtensionOwner_oid(sdepForm->objid, newrole);
                     break;

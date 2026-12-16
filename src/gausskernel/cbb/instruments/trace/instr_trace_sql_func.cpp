@@ -336,4 +336,3 @@ Datum statement_trace_decode(PG_FUNCTION_ARGS)
     pfree(traceStr);
     PG_RETURN_TEXT_P(result);
 }
-

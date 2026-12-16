@@ -11,11 +11,11 @@
  * Portions Copyright (c) 2021, openGauss Contributors
  *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * gs_package.cpp
  *     Definition about catalog of package.
- * 
- * 
+ *
+ *
  * IDENTIFICATION
  *        src/common/backend/catalog/gs_package.cpp
  *
@@ -182,7 +182,7 @@ bool IsExistPackageName(const char* pkgname)
     return false;
 }
 
-Oid PackageNameListGetOid(List* pkgnameList, bool missing_ok, bool isPkgBody) 
+Oid PackageNameListGetOid(List* pkgnameList, bool missing_ok, bool isPkgBody)
 {
     Oid pkgOid = InvalidOid;
     char* schemaname = NULL;
@@ -236,7 +236,7 @@ Oid PackageNameListGetOid(List* pkgnameList, bool missing_ok, bool isPkgBody)
     return pkgOid;
 }
 
-char* GetPackageName(Oid packageOid) 
+char* GetPackageName(Oid packageOid)
 {
     bool isNull = false;
     HeapTuple pkgTuple = SearchSysCache1(PACKAGEOID, ObjectIdGetDatum(packageOid));
@@ -251,7 +251,7 @@ char* GetPackageName(Oid packageOid)
     return pkgName;
 }
 
-Oid GetPackageNamespace(Oid packageOid) 
+Oid GetPackageNamespace(Oid packageOid)
 {
     Oid namespaceId = InvalidOid;
     HeapTuple pkgtup = SearchSysCache1(PACKAGEOID, ObjectIdGetDatum(packageOid));
@@ -353,7 +353,7 @@ Oid PackageSpecCreate(Oid pkgNamespace, const char* pkgName, const Oid ownerId, 
     if (u_sess->attr.attr_common.plsql_show_all_error == true) {
         if (pkgSpecSrc == NULL) {
             return InvalidOid;
-        } 
+        }
     }
 #endif
     Assert(PointerIsValid(pkgSpecSrc));
@@ -427,7 +427,7 @@ Oid PackageSpecCreate(Oid pkgNamespace, const char* pkgName, const Oid ownerId, 
             ReleaseSysCache(oldpkgtup);
             DeletePgObject(oldPkgOid, OBJECT_TYPE_PKGBODY);
             isReplaced = true;
-        } 
+        }
     } else {
         oldpkgtup = NULL;
         (void)simple_heap_insert(pkgDesc, tup);
@@ -485,7 +485,7 @@ Oid PackageSpecCreate(Oid pkgNamespace, const char* pkgName, const Oid ownerId, 
     if (OidIsValid(pkgOid)) {
         if (!isReplaced) {
             PgObjectOption objectOpt = {true, true, false, false};
-            CreatePgObject(pkgOid, OBJECT_TYPE_PKGSPEC, ownerId, objectOpt);      
+            CreatePgObject(pkgOid, OBJECT_TYPE_PKGSPEC, ownerId, objectOpt);
         } else {
             UpdatePgObjectMtime(pkgOid, OBJECT_TYPE_PROC);
             if (enable_plpgsql_gsdependency_guc()) {
@@ -553,7 +553,7 @@ Oid PackageBodyCreate(Oid pkgNamespace, const char* pkgName, const Oid ownerId, 
     if (u_sess->attr.attr_common.plsql_show_all_error == true) {
         if (pkgBodySrc == NULL) {
             return InvalidOid;
-        } 
+        }
     }
 #endif
     u_sess->plsql_cxt.compile_has_warning_info = false;
@@ -636,9 +636,9 @@ Oid PackageBodyCreate(Oid pkgNamespace, const char* pkgName, const Oid ownerId, 
             }
         }
         tup = heap_modify_tuple(oldpkgtup, tupDesc, values, nulls, replaces);
-        simple_heap_update(pkgDesc, &tup->t_self, tup); 
+        simple_heap_update(pkgDesc, &tup->t_self, tup);
         ReleaseSysCache(oldpkgtup);
-        isReplaced = true; 
+        isReplaced = true;
     }
     if (u_sess->attr.attr_common.IsInplaceUpgrade &&
         u_sess->upg_cxt.Inplace_upgrade_next_gs_package_oid != InvalidOid) {
@@ -689,7 +689,7 @@ Oid PackageBodyCreate(Oid pkgNamespace, const char* pkgName, const Oid ownerId, 
     return oldPkgOid;
 }
 
-bool IsFunctionInPackage(List* wholename) 
+bool IsFunctionInPackage(List* wholename)
 {
     char* objname = NULL;
     char* pkgname = NULL;
@@ -723,7 +723,7 @@ bool IsFunctionInPackage(List* wholename)
             return true;
         }
         heap_freetuple(proctup);
-    }    
+    }
     systable_endscan(scan);
     heap_close(pg_proc_rel, RowExclusiveLock);
     return false;
@@ -1693,11 +1693,11 @@ void initAutoSessionPkgsValue(uint64 sessionId)
 void setCursorAtrValue(PLpgSQL_execstate* estate, AutoSessionFuncValInfo* FuncValInfo)
 {
     PLpgSQL_var* var = NULL;
-    
+
     var = (PLpgSQL_var*)(estate->datums[estate->found_varno]);
     var->value = BoolGetDatum(FuncValInfo->found);
     var->isnull = false;
-    
+
     /* Set the magic implicit cursor attribute variable FOUND to false */
     var = (PLpgSQL_var*)(estate->datums[estate->sql_cursor_found_varno]);
     /* if state is -1, found is set NULL */
@@ -1708,7 +1708,7 @@ void setCursorAtrValue(PLpgSQL_execstate* estate, AutoSessionFuncValInfo* FuncVa
         var->value = (FuncValInfo->sql_cursor_found == 1) ? (Datum)1 : (Datum)0;
         var->isnull = false;
     }
-    
+
     /* Set the magic implicit cursor attribute variable NOTFOUND to true */
     var = (PLpgSQL_var*)(estate->datums[estate->sql_notfound_varno]);
     /* if state is -1, notfound is set NULL */
@@ -1719,12 +1719,12 @@ void setCursorAtrValue(PLpgSQL_execstate* estate, AutoSessionFuncValInfo* FuncVa
         var->value = (FuncValInfo->sql_notfound == 1) ? (Datum)1 : (Datum)0;
         var->isnull = false;
     }
-    
+
     /* Set the magic implicit cursor attribute variable ISOPEN to false */
     var = (PLpgSQL_var*)(estate->datums[estate->sql_isopen_varno]);
     var->value = BoolGetDatum(FuncValInfo->sql_isopen);
     var->isnull = false;
-    
+
     /* Set the magic implicit cursor attribute variable ROWCOUNT to 0 */
     var = (PLpgSQL_var*)(estate->datums[estate->sql_rowcount_varno]);
     /* reset == true and rowcount == -1, rowcount is set NULL */

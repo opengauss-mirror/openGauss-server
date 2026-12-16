@@ -316,7 +316,7 @@ int main(int argc, char* argv[])
                 progname);
         exit_nicely(1);
     }
-    
+
     init_audit(PROG_NAME, argc, argv);
     /* parse the dumpall options */
     getopt_dumpall(argc, argv, long_options, &optindex);

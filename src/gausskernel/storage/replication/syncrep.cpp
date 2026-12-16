@@ -90,7 +90,7 @@ typedef enum SyncStandbyNumState {
     STANDBIES_NOT_ENOUGH,
     STANDBIES_ENOUGH
 } SyncStandbyNumState;
-    
+
 static SyncStandbyNumState check_sync_standbys_num(const SyncRepStandbyData* sync_standbys, int num_standbys);
 static bool judge_sync_standbys_num(const SyncRepStandbyData* sync_standbys, int num_standbys, SyncStandbyNumState* state);
 
@@ -170,7 +170,7 @@ static inline void free_sync_standbys_list(List* sync_standbys)
     list_free(sync_standbys);
 }
 
-/* 
+/*
  * Update WalSnder->lsn[mode] by CAS operation by increase order.
  * If update as the newVal, result truns to true.
  */
@@ -194,14 +194,14 @@ void AtomicUpdateIfGreater(volatile XLogRecPtr* ptr, XLogRecPtr newVal, bool* re
 
 /*
  * Determine whether to wait for standby catching up, if requested by user.
- * 
+ *
  * Return true if it is need to wait for catching up(synchronous replication),
  * return false if don't wait for catching up.
  */
 bool SynRepWaitCatchup(XLogRecPtr XactCommitLSN)
 {
 #ifndef ENABLE_MULTIPLE_NODES
-    /* 
+    /*
      * When most_available_sync is off or catchup2normal_wait_time is not set,
      * return true.
      */
@@ -214,7 +214,7 @@ bool SynRepWaitCatchup(XLogRecPtr XactCommitLSN)
     static const TimestampTz catchup2normalWaitTime = u_sess->attr.attr_storage.catchup2normal_wait_time * 1000;
     TimestampTz syncLeftTime = 0;
 
-    /* 
+    /*
      * SyncRepGetSyncLeftTime() return false means that there is at lease one
      * sync standby, or no standby in catchup, so it is need to wait for
      * synchronous replication.
@@ -291,7 +291,7 @@ SyncWaitRet SyncRepWaitForLSN(XLogRecPtr XactCommitLSN, bool enableHandleCancel)
         RESUME_INTERRUPTS();
         return STAND_ALONE;
     }
-    
+
     if (!SynRepWaitCatchup(XactCommitLSN)) {
         RESUME_INTERRUPTS();
         return NOT_WAIT_CATCHUP;
@@ -353,7 +353,7 @@ SyncWaitRet SyncRepWaitForLSN(XLogRecPtr XactCommitLSN, bool enableHandleCancel)
      * Get the lsn what this backend watiing for, ancd check for a loop.
      */
     volatile XLogRecPtr remoteLSN = (XLogRecPtr)pg_atomic_barrier_read_u64(&t_thrd.walsender_cxt.WalSndCtl->lsn[mode]);
-    
+
     /*
      * Wait for specified LSN to be confirmed.
      *
@@ -447,7 +447,7 @@ SyncWaitRet SyncRepWaitForLSN(XLogRecPtr XactCommitLSN, bool enableHandleCancel)
             waitStopRes = STOP_WAIT;
             break;
         }
-        
+
         /*
          * If the postmaster dies, we'll probably never get an
          * acknowledgement, because all the wal sender processes will exit. So
@@ -771,7 +771,7 @@ void SyncRepReleaseWaiters(void)
      * this location.
      */
     bool updateResult = false;
-    
+
     /*
      * Update the lsn by CAS, and will update by increase order.
      */
@@ -895,8 +895,8 @@ static bool DelayIntoMostAvaSync(bool checkSyncNum, SyncStandbyNumState state)
 }
 
 /*
- * In a particular scenario, when most_available_sync is true, primary only wait 
- * the alive sync standbys, even if the quantity does not meet the configuration 
+ * In a particular scenario, when most_available_sync is true, primary only wait
+ * the alive sync standbys, even if the quantity does not meet the configuration
  * requirements.
  */
 static bool judge_sync_standbys_num(const SyncRepStandbyData* sync_standbys, int num_standbys, SyncStandbyNumState* state)
@@ -991,7 +991,7 @@ bool SyncRepGetSyncRecPtr(XLogRecPtr *receivePtr, XLogRecPtr *writePtr, XLogRecP
     } else {
         for(i = 0; i < t_thrd.syncrep_cxt.SyncRepConfigGroups; i++) {
             if (t_thrd.syncrep_cxt.SyncRepConfig[i]->syncrep_method == SYNC_REP_PRIORITY) {
-                SyncRepGetOldestSyncRecPtr(receivePtr, writePtr, flushPtr, replayPtr, sync_standbys, num_standbys, i);	
+                SyncRepGetOldestSyncRecPtr(receivePtr, writePtr, flushPtr, replayPtr, sync_standbys, num_standbys, i);
             } else {
                 SyncRepGetNthLatestSyncRecPtr(receivePtr, writePtr, flushPtr, replayPtr,
                                 sync_standbys, num_standbys, i, t_thrd.syncrep_cxt.SyncRepConfig[i]->num_sync);
@@ -1131,7 +1131,7 @@ static void SyncRepGetOldestSyncRecPtr(XLogRecPtr* receivePtr, XLogRecPtr* write
         write = stby->write;
         flush = stby->flush;
         apply = stby->apply;
-		
+
         if (!write_has_invalid && (XLogRecPtrIsInvalid(*writePtr) || !XLByteLE(*writePtr, write)))
             *writePtr = write;
         if (!flush_has_invalid && (XLogRecPtrIsInvalid(*flushPtr) || !XLByteLE(*flushPtr, flush)))
@@ -1200,7 +1200,7 @@ static void SyncRepGetNthLatestSyncRecPtr(XLogRecPtr* receivePtr, XLogRecPtr* wr
         stby = sync_standbys + i;
         if(stby->sync_standby_group != groupid) {
             continue;
-        } 
+        }
         stby_list = lappend_int(stby_list, i);
     }
 
@@ -1292,7 +1292,7 @@ static void SyncRepGetNthLatestSyncRecPtr(XLogRecPtr* receivePtr, XLogRecPtr* wr
     }
 
     list_free(stby_list);
-    
+
     pfree(receive_array);
     receive_array = NULL;
     pfree(write_array);
@@ -1427,8 +1427,8 @@ int SyncRepWakeQueue(bool all, int mode)
         /*
          * Set confirmed LSN at primary node during sync wait for LSN.
          * Confirmed LSN is the start LSN of last xact of proc which all qurom stanby nodes had met with primary.
-         * With saving the confirmed LSN at primary node during sync wait process and validating it during build 
-         * process, it can avoid the primary node lost data if it will be built as new standby while an async 
+         * With saving the confirmed LSN at primary node during sync wait process and validating it during build
+         * process, it can avoid the primary node lost data if it will be built as new standby while an async
          * standby node is running as new primary.
          */
         if (g_instance.attr.attr_storage.enable_save_confirmed_lsn &&
@@ -1636,9 +1636,9 @@ static int SyncRepGetSyncStandbysInGroup(SyncRepStandbyData** sync_standbys, int
     volatile WalSnd *walsnd = NULL; /* Use volatile pointer to prevent code rearrangement */
     SyncRepStandbyData *stby = NULL;
     TimestampTz now = GetCurrentTimestamp();
-    
+
     /* state/peer_state/peer_role is not included in SyncRepStandbyData */
-    WalSndState state;		
+    WalSndState state;
     DbState peer_state;
     ServerMode peer_role;
 
@@ -1804,7 +1804,7 @@ void SyncRepCheckSyncStandbyAlive(void)
  * to the wait queue. During SyncRepWakeQueue() ConsensusLogCallback changes
  * the state to SYNC_REP_WAIT_COMPLETE once paxos is consensus.
  * This backend then resets its state to SYNC_REP_NOT_WAITING.
- * 
+ *
  * Returns true if it is really awaken by paxos callback, or false if it
  * is terminated by proc die or demotion.
  */
@@ -1866,7 +1866,7 @@ bool SyncPaxosWaitForLSN(XLogRecPtr PaxosConsensusLSN)
         /* Must reset the latch before testing state. */
         ResetLatch(&t_thrd.proc->procLatch);
 
-        if (t_thrd.proc->syncPaxosState == SYNC_REP_WAIT_COMPLETE) 
+        if (t_thrd.proc->syncPaxosState == SYNC_REP_WAIT_COMPLETE)
             break;
 
         /*
@@ -2013,7 +2013,7 @@ static void SyncPaxosQueueInsert(void)
 
 /*
  * Update the LSNs on paxos queue based upon our latest state.
- * 
+ *
  * NOTE: we pass paxosConsensus lsn here, in order not to get xlogctl->info_lck.
  */
 void SyncPaxosReleaseWaiters(XLogRecPtr PaxosConsensusLSN)
@@ -2034,7 +2034,7 @@ void SyncPaxosReleaseWaiters(XLogRecPtr PaxosConsensusLSN)
 
     LWLockRelease(SyncPaxosLock);
 
-    ereport(DEBUG3, (errmsg("released %d procs up to paxos consensus %X/%X", 
+    ereport(DEBUG3, (errmsg("released %d procs up to paxos consensus %X/%X",
             numProc, (uint32) (PaxosConsensusLSN >> 32), (uint32) PaxosConsensusLSN)));
 }
 
@@ -2181,7 +2181,7 @@ static TransContext* create_transform_context()
     tcxt->existers = NIL;
     tcxt->conf = NULL;
     tcxt->is_star = false;
-    
+
     tcxt->SyncRepConfig = NIL;
     tcxt->SyncRepAllCount = 0;
     tcxt->SyncRepMaxPossib = MAX_INT32;

@@ -50,7 +50,7 @@
 #include "utils/aiomem.h"
 
 static bool _hash_alloc_buckets(Relation rel, BlockNumber firstblock, uint32 nblocks);
-static void _hash_splitbucket(Relation rel, Buffer metabuf, Bucket obucket, 
+static void _hash_splitbucket(Relation rel, Buffer metabuf, Bucket obucket,
                               Bucket nbucket, Buffer obuf, Buffer nbuf, HTAB *htab,
                               uint32 maxbucket, uint32 highmask, uint32 lowmask);
 static void log_split_page(Relation rel, Buffer buf);
@@ -133,11 +133,11 @@ Buffer _hash_getbuf_with_condlock_cleanup(Relation rel, BlockNumber blkno, int f
  *		the index's filesystem EOF, but are to be filled from scratch.
  *		_hash_pageinit() is applied automatically.  Otherwise it has
  *		effects similar to _hash_getbuf() with access = HASH_WRITE.
- *		
+ *
  *		When this routine returns, a write lock is set on the
  *		requested buffer and its reference count has been incremented
  *		(ie, the buffer is "locked and pinned").
- *		
+ *
  *		P_NEW is disallowed because this routine can only be used
  *		to access pages that are known to be before the filesystem EOF.
  *		Extending the index should be done with _hash_getnewbuf.

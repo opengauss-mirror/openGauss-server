@@ -57,4 +57,3 @@ void barrier_desc(StringInfo buf, XLogReaderState *record)
     } else
         appendStringInfo(buf, "UNKNOWN");
 }
-

@@ -24,7 +24,7 @@
  *-------------------------------------------------------------------------
  */
 #include "postgres.h"
- 
+
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "catalog/pg_event_trigger.h"
@@ -46,12 +46,12 @@ typedef struct {
     EventTriggerEvent   event;
     List       *triggerlist;
 } EventTriggerCacheEntry;
- 
+
 static void BuildEventTriggerCache(void);
 static void InvalidateEventCacheCallback(Datum arg,
                              int cacheid, uint32 hashvalue);
 static int DecodeTextArrayToCString(Datum array, char ***cstringp);
- 
+
 /*
  * Search the event cache by trigger event.
  *
@@ -62,13 +62,13 @@ static int DecodeTextArrayToCString(Datum array, char ***cstringp);
 List * EventCacheLookup(EventTriggerEvent event)
 {
     EventTriggerCacheEntry *entry;
- 
+
     if (u_sess->exec_cxt.EventTriggerCache == NULL)
         BuildEventTriggerCache();
     entry = (EventTriggerCacheEntry*)hash_search(u_sess->exec_cxt.EventTriggerCache, &event, HASH_FIND, NULL);
     return entry != NULL ? entry->triggerlist : NULL;
 }
- 
+
 /*
  * Rebuild the event trigger cache.
  */
@@ -80,7 +80,7 @@ static void BuildEventTriggerCache(void)
     Relation        rel;
     Relation        irel;
     SysScanDesc     scan;
- 
+
     if (u_sess->exec_cxt.EventTriggerCacheContext != NULL) {
         /*
          * The cache has been previously built, and subsequently invalidated,
@@ -108,10 +108,10 @@ static void BuildEventTriggerCache(void)
                                       InvalidateEventCacheCallback,
                                       (Datum) 0);
     }
- 
+
     /* Switch to correct memory context. */
     oldcontext = MemoryContextSwitchTo(u_sess->exec_cxt.EventTriggerCacheContext);
- 
+
     /*
      * Create a new hash table, but don't assign it to the global variable
      * until it accurately represents the state of the catalogs, so that
@@ -125,7 +125,7 @@ static void BuildEventTriggerCache(void)
     ctl.hcxt = (MemoryContext)u_sess->exec_cxt.EventTriggerCacheContext;
     cache = hash_create("Event Trigger Cache", 32, &ctl,
                         HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT);
- 
+
     /*
      * Prepare to scan pg_event_trigger in name order.  We use an MVCC
      * snapshot to avoid getting inconsistent results if the table is
@@ -134,7 +134,7 @@ static void BuildEventTriggerCache(void)
     rel = relation_open(EventTriggerRelationId, AccessShareLock);
     irel = index_open(EventTriggerNameIndexId, AccessShareLock);
     scan = systable_beginscan_ordered(rel, irel, GetLatestSnapshot(), 0, NULL);
- 
+
     /*
      * Build a cache item for each pg_event_trigger tuple, and append each
      * one to the appropriate cache entry.
@@ -149,17 +149,17 @@ static void BuildEventTriggerCache(void)
         bool        evttags_isnull;
         EventTriggerCacheEntry *entry;
         bool        found;
- 
+
         /* Get next tuple. */
         tup = systable_getnext_ordered(scan, ForwardScanDirection);
         if (!HeapTupleIsValid(tup))
             break;
- 
+
         /* Skip trigger if disabled. */
         form = (Form_pg_event_trigger) GETSTRUCT(tup);
         if (form->evtenabled == TRIGGER_DISABLED)
             continue;
- 
+
         /* Decode event name. */
         evtevent = NameStr(form->evtevent);
         if (strcmp(evtevent, "ddl_command_start") == 0)
@@ -172,12 +172,12 @@ static void BuildEventTriggerCache(void)
             event = EVT_TableRewrite;
         else
             continue;
- 
+
         /* Allocate new cache item. */
         item = (EventTriggerCacheItem*)palloc0(sizeof(EventTriggerCacheItem));
         item->fnoid = form->evtfoid;
         item->enabled = form->evtenabled;
- 
+
         /* Decode and sort tags array. */
         evttags = heap_getattr(tup, Anum_pg_event_trigger_evttags,
                                RelationGetDescr(rel), &evttags_isnull);
@@ -186,7 +186,7 @@ static void BuildEventTriggerCache(void)
             item->ntags = DecodeTextArrayToCString(evttags, &item->tag);
             qsort(item->tag, item->ntags, sizeof(char *), pg_qsort_strcmp);
         }
- 
+
         /* Add to cache entry. */
         entry = (EventTriggerCacheEntry*)hash_search(cache, &event, HASH_ENTER, &found);
         if (found)
@@ -194,19 +194,19 @@ static void BuildEventTriggerCache(void)
         else
             entry->triggerlist = list_make1(item);
     }
- 
+
     /* Done with pg_event_trigger scan. */
     systable_endscan_ordered(scan);
     index_close(irel, AccessShareLock);
     relation_close(rel, AccessShareLock);
- 
+
     /* Restore previous memory context. */
     MemoryContextSwitchTo(oldcontext);
- 
+
     /* Cache is now valid. */
     u_sess->exec_cxt.EventTriggerCache = cache;
 }
- 
+
 /*
  * Decode text[] to an array of C strings.
  *
@@ -221,20 +221,20 @@ static int DecodeTextArrayToCString(Datum array, char ***cstringp)
     char      **cstring;
     int         i;
     int         nelems;
- 
+
     if (ARR_NDIM(arr) != 1 || ARR_HASNULL(arr) || ARR_ELEMTYPE(arr) != TEXTOID)
         elog(ERROR, "expected 1-D text array");
     deconstruct_array(arr, TEXTOID, -1, false, 'i', &elems, NULL, &nelems);
- 
+
     cstring = (char**)palloc(nelems * sizeof(char *));
     for (i = 0; i < nelems; ++i)
         cstring[i] = TextDatumGetCString(elems[i]);
- 
+
     pfree(elems);
     *cstringp = cstring;
     return nelems;
 }
- 
+
 /*
  * Flush all cache entries when pg_event_trigger is updated.
  *
@@ -250,4 +250,3 @@ static void InvalidateEventCacheCallback(Datum arg, int cacheid, uint32 hashvalu
         u_sess->exec_cxt.EventTriggerCache = NULL;
     }
 }
-

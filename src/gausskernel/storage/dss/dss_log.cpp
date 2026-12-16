@@ -48,7 +48,7 @@ void DSSInitLogger()
     } else {
         ret = dss_call_init_logger(log_param.log_home, log_param.log_level, log_param.log_backup_file_count, log_param.log_max_file_size);
     }
-    
+
     if (ret != DSS_SUCCESS) {
         ereport(FATAL,(errmsg("failed to init dss looger")));
     }

@@ -149,7 +149,7 @@ bool isSecurityadmin(Oid roleid)
 
     /* Quick out for cache hit */
     cacheSuperOrSysadmin(roleid);
-	
+
     return u_sess->sec_cxt.last_roleid_is_securityadmin;
 }
 

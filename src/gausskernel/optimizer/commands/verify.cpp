@@ -546,7 +546,7 @@ void DoVerifyTableOtherNode(VacuumStmt* stmt, bool sentToRemote)
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),
                     errmsg("Temp table's data is invalid because datanode %s restart. "
-                       "Quit your session to clean invalid temp tables.", 
+                       "Quit your session to clean invalid temp tables.",
                        g_instance.attr.attr_common.PGXCNodeName)));
         }
 
@@ -1403,7 +1403,7 @@ static bool VerifyRowRelComplete(Relation rel, VerifyDesc* checkCudesc)
         }
         pfree_ext(buf);
     }
-    
+
     if (rel->rd_rel->relkind == RELKIND_RELATION || rel->rd_rel->relkind == RELKIND_TOASTVALUE) {
         /* check the tuple */
         tupleDesc = RelationGetDescr(rel);
@@ -1736,7 +1736,7 @@ static void VerifyColRelFast(Relation rel)
         {
             /* Set the verify memory context beacuse catching ERROR will change the context to ErrorContext. */
             (void)MemoryContextSwitchTo(verifyColMemContext);
-            /* If one error is catched in CStoreScanWithCU, 
+            /* If one error is catched in CStoreScanWithCU,
              * we need to check the next cuid in order to prevent endless loop.
              */
             scan->m_CStore->IncLoadCuDescCursor();
@@ -1832,7 +1832,7 @@ static void VerifyColRelComplete(Relation rel)
                 {
                     /* Set the verify memory context beacuse catching ERROR will change the context to ErrorContext. */
                     (void)MemoryContextSwitchTo(verifyColMemContext);
-                    
+
                     if (geterrcode() != ERRCODE_OUT_OF_LOGICAL_MEMORY) {
                         reportColVerifyFailed(rel, false, true, cuId, col);
                     } else {
@@ -1902,7 +1902,7 @@ static void VerifyUstorePage(Relation rel, Page page, BlockNumber blkno, VerifyL
         return;
     }
     int prevLevel = u_sess->attr.attr_storage.ustore_verify_level;
-    u_sess->attr.attr_storage.ustore_verify_level = level;    
+    u_sess->attr.attr_storage.ustore_verify_level = level;
     PG_TRY();
     {
         if (RelationIsUstoreIndex(rel)) {

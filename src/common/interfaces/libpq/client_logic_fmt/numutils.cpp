@@ -216,7 +216,7 @@ bool fe_pg_strtoint32(const PGconn* conn, const char *s, int32 *res, char *err_m
     } else if (*ptr == '+') {
         ptr++;
     }
-    
+
     /* require at least one digit */
     if (unlikely(!isdigit((unsigned char)*ptr))) {
         if (conn->client_logic->m_cached_column_manager->get_sql_compatibility() == ORA_FORMAT) {

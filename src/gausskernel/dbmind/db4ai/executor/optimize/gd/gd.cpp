@@ -156,7 +156,7 @@ void gd_copy_pg_array_data(float8 *dest, Datum const source_datum, int32_t const
                 errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("Input array must be 1-dimensional of %d elements, must not contain nulls, "
                        "and must be of type float8 or float.", num_entries)));
-    
+
     bool const release_point = PointerGetDatum(pg_array) != source_datum;
     float8 value = 0.;
     if (array_type == FLOAT8OID) {
@@ -274,7 +274,7 @@ static bool transfer_slot(GradientDescentState *pstate, int ith_tuple, Matrix *f
 
     GradientDescent *gd_algo = (GradientDescent*)pstate->tms.algorithm;
     Assert(!gd_is_supervised(gd_algo) || dep_var != nullptr);
-    
+
     ModelTuple *tuple = &pstate->tms.tuple;
     float8 value = 0;
     int feature = 0;
@@ -293,16 +293,16 @@ static bool transfer_slot(GradientDescentState *pstate, int ith_tuple, Matrix *f
         Oid typid = tuple->typid[i];
         bool isnull = tuple->isnull[i];
         Datum datum = tuple->values[i];
-        
+
         if (i == GD_TARGET_COL && gd_is_supervised(gd_algo)) {
             // ignore row when target column is null for supervised
             if (isnull)
                 return false;
-            
+
             if (gd_dep_var_is_binary(gd_algo)) {
                 bool byval = tuple->typbyval[i];
                 int attlen = tuple->typlen[i];
-                
+
                 if (pstate->target_typid == BOOLOID)
                     value = DatumGetBool(datum) ? gd_algo->max_class : gd_algo->min_class;
                 else {
@@ -318,7 +318,7 @@ static bool transfer_slot(GradientDescentState *pstate, int ith_tuple, Matrix *f
                                     (errmodule(MOD_DB4AI),
                                             errcode(ERRCODE_TOO_MANY_ARGUMENTS),
                                             errmsg("too many target values for binary operator")));
-                        
+
                         value = (pstate->num_classes == 1 ? gd_algo->max_class : gd_algo->min_class);
                         pstate->value_classes[pstate->num_classes++] = datumCopy(datum, byval, attlen);
                     }
@@ -354,7 +354,7 @@ static bool transfer_slot(GradientDescentState *pstate, int ith_tuple, Matrix *f
                     }
                 }
             }
-            
+
             dep_var->data[ith_tuple] = value;
         } else {
             if (typid == FLOAT8ARRAYOID || typid == FLOAT4ARRAYOID) {
@@ -365,16 +365,16 @@ static bool transfer_slot(GradientDescentState *pstate, int ith_tuple, Matrix *f
                  * depending on the current state of the array, we might end up having a copy
                  */
                 Assert(feature == 0);
-                
+
                 // ignore row when there are no features
                 if (isnull)
                     return false;
-                
+
                 // expected array length, the intercept/bias does not come with the data
                 feature = n_features;
                 if (gd_algo->add_bias)
                     feature--;
-                
+
                 gd_copy_pg_array_data(w, datum, feature);
                 w += feature;
             } else {
@@ -382,22 +382,22 @@ static bool transfer_slot(GradientDescentState *pstate, int ith_tuple, Matrix *f
                     value = gd_algo->def_feature;
                 else
                     value = datum_get_float8(typid, datum);
-                
+
                 *w++ = value;
                 feature++;
             }
         }
     }
-    
+
     if (pstate->kernel != nullptr) {
         // now apply the kernel transformation
         Assert(feature == pstate->aux_input.rows);
-        
+
         // transform using a fake vector
         Matrix tmp;
         matrix_init(&tmp, pstate->kernel->coefficients);
         w = features->data + ith_tuple * n_features;
-        
+
         // make sure the transformation points to the destination vector
         float8 *p = matrix_swap_data(&tmp, w);
         pstate->kernel->transform(pstate->kernel, &pstate->aux_input, &tmp);
@@ -414,7 +414,7 @@ static bool transfer_slot(GradientDescentState *pstate, int ith_tuple, Matrix *f
         *w = 1.0; // bias
         feature++;
     }
-    
+
     Assert(feature == pstate->n_features);
     return true;
 }
@@ -426,7 +426,7 @@ static void exec_gd_batch(GradientDescentState* pstate, int iter, bool has_snaps
     void *algo_data = nullptr;
     if (gd_algo->start_iteration != nullptr)
         algo_data = gd_algo->start_iteration(pstate, iter);
-        
+
     Matrix* features;
     Matrix* dep_var;
     bool more = true;
@@ -470,20 +470,20 @@ static void exec_gd_batch(GradientDescentState* pstate, int iter, bool has_snaps
                 if (gd_is_supervised(gd_algo))
                     matrix_resize(dep_var, ith_tuple, 1);
             }
-            
+
             double loss = gd_algo->test(pstate, features, dep_var, &pstate->weights, &pstate->scores);
             pstate->loss += loss;
             ereport(DEBUG1,
                     (errmodule(MOD_DB4AI),
                         errmsg("iteration %d loss = %.6f (total %.6g)", iter, loss, pstate->loss)));
-            
+
             if (ith_tuple < hyperp->batch_size) {
                 matrix_resize(features, hyperp->batch_size, pstate->n_features);
                 if (gd_is_supervised(gd_algo))
                     matrix_resize(dep_var, hyperp->batch_size, 1);
             }
         }
-        
+
         if (ith_tuple > 0 || !has_snapshot) {
             // give back the batch to the shuffle algorithm
             pstate->shuffle->unget(pstate->shuffle, ith_tuple);
@@ -510,10 +510,10 @@ static bool exec_gd_end_iteration(GradientDescentState* pstate)
 
     if (pstate->optimizer->end_iteration != nullptr)
         pstate->optimizer->end_iteration(pstate->optimizer);
-        
+
     if (pstate->shuffle->has_snapshot != nullptr)
         return pstate->shuffle->has_snapshot(pstate->shuffle);
-    
+
     return false;
 }
 
@@ -586,14 +586,14 @@ static void deferred_init(TrainModelState *pstate, HyperparametersGD *hyperp)
                     // detect the different values while reading the data
                     gd_state->num_classes = 0;
                     break;
-                
+
                 case BOOLOID:
                     // values are known in advance
                     gd_state->value_classes[0] = BoolGetDatum(false);
                     gd_state->value_classes[1] = BoolGetDatum(true);
                     gd_state->num_classes = 2;
                     break;
-                    
+
                 default:
                     // unsupported datatypes
                     ereport(ERROR,
@@ -614,7 +614,7 @@ static void deferred_init(TrainModelState *pstate, HyperparametersGD *hyperp)
                     if (((ARR_NDIM(parray) != 1) || ARR_HASNULL(parray)))
                         ereport(ERROR, (errmodule(MOD_DB4AI),
                                 errmsg("Input array must be 1-dimensional and must not contain nulls")));
-                    
+
                     gd_state->n_features = ARR_DIMS(parray)[0];
 
                     // if we end up having a copy we gotta release it as to not leak memory
@@ -641,7 +641,7 @@ static void deferred_init(TrainModelState *pstate, HyperparametersGD *hyperp)
             }
         }
     }
-    
+
     if (gd_state->n_features == 0)
         ereport(ERROR,
                 (errmodule(MOD_DB4AI),
@@ -681,7 +681,7 @@ static void deferred_init(TrainModelState *pstate, HyperparametersGD *hyperp)
             if (transfer_slot(gd_state, 0, &feat_temp, &depvar_temp, hyperp))
                 stop = gd_algo->scan(&feat_temp, &depvar_temp);
         } while (!stop);
-        
+
         matrix_release(&feat_temp);
         matrix_release(&depvar_temp);
         pstate->rescan(pstate->callback_data);
@@ -740,14 +740,14 @@ void gd_run(AlgorithmAPI *self, TrainModelState* pstate, Model **models)
 
     // iterations
     double prev_loss = DBL_MAX;
-    
+
     gd_state->processed = 0;
     gd_state->discarded = 0;
 
     uint64_t max_usecs = ULLONG_MAX;
     if (hyperp->max_seconds > 0)
         max_usecs = hyperp->max_seconds * 1000000ULL;
-    
+
     bool has_snapshot = false;
     bool stop = false;
     start = gd_get_clock_usecs();
@@ -756,11 +756,11 @@ void gd_run(AlgorithmAPI *self, TrainModelState* pstate, Model **models)
     int32_t const max_bytes = gd_state->weights.allocated * sizeof(float8);
     for (int iter = 0; !stop && iter <= hyperp->max_iterations; iter++) {
         iter_start = gd_get_clock_usecs();
-        
+
         // init loss & scores
         scores_init(&gd_state->scores);
         gd_state->loss = 0;
-        
+
         exec_gd_start_iteration(gd_state);
         exec_gd_batch(gd_state, iter, has_snapshot, hyperp);
         has_snapshot = exec_gd_end_iteration(gd_state);
@@ -786,7 +786,7 @@ void gd_run(AlgorithmAPI *self, TrainModelState* pstate, Model **models)
             int rc = memcpy_s(gd_state->weights.data, max_bytes,
                               gd_state->optimizer->weights.data, current_bytes);
             securec_check(rc, "", "");
-        
+
             if (iter > 0)
                 gd_state->n_iterations++;
 
@@ -794,7 +794,7 @@ void gd_run(AlgorithmAPI *self, TrainModelState* pstate, Model **models)
             stop = (gd_get_clock_usecs()-start >= max_usecs)
                     || (iter == hyperp->max_iterations);
         }
-            
+
         if (hyperp->verbose && iter > 0) {
             StringInfoData buf;
             initStringInfo(&buf);
@@ -812,11 +812,11 @@ void gd_run(AlgorithmAPI *self, TrainModelState* pstate, Model **models)
                              has ? accuracy : -1, gd_state->processed);
 
             matrix_print(&gd_state->weights, &buf, false);
-            
+
             ereport(NOTICE, (errmodule(MOD_DB4AI), errmsg("ITERATION %d: %s", iter, buf.data)));
             pfree(buf.data);
         }
-        
+
         prev_loss = iter > 0 ? gd_state->loss : DBL_MAX;
 
         if (!stop && !has_snapshot) {
@@ -824,11 +824,11 @@ void gd_run(AlgorithmAPI *self, TrainModelState* pstate, Model **models)
             gd_state->tms.rescan(gd_state->tms.callback_data);
         }
     }
-    
+
     exec_gd_finalize(gd_state);
-    
+
     finish = gd_get_clock_usecs();
-    
+
     gd_state->usecs = finish - start;
     pstate->finished++;
 
@@ -965,7 +965,7 @@ void gd_end(AlgorithmAPI *self, TrainModelState* pstate)
         }
 
         gd_state->shuffle->release(gd_state->shuffle);
-        
+
         matrix_release(&gd_state->optimizer->gradients);
         matrix_release(&gd_state->optimizer->weights);
         gd_state->optimizer->release(gd_state->optimizer);
@@ -978,7 +978,7 @@ void gd_deserialize(GradientDescent *gd, const SerializedModel *model, Oid retur
 {
     gdm->algorithm = gd;
     gdm->return_type = return_type;
-    
+
     int avail = model->size;
     if (model->version == DB4AI_MODEL_V01) {
         if (avail < (int)sizeof(GradientDescentModelV01))

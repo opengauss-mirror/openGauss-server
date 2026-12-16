@@ -118,9 +118,9 @@ char* CKMSMessage::read_kms_info_from_file()
 
     data_directory = g_instance.attr.attr_common.data_directory;
     if (data_directory == NULL) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("get gaussdb data directory path is NULL"), errdetail("N/A"), 
-            errcause("data directory path not set"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("get gaussdb data directory path is NULL"), errdetail("N/A"),
+            errcause("data directory path not set"),
             erraction("check if guc data_directory is exist")));
         return NULL;
     }
@@ -129,8 +129,8 @@ char* CKMSMessage::read_kms_info_from_file()
     securec_check_ss(rc, "\0", "\0");
     fstream json_file(file_path, ios::in | ios::binary);
     if (!json_file) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_FILE_READ_FAILED), 
-            errmsg("unable to open kms_iam_info.json file"), errdetail("file path: %s", file_path), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_FILE_READ_FAILED),
+            errmsg("unable to open kms_iam_info.json file"), errdetail("file path: %s", file_path),
             errcause("file not exist or broken"), erraction("check the kms_iam_info.json file")));
     }
 
@@ -209,9 +209,9 @@ GS_UCHAR* CKMSMessage::get_cipher_rand()
 
     data_directory = g_instance.attr.attr_common.data_directory;
     if (data_directory == NULL) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("get gaussdb data directory path is NULL"), errdetail("N/A"), 
-            errcause("data directory path not set"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("get gaussdb data directory path is NULL"), errdetail("N/A"),
+            errcause("data directory path not set"),
             erraction("check if guc data_directory is exist")));
         return NULL;
     }
@@ -223,8 +223,8 @@ GS_UCHAR* CKMSMessage::get_cipher_rand()
     decode_cipher_files(keymode, NULL, key_dir, plain_text);
     pfree_ext(key_dir);
     if (strlen((char*)plain_text) == 0) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("can not get password plaintext"), errdetail("N/A"), errcause("file not exist or broken"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("can not get password plaintext"), errdetail("N/A"), errcause("file not exist or broken"),
             erraction("check the password cipher rand file")));
     }
     return plain_text;
@@ -238,12 +238,12 @@ void CKMSMessage::fill_token_info(cJSON* internal_json)
     char* project_name = NULL;
     errno_t rc = EOK;
 
-    if ((cJSON_GetObjectItem(internal_json, "username") == NULL) || 
-        (cJSON_GetObjectItem(internal_json, "domain_name") == NULL) || 
+    if ((cJSON_GetObjectItem(internal_json, "username") == NULL) ||
+        (cJSON_GetObjectItem(internal_json, "domain_name") == NULL) ||
         (cJSON_GetObjectItem(internal_json, "project_name") == NULL)) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("IAM info json key is NULL"), errdetail("N/A"), 
-            errcause("IAM info value error"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("IAM info json key is NULL"), errdetail("N/A"),
+            errcause("IAM info value error"),
             erraction("check tde_config kms_iam_info.json file")));
     }
     MemoryContext old = MemoryContextSwitchTo(tde_message_mem);
@@ -262,8 +262,8 @@ void CKMSMessage::fill_token_info(cJSON* internal_json)
     securec_check(rc, "\0", "\0");
     password = (char*)get_cipher_rand();
     if (password == NULL) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("get internal password is NULL"), errdetail("N/A"), errcause("cipher rand file missing"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("get internal password is NULL"), errdetail("N/A"), errcause("cipher rand file missing"),
             erraction("check password cipher rand file")));
         return;
     }
@@ -284,29 +284,29 @@ void CKMSMessage::fill_agency_info(cJSON* agency_json)
     char* project_name = NULL;
     errno_t rc = EOK;
 
-    if ((cJSON_GetObjectItem(agency_json, "domain_name") == NULL) || 
-        (cJSON_GetObjectItem(agency_json, "agency_name") == NULL) || 
+    if ((cJSON_GetObjectItem(agency_json, "domain_name") == NULL) ||
+        (cJSON_GetObjectItem(agency_json, "agency_name") == NULL) ||
         (cJSON_GetObjectItem(agency_json, "project_name") == NULL)) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("IAM info json key is NULL"), errdetail("N/A"), 
-            errcause("IAM info value error"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("IAM info json key is NULL"), errdetail("N/A"),
+            errcause("IAM info value error"),
             erraction("check tde_config kms_iam_info.json file")));
     }
     MemoryContext old = MemoryContextSwitchTo(tde_message_mem);
     agency_token_info = (AgencyTokenInfo*)palloc0(sizeof(AgencyTokenInfo));
     domain_name = cJSON_GetObjectItem(agency_json, "domain_name")->valuestring;
     agency_token_info->domain_name = (char*)palloc0(strlen(domain_name) + 1);
-    rc = memcpy_s(agency_token_info->domain_name, (strlen(domain_name) + 1), domain_name, 
+    rc = memcpy_s(agency_token_info->domain_name, (strlen(domain_name) + 1), domain_name,
         (strlen(domain_name) + 1));
     securec_check(rc, "\0", "\0");
     agency_name = cJSON_GetObjectItem(agency_json, "agency_name")->valuestring;
     agency_token_info->agency_name = (char*)palloc0(strlen(agency_name) + 1);
-    rc = memcpy_s(agency_token_info->agency_name, (strlen(agency_name) + 1), agency_name, 
+    rc = memcpy_s(agency_token_info->agency_name, (strlen(agency_name) + 1), agency_name,
         (strlen(agency_name) + 1));
     securec_check(rc, "\0", "\0");
     project_name = cJSON_GetObjectItem(agency_json, "project_name")->valuestring;
     agency_token_info->project_name = (char*)palloc0(strlen(project_name) + 1);
-    rc = memcpy_s(agency_token_info->project_name, (strlen(project_name) + 1), project_name, 
+    rc = memcpy_s(agency_token_info->project_name, (strlen(project_name) + 1), project_name,
         (strlen(project_name) + 1));
     securec_check(rc, "\0", "\0");
     MemoryContextSwitchTo(old);
@@ -319,23 +319,23 @@ void CKMSMessage::fill_kms_info(cJSON* kms_json)
     char* project_id = NULL;
     errno_t rc = EOK;
 
-    if ((cJSON_GetObjectItem(kms_json, "project_name") == NULL) || 
+    if ((cJSON_GetObjectItem(kms_json, "project_name") == NULL) ||
         (cJSON_GetObjectItem(kms_json, "project_id") == NULL)) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("KMS info json key is NULL"), errdetail("N/A"), 
-            errcause("KMS info value error"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("KMS info json key is NULL"), errdetail("N/A"),
+            errcause("KMS info value error"),
             erraction("check tde_config kms_iam_info.json file")));
     }
     MemoryContext old = MemoryContextSwitchTo(tde_message_mem);
     kms_info = (KmsInfo*)palloc0(sizeof(KmsInfo));
     project_name = cJSON_GetObjectItem(kms_json, "project_name")->valuestring;
     kms_info->project_name = (char*)palloc0(strlen(project_name) + 1);
-    rc = memcpy_s(kms_info->project_name, (strlen(project_name) + 1), project_name, 
+    rc = memcpy_s(kms_info->project_name, (strlen(project_name) + 1), project_name,
         (strlen(project_name) + 1));
     securec_check(rc, "\0", "\0");
     project_id = cJSON_GetObjectItem(kms_json, "project_id")->valuestring;
     kms_info->project_id = (char*)palloc0(strlen(project_id) + 1);
-    rc = memcpy_s(kms_info->project_id, (strlen(project_id) + 1), project_id, 
+    rc = memcpy_s(kms_info->project_id, (strlen(project_id) + 1), project_id,
         (strlen(project_id) + 1));
     securec_check(rc, "\0", "\0");
     MemoryContextSwitchTo(old);
@@ -352,8 +352,8 @@ void CKMSMessage::parser_json_file(char* buffer)
     json_root = cJSON_Parse(buffer);
     if (!json_root) {
         pfree_ext(buffer);
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_FILE_READ_FAILED), 
-            errmsg("unable to get json file"), errdetail("N/A"), errcause("parse json file failed"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_FILE_READ_FAILED),
+            errmsg("unable to get json file"), errdetail("N/A"), errcause("parse json file failed"),
             erraction("check the kms_iam_info.json file format")));
     }
     internal_json = cJSON_GetObjectItem(json_root, "internal_user_info");
@@ -394,8 +394,8 @@ char* CKMSMessage::get_kms_json(ReplaceJsonValue input_json[], KmsHttpMsgType js
     /* json_type is KmsHttpMsgType */
     json = get_json_temp(json_type);
     if (json == NULL) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("get JSON tree is NULL"), errdetail("N/A"), errcause("get KMS JSON tree failed"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("get JSON tree is NULL"), errdetail("N/A"), errcause("get KMS JSON tree failed"),
             erraction("check input parameter or config.ini file")));
         return NULL;
     }
@@ -406,8 +406,8 @@ char* CKMSMessage::get_kms_json(ReplaceJsonValue input_json[], KmsHttpMsgType js
     }
     temp_json = cJSON_Print(json);
     if (temp_json == NULL) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("get JSON tree is NULL"), errdetail("N/A"), errcause("get KMS JSON tree failed"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("get JSON tree is NULL"), errdetail("N/A"), errcause("get KMS JSON tree failed"),
             erraction("check input parameter or config.ini file")));
     }
     json_string = (char*)palloc0(strlen(temp_json) + 1);
@@ -495,7 +495,7 @@ bool CKMSMessage::save_token(const char* token, const char* agency_token)
     return true;
 }
 
-HttpErrCode CKMSMessage::traverse_jsontree_with_raplace_value(cJSON *json_tree, ReplaceJsonValue replace_rules[], 
+HttpErrCode CKMSMessage::traverse_jsontree_with_raplace_value(cJSON *json_tree, ReplaceJsonValue replace_rules[],
     size_t rule_cnt)
 {
     char *new_value = NULL;
@@ -507,17 +507,17 @@ HttpErrCode CKMSMessage::traverse_jsontree_with_raplace_value(cJSON *json_tree, 
     if (cJSON_IsString(json_tree)) {
         for (size_t i = 0; i < rule_cnt; i++) {
             if (cJSON_GetStringValue(json_tree) == NULL) {
-                ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-                        errmsg("failed to get json tree"), errdetail("N/A"), 
-                        errcause("config.ini json tree error"), 
+                ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+                        errmsg("failed to get json tree"), errdetail("N/A"),
+                        errcause("config.ini json tree error"),
                         erraction("check input parameter or config.ini file")));
             }
             if (strcmp(replace_rules[i].src_value, cJSON_GetStringValue(json_tree)) == 0) {
                 new_value = cJSON_SetValuestring(json_tree, replace_rules[i].dest_value);
                 if (new_value == NULL) {
-                    ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-                        errmsg("failed to set the value of json tree"), errdetail("N/A"), 
-                        errcause("config.ini json tree error"), 
+                    ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+                        errmsg("failed to set the value of json tree"), errdetail("N/A"),
+                        errcause("config.ini json tree error"),
                         erraction("check input parameter or config.ini file")));
                     return TDE_SET_CJSON_VALUE_ERR;
                 }

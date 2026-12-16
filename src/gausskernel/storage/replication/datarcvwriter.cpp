@@ -475,7 +475,7 @@ uint32 DoDataWrite(char *buf, uint32 nbytes)
         ereport(DEBUG5, (errmsg("DoDataWrite write page: rnode[%u,%u,%u], blocknum[%u], "
                                 "pageoffset[%lu], size[%u], queueoffset[%u/%u], attid[%d]",
                                 datahdr.rnode.spcNode, datahdr.rnode.dbNode, datahdr.rnode.relNode,
-                                datahdr.blocknum, datahdr.offset, datahdr.data_size, 
+                                datahdr.blocknum, datahdr.offset, datahdr.data_size,
                                 datahdr.queue_offset.queueid, datahdr.queue_offset.queueoff,
                                 (int)GETATTID((uint32)datahdr.attid))));
 

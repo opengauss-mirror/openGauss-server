@@ -16,7 +16,7 @@
  * Brief		:
  * Description	:
  * History	:
- * 
+ *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/utils/partition/partitionkey.cpp
  *

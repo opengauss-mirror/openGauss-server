@@ -91,7 +91,7 @@ void _PG_fini(void)
     ExecutorFinish_hook = prev_ExecutorFinish;
     ExecutorEnd_hook = prev_ExecutorEnd;
 }
- 
+
 /*
  * ExecutorStart hook: start up logging if needed
  */
@@ -246,7 +246,7 @@ void print_parameters(const QueryDesc *queryDesc, ExplainState es)
             if (DatumGetPointer(data) != DatumGetPointer(value))
                 pfree(DatumGetPointer(data));
         }
-    } 
+    }
 }
 void exec_explain_plan(QueryDesc *queryDesc)
 {

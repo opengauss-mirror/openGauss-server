@@ -200,7 +200,7 @@ static TimeRange* get_time_range(TsStoreScanState* node)
                 if (nodeTag(lfirst(inner_cell)) == T_Const && (data_oid == TIMESTAMPOID ||
                                                                data_oid == TIMESTAMPTZOID)) {
                     end_timestamp = ((Const*)lfirst(inner_cell))->constvalue;
-                } else if (nodeTag(lfirst(inner_cell)) == T_OpExpr && 
+                } else if (nodeTag(lfirst(inner_cell)) == T_OpExpr &&
                     (((OpExpr*)lfirst(inner_cell))->opfuncid == TIMESTAMPTZMIINTERVALFUNCOID
                     || ((OpExpr*)lfirst(inner_cell))->opfuncid == TIMESTAMPTZPLINTERVALFUNCOID)) {
                     OpExpr* expr = (OpExpr*)lfirst(inner_cell);
@@ -406,14 +406,14 @@ TsStoreScanState* ExecInitTsStoreScan(TsStoreScan* node, Relation parentHeapRel,
     init_tsstore_relation(scanstate, estate);
     /* If operation is DELETE, get mark status to block compaction consumer workers */
     if (estate->es_plannedstmt->commandType == CMD_DELETE) {
-        ereport(LOG, (errmodule(MOD_TIMESERIES), errcode(ERRCODE_LOG), 
-                errmsg("Set delete query id(%lu)", u_sess->debug_query_id)));           
+        ereport(LOG, (errmodule(MOD_TIMESERIES), errcode(ERRCODE_LOG),
+                errmsg("Set delete query id(%lu)", u_sess->debug_query_id)));
         Tsdb::TableStatus::GetInstance().add_query(u_sess->debug_query_id);
     }
     scanstate->time_range = get_time_range(scanstate);
 
     scanstate->ps.ps_vec_TupFromTlist = false;
-   
+
     if (scanstate->limit > 0 && scanstate->ps.qual == NULL) {
          /* if is simple sort by timestamp limit n , then earlier stop */
         if (scanstate->sort_by_time_colidx >= 0) {
@@ -438,7 +438,7 @@ TsStoreScanState* ExecInitTsStoreScan(TsStoreScan* node, Relation parentHeapRel,
      * In case of codegenInUplevel is true, we do not even have to do codegen for target list.
      */
     if (!codegenInUplevel) {
-        consider_codegen = CodeGenThreadObjectReady() && 
+        consider_codegen = CodeGenThreadObjectReady() &&
         CodeGenPassThreshold(((Plan*)node)->plan_rows, estate->es_plannedstmt->num_nodes, ((Plan*)node)->dop);
         if (consider_codegen) {
             jitted_vecqual = dorado::VecExprCodeGen::QualCodeGen(scanstate->ps.qual, (PlanState*)scanstate);
@@ -513,7 +513,7 @@ TsStoreScanState* ExecInitTsStoreScan(TsStoreScan* node, Relation parentHeapRel,
     }
     INSTR_TIME_SET_CURRENT(end_time);
     INSTR_TIME_SUBTRACT(end_time, start_time);
-    ereport(DEBUG2, (errmodule(MOD_TIMESERIES), 
+    ereport(DEBUG2, (errmodule(MOD_TIMESERIES),
             errmsg("TSDB LOG:: ExecInitTsStoreScan: %lfms", INSTR_TIME_GET_MILLISEC(end_time))));
 #endif   /* ENABLE_MULTIPLE_NODES */
     return scanstate;
@@ -590,7 +590,7 @@ VectorBatch* ts_apply_projection_and_filter(TsStoreScanState* node, VectorBatch*
                 rc = memcpy_s(
                     &pOutBatch->m_arr[i], sizeof(ScalarVector), &pScanBatch->m_arr[att - 1], sizeof(ScalarVector));
                 securec_check(rc, "\0", "\0");
-            } 
+            }
         }
     }
 
@@ -631,7 +631,7 @@ rescan:
     INSTR_TIME_SET_CURRENT(start_time);
     ereport(DEBUG2, (errmodule(MOD_TIMESERIES), errmsg("TSDB LOG: start ExecTsStoreScan[%d]", loop_count)));
     reset_sys_vector(node->ps.ps_ProjInfo->pi_sysAttrList, pScanBatch);
-    /* 
+    /*
      * init ts_store_search when first come into this function, seems the
      * top_key_func logic should move to the upper layer, but leave it here for now.
      */
@@ -650,10 +650,10 @@ rescan:
     VECTSSTORE_SCAN_TRACE_END(node, TSSTORE_SEARCH);
 
     if (!BatchIsNull(pScanBatch)) {
-        pScanBatch->FixRowCount(); 
+        pScanBatch->FixRowCount();
         pOutBatch = ts_apply_projection_and_filter(node, pScanBatch, &isDone);
-        if (isDone != ExprEndResult) { 
-            node->ps.ps_vec_TupFromTlist = (isDone == ExprMultipleResult); 
+        if (isDone != ExprEndResult) {
+            node->ps.ps_vec_TupFromTlist = (isDone == ExprMultipleResult);
         }
         if (node->early_stop) {
             node->scaned_tuples += pScanBatch->m_rows;
@@ -673,7 +673,7 @@ rescan:
     }
     INSTR_TIME_SET_CURRENT(end_time);
     INSTR_TIME_SUBTRACT(end_time, start_time);
-    ereport(DEBUG2, (errmodule(MOD_TIMESERIES), 
+    ereport(DEBUG2, (errmodule(MOD_TIMESERIES),
             errmsg("TSDB LOG: finish ExecTsStoreScan: %lfms", INSTR_TIME_GET_MILLISEC(end_time))));
 #endif   /* ENABLE_MULTIPLE_NODES */
     return pOutBatch;
@@ -747,7 +747,7 @@ void ExecReScanTsStoreScan(TsStoreScanState* node)
 
 /*
  * @vectsstorescan.cpp
- * @Description: reset system vector rows to zero 
+ * @Description: reset system vector rows to zero
  * @in - sys_attr_list: system attrribute list
  * @in - vector
  * @return -  void
@@ -763,5 +763,5 @@ void reset_sys_vector(const List* sys_attr_list, VectorBatch* vector)
         int col_idx = lfirst_int(cell);
         ScalarVector* sys_vec = vector->GetSysVector(col_idx);
         sys_vec->m_rows = 0;
-    }    
+    }
 }

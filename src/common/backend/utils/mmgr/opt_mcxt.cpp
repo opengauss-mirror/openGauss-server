@@ -294,8 +294,8 @@ void* opt_MemoryContextAllocZeroDebug(MemoryContext context, Size size, const ch
 /*
  * opt_MemoryContextAllocExtended
  *	  Allocate space within the specified context using the given flags.
- *   
- *    This method supports all three memory allocation flags which makes it   
+ *
+ *    This method supports all three memory allocation flags which makes it
  *    suitable for almost all circumstances.
  */
 void* opt_MemoryContextAllocExtendedDebug(MemoryContext context, Size size, int flags, const char* file, int line)
@@ -392,7 +392,7 @@ void opt_MemoryContextDeleteChildren(MemoryContext context, List* context_list)
     AssertArg(MemoryContextIsValid(context));
 
     while (context->firstchild != NULL)
-        MemoryContextDelete(context->firstchild); 
+        MemoryContextDelete(context->firstchild);
 }
 
 void opt_MemoryContextReset(MemoryContext context)
@@ -480,7 +480,7 @@ opt_repalloc_noexcept_Debug(void* pointer, Size size, const char *file, int line
     return ret;
 }
 
-void* 
+void*
 opt_palloc_extended(Size size, int flags)
 {
     void* ret = NULL;

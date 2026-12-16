@@ -422,7 +422,7 @@ static void ModifySQLPatchWorker(PG_FUNCTION_ARGS, bool enable)
 
     /* open gs_sql_patch to update a row */
     rel_gs_sql_patch = heap_open(GsSqlPatchRelationId, RowExclusiveLock);
-    
+
     tup = GetPatchTuple(PG_GETARG_DATUM(0), rel_gs_sql_patch, USE_NAME);
     if (!HeapTupleIsValid(tup)) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -490,7 +490,7 @@ void sql_patch_post_parse_analyze(ParseState* pstate, Query* query)
     if (t_thrd.proc->workingVersionNum >= SQL_PATCH_VERSION_NUM) {
         Assert(IS_SINGLE_NODE);
         Assert(query);
-        
+
         switch (query->commandType) {
             case CMD_UTILITY: {
                 CheckAbortByPatch(query->uniqueSQLId);

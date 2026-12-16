@@ -1053,11 +1053,11 @@ void freePartList(List* plist)
         tuple = (HeapTuple)lfirst(tuplecell);
 
         tuplecell = lnext(tuplecell);
-        
+
         if (HeapTupleIsValid(tuple)) {
             heap_freetuple_ext(tuple);
         }
-        
+
         pfree(tmp);
     }
 
@@ -2067,7 +2067,7 @@ bool PartExprKeyIsNull(Relation rel, char** partExprKeyStr)
     HeapTuple partTuple = NULL;
     if (OidIsValid(rel->parentId)) {
         /* partition re_id is oid of pg_partition */
-        
+
         partTuple = SearchSysCache1(PARTRELID, ObjectIdGetDatum(rel->rd_id));
     } else {
         /* oid of pg_class */
@@ -2093,7 +2093,7 @@ Oid partid_get_rootid(Oid partoid, Oid *subparentid)
 {
     Oid parentid;
     Oid rootid;
- 
+
     *subparentid = InvalidOid;
     /* Search the partition's relcache entry */
     HeapTuple partitionTup = SearchSysCache1(PARTRELID, ObjectIdGetDatum(partoid));
@@ -2108,7 +2108,7 @@ Oid partid_get_rootid(Oid partoid, Oid *subparentid)
         return rootid;
     }
     ReleaseSysCache(partitionTup);
- 
+
     /* subpartition branch */
     HeapTuple parentTup = SearchSysCache1(PARTRELID, ObjectIdGetDatum(parentid));
     if (!HeapTupleIsValid(parentTup)) {

@@ -144,7 +144,7 @@ ObjectAddress ExecCreateTableAs(CreateTableAsStmt* stmt, const char* queryString
     ObjectAddress address = InvalidObjectAddress;
     volatile bool snapshotPushed = false;
     volatile bool executorStarted = false;
-    
+
     if (stmt->into->ivm) {
         return ExecCreateMatViewInc(stmt, queryString, params);
     }
@@ -568,7 +568,7 @@ static void intorel_receive(TupleTableSlot* slot, DestReceiver* self)
     if (myState->rel->rd_rel->relhasoids)
         HeapTupleSetOid(tuple, InvalidOid);
 
-    (void)tableam_tuple_insert(myState->rel, tuple, 
+    (void)tableam_tuple_insert(myState->rel, tuple,
         myState->output_cid, myState->hi_options, myState->bistate);
     /* We know this is a newly created relation, so there are no indexes */
 }

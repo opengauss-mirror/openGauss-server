@@ -99,7 +99,7 @@ bool ExecCBIFixHBktRel(IndexScanDesc indexScan, Buffer *vmbuffer)
     if (unlikely(RELATION_OWN_BUCKET(indexScan->indexRelation))) {
         HBktIdxScanDesc hpScan = (HBktIdxScanDesc)indexScan;
         if (cbi_scan_need_fix_hbkt_rel(hpScan->currBktIdxScan)) {
-            /* 
+            /*
              * Release VM buffer pin, if any. Ensure IndexOnlyScan to obtain
              * the right visibility map after swapping the bucket relation.
              */
@@ -720,7 +720,7 @@ IndexOnlyScanState* ExecInitIndexOnlyScan(IndexOnlyScan* node, EState* estate, i
     }
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(indexstate->ioss_RelationDesc, &node->scan, &indexstate->ss);
@@ -995,7 +995,7 @@ void ExecInitPartitionForIndexOnlyScan(IndexOnlyScanState* indexstate, EState* e
         } else {
             indexstate->ss.part_id = 0;
         }
-        
+
         ListCell* cell1 = NULL;
         ListCell* cell2 = NULL;
         List* part_seqs = resultPlan->ls_rangeSelectedPartitions;

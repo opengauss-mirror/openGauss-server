@@ -1015,7 +1015,7 @@ void TrRestoreTruncate(const TimeCapsuleStmt *stmt)
     if (found) {
         stmt->relation->relname = desc.name;
     }
-    
+
     /* 1. Fetch the latest available recycle object. */
     TrOperFetch(stmt->relation, RB_OBJ_TABLE, &baseDesc, RB_OPER_RESTORE_TRUNCATE);
 

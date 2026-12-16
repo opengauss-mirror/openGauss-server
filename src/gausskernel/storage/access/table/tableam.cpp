@@ -33,7 +33,7 @@
 #include "access/htup.h"
 #include "access/ustore/knl_uam.h"
 #include "access/ustore/knl_uscan.h"
-#include "access/ustore/knl_uheap.h" 
+#include "access/ustore/knl_uheap.h"
 #include "access/xact.h"
 #include "executor/executor.h"
 #include "executor/node/nodeTidscan.h"
@@ -251,7 +251,7 @@ TM_Result HeapamTupleDelete(Relation relation, ItemPointer tid, CommandId cid, S
     return heap_delete(relation, tid, cid, crosscheck, wait, tmfd, allow_delete_self, oldslot);
 }
 
-/* 
+/*
  * Since both heapam and uheapam must have the same params, the params
  * here are the union of both versions.  Therefore, some parms are not used.
  */
@@ -323,7 +323,7 @@ TableScanDesc HeapamScanBegin(Relation relation, Snapshot snapshot, int nkeys, S
 {
     return heap_beginscan(relation, snapshot, nkeys, key, rangeScanInRedis);
 }
-    
+
 TableScanDesc HeapamScanBeginBm(Relation relation, Snapshot snapshot, int nkeys, ScanKey key)
 {
     return heap_beginscan_bm(relation, snapshot, nkeys, key);
@@ -373,7 +373,7 @@ void HeapamScanEnd(TableScanDesc sscan)
 {
     return heap_endscan(sscan);
 }
-    
+
 void HeapamScanRescan(TableScanDesc sscan, ScanKey key)
 {
      return heap_rescan(sscan, key);
@@ -408,8 +408,8 @@ void HeapamIndexValidateScan (Relation heapRelation, Relation indexRelation,
 }
 
 double HeapamRelationCopyForCluster(Relation OldHeap, Relation OldIndex,
-                                 Relation NewHeap, TransactionId OldestXmin, 
-                                 TransactionId FreezeXid, bool verbose, 
+                                 Relation NewHeap, TransactionId OldestXmin,
+                                 TransactionId FreezeXid, bool verbose,
                                  bool use_sort, AdaptMem* memUsage) {
     return copy_heap_data_internal(OldHeap, OldIndex, NewHeap, OldestXmin, FreezeXid, verbose, use_sort, memUsage);
 }
@@ -515,7 +515,7 @@ static const TableAmRoutine g_heapam_methods = {
     tops_page_get_max_offsetnumber : PageGetMaxOffsetNumber,
     tops_page_get_freespace : PageGetHeapFreeSpace,
     tops_tuple_fetch_row_version : HeapFetchRowVersion,
-    
+
 
     /* -----------------------------------------------------------------------
      * SCAN AM APIS
@@ -814,7 +814,7 @@ Tuple UHeapamTopsNewTuple(Relation relation, ItemPointer tid)
 
 TransactionId UHeapamTopsGetConflictXid(Tuple tup)
 {
-    return UHeapTupleHasMultiLockers(((UHeapTuple)tup)->disk_tuple->flag) ? 
+    return UHeapTupleHasMultiLockers(((UHeapTuple)tup)->disk_tuple->flag) ?
                                     ((UHeapTuple)tup)->t_xid_base : ((UHeapTuple)tup)->t_multi_base;
 }
 
@@ -910,7 +910,7 @@ TableScanDesc UHeapamScanBeginBm(Relation relation, Snapshot snapshot, int nkeys
     return UHeapBeginScan(relation, snapshot, nkeys, NULL);
 }
 
-TableScanDesc UHeapBeginScanSampling(Relation relation, Snapshot snapshot, int nkeys, ScanKey key, 
+TableScanDesc UHeapBeginScanSampling(Relation relation, Snapshot snapshot, int nkeys, ScanKey key,
     bool allow_strat, bool allow_sync, RangeScanInRedis rangeScanInRedis)
 {
     ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("Ustore not support table sampling yet")));
@@ -1022,8 +1022,8 @@ void UHeapamIndexValidateScan (Relation heapRelation, Relation indexRelation,
                              IndexInfo* indexInfo, Snapshot snapshot, v_i_state* state) {
     ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("not supported in ustore yet")));
 }
-    
-void UHeapamTupleGetLatestTid(Relation relation, Snapshot snapshot, ItemPointer tid) 
+
+void UHeapamTupleGetLatestTid(Relation relation, Snapshot snapshot, ItemPointer tid)
 {
     ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("not supported in ustore yet")));
 }
@@ -1137,7 +1137,7 @@ bool UHeapamTupleCheckCompress(Tuple tuple)
 {
     Assert(tuple != NULL);
     Assert(((UHeapTuple)tuple)->tupTableType == UHEAP_TUPLE);
-    
+
     return false;
 }
 
@@ -1294,7 +1294,7 @@ static const TableAmRoutine g_ustoream_methods = {
 
     index_validate_scan : UHeapamIndexValidateScan,
     relation_copy_for_cluster : UHeapamRelationCopyForCluster,
-    
+
     /* ------------------------------------------------------------------------
      * TIMECAPSULE AM APIs
      * ------------------------------------------------------------------------

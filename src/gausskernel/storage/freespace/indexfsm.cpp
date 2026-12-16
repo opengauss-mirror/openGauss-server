@@ -76,4 +76,3 @@ void IndexFreeSpaceMapVacuum(Relation rel)
 {
     FreeSpaceMapVacuum(rel);
 }
-

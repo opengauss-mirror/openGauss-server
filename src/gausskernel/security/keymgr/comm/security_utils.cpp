@@ -32,7 +32,7 @@ char *km_str_strip(char *str)
     if (str == NULL || strlen(str) == 0) {
         return NULL;
     }
-    
+
     while (strlen(str) > 1) {
         if (str[0] == ' ') {
             str++;
@@ -87,7 +87,7 @@ int km_str_start_with(const char *str, const char *start)
 KvScan *kv_scan_init(const char *input)
 {
     KvScan *scan;
-    
+
     if (input == NULL || strlen(input) == 0) {
         return NULL;
     }

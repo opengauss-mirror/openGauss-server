@@ -14,7 +14,7 @@
  * route.cpp
  *
  *        route
- 
+
  * IDENTIFICATION
  *        Code/src/gausskernel/runtime/executor/route.cpp
  *
@@ -387,4 +387,3 @@ int SendRouter::GetRouterNodeId()
 {
     return m_node_id;
 }
-

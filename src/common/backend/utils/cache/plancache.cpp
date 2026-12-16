@@ -291,7 +291,7 @@ CachedPlanSource* CreateCachedPlan(Node* raw_parse_tree, const char* query_strin
     plansource->cursor_options = 0;
     plansource->rewriteRoleId = InvalidOid;
     plansource->dependsOnRole = false;
-    plansource->cq_is_flt_frame = 
+    plansource->cq_is_flt_frame =
         (u_sess->attr.attr_common.enable_expr_fusion && u_sess->attr.attr_sql.query_dop_tmp == 1);
     plansource->operator_reuse_state = NULL;
     plansource->fixed_result = false;
@@ -459,7 +459,7 @@ CachedPlanSource* CreateOneShotCachedPlan(Node* raw_parse_tree, const char* quer
  * fixed_result: TRUE to disallow future changes in query's result tupdesc
  */
 void CompleteCachedPlan(CachedPlanSource* plansource, List* querytree_list, MemoryContext querytree_context,
-    Oid* param_types, const char* paramModes, int num_params, ParserSetupHook parserSetup, void* parserSetupArg, 
+    Oid* param_types, const char* paramModes, int num_params, ParserSetupHook parserSetup, void* parserSetupArg,
     int cursor_options, bool fixed_result, const char* stmt_name, ExecNodes* single_exec_node, bool is_read_only)
 {
     MemoryContext source_context = plansource->context;
@@ -546,7 +546,7 @@ void CompleteCachedPlan(CachedPlanSource* plansource, List* querytree_list, Memo
         securec_check(rc, "", "");
     } else
         plansource->param_types = NULL;
-	
+
     if (num_params > 0 && paramModes != NULL) {
         plansource->param_modes = (char*)palloc(num_params * sizeof(char));
         rc = memcpy_s(plansource->param_modes, num_params * sizeof(char), paramModes, num_params * sizeof(char));
@@ -628,7 +628,7 @@ void SaveCachedPlan(CachedPlanSource* plansource)
 
     plansource->is_saved = true;
     END_CRIT_SECTION();
-    
+
 }
 
 /*
@@ -907,7 +907,7 @@ List* RevalidateCachedQuery(CachedPlanSource* plansource, bool has_lp)
      * If the query rewrite phase had a possible RLS dependency, we must redo
      * it if either the role setting has changed.
      */
-    if (plansource->is_valid && 
+    if (plansource->is_valid &&
         ((plansource->dependsOnRole && (plansource->rewriteRoleId != GetUserId())) ||
             plansource->param_collation != GetCollationConnection())) {
         plansource->is_valid = false;
@@ -1240,7 +1240,7 @@ bool CheckCachedPlan(CachedPlanSource* plansource, CachedPlan *plan)
     }
 
     if ((!plansource->gpc.status.InShareTable()) &&
-        (plansource->cq_is_flt_frame != 
+        (plansource->cq_is_flt_frame !=
          (u_sess->attr.attr_common.enable_expr_fusion && u_sess->attr.attr_sql.query_dop_tmp == 1))) {
         return false;
     }
@@ -1523,7 +1523,7 @@ CachedPlan* BuildCachedPlan(CachedPlanSource* plansource, List* qlist, ParamList
 
         /* We must track shared memory context for handling exception */
         ResourceOwnerRememberGMemContext(t_thrd.utils_cxt.TopTransactionResourceOwner, plan_context);
-        
+
         /*
          * Copy plan into the new context.
          */
@@ -1682,7 +1682,7 @@ static void GPCFillPlanCache(CachedPlanSource* plansource, bool isBuildingCustom
 }
 
 #ifdef ENABLE_MULTIPLE_NODES
-/* If is stream plan, do not share it. 
+/* If is stream plan, do not share it.
  * We need different plannodeid for dn's stream consumer. */
 static void GPCCheckStreamPlan(CachedPlanSource *plansource, List* plist)
 {
@@ -2275,7 +2275,7 @@ CachedPlan* GetCachedPlan(CachedPlanSource* plansource, ParamListInfo boundParam
         plansource->cplan = plan;
         plan->refcount++;
         ResourceOwnerForgetGMemContext(t_thrd.utils_cxt.TopTransactionResourceOwner, plan->context);
-        
+
         if (plansource->is_saved) {
             if (plansource->gpc.status.IsPrivatePlan()) {
                 /* saved plans all live under CacheMemoryContext */

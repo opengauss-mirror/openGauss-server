@@ -208,7 +208,7 @@ bool checkPartitionIndexUnusable(Oid indexOid, int partItrs, PruningResult* prun
         relation_close(indexRel, NoLock);
         return true;
     }
-    
+
     heapRelOid = IndexGetRelation(indexOid, false);
     heapRel = relation_open(heapRelOid, NoLock);
     if (RelationIsGlobalIndex(indexRel)) {
@@ -602,7 +602,7 @@ IndexesUsableType eliminate_partition_index_unusable(Oid indexOid, PruningResult
         relation_close(indexRel, NoLock);
         return INDEXES_FULL_USABLE;
     }
-    
+
     if (!RelationIsPartitioned(heapRel) || !RelationIsPartitioned(indexRel)) {
         ereport(ERROR, (errmodule(MOD_OPT),
                 errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),

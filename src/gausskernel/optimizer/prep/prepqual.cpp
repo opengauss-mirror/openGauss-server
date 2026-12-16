@@ -354,7 +354,7 @@ List* pull_ors(List* orlist)
     return out_list;
 }
 /**
- * call it on in Recurse find_duplicate_ors 
+ * call it on in Recurse find_duplicate_ors
  * @return NULL or true,
  * NULL means continue the loop, true means finish and return the value
  */
@@ -370,7 +370,7 @@ static Expr *ReduceConstWithinOr(Const *var, bool is_check)
             return NULL;
         }
     }
-    
+
     if (!DatumGetBool(var->constvalue)) {
         /* Within OR, drop constant FALSE */
         return NULL;
@@ -380,7 +380,7 @@ static Expr *ReduceConstWithinOr(Const *var, bool is_check)
 }
 
 /**
- * call it on in Recurse find_duplicate_ors 
+ * call it on in Recurse find_duplicate_ors
  * @return NULL or false,
  * NULL means continue the loop, false means finish and return the value
  */
@@ -396,7 +396,7 @@ static Expr *ReduceConstWithinAnd(Const *var, bool is_check)
             return (Expr *) makeBoolConst(false, false);
         }
     }
-    
+
     if (DatumGetBool(var->constvalue)) {
         /* Within AND, drop constant TRUE */
         return NULL;
@@ -406,7 +406,7 @@ static Expr *ReduceConstWithinAnd(Const *var, bool is_check)
 }
 
 /**
- * call it on in Recurse find_duplicate_ors 
+ * call it on in Recurse find_duplicate_ors
  * @return true, false, or the @param var,
  * constant NULL:Bool reduces to true iff is_check else false, others return itself
  */
@@ -489,7 +489,7 @@ static Expr* find_duplicate_ors(Expr* qual, bool is_check)
         if (list_length(orlist) == 1) {
             return (Expr*)linitial(orlist);
         }
-        
+
         /* Now we can look for duplicate ORs */
         return process_duplicate_ors(orlist);
     } else if (and_clause((Node*)qual)) {
@@ -544,7 +544,7 @@ static Expr* process_duplicate_ors(List* orlist)
     List* winners = NIL;
     List* neworlist = NIL;
     ListCell* temp = NULL;
-    
+
     Assert(orlist != NULL && list_length(orlist) > 1);
     /*
      * Choose the shortest AND clause as the reference list --- obviously, any
@@ -668,4 +668,3 @@ static Expr* process_duplicate_ors(List* orlist)
     else
         return make_andclause(pull_ands(winners));
 }
-

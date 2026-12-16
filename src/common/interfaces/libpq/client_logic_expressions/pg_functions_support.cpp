@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include "pg_functions_support.h"
 #include <utility>
 #include <iostream>
@@ -49,7 +49,7 @@ bool handle_func_call(const FuncCall *funccall, ExprPartsList *expr_parts_list, 
         if (nodeTag(linitial(funccall->args)) != T_A_Const || nodeTag(lsecond(funccall->args)) != T_A_Const) {
             return true;
         }
-        if (((A_Const *)linitial(funccall->args))->val.type != T_String || 
+        if (((A_Const *)linitial(funccall->args))->val.type != T_String ||
             ((A_Const *)lsecond(funccall->args))->val.type != T_Integer) {
             return true;
         }

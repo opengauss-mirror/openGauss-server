@@ -115,19 +115,19 @@ static int open_walfile(XLogRecPtr startpoint, uint32 timeline, const char* base
 
     nRet = snprintf_s(fn, sizeof(fn), sizeof(fn) - 1, "%s/%s.partial", basedir, namebuf);
     securec_check_ss_c(nRet, "", "");
-    
+
     /* This basedir is real path when dss enabled,we need to not transform to realpath */
     if (is_dss_file(fn)) {
         nRet = snprintf_s(Lrealpath, sizeof(Lrealpath), sizeof(Lrealpath) - 1, "%s", fn);
         securec_check_ss_c(nRet, "", "");
         pg_log(PG_DEBUG, _("%s: WAL segment path that will open is %s \n"), progname, fn);
     } else {
-        retVal = realpath(fn, Lrealpath); 
+        retVal = realpath(fn, Lrealpath);
         if (retVal == NULL && '\0' == Lrealpath[0]) {
             pg_log(PG_PRINT, _("%s: realpath WAL segment path %s failed : %s\n"), progname, Lrealpath, strerror(errno));
-        } 
-    } 
-    
+        }
+    }
+
     int f = open(Lrealpath, O_WRONLY | O_CREAT | PG_BINARY, S_IRUSR | S_IWUSR);
     if (f == -1) {
         pg_log(PG_PRINT, _("%s: Could not open WAL segment %s: %s\n"), progname, Lrealpath, strerror(errno));
@@ -161,8 +161,8 @@ static int open_walfile(XLogRecPtr startpoint, uint32 timeline, const char* base
         f = -1;
         return -1;
     }
-    
-    
+
+
     if (is_dss_fd(f)) {
         /* extend file and fill space at once to avoid performance issue */
         errno = 0;

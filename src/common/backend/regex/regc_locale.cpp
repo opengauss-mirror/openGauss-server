@@ -558,4 +558,3 @@ static int casecmp(const chr* x, const chr* y, /* strings to compare */
     }
     return 0;
 }
-

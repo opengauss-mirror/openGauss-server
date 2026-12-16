@@ -874,7 +874,7 @@ static inline void decompress_cell(RowStoreCell cell)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
     if (cell->msglen != LZ4_decompress_safe(cell->msg, msg, cell->clen, cell->msglen))
-#pragma GCC diagnostic pop 
+#pragma GCC diagnostic pop
 	{
         ereport(ERROR, (errmsg("row store : unexpected compressed len when decompressing data")));
     }

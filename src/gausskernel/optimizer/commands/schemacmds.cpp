@@ -261,7 +261,7 @@ Oid CreateSchemaCommand(CreateSchemaStmt* stmt, const char* queryString)
             SetUserIdAndSecContext(saved_uid, save_sec_context);
             return InvalidOid;
 	}
-    } 
+    }
 
     if (stmt->collate || stmt->charset != PG_INVALID_ENCODING) {
         coll_oid = transform_default_collation(stmt->collate, stmt->charset);
@@ -300,7 +300,7 @@ Oid CreateSchemaCommand(CreateSchemaStmt* stmt, const char* queryString)
     ObjectAddressSet(address, NamespaceRelationId, namespaceId);
     EventTriggerCollectSimpleCommand(address, InvalidObjectAddress,
                                      (Node *) stmt);
-    
+
     /*
      * Examine the list of commands embedded in the CREATE SCHEMA command, and
      * reorganize them into a sequentially executable order with no forward
@@ -447,7 +447,7 @@ void AlterSchemaCommand(AlterSchemaStmt* stmt)
 
     ObjectAddressSet(address, NamespaceNameIndexId, HeapTupleGetOid(tup));
     EventTriggerCollectSimpleCommand(address, InvalidObjectAddress, (Node*)stmt);
-    
+
     Datum new_record[Natts_pg_namespace] = {0};
     bool new_record_nulls[Natts_pg_namespace] = {false};
     bool new_record_repl[Natts_pg_namespace] = {false};
@@ -551,7 +551,7 @@ void RemoveSchemaById(Oid schemaOid)
  */
 ObjectAddress RenameSchema(const char* oldname, const char* newname)
 {
-    Oid       nspOid;    
+    Oid       nspOid;
     HeapTuple tup;
     Relation rel;
     AclResult aclresult;
@@ -717,7 +717,7 @@ void AlterSchemaOwner_oid(Oid oid, Oid newOwnerId)
  */
 ObjectAddress AlterSchemaOwner(const char* name, Oid newOwnerId)
 {
-    Oid       nspOid;    
+    Oid       nspOid;
     HeapTuple tup;
     Relation rel;
     ObjectAddress address;
@@ -730,7 +730,7 @@ ObjectAddress AlterSchemaOwner(const char* name, Oid newOwnerId)
 
     nspOid = HeapTupleGetOid(tup);
     AlterSchemaOwner_internal(tup, rel, newOwnerId);
-    
+
     ObjectAddressSet(address, NamespaceRelationId, nspOid);
     ReleaseSysCache(tup);
 

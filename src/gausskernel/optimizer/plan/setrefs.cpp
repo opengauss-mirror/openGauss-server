@@ -2907,17 +2907,17 @@ typedef struct {
     PlannerInfo *root;
     plan_tree_base_prefix base;
 } spq_extract_plan_dependencies_context;
- 
+
 static bool spq_extract_plan_dependencies_walker(Node *node, spq_extract_plan_dependencies_context *context)
 {
     if (node == NULL)
         return false;
     /* Extract function dependencies and check for regclass Consts */
     fix_expr_common(context->root, node);
- 
+
     return plan_tree_walker(node, (MethodWalker)spq_extract_plan_dependencies_walker, (void *)context);
 }
- 
+
 /*
  * spq_extract_plan_dependencies()
  *              Given a fully built Plan tree, extract their dependencies just as
@@ -2938,10 +2938,10 @@ static bool spq_extract_plan_dependencies_walker(Node *node, spq_extract_plan_de
 void spq_extract_plan_dependencies(PlannerInfo *root, Plan *plan)
 {
     spq_extract_plan_dependencies_context context;
- 
+
     context.base.node = (Node *)(root->glob);
     context.root = root;
- 
+
     (void)spq_extract_plan_dependencies_walker((Node *)plan, &context);
 }
 #endif

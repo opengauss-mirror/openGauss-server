@@ -278,7 +278,7 @@ static TupleTableSlot* ExecMaterial(PlanState* state) /* result tuple from subpl
     MaterialState* node = castNode(MaterialState, state);
 
     CHECK_FOR_INTERRUPTS();
-    
+
     if (node->materalAll)
         return ExecMaterialAll(node);
     else

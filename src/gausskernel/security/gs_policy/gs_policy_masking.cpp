@@ -120,7 +120,7 @@ typedef gs_stl::gs_map<gs_stl::gs_string, gs_stl::gs_vector<PgPolicyMaskingActio
 
 /*
  * load_existing_masking_labels
- * 
+ *
  * load all labels of policyOid in catalog gs_masking_policy_actions into policy_labels
  */
 void load_existing_masking_labels(policy_labelname_set *policy_labels, Oid policyOid)
@@ -157,7 +157,7 @@ void load_existing_masking_labels(policy_labelname_set *policy_labels, Oid polic
 
 /*
  * load_existing_masking_actions
- * 
+ *
  * load all action items of policyOid in catalog gs_masking_policy_actions actions
  * load all action items of policyOid in to masking label map
  */
@@ -182,7 +182,7 @@ void load_existing_masking_actions(masking_actions_set* actions,
         item.m_params = rel_data->actparams.data;
         item.m_label_name = rel_data->actlabelname.data;
         item.m_policy_oid = (long long)(rel_data->policyoid);
-        /* 
+        /*
          * when policy_oid is zero - load all privileges
          * when policy_oid greater than zero, load only matching
          */
@@ -253,7 +253,7 @@ static bool column_allow_to_masking(Oid relid, const char *column)
 
 /*
  * add_labels_to_masking_action
- * 
+ *
  * insert row of catalog gs_masking_policy_actions
  */
 static inline void add_labels_to_masking_action(const gs_stl::gs_string action_type,
@@ -322,7 +322,7 @@ static inline void add_labels_to_masking_action(const gs_stl::gs_string action_t
 /*
  * add_masking_filters
  * insert a set of filters into gs_masking_policy_filters
- */ 
+ */
 static inline void add_masking_filters(const filters_set* filters_to_add, Relation relation)
 {
     Datum       curtime;
@@ -418,7 +418,7 @@ static bool parse_masking_action(DefElem* policy_item, MaskingActionItem* item, 
                 is_validated = true;
                 /* check function by parameters */
                 bool invalid_params = false;
-                if (!validate_masking_behaviour_hook(item->m_action.c_str(), item->m_params.c_str(), 
+                if (!validate_masking_behaviour_hook(item->m_action.c_str(), item->m_params.c_str(),
                     &invalid_params, false)) {
                     ereport(ERROR, (errcode(ERRCODE_INVALID_FUNCTION_DEFINITION), errmodule(MOD_UDF),
                         errmsg("failed to mask"),
@@ -445,7 +445,7 @@ static bool parse_masking_action(DefElem* policy_item, MaskingActionItem* item, 
 
 /*
  * update_masking_filters
- * 
+ *
  * update gs_masking_policy_filters using filters_to_update
  */
 static void update_masking_filters(const filters_set* filters_to_update, Relation policy_filters_relation)
@@ -503,7 +503,7 @@ static void get_policy_filter(gs_stl::gs_string *filter, Oid polid)
                 F_OIDEQ,
                 ObjectIdGetDatum(polid));
     SysScanDesc scanDesc = systable_beginscan(rel,
-                                              GsMaskingPolicyFiltersPolicyOidIndexId, 
+                                              GsMaskingPolicyFiltersPolicyOidIndexId,
                                               true,
                                               NULL,
                                               1,
@@ -527,7 +527,7 @@ static void get_policy_filter(gs_stl::gs_string *filter, Oid polid)
 
 /*
  * handle_alter_add_or_update_filter
- * 
+ *
  * handle alter commands of filter
  */
 static void handle_alter_add_or_update_filter(List* filter, Oid policyOid,
@@ -536,7 +536,7 @@ static void handle_alter_add_or_update_filter(List* filter, Oid policyOid,
     /* If defined policy stmt has no filters
      * 1. create stmt but not filters, then using filter "" to verify
      * 2. alter stmt but not filters, then get filters of this policy oid, and then verify
-     */     
+     */
     if (filter == NULL) {
         if (!policy_labels->empty()) {
             gs_stl::gs_string flat_tree = "";
@@ -606,7 +606,7 @@ static void handle_alter_add_or_update_filter(List* filter, Oid policyOid,
 
 /*
  * create_masking_policy
- * 
+ *
  * handle create masking policy command
  */
 void create_masking_policy(CreateMaskingPolicyStmt *stmt)
@@ -650,7 +650,7 @@ void create_masking_policy(CreateMaskingPolicyStmt *stmt)
                  errmsg("%s", "failed to open policies relation")));
         return;
     }
-    
+
     /* less than MAX_POLICIES_NUM is recommended */
     if (get_num_of_existing_policies<Form_gs_masking_policy>(policy_relation) >= MAX_POLICIES_NUM) {
         ereport(WARNING,
@@ -733,7 +733,7 @@ void create_masking_policy(CreateMaskingPolicyStmt *stmt)
 
 /*
  * update_policy
- * 
+ *
  * update masking policy into catalog gs_masking_policy
  */
 static bool update_policy(const GsPolicyStruct* policy, Relation relation,
@@ -789,7 +789,7 @@ static bool update_policy(const GsPolicyStruct* policy, Relation relation,
 
 /*
  * update_labels_in_masking_action
- * 
+ *
  * update labels of actions and verify whether label can insert
  */
 static inline bool update_labels_in_masking_action(const PgPolicyMaskingActionStruct* action_item,
@@ -983,13 +983,13 @@ static void alter_masking_actions(const masking_actions_set actions_to_remove, c
 
 /*
  * handle_alter_add_remove_modify_action
- * 
+ *
  * handle verify altering masking action
  * insert into currect sets for update, add, remove item
  * for each modify set, insert update catalog gs_masking_policy_actions
  */
 static void handle_alter_add_remove_modify_action(List* policy_items, const char* policy_action, Oid policyOid,
-    policy_labelname_set *policy_labels, masking_actions_set* existing_actions, 
+    policy_labelname_set *policy_labels, masking_actions_set* existing_actions,
     const policy_labels_map* existing_labels, masking_label_to_actions_map* labels_to_actions, Datum curtime)
 {
     masking_actions_set actions_to_remove;
@@ -1060,7 +1060,7 @@ static void handle_alter_add_remove_modify_action(List* policy_items, const char
 
 /*
  * alter_masking_policy
- * 
+ *
  * handle alter masking stmt
  */
 void alter_masking_policy(AlterMaskingPolicyStmt *stmt)
@@ -1123,7 +1123,7 @@ void alter_masking_policy(AlterMaskingPolicyStmt *stmt)
 
 /*
  * drop_masking_policy
- * 
+ *
  * handle drop masking policy stmt
  */
 void drop_masking_policy(DropMaskingPolicyStmt *stmt)
@@ -1347,14 +1347,14 @@ bool IsMaskingFunctionOid(Oid funcid)
             }
         }
     }
-    return IsUDF(funcname, nspoid); 
+    return IsUDF(funcname, nspoid);
 }
 
 bool IsUDF(const char *funcname, Oid nspoid)
 {
     Relation rel = NULL;
     rel = heap_open(GsMaskingPolicyActionsId, AccessShareLock);
-    
+
     TableScanDesc scan   = tableam_scan_begin(rel, SnapshotNow, 0, NULL);
     HeapTuple   rtup    = NULL;
     Form_gs_masking_policy_actions rel_data = NULL;

@@ -152,7 +152,7 @@ char* get_rewrite_rulename(Oid ruleid, bool missing_ok)
     systable_endscan(scan);
 
     heap_close(rewrite_rel, AccessShareLock);
-    return rulename;   
+    return rulename;
 }
 
 /*
@@ -171,14 +171,14 @@ bool rel_has_rule(Oid relid, char ev_type)
     scan = systable_beginscan(rewrite_rel, RewriteRelRulenameIndexId, true, NULL, 1, &entry);
     while (HeapTupleIsValid((rewrite_tup = systable_getnext(scan)))) {
         Form_pg_rewrite pg_rewrite = (Form_pg_rewrite)GETSTRUCT(rewrite_tup);
-        if (pg_rewrite->ev_type == ev_type) {            
+        if (pg_rewrite->ev_type == ev_type) {
             has_rule = true;
             break;
         }
-    }    
+    }
     systable_endscan(scan);
     heap_close(rewrite_rel, AccessShareLock);
-    return has_rule;   
+    return has_rule;
 }
 
 /*

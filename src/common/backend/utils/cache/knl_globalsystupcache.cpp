@@ -1368,7 +1368,7 @@ void GlobalSysTupCache::InitHashTable()
         m_dbEntry->MemoryEstimateAdd(GetMemoryChunkSpace((void *)m_is_tup_swappingouts));
     }
     m_is_list_swappingout = 0;
-    
+
     (void)MemoryContextSwitchTo(old);
 }
 
@@ -1447,7 +1447,7 @@ uint64 GetTupdescSize(TupleDesc tupdesc)
             }
             constr_size += GetMemoryChunkSpace(constr->generatedCols);
         }
-        
+
         if (constr->num_check) {
             constr_size += GetMemoryChunkSpace(constr->check);
             for (int i = 0; i < constr->num_check; i++) {

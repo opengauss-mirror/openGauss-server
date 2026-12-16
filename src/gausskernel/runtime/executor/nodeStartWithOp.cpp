@@ -452,7 +452,7 @@ static List* peekNextLevel(TupleTableSlot* startSlot, PlanState* outerNode, int 
     int32 next_level = dfs_state->cur_level + next_step;
     Datum next_rownum = 0;
     next_rownum = Int32GetDatum(dfs_state->cur_rownum + next_step);
-    
+
     markSWLevelBegin(swnode);
     for (;;) {
         srcSlot = ExecProcNode(outerNode);
@@ -475,7 +475,7 @@ static List* peekNextLevel(TupleTableSlot* startSlot, PlanState* outerNode, int 
         } else if (*is_leaf) {
             *is_leaf = false;
         }
-        
+
         queue = lappend(queue, newSlot);
     }
     markSWLevelEnd(swnode, list_length(queue));
@@ -579,7 +579,7 @@ TupleTableSlot* DeformRUSlot(TupleTableSlot* ru_slot, StartWithOpState *node, Tu
     } else {
         dst_slot = node->sw_workingSlot;
     }
-    
+
     ExecClearTuple(dst_slot);
     for (int i = 0; i < dst_slot->tts_tupleDescriptor->natts; i++) {
         dst_slot->tts_isnull[i] = true;
@@ -880,7 +880,7 @@ void ExecReScanStartWithOp(StartWithOpState *state)
     if (state->dfs_state) {
         DfsResetState(state->dfs_state);
     }
-    
+
     PlanState* outer_plan = outerPlanState(state);
 
     (void)ExecClearTuple(state->ps.ps_ResultTupleSlot);
@@ -1272,7 +1272,7 @@ static bool DfsPredictLeafState(TupleTableSlot *src_slot, int32 predict_level, D
     return current_is_leaf;
 }
 
-/* 
+/*
  * --------------------------------------------------------------------------------------
  * @Brief: Helper function to output column value in string format, caller need to free
  *         the return string
@@ -1282,7 +1282,7 @@ static const char *GetCurrentValue(TupleTableSlot *srcslot, AttrNumber attnum)
 {
     TupleTableSlot* slot = MakeSingleTupleTableSlot(srcslot->tts_tupleDescriptor);
     slot = ExecCopySlot(slot, srcslot);
-    
+
     TupleDesc tupDesc = slot->tts_tupleDescriptor;
     HeapTuple tup = ExecFetchSlotTuple(slot);
     bool isnull = true;

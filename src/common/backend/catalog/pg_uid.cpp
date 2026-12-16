@@ -267,4 +267,3 @@ uint64 GetNewUidForTuple(Relation relation)
     }
     return res;
 }
-

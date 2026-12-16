@@ -460,7 +460,7 @@ int comm_ssl_open_server(SSL_INFO* port, int fd)
         return -2;
     }
     LIBCOMM_ELOG(LOG, "SSL_new in comm_ssl_open_server success");
-    
+
     int ret_bind = comm_ssl_set_fd(port, fd);
     if (1 != ret_bind) {
         LIBCOMM_ELOG(WARNING, "SSL_set_fd in comm_ssl_open_server failed");
@@ -782,14 +782,14 @@ static void comm_ssl_comm_check_cipher_file(const char* parent_dir)
     if (lstat(cipher_file, &cipherbuf) != 0 || lstat(rand_file, &randbuf) != 0)
         return;
 #if !defined(WIN32) && !defined(__CYGWIN__)
-    if (!S_ISREG(cipherbuf.st_mode) || 
+    if (!S_ISREG(cipherbuf.st_mode) ||
         (cipherbuf.st_mode & (S_IRWXG | S_IRWXO)) || ((cipherbuf.st_mode & S_IRWXU) == S_IRWXU)) {
         LIBCOMM_ELOG(WARNING, "cipher file \"%s\" has group or world access. "
                             "Permissions should be u=rw (0600) or less.", cipher_file);
         Assert(0);
         return;
     }
-    if (!S_ISREG(randbuf.st_mode) || 
+    if (!S_ISREG(randbuf.st_mode) ||
         (randbuf.st_mode & (S_IRWXG | S_IRWXO)) || ((randbuf.st_mode & S_IRWXU) == S_IRWXU)) {
         LIBCOMM_ELOG(WARNING, "rand file \"%s\" has group or world access"
                             "Permissions should be u=rw (0600) or less.", rand_file);
@@ -894,7 +894,7 @@ void comm_initialize_SSL()
         /* check certificate file permission */
 #if !defined(WIN32) && !defined(__CYGWIN__)
         if (stat(g_instance.attr.attr_security.ssl_cert_file, &buf) == 0){
-            if (!S_ISREG(buf.st_mode) || 
+            if (!S_ISREG(buf.st_mode) ||
                 (buf.st_mode & (S_IRWXG | S_IRWXO)) || ((buf.st_mode & S_IRWXU) == S_IRWXU)) {
                 LIBCOMM_ELOG(WARNING, "certificate file \"%s\" has group or world access"
                             "Permissions should be u=rw (0600) or less.", g_instance.attr.attr_security.ssl_cert_file);
@@ -920,7 +920,7 @@ void comm_initialize_SSL()
          * directory permission check in postmaster.c)
          */
 #if !defined(WIN32) && !defined(__CYGWIN__)
-        if (!S_ISREG(buf.st_mode) || 
+        if (!S_ISREG(buf.st_mode) ||
             (buf.st_mode & (S_IRWXG | S_IRWXO)) || ((buf.st_mode & S_IRWXU) == S_IRWXU)) {
             LIBCOMM_ELOG(WARNING,
                 "private key file \"%s\" has group or world access Permissions should be u=rw (0600) or less.",
@@ -962,7 +962,7 @@ void comm_initialize_SSL()
     }
 
     /* Check the certificate expires time. */
-    long leftspan = check_certificate_time(g_instance.attr.attr_network.SSL_server_context, 
+    long leftspan = check_certificate_time(g_instance.attr.attr_network.SSL_server_context,
         u_sess->attr.attr_security.ssl_cert_notify_time);
     if (leftspan > 0) {
         int leftdays = (leftspan / 86400 > 0) ? (leftspan / 86400) : 1;

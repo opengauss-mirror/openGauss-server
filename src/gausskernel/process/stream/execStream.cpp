@@ -160,22 +160,22 @@ const char* GetStreamTypeRedistribute(Stream* node)
 {
     const char* stream_tag = NULL;
     bool isRangeListRedis = (node->consumer_nodes->boundaries != NULL);
-    bool isRangeRedis = (isRangeListRedis) ? 
+    bool isRangeRedis = (isRangeListRedis) ?
         (node->consumer_nodes->boundaries->locatorType == LOCATOR_TYPE_RANGE) : false;
 
     switch (node->smpDesc.distriType) {
         case LOCAL_DISTRIBUTE:
             stream_tag = "LOCAL REDISTRIBUTE";
             break;
-    
+
         case LOCAL_BROADCAST:
             stream_tag = "LOCAL BROADCAST";
             break;
-    
+
         case LOCAL_ROUNDROBIN:
             stream_tag = (node->smpDesc.consumerDop == 1) ? "LOCAL GATHER" : "LOCAL ROUNDROBIN";
             break;
-    
+
         case REMOTE_SPLIT_DISTRIBUTE: {
             if (isRangeListRedis) {
                 if (isRangeRedis) {
@@ -220,22 +220,22 @@ const char* GetStreamTypeHybrid(Stream* node)
     List* skew_list = node->skew_list;
     ListCell* lc = NULL;
     SkewStreamType sstype = PART_NONE;
-    
+
     Assert(list_length(skew_list) >= 1);
-    
+
     /* check if all qual skew share the same stream type. */
     foreach (lc, skew_list) {
         QualSkewInfo* qsinfo = (QualSkewInfo*)lfirst(lc);
-    
+
         if (sstype == PART_NONE)
             sstype = qsinfo->skew_stream_type;
-    
+
         if (sstype != qsinfo->skew_stream_type) {
             sstype = PART_NONE;
             break;
         }
     }
-    
+
     switch (sstype) {
         case PART_REDISTRIBUTE_PART_BROADCAST:
             stream_tag = "PART REDISTRIBUTE PART BROADCAST";
@@ -1178,12 +1178,12 @@ void BuildStreamFlow(PlannedStmt* plan, int instrument_option)
                  */
                 if (!producer->isLocalStream()) {
                     total_connNum += producer->getConnNum();
-                } 
+                }
             }
 
             /* We only create connection for non local stream. */
             if (total_connNum > 0) {
-                libcomm_addrinfo** total_consumerAddr = 
+                libcomm_addrinfo** total_consumerAddr =
                     (libcomm_addrinfo**)palloc0(total_connNum * sizeof(libcomm_addrinfo*));
                 foreach (producerCell, producerList) {
                     producer = (StreamProducer*)lfirst(producerCell);
@@ -1325,7 +1325,7 @@ static void StartupStreamThread(StreamState* node, bool need_save_undo)
             transactionCxt.txnId = GetCurrentTransactionId();
         }
     }
-    
+
     transactionCxt.snapshot = node->ss.ps.state->es_snapshot;
     StreamSaveTxnContext(&transactionCxt);
 

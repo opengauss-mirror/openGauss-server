@@ -78,12 +78,12 @@ Model *model_fit(const char *name, AlgorithmML algorithm, const Hyperparameter *
 
     Assert(palgo->run != nullptr);
     palgo->run(palgo, pstate, &model);
-    
+
     // done
     Assert(palgo->end != nullptr);
     palgo->end(palgo, pstate);
     pfree(pstate);
-    
+
     return model;
 }
 

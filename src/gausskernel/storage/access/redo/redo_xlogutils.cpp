@@ -292,7 +292,7 @@ XLogRedoAction XLogCheckBlockDataRedoAction(XLogBlockDataParse *datadecode, Redo
                 if (EnalbeWalLsnCheck && bufferinfo->blockinfo.forknum == MAIN_FORKNUM) {
                     bool needRepair = false;
                     bool willinit = (XLogBlockDataGetBlockFlags(datadecode) & BKPBLOCK_WILL_INIT);
-                    bool notSkip = DoLsnCheck(bufferinfo, willinit, XLogBlockDataGetLastBlockLSN(datadecode), 
+                    bool notSkip = DoLsnCheck(bufferinfo, willinit, XLogBlockDataGetLastBlockLSN(datadecode),
                         (bufferinfo->blockinfo.pblk.relNode != InvalidOid) ? &bufferinfo->blockinfo.pblk : NULL,
                         &needRepair);
                     if (needRepair) {
@@ -345,7 +345,7 @@ void XLogRecSetBlockCommonState(XLogReaderState *record, XLogBlockParseEnum bloc
     blockparse->blockhead.hasCSN = XLogRecHasCSN(record);
 
     blockparse->redohead.xl_term = XLogRecGetTerm(record);
-    
+
     if (pblk != NULL) {
         blockparse->blockhead.pblk = *pblk;
     } else {
@@ -1486,10 +1486,10 @@ void xlog_block_segpage_redo_truncate(RelFileNode rnode, XLogBlockHead *blockhea
 
     RedoBufferInfo bufferinfo = {0};
     XLogBlockInitRedoBlockInfo(blockhead, &bufferinfo.blockinfo);
-    
+
     XLogBlockDataParse *blockdatarec = (XLogBlockDataParse *)&(segddlrec->blockddlrec);
     XLogRecPtr xlogLsn = XLogBlockHeadGetLSN(blockhead);
-    
+
     willinit = XLogBlockDataGetBlockFlags(blockdatarec) & BKPBLOCK_WILL_INIT;
     ReadBufferMode mode = RBM_NORMAL;
     if (willinit || blockdatarec->blockhead.has_image) {
@@ -1512,12 +1512,12 @@ void xlog_block_segpage_redo_truncate(RelFileNode rnode, XLogBlockHead *blockhea
     redoaction = XLogCheckBlockDataRedoAction(blockdatarec, &bufferinfo);
     if (redoaction == BLK_NEEDS_REDO) {
         BlockNumber nblocks = *(BlockNumber *)XLogBlockDataGetBlockData(blockdatarec, NULL);
-        
+
         Page page = bufferinfo.pageinfo.page;
         SegmentHead *seg_head = (SegmentHead *)PageGetContents(page);
         seg_head->nblocks = nblocks;
         PageSetLSN(page, bufferinfo.lsn);
-        
+
         SegMarkBufferDirty(bufferinfo.buf);
     }
 
@@ -1855,7 +1855,7 @@ void ExtremeRtoFlushBuffer(RedoBufferInfo *bufferinfo, bool updateFsm)
                                         (uint32)(bufDesc->extra->lsn_on_disk >> shiftSz),
                                         (uint32)(bufDesc->extra->lsn_on_disk),
                                         (uint32)(PageGetLSN(bufferinfo->pageinfo.page) >> shiftSz),
-                                        (uint32)(PageGetLSN(bufferinfo->pageinfo.page)), 
+                                        (uint32)(PageGetLSN(bufferinfo->pageinfo.page)),
                                         bufferinfo->blockinfo.rnode.spcNode, bufferinfo->blockinfo.rnode.dbNode,
                                         bufferinfo->blockinfo.rnode.relNode, bufferinfo->blockinfo.blkno)));
                 }
@@ -1887,14 +1887,14 @@ bool need_restore_new_page_version(XLogRecParseState *redo_block_state)
     if (!IsHeap2Clean(&redo_block_state->blockparse.blockhead)) {
         return true;
     }
- 
+
     TransactionId recyle_xmin = pg_atomic_read_u64(&g_instance.comm_cxt.predo_cxt.exrto_recyle_xmin);
     xl_heap_clean *xl_clean_rec =
         (xl_heap_clean *)XLogBlockDataGetMainData(&redo_block_state->blockparse.extra_rec.blockdatarec, NULL);
     if (TransactionIdPrecedes(xl_clean_rec->latestRemovedXid, recyle_xmin)) {
         return false;
     }
- 
+
     return true;
 }
 
@@ -1945,7 +1945,7 @@ bool XLogBlockRedoForExtremeRTO(XLogRecParseState *redoblocktate, RedoBufferInfo
         BufferTag old_buf_tag;
         INIT_BUFFERTAG(old_buf_tag, bufferinfo->blockinfo.rnode, bufferinfo->blockinfo.forknum, bufferinfo->blockinfo.blkno);
         BufferTag buf_tag = old_buf_tag;
-        
+
         bool is_seg_page = IsSegmentLogicalRelNode(bufferinfo->blockinfo.rnode);
         if (is_seg_page) {
             buf_tag.rnode.relNode = blockhead->pblk.relNode;
@@ -2068,7 +2068,7 @@ static const XLogParseBlock g_xlogParseBlockTable[RM_MAX_ID + 1] = {
     { UHeapRollbackFinishRedoParseToBlock, RM_UNDOACTION_ID},
     { UBTreeRedoParseToBlock, RM_UBTREE_ID },
     { UBTree2RedoParseToBlock, RM_UBTREE2_ID },
-    { segpage_redo_parse_to_block, RM_SEGPAGE_ID }, 
+    { segpage_redo_parse_to_block, RM_SEGPAGE_ID },
     { NULL, RM_REPLORIGIN_ID },
     { NULL, RM_COMPRESSION_REL_ID },
     { NULL, RM_LOGICALDDLMSG_ID },

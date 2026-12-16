@@ -42,6 +42,6 @@ void CfsShrinkDesc(StringInfo buf, XLogReaderState *record)
     } else {
         appendStringInfo(buf, "UNKNOWN");
     }
-    
+
     return ;
 }

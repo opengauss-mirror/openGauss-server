@@ -1370,10 +1370,10 @@ static bool judge_lockrows_need_redistribute_keyLen_equal(
     }
 
     if (!need_redistribute && IsLocatorDistributedBySlice(rel->rd_locator_info->locatorType)) {
-        if (subplan->exec_nodes == NULL || 
+        if (subplan->exec_nodes == NULL ||
             !IsSliceInfoEqualByOid(subplan->exec_nodes->rangelistOid, rel->rd_locator_info->relid)) {
             need_redistribute = true;
-        } 
+        }
     }
 
     heap_close(rel, AccessShareLock);
@@ -2022,7 +2022,7 @@ void finalize_node_id(Plan* result_plan, int* plan_node_id, int* parent_node_id,
                     subplan_ids[subplan->plan_id] = subplan_ids[0];
 
                 if (!has_finalized) {
-#if defined(ENABLE_MULTIPLE_NODES) || defined(USE_SPQ) 
+#if defined(ENABLE_MULTIPLE_NODES) || defined(USE_SPQ)
                     /*
                      * subplan on dn and main plan on cn. In such case, we only
                      * support initplan, and gather the result to cn.

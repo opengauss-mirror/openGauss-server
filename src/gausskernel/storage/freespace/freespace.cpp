@@ -284,7 +284,7 @@ void XLogBlockTruncateRelFSM(Relation rel, BlockNumber nblocks)
     }
     smgrtruncatefunc(rel->rd_smgr, FSM_FORKNUM, new_nfsmblocks);
     XLogTruncateRelation(rel->rd_node, MAIN_FORKNUM, new_nfsmblocks);
-   
+
     rel->rd_smgr->smgr_fsm_nblocks = new_nfsmblocks;
 }
 

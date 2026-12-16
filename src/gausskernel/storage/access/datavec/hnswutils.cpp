@@ -1715,7 +1715,7 @@ bool HnswLoadElement(HnswElement element, float *distance, Datum *q, Relation in
                 }
             }
         } else if (enableRabitQ) {
-            /* 
+            /*
              * Rbq insert in memeory, rbqDiskParams == NULL && rbqQueryParams == NULL
              * Rbq insert on disk, rbqDiskParams != NULL
              * Rbq search, rbqQueryParams != NULL
@@ -3108,7 +3108,7 @@ RabitQConfig *InitRbqConfigOnDisk(Relation index, bool *enableRabitQ, float **ce
                           rbqInfo.otherNblk, rbqInfo.otherSize);
         (void)MemoryContextSwitchTo(oldcxt);
     }
- 
+
     RabitQConfig *rbqConfig = (RabitQConfig *)palloc(sizeof(RabitQConfig));
     rbqConfig->FHT = rbqInfo.useFHT;
     rbqConfig->reOffset = rbqInfo.reOffset;

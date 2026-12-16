@@ -682,7 +682,7 @@ Relation BuildRelationFromPartRel(Relation rel, Partition part, bytea* merge_rel
     relation->rd_att->tdrefcount = 0;
 
     relation->rd_partHeapOid = part->pd_part->indextblid;
-    
+
     relation->rd_indextuple = heap_copytuple(rel->rd_indextuple);
     if (relation->rd_indextuple != NULL) {
         relation->rd_index = (Form_pg_index)GETSTRUCT(relation->rd_indextuple);

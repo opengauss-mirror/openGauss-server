@@ -144,7 +144,7 @@ Datum encode_plan_node(PG_FUNCTION_ARGS)
         ereport(ERROR, (errmodule(MOD_OPT_AI), errmsg("Optname should not be NULL.")));
     else
         optname = (char*)(text_to_cstring(PG_GETARG_TEXT_P(argIdx)));
-    
+
     if (PG_ARGISNULL(++argIdx))
         ereport(ERROR, (errmodule(MOD_OPT_AI), errmsg("Orientation should not be NULL.")));
     else

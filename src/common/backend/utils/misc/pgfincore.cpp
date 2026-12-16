@@ -11,7 +11,7 @@
  */
 /* -------------------------------------------------------------------------
  *
- * pgfincore.cpp 
+ * pgfincore.cpp
  *	  This file let you see and mainpulate objects in the FS page cache
  *
  * Portions Copyright (c) 2009-2011, Cédric Villemain
@@ -38,9 +38,9 @@
 #include "utils/rel.h"
 #include "utils/rel_gs.h"
 #include "utils/varbit.h"
-#include "utils/relcache.h" 
+#include "utils/relcache.h"
 #include "funcapi.h"
-#include "catalog/pg_type.h" 
+#include "catalog/pg_type.h"
 #include "storage/smgr/fd.h"
 #include "securec.h"
 #include "nodes/pg_list.h"
@@ -79,7 +79,7 @@ typedef struct {
     List *partitionIdList;
     List *subPartitionIdList;
     text *forkName;
-    List *indexoidlist;	
+    List *indexoidlist;
     ListCell *indexCell;
     bool isFirstIndexOid;
 } pgfadvise_fctx;
@@ -122,7 +122,7 @@ typedef struct {
     List *partitionIdList;
     List *subPartitionIdList;
     text *forkName;
-    List *indexoidlist;	
+    List *indexoidlist;
     ListCell *indexCell;
     bool isFirstIndexOid;
 } pgfincore_fctx;
@@ -148,7 +148,7 @@ extern Datum pgfadvise(PG_FUNCTION_ARGS);
 static bool pgfadvise_file(char *filename, int advice, pgfadviseStruct *pgfdv);
 
 extern Datum pgfadvise_loader(PG_FUNCTION_ARGS);
-static bool pgfadvise_loader_file(char *filename, bool willneed, 
+static bool pgfadvise_loader_file(char *filename, bool willneed,
     bool dontneed, VarBit *databit, pgfloaderStruct *pgfloader);
 static char *getRelpath(ListCell *partitionCell, Relation rel, bool isSubPartition, text *forkName);
 extern Datum pgfincore(PG_FUNCTION_ARGS);
@@ -215,7 +215,7 @@ static bool pgfadvise_file(char *filename, int advice, pgfadviseStruct *pgfdv)
     pgfdv->pageSize	= sysconf(_SC_PAGESIZE);
 
     /*
-     * Fopen and fstat file 
+     * Fopen and fstat file
      * fd will be provided to posix_fadvise
      * if there is no file, just return	1, it is expected to leave the SRF
      */
@@ -235,7 +235,7 @@ static bool pgfadvise_file(char *filename, int advice, pgfadviseStruct *pgfdv)
      * the segment
      */
     pgfdv->filesize = st.st_size;
-    ereport(DEBUG1, 
+    ereport(DEBUG1,
         (errmsg("pgfadvise: working on %s of %lld bytes", filename,(long long int) pgfdv->filesize)));
     /* FADVISE_WILLNEED */
     if (advice == PGF_WILLNEED) {
@@ -355,7 +355,7 @@ Datum pgfadvise(PG_FUNCTION_ARGS)
                 errmsg("Un-support feature"),
                 errdetail("column-store relation doesn't support pgfadvise yet")));
         }
-        
+
         if (RelationIsSegmentTable(fctx->rel)) {
             ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -384,7 +384,7 @@ Datum pgfadvise(PG_FUNCTION_ARGS)
         } else {
             fctx->indexoidlist = NULL;
         }
-        
+
 
         /* Here we keep track of current action in all calls */
         fctx->advice = advice;
@@ -410,7 +410,7 @@ Datum pgfadvise(PG_FUNCTION_ARGS)
 
         /* And finally we keep track of our initialization */
         ereport(DEBUG1, (errmsg("pgfadvise: init done for %s, in fork %s",
-                                fctx->relationpath, text_to_cstring(forkName))));				
+                                fctx->relationpath, text_to_cstring(forkName))));
         funcctx->user_fctx = fctx;
         MemoryContextSwitchTo(oldcontext);
     }
@@ -473,7 +473,7 @@ Datum pgfadvise(PG_FUNCTION_ARGS)
                 }
             }
         } else {
-            //process index 
+            //process index
             if (fctx->indexoidlist != NULL) {
                 if (fctx->isFirstIndexOid) {
                     fctx->indexCell = list_head(fctx->indexoidlist);
@@ -502,7 +502,7 @@ Datum pgfadvise(PG_FUNCTION_ARGS)
     } else {
         FreeFile(fp);
     }
-    
+
     ereport(DEBUG1, (errmsg("pgfadvise: about to work with %s, current advice : %d",
          filename, fctx->advice)));
     /*
@@ -622,7 +622,7 @@ static bool pgfadvise_loader_file(char *filename,
                                          POSIX_FADV_WILLNEED);
                     pgfloader->pagesLoaded++;
                 }
-            } else if (dontneed) {	
+            } else if (dontneed) {
                 (void) posix_fadvise(fd,
                                      ((i+k) * pgfloader->pageSize),
                                      pgfloader->pageSize,
@@ -689,9 +689,9 @@ Datum pgfadvise_loader(PG_FUNCTION_ARGS)
     Oid relOid = PG_GETARG_OID(0);
     text *forkName = PG_GETARG_TEXT_P(1);
     char relType = PG_GETARG_CHAR(2);
-    text *partitionName = NULL; 
-    if (PARTTYPE_SUBPARTITIONED_RELATION == relType || 
-        PARTTYPE_PARTITIONED_RELATION == relType) { 
+    text *partitionName = NULL;
+    if (PARTTYPE_SUBPARTITIONED_RELATION == relType ||
+        PARTTYPE_PARTITIONED_RELATION == relType) {
         if (PG_ARGISNULL(3)) {
             ereport(ERROR, (errmsg("pgfadvise_loader: partitionName argument shouldn't be NULL if the relation is partition or subpartition")));
         }
@@ -705,7 +705,7 @@ Datum pgfadvise_loader(PG_FUNCTION_ARGS)
     /* if this variable is set to false, no page will be set to dontneed */
     bool dontneed = PG_GETARG_BOOL(6);
     /*
-     * if the variable willneed and dontneed is set to true, the pages 
+     * if the variable willneed and dontneed is set to true, the pages
      * corresponding to 1 will be set WILLNEED, and the pages corresponding
      * to 0 will be set DONTNEED.
      */
@@ -750,7 +750,7 @@ Datum pgfadvise_loader(PG_FUNCTION_ARGS)
             errmsg("Un-support feature"),
             errdetail("column-store relation doesn't support pgfadvise_loader yet")));
     }
-        
+
     if (RelationIsSegmentTable(rel)) {
         ereport(ERROR,
         (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -759,7 +759,7 @@ Datum pgfadvise_loader(PG_FUNCTION_ARGS)
     }
 
     /* we get the relationpath */
-    if (PARTTYPE_SUBPARTITIONED_RELATION == relType || 
+    if (PARTTYPE_SUBPARTITIONED_RELATION == relType ||
         PARTTYPE_PARTITIONED_RELATION == relType ) {
         ListCell* cell = NULL;
         Partition partition = NULL;
@@ -801,14 +801,14 @@ Datum pgfadvise_loader(PG_FUNCTION_ARGS)
             if (RelationIsSubPartitioned(rel)) {
                 ereport(ERROR, (errmsg("The subpartition %s isn't exist", text_to_cstring(partitionName))));
             } else if (RELATION_IS_PARTITIONED(rel)) {
-                ereport(ERROR, (errmsg("The partition %s isn't exist", text_to_cstring(partitionName))));    
+                ereport(ERROR, (errmsg("The partition %s isn't exist", text_to_cstring(partitionName))));
             }
         }
     } else if (RELKIND_RELATION == relType) {
         if (RelationIsSubPartitioned(rel)) {
             ereport(ERROR, (errmsg("The %s is subpartition", text_to_cstring(partitionName))));
         } else if (RELATION_IS_PARTITIONED(rel)) {
-            ereport(ERROR, (errmsg("The %s is partition", text_to_cstring(partitionName))));    
+            ereport(ERROR, (errmsg("The %s is partition", text_to_cstring(partitionName))));
         }
         relationpath = relpathpg(rel, forkName);
     } else {
@@ -1110,7 +1110,7 @@ Datum pgfincore(PG_FUNCTION_ARGS)
                 errmsg("Un-support feature"),
                 errdetail("column-store relation doesn't support pgfincore yet")));
         }
-        
+
         if (RelationIsSegmentTable(fctx->rel)) {
             ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -1140,7 +1140,7 @@ Datum pgfincore(PG_FUNCTION_ARGS)
         } else {
             fctx->indexoidlist = NULL;
         }
-        
+
         if (!(fctx->isPartitionTable || fctx->isSubPartitionTable)) {
             /* we get the common part of the filename of each segment of a relation */
             fctx->relationpath = relpathpg(fctx->rel, forkName);
@@ -1160,7 +1160,7 @@ Datum pgfincore(PG_FUNCTION_ARGS)
         }
 
         /* And finally we keep track of our initialization */
-        ereport(DEBUG1, (errmsg("pgfincore: init done for %s, in fork %s", 
+        ereport(DEBUG1, (errmsg("pgfincore: init done for %s, in fork %s",
                     fctx->relationpath, text_to_cstring(forkName))));
         funcctx->user_fctx = fctx;
         MemoryContextSwitchTo(oldcontext);
@@ -1192,7 +1192,7 @@ Datum pgfincore(PG_FUNCTION_ARGS)
                 errno_t rc = snprintf_s(filename, MAXPGPATH, MAXPGPATH-1, "%s", fctx->relationpath);
                 securec_check_ss(rc, "\0", "\0");
             } else if (fctx->isPartitionTable && lnext(fctx->partitionCell)) {
-                fctx->partitionCell = lnext(fctx->partitionCell);                
+                fctx->partitionCell = lnext(fctx->partitionCell);
                 fctx->relationpath = getRelpath(fctx->partitionCell, fctx->rel, false, fctx->forkName);
                 fctx->segcount = 0;
                 errno_t rc = snprintf_s(filename, MAXPGPATH, MAXPGPATH-1, "%s", fctx->relationpath);
@@ -1224,7 +1224,7 @@ Datum pgfincore(PG_FUNCTION_ARGS)
                 }
             }
         } else {
-            //process index 
+            //process index
             if (fctx->indexoidlist != NULL) {
                 if (fctx->isFirstIndexOid) {
                     fctx->indexCell = list_head(fctx->indexoidlist);
@@ -1268,7 +1268,7 @@ Datum pgfincore(PG_FUNCTION_ARGS)
     */
     if (!result) {
         ereport(DEBUG1, (errmsg("pgfincore: closing %s", fctx->relationpath)));
-        
+
         if (fctx->isPartitionTable) {
             releasePartitionList(fctx->rel, &(fctx->partitionIdList), AccessShareLock);
         } else if (fctx->isSubPartitionTable) {

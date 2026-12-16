@@ -362,11 +362,11 @@ void add_placeholders_to_base_rels(PlannerInfo* root)
     foreach(lc, root->placeholder_list) {
         PlaceHolderInfo *phinfo = (PlaceHolderInfo *) lfirst(lc);
         Relids      eval_at = phinfo->ph_eval_at;
-    
+
         if (bms_membership(eval_at) == BMS_SINGLETON) {
             int varno = bms_singleton_member(eval_at);
             RelOptInfo *rel = find_base_rel(root, varno);
-    
+
             /* add it to reltargetlist if needed above the rel scan level */
             if (bms_nonempty_difference(phinfo->ph_needed, eval_at))
                 rel->reltarget->exprs = lappend(rel->reltarget->exprs, copyObject(phinfo->ph_var));
@@ -384,7 +384,7 @@ void add_placeholders_to_base_rels(PlannerInfo* root)
                     } else if (IsA(node, PlaceHolderVar)) {
                         PlaceHolderVar *other_phv = (PlaceHolderVar *) node;
                         PlaceHolderInfo *other_phi;
-    
+
                         other_phi = find_placeholder_info(root, other_phv, false);
                         if (!bms_is_subset(other_phi->ph_eval_at, eval_at))
                                 rel->lateral_vars = lappend(rel->lateral_vars, other_phv);
@@ -409,10 +409,10 @@ void add_placeholders_to_joinrel(PlannerInfo* root, RelOptInfo* joinrel,
 {
     Relids relids = joinrel->relids;
     ListCell   *lc;
-    
+
     foreach(lc, root->placeholder_list) {
         PlaceHolderInfo *phinfo = (PlaceHolderInfo *) lfirst(lc);
-        
+
         /* Is it computable here? */
         if (bms_is_subset(phinfo->ph_eval_at, relids)) {
             /* Is it still needed above this joinrel? */
@@ -421,7 +421,7 @@ void add_placeholders_to_joinrel(PlannerInfo* root, RelOptInfo* joinrel,
                 joinrel->reltarget->exprs = lappend(joinrel->reltarget->exprs,
                                                     phinfo->ph_var);
                 joinrel->reltarget->width += phinfo->ph_width;
-                
+
                 /*
                  * Charge the cost of evaluating the contained expression if
                  * the PHV can be computed here but not in either input.  This
@@ -436,14 +436,14 @@ void add_placeholders_to_joinrel(PlannerInfo* root, RelOptInfo* joinrel,
                 if (!bms_is_subset(phinfo->ph_eval_at, outer_rel->relids) &&
                     !bms_is_subset(phinfo->ph_eval_at, inner_rel->relids)) {
                     QualCost cost;
-                
+
                     cost_qual_eval_node(&cost, (Node *) phinfo->ph_var->phexpr,
                                         root);
                     joinrel->reltarget->cost.startup += cost.startup;
                     joinrel->reltarget->cost.per_tuple += cost.per_tuple;
                 }
             }
-            
+
             /*
              * Also adjust joinrel's direct_lateral_relids to include the
              * PHV's source rel(s).  We must do this even if we're not

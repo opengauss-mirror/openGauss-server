@@ -78,7 +78,7 @@ void LockTableCommand(LockStmt* lockstmt)
         } else {
             rv = (RangeVar*)lfirst(p);
         }
-        
+
         bool recurse = interpretInhOption(rv->inhOpt);
         Oid reloid;
 

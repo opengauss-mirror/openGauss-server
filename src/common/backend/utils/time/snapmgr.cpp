@@ -976,7 +976,7 @@ void UpdateActiveSnapshotCommandId(void)
  */
 void PopActiveSnapshot(void)
 {
-    /* 
+    /*
      * In multi commit/rollback within stored procedure, the AciveSnapshot already poped.
      * Therefore, no need to pop the active snapshot. Otherwise it will cause seg falut.
      */

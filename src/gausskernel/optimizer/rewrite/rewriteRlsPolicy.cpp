@@ -258,7 +258,7 @@ void GetRlsPolicies(const Query* query, const RangeTblEntry* rte, const Relation
      * policies are combined together using AND, and permissive policies
      * are combined together using OR.
      */
-    PullRlsPoliciesForRel(cmdType, roleid, relation->rd_rlsdesc->rlsPolicies, &rlsPermissivePolicies, 
+    PullRlsPoliciesForRel(cmdType, roleid, relation->rd_rlsdesc->rlsPolicies, &rlsPermissivePolicies,
                           &rlsRestrictivePolicies, hasSubLink);
     AddRlsUsingQuals(cmdType, rtIndex, rlsPermissivePolicies, rlsRestrictivePolicies, rlsQuals);
 

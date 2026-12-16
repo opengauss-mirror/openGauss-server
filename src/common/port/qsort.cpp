@@ -65,7 +65,7 @@
 #define ST_DEFINE
 #include "lib/sort_template.h"
 
- 
+
 /*
  * qsort wrapper for strcmp.
  */

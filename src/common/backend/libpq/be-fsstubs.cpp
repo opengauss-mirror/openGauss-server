@@ -382,7 +382,7 @@ static Oid lo_import_internal(text* filename, Oid lobjOid)
         tmp = inv_write(lobj, buf, nbytes);
         Assert(tmp == nbytes);
     }
-    
+
     if (nbytes < 0)
         ereport(ERROR, (errcode_for_file_access(), errmsg("could not read server file \"%s\": %m", fnamebuf)));
     inv_close(lobj);

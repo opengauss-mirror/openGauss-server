@@ -1047,4 +1047,3 @@ static void dumpchr(chr c, FILE* f)
 }
 
 #endif /* REG_DEBUG */
-

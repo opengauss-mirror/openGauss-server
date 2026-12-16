@@ -353,7 +353,7 @@ void BootStrapProcessMain(int argc, char* argv[])
     /* If standalone, create lockfile for data directory */
     if (!IsUnderPostmaster)
         CreateDataDirLockFile(false);
-    
+
     /* Callback function for dss operator */
     if (dss_device_init(g_instance.attr.attr_storage.dss_attr.ss_dss_conn_path,
         g_instance.attr.attr_storage.dss_attr.ss_enable_dss) != DSS_SUCCESS) {

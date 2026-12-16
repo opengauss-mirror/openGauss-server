@@ -557,7 +557,7 @@ void on_proc_exit(pg_on_exit_callback function, Datum arg)
 {
     if (t_thrd.storage_cxt.on_proc_exit_index >= MAX_ON_EXITS)
         ereport(FATAL, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg_internal("out of on_proc_exit slots")));
-    
+
     /* reregister when cache miss on thread pool mode */
     if ((function == AtProcExit_Files || function == smgrshutdown) && EnableLocalSysCache()) {
         for (int i = 0; i < t_thrd.storage_cxt.on_proc_exit_index; i++) {
@@ -769,4 +769,3 @@ bool IsCalledInSessExit(pg_on_exit_callback func)
     }
     return false;
 }
-

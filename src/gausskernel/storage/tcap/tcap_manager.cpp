@@ -176,7 +176,7 @@ void TrPartDescInit(Relation rel, Partition part, TrObjDesc *desc, TrObjOperType
     rc = strncpy_s(desc->originname, NAMEDATALEN, RelationGetRelationName(rel),
         strlen(RelationGetRelationName(rel)));
     securec_check(rc, "\0", "\0");
-    
+
     int len = strlen(PartitionGetPartitionName(part)) + strlen(RelationGetRelationName(rel)) + 1;
     rc = strcat_s(desc->originname, len, PartitionGetPartitionName(part));
     securec_check(rc, "\0", "\0");
@@ -1088,7 +1088,7 @@ void TrPurgeRecyclebin(int64 id)
     bool eof = false;
 
     do {
-        eof = TrPurgeBatch(TrFetchBeginRecyclebin, TrFetchMatchRecyclebin, 
+        eof = TrPurgeBatch(TrFetchBeginRecyclebin, TrFetchMatchRecyclebin,
             InvalidOid, req->authId, PURGE_BATCH, &localRes);
         RbMsgSetStatistics(id, &localRes);
     } while (!eof && localRes.skippedNum == 0);
@@ -1173,12 +1173,12 @@ static void TrFetchBeginAuto(SysScanDesc *sd, Oid objId)
 bool TrFetchMatchAuto(Relation rbRel, HeapTuple rbTup, Oid objId)
 {
     bool isNull = false;
-    Datum datumRcyTime = heap_getattr(rbTup, Anum_pg_recyclebin_rcyrecycletime, 
+    Datum datumRcyTime = heap_getattr(rbTup, Anum_pg_recyclebin_rcyrecycletime,
         RelationGetDescr(rbRel), &isNull);
 
     long secs;
     int msecs;
-    TimestampDifference(isNull ? 0 : DatumGetTimestampTz(datumRcyTime), 
+    TimestampDifference(isNull ? 0 : DatumGetTimestampTz(datumRcyTime),
         GetCurrentTimestamp(), &secs, &msecs);
 
     return secs > u_sess->attr.attr_storage.recyclebin_retention_time || secs < 0;
@@ -1352,7 +1352,7 @@ void TrBaseRelMatched(TrObjDesc *baseDesc)
     }
 
     if (RelationGetChangecsn(rel) > (CommitSeqNo)baseDesc->changecsn) {
-        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
             errmsg("The table definition of \"%s\" has been changed.",
                 RelationGetRelationName(rel))));
     }
@@ -1687,7 +1687,7 @@ List *TrGetDbListAuto(void)
 
     while ((tup = systable_getnext(sd)) != NULL) {
         Form_pg_database pgdatabase = (Form_pg_database)GETSTRUCT(tup);
-        if (strcmp(NameStr(pgdatabase->datname), "template0") == 0 || 
+        if (strcmp(NameStr(pgdatabase->datname), "template0") == 0 ||
             strcmp(NameStr(pgdatabase->datname), "template1") == 0) {
             continue;
         }

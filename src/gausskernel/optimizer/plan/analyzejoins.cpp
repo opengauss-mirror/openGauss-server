@@ -215,7 +215,7 @@ static bool join_is_removable(PlannerInfo* root, SpecialJoinInfo* sjinfo)
      */
     foreach (l, root->placeholder_list) {
         PlaceHolderInfo *phinfo = (PlaceHolderInfo *) lfirst(l);
-        
+
         if (bms_is_subset(phinfo->ph_needed, joinrelids))
             continue;            /* PHV is not used above the join */
         if (bms_overlap(phinfo->ph_lateral, innerrel->relids))

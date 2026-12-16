@@ -241,7 +241,7 @@ static backslashResult exec_command(const char* cmd, PsqlScanState scan_state, P
     if (query_buf != NULL && query_buf->len > 0 && SensitiveStrCheck(query_buf->data)) {
         resetPQExpBuffer(query_buf);
     }
-    
+
     /*
      * \a -- toggle field alignment This makes little sense but we keep it
      * around.
@@ -2870,7 +2870,7 @@ static void show_password_notify(PGconn* conn)
     if (day1 == 0 || day2 == 0) {
         checkornot = false;
     }
-    
+
     if (checkornot && day1 < 0) {
         /* The password has been expired, notice and do nothing. */
         printf("NOTICE : The password has been expired, please change the password. \n");
@@ -2959,4 +2959,3 @@ void ut_clear_sensitive_mem()
 }
 
 #endif
-

@@ -454,7 +454,7 @@ static void pgoutput_change(LogicalDecodingContext *ctx, ReorderBufferTXN *txn, 
             return;
         }
         relation = rewriteRelation;
-    
+
         if (REORDER_BUFFER_CHANGE_INSERT == change->action) {
             Oid replidindex = RelationGetReplicaIndex(relation);
             if (!OidIsValid(replidindex)) {
@@ -694,7 +694,7 @@ static void pgoutput_ddl(LogicalDecodingContext *ctx, ReorderBufferTXN *txn, XLo
             oldctx = MemoryContextSwitchTo(ctx->context);
             txndata->deleted_relids = lappend_oid(txndata->deleted_relids,
                                                     relid);
-            MemoryContextSwitchTo(oldctx);     
+            MemoryContextSwitchTo(oldctx);
         }
             return;
         case DCT_TableDropEnd:
@@ -742,7 +742,7 @@ static void pgoutput_ddl(LogicalDecodingContext *ctx, ReorderBufferTXN *txn, XLo
                 init_txn_data(ctx, txn);
 
                 txndata = (PGOutputTxnData *) txn->output_plugin_private;
-                
+
                 old = MemoryContextSwitchTo(ctx->context);
 
                 txndata->deleted_typeids = lappend_oid(txndata->deleted_typeids,
@@ -766,7 +766,7 @@ static void pgoutput_ddl(LogicalDecodingContext *ctx, ReorderBufferTXN *txn, XLo
         case DCT_NewPub:
             /* do nothing */
             break;
-        
+
         default:
             elog(ERROR, "unsupported type %d", cmdtype);
             break;

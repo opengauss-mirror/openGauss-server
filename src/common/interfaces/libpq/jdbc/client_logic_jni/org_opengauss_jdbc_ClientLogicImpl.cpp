@@ -181,7 +181,7 @@ JNIEXPORT jobjectArray JNICALL JDBC_FUNC_NAME(linkClientLogicImpl)(JNIEnv *env,
     return result.array;
 }
 
-JNIEXPORT jobjectArray JNICALL JDBC_FUNC_NAME(setKmsInfoImpl)(JNIEnv *env, jobject, 
+JNIEXPORT jobjectArray JNICALL JDBC_FUNC_NAME(setKmsInfoImpl)(JNIEnv *env, jobject,
     jlong handle, jstring key_java, jstring value_java)
 {
     JNIStringConvertor key;

@@ -55,7 +55,7 @@ UndoRecPtr UBTreePCRPrepareUndoInsert(Oid relOid, Oid partitionOid, Oid relfilen
     }
     /* Tell Undo chain traversal this record does not have any older version */
     urec->SetOldXactId(oldXid);
-    
+
     MemoryContext old_cxt = MemoryContextSwitchTo(urec->mem_context());
     initStringInfo(urec->Rawdata());
     MemoryContextSwitchTo(old_cxt);

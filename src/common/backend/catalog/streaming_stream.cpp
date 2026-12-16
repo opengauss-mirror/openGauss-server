@@ -13,7 +13,7 @@
  *
  * streaming_stream.cpp
  *    the judgment of stream object
- * 
+ *
  * IDENTIFICATION
  *    src/common/backend/catalog/streaming_stream.cpp
  *

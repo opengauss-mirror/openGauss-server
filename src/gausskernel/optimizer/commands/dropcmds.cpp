@@ -222,7 +222,7 @@ void RemoveObjects(DropStmt* stmt, bool missing_ok, bool is_securityadmin)
                 ereport(ERROR,
                     (errmodule(MOD_FUNCTION),
                         errcode(ERRCODE_INVALID_FUNCTION_DEFINITION),
-                            errmsg("function \"%s\" is a masking function, it can not be droped", 
+                            errmsg("function \"%s\" is a masking function, it can not be droped",
                                 NameListToString(objname)),
                                 errdetail("cannot drop masking function")));
             }
@@ -285,8 +285,8 @@ void RemoveObjects(DropStmt* stmt, bool missing_ok, bool is_securityadmin)
             Relation pg_proc_rel = heap_open(ProcedureRelationId, RowExclusiveLock);
             SysScanDesc scan = systable_beginscan(pg_proc_rel, InvalidOid, false, NULL, 1, &entry);
             /*
-             * do we need job status not run, we can change the owner, 
-             * now only check if have the permission to change the owner, if after change, the running job may 
+             * do we need job status not run, we can change the owner,
+             * now only check if have the permission to change the owner, if after change, the running job may
              * failed in check permission
              */
             while ((oldtup = systable_getnext(scan)) != NULL) {
@@ -414,7 +414,7 @@ static void does_not_exist_skipping(ObjectType objtype, List* objname, List* obj
                 typ = (TypeName*)linitial(objname);
             else
                 ereport(ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), (errmsg("unknown type: %d",(int)ptype->type))));
- 
+
             List *typeNames = list_copy(typ->names);
             if (!schema_does_not_exist_skipping(typeNames, &msg, &name)) {
                 msg = gettext_noop("type \"%s\" does not exist");
@@ -469,7 +469,7 @@ static void does_not_exist_skipping(ObjectType objtype, List* objname, List* obj
             /* Given ordered set aggregate with no direct args, aggr_args variable is modified in gram.y.
                So the parse of aggr_args should be changed. See gram.y for detail. */
             objargs = (List*)linitial(objargs);
-            
+
             msg = gettext_noop("aggregate %s(%s) does not exist");
             name = NameListToString(objname);
             args = TypeNameListToString(objargs);

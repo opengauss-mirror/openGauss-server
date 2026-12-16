@@ -882,4 +882,3 @@ out_of_memory:
 #endif
     return NULL;
 }
-

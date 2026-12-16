@@ -157,7 +157,7 @@ static TupleTableSlot *ExecSplitUpdate(PlanState *pstate)
 
 /*
  * Init SplitUpdate Node. A memory context is created to hold Split Tuples.
- * 
+ *
  */
 SplitUpdateState* ExecInitSplitUpdate(SplitUpdate *node, EState *estate, int eflags)
 {

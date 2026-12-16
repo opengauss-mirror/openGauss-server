@@ -41,7 +41,7 @@
 #include "utils/snapmgr.h"
 
 static bool UBTreeVisibilityCheckWrap(IndexScanDesc scan, Page page, OffsetNumber offnum, bool *needRecheck);
-static bool UBTreeShowAnyTupleCheckWrap(IndexScanDesc scan, Page page, 
+static bool UBTreeShowAnyTupleCheckWrap(IndexScanDesc scan, Page page,
     OffsetNumber offnum, bool *needRecheck);
 static bool UBTreeVisibilityCheckXid(TransactionId xmin, TransactionId xmax, bool xminCommitted, bool xmaxCommitted,
     Snapshot snapshot, Buffer buffer, bool isUpsert = false);
@@ -186,7 +186,7 @@ IndexTuple UBTreeCheckKeys(IndexScanDesc scan, Page page, OffsetNumber offnum, S
     ScanKey key;
     bool showAnyTupleMode = u_sess->attr.attr_common.XactReadOnly &&
             u_sess->attr.attr_storage.enable_show_any_tuples;
-    
+
     *continuescan = true; /* default assumption */
 
     /*
@@ -363,7 +363,7 @@ IndexTuple UBTreeCheckKeys(IndexScanDesc scan, Page page, OffsetNumber offnum, S
     return tuple;
 }
 
-static bool UBTreeShowAnyTupleCheckWrap(IndexScanDesc scan, Page page, 
+static bool UBTreeShowAnyTupleCheckWrap(IndexScanDesc scan, Page page,
     OffsetNumber offnum, bool *needRecheck)
 {
     *needRecheck = false;
@@ -831,7 +831,7 @@ static bool UBTreeVisibilityCheckXid(TransactionId xmin, TransactionId xmax, boo
     }
 
     /* only support MVCC and NOW, ereport used to locate bug */
-    if (snapshot->satisfies != SNAPSHOT_VERSION_MVCC && 
+    if (snapshot->satisfies != SNAPSHOT_VERSION_MVCC &&
         snapshot->satisfies != SNAPSHOT_MVCC && snapshot->satisfies != SNAPSHOT_NOW) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 errmsg("unsupported snapshot type %u for UBTree index.", snapshot->satisfies),
@@ -1060,9 +1060,9 @@ bool UBTreeCheckNatts(const Relation index, bool heapkeyspace, Page page, Offset
  * Using out of line storage would break assumptions made by suffix truncation
  * and by contrib/amcheck, though.
  */
-template void UBTreeCheckThirdPage<UBTPageOpaqueInternal>(Relation rel, Relation heap, 
+template void UBTreeCheckThirdPage<UBTPageOpaqueInternal>(Relation rel, Relation heap,
     bool needheaptidspace, Page page, IndexTuple newtup);
-template void UBTreeCheckThirdPage<UBTPCRPageOpaque>(Relation rel, Relation heap, 
+template void UBTreeCheckThirdPage<UBTPCRPageOpaque>(Relation rel, Relation heap,
     bool needheaptidspace, Page page, IndexTuple newtup);
 
 template<typename Opaque>
@@ -1105,9 +1105,9 @@ void UBTreeCheckThirdPage(Relation rel, Relation heap, bool needheaptidspace, Pa
  * This is very similar to _bt_compare, except for NULL and negative infinity
  * handling. Rule is simple: NOT_NULL not equal NULL, NULL equal NULL.
  */
-template bool UBTreeIsEqual<UBTPageOpaqueInternal>(Relation idxrel, Page page, 
+template bool UBTreeIsEqual<UBTPageOpaqueInternal>(Relation idxrel, Page page,
     OffsetNumber offnum, int keysz, ScanKey scankey);
-template bool UBTreeIsEqual<UBTPCRPageOpaque>(Relation idxrel, Page page, 
+template bool UBTreeIsEqual<UBTPCRPageOpaque>(Relation idxrel, Page page,
     OffsetNumber offnum, int keysz, ScanKey scankey);
 
 template<typename Opaque>

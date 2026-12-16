@@ -145,10 +145,10 @@ char* pg_strtok(int* length, bool chg_strok)
         while (*local_str != '\0' && *local_str != ' ' && *local_str != '\n' && *local_str != '\t' &&
                *local_str != '(' && *local_str != ')' && *local_str != '{' && *local_str != '}') {
             if (*local_str == '\\' && local_str[1] != '\0') {
-                local_str += 2;            
+                local_str += 2;
             } else {
                 local_str++;
-            }                
+            }
         }
     }
 

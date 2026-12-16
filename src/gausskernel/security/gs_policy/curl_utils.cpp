@@ -38,7 +38,7 @@
 
 static std::mutex g_i_mutex;
 
-CurlUtils::CurlUtils() : m_withSSL(false), 
+CurlUtils::CurlUtils() : m_withSSL(false),
                          m_certificate(""),
                          m_user(""),
                          m_password(""),
@@ -75,7 +75,7 @@ bool CurlUtils::http_post_file_request(const std::string url, const std::string 
     if (m_curlForPost != NULL) {
         struct curl_slist *slist1 = NULL;
         slist1 = curl_slist_append(slist1, "Content-Type: application/json");
-        (void)curl_easy_setopt(m_curlForPost, CURLOPT_URL, url.c_str()); 
+        (void)curl_easy_setopt(m_curlForPost, CURLOPT_URL, url.c_str());
         (void)curl_easy_setopt(m_curlForPost, CURLOPT_NOPROGRESS, 1L);
         (void)curl_easy_setopt(m_curlForPost, CURLOPT_POSTFIELDS, str.c_str());
         (void)curl_easy_setopt(m_curlForPost, CURLOPT_POSTFIELDSIZE_LARGE, str.length());
@@ -107,8 +107,8 @@ bool CurlUtils::http_post_file_request(const std::string url, const std::string 
              * but make an error and free related resource to make user deal with the connection issue
              */
             if (connection_testing) {
-                ereport(PANIC, 
-                    (errmsg("make sure connection to elastic_search_ip_addr, error info: %s\n", 
+                ereport(PANIC,
+                    (errmsg("make sure connection to elastic_search_ip_addr, error info: %s\n",
                         curl_easy_strerror(res))));
             }
 

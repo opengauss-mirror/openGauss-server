@@ -738,8 +738,8 @@ static void set_base_rel_pathlists(PlannerInfo* root, Relids non_keypreserved)
                  */
                  if ((!IsLocatorReplicated(path->locator_type) ||
                        !ng_is_same_group(distribution, target_distribution))  &&
-                     (!rel->subplan || 
-                       !(is_single_baseresult_plan(rel->subplan) || 
+                     (!rel->subplan ||
+                       !(is_single_baseresult_plan(rel->subplan) ||
                        is_execute_on_coordinator(rel->subplan))) &&
                      !PATH_REQ_UPPER(path)) {
                     Cost rescan_startup_cost;
@@ -1317,7 +1317,7 @@ static void bitmap_path_walker(Path* path)
         return;
 }
 
-/* check for redistribute func pg_get_redis_rel_start_ctid and pg_get_redis_rel_end_ctid, 
+/* check for redistribute func pg_get_redis_rel_start_ctid and pg_get_redis_rel_end_ctid,
  *  * they can only execute on cscan's filter, return true if has them in this node */
 static bool is_cscan_filter_func_for_redis(Node* node)
 {
@@ -2313,7 +2313,7 @@ static void set_append_rel_pathlist(PlannerInfo* root, RelOptInfo* rel, Index rt
  * parameterized MergeAppends to feed such joins.  (See notes in
  * optimizer/README for why that might not ever happen, though.)
  */
-static void generate_mergeappend_paths(PlannerInfo* root, RelOptInfo* rel, 
+static void generate_mergeappend_paths(PlannerInfo* root, RelOptInfo* rel,
     List* live_childrels, List* all_child_pathkeys)
 {
     ListCell* lcp = NULL;
@@ -2632,7 +2632,7 @@ static Node* trans_lateral_vars_mutator(Node *node, trans_lateral_vars_t *latera
     {
         Var *var = (Var *)node;
         List *target_list = lateral_vars->target_list;
-        
+
         /* Inner Var, need to convert to subquery form */
         if (var->varno == lateral_vars->rti)
         {
@@ -4078,19 +4078,19 @@ static bool window_function_is_pushdown_safe(Query* subquery, Query* topquery, b
     foreach(lc, subquery->windowClause) {
         Bitmapset *localrefs = NULL;
         WindowClause *wc = (WindowClause *) lfirst(lc);
-    
+
         foreach(lc2, wc->partitionClause) {
             SortGroupClause *sortcl = (SortGroupClause *) lfirst(lc2);
             localrefs = bms_add_member(localrefs, (int)(sortcl->tleSortGroupRef));
         }
-    
+
         if (lc == list_head(subquery->windowClause)) {
             sgrefs = localrefs;
         } else {
             sgrefs = bms_intersect(sgrefs, localrefs);
             bms_free(localrefs);
         }
-    
+
         if (bms_is_empty(sgrefs)) {
             return false;
         }
@@ -4098,11 +4098,11 @@ static bool window_function_is_pushdown_safe(Query* subquery, Query* topquery, b
 
     foreach(lc, subquery->targetList) {
         TargetEntry *tle = (TargetEntry *) lfirst(lc);
-    
+
         if (tle->resjunk) {
             continue;
         }
-    
+
         if (!bms_is_member((int)(tle->ressortgroupref), sgrefs)) {
             unsafeColumns[tle->resno] = true;
         }
@@ -5253,7 +5253,7 @@ static void print_path(PlannerInfo* root, Path* path, int indent)
 
     if (join) {
         JoinPath* jp = (JoinPath*)path;
-        
+
         print_tab(indent);
         printf("  clauses: ");
         print_restrictclauses(root, jp->joinrestrictinfo);
@@ -5310,4 +5310,3 @@ void debug_print_rel(PlannerInfo* root, RelOptInfo* rel)
 }
 
 #endif /* OPTIMIZER_DEBUG */
-

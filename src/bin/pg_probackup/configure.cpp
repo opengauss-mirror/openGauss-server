@@ -336,7 +336,7 @@ do_set_config(bool missing_ok)
         bucket_name = getBucketName();
         no_exist = !oss->ObjectExists(bucket_name, path);
     }
-    
+
     if (!missing_ok && !fileExists(path, FIO_LOCAL_HOST) && no_exist) {
         elog(ERROR, "Configuration file \"%s\" doesn't exist", path);
     }

@@ -238,7 +238,7 @@ void RelationAddExtraBlocks(Relation relation, BulkInsertState bistate)
                     RelationGetInitTd(relation));
                 uheapPage->pd_xid_base = u_sess->utils_cxt.RecentXmin - FirstNormalTransactionId;
                 /* Mark the page dirty so we don't lose init information */
-                MarkBufferDirty(buffer); 
+                MarkBufferDirty(buffer);
             } else {
                 HeapPageHeader phdr = (HeapPageHeader)page;
                 PageInit(page, BufferGetPageSize(buffer), 0, true);

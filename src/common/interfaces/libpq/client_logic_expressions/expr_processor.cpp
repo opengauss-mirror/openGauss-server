@@ -12,7 +12,7 @@
  * -------------------------------------------------------------------------
  *
  * expr_processor.cpp
- *	
+ *
  * IDENTIFICATION
  *	  src\common\interfaces\libpq\client_logic_expressions\expr_processor.cpp
  *
@@ -98,8 +98,8 @@ bool exprProcessor::expand_column_ref(const ColumnRef *cref, ColumnRefData &colu
             check_strncpy_s(strncpy_s(column_ref_data.m_table_name.data, sizeof(column_ref_data.m_table_name.data),
                 strVal(field1), strlen(strVal(field1))));
             Assert(IsA(field2, String) || IsA(field2, A_Star));
-            if (IsA(field2, String)) { 
-                check_strncpy_s(strncpy_s(column_ref_data.m_column_name.data, 
+            if (IsA(field2, String)) {
+                check_strncpy_s(strncpy_s(column_ref_data.m_column_name.data,
                     sizeof(column_ref_data.m_column_name.data), strVal(field2), strlen(strVal(field2))));
             }
             break;
@@ -287,7 +287,7 @@ bool exprProcessor::expand_expr(const Node * const expr, StatementData *statemen
                         expr_parts.param_ref = param_ref;
                         expr_parts.operators = a_expr->name;
                         expr_parts_list->add(&expr_parts);
-                    } else if (column_refl && column_refr) { 
+                    } else if (column_refl && column_refr) {
                         /*
                          * col1 = col2
                          */

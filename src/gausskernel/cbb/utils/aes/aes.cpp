@@ -14,10 +14,10 @@
  * Brief		: Database Security: AES encryption algorithm
  * Description	: Concrete realization of the AES encryption algorithm
  * History	        : 2012-8
- * 
+ *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/utils/aes/aes.cpp
- * 
+ *
  * -------------------------------------------------------------------------
  */
 #include "postgres.h"
@@ -191,7 +191,7 @@ bool writeFileAfterEncryption(
             cipherlen = (GS_UINT32)cipherlenSize;
             cipherstart = RANDOM_LEN;
         }
-        
+
     } else {
         encryptstatus = aes128Encrypt((GS_UCHAR*)inputstr,
             (GS_UINT32)inputstrlen,
@@ -409,7 +409,7 @@ static bool decryptFromFile(FILE* source, DecryptInfo* pDecryptInfo)
                         pDecryptInfo->rand, RANDOM_LEN, outputstr, &plainlenSize, NULL);
                     plainlen = (GS_UINT32)plainlenSize;
                 }
-                
+
             } else {
                 decryptstatus = aes128Decrypt(ciphertext,
                     (GS_UINT32)cipherlen,
@@ -422,7 +422,7 @@ static bool decryptFromFile(FILE* source, DecryptInfo* pDecryptInfo)
             }
         }
 
-        if (!nread || (!decryptstatus && (pDecryptInfo->moduleKeyCtx == NULL && pDecryptInfo->clientSymmCryptoFunc == NULL)) 
+        if (!nread || (!decryptstatus && (pDecryptInfo->moduleKeyCtx == NULL && pDecryptInfo->clientSymmCryptoFunc == NULL))
             || (moduleRet != 1 && pDecryptInfo->moduleKeyCtx && pDecryptInfo->clientSymmCryptoFunc)
             || (!hmacverified && pDecryptInfo->moduleHmacCtx && pDecryptInfo->clientHmacFunc)) {
             errorno = memset_s(ciphertext, cipherlen, '\0', cipherlen);
@@ -583,7 +583,7 @@ bool aes128Encrypt(GS_UCHAR* PlainText, GS_UINT32 PlainLen, GS_UCHAR* Key, GS_UI
         errorno = memcpy_s(aes_vector, RANDOM_LEN, g_aes_vector, RANDOM_LEN);
         securec_check_c(errorno, "", "");
     }
-   
+
     /* use deriverkey to encrypt the plain key that user specified */
     retval = CRYPT_encrypt(
         NID_aes_128_cbc, deriver_key, RANDOM_LEN, aes_vector, RANDOM_LEN, PlainText, PlainLen, CipherText, CipherLen);
@@ -594,13 +594,13 @@ bool aes128Encrypt(GS_UCHAR* PlainText, GS_UINT32 PlainLen, GS_UCHAR* Key, GS_UI
         securec_check_c(errorno, "", "");
         (void)fprintf(stderr, _("encrypt plain text to cipher text failed, errcode:%u\n"), retval);
         return false;
-    } 
+    }
 
     /* copy vector salt(aes_vector) to the cipher for decrypt */
     errorno = memcpy_s(CipherText + (*CipherLen), RANDOM_LEN, aes_vector, RANDOM_LEN);
     securec_check_c(errorno, "\0", "\0");
     *CipherLen = *CipherLen + RANDOM_LEN;
-    
+
     /* clean the decrypt_key and aes_vector for security */
     errorno = memset_s(aes_vector, RANDOM_LEN, 0, RANDOM_LEN);
     securec_check_c(errorno, "", "");
@@ -872,7 +872,7 @@ THR_LOCAL GS_UCHAR mac_vector_used[NUMBER_OF_SAVED_DERIVEKEYS][RANDOM_LEN] = {0}
 THR_LOCAL GS_UCHAR random_salt_used[NUMBER_OF_SAVED_DERIVEKEYS][RANDOM_LEN] = {0};
 THR_LOCAL GS_UCHAR user_input_used[NUMBER_OF_SAVED_DERIVEKEYS][RANDOM_LEN] = {0};
 
-/* 
+/*
  * check input parameters of aes128DecryptSpeed function.
  */
 static bool CheckAes128DecryptInput(const GS_UCHAR* cipherText, GS_UINT32 cipherLen, GS_UINT32 keyLen)
@@ -900,11 +900,11 @@ static bool CheckAes128DecryptInput(const GS_UCHAR* cipherText, GS_UINT32 cipher
  * and adjust usage frequency array.
  */
 
-static GS_UINT32 FindDriveKey(const GS_UCHAR* randSalt, GS_UINT32* usageFrequency, const GS_UCHAR* userKey, 
+static GS_UINT32 FindDriveKey(const GS_UCHAR* randSalt, GS_UINT32* usageFrequency, const GS_UCHAR* userKey,
     GS_UCHAR* decryptKey, GS_UCHAR* macKey)
 {
     GS_UINT32 derivekeyFound = 0;
-    /* 
+    /*
      * Search for matched derive_vector_used in the order of usageFrequency.
      * Start with usageFrequency[0] by first checking random_salt_used[usageFrequency[0]].
      */
@@ -921,7 +921,7 @@ static GS_UINT32 FindDriveKey(const GS_UCHAR* randSalt, GS_UINT32* usageFrequenc
                     derivekeyFound = 0;
                 }
             }
-            /* 
+            /*
              * Once a derive_vector_used is used again, its usage_frency will be promoted.
              * Of coure, for i=0 member, there is no place to promote.
              */

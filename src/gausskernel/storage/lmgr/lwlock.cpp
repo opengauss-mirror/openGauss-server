@@ -949,7 +949,7 @@ static bool LWLockAttemptLock(LWLock *lock, LWLockMode mode)
             }
 
             desired_state = old_state + refoneByThread;
-            
+
             if (unlikely((desired_state & LW_VAL_EXCLUSIVE) != 0)) {
                 return true;
             }
@@ -2777,7 +2777,7 @@ Datum gs_lwlock_status(PG_FUNCTION_ARGS)
             pfree(gId);
             values[attrIdx++] = CStringGetTextDatum(GetLWLockModeType(instance->lwlocks[curIdx].lwlock.lock_sx));
             values[attrIdx++] = BoolGetDatum(instance->lwlocks[curIdx].granted);
-            
+
             values[attrIdx] = TimestampTzGetDatum(instance->lwlocks[curIdx].start_time);
             nulls[attrIdx++] = (values[attrIdx] == 0);
 
@@ -2821,5 +2821,3 @@ Datum gs_lwlock_status(PG_FUNCTION_ARGS)
 
     SRF_RETURN_DONE(funcctx);
 }
-
-

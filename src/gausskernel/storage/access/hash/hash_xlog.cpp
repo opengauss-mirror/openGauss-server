@@ -76,7 +76,7 @@ static void hash_xlog_init_bitmap_page(XLogReaderState *record)
      * Initialize bitmap page
      */
     XLogRedoAction action = SSCheckInitPageXLog(record, 0, &bitmapbuf);
-    
+
     if (action == BLK_NEEDS_REDO) {
         XLogInitBufferForRedo(record, 0, &bitmapbuf);
         HashRedoInitBitmapPageOperatorBitmapPage(&bitmapbuf, XLogRecGetData(record));

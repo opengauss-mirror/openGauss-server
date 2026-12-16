@@ -86,7 +86,7 @@ static void UHeapGetPagePrune(UHeapScanDesc scan, Buffer buffer)
 static inline AttrNumber UHeapCheckScanDesc(const TableScanDesc sscan)
 {
     /* lastVar only valid if partial seqscan enabled, scan is initialized, and table is not partition(ed) */
-    if ((!u_sess->attr.attr_storage.enable_ustore_partial_seqscan) || (sscan->lastVar < 0) || 
+    if ((!u_sess->attr.attr_storage.enable_ustore_partial_seqscan) || (sscan->lastVar < 0) ||
         (!(sscan->rs_inited)) || (!RelationIsNonpartitioned(sscan->rs_rd)) ||
         (RelationIsPartition(sscan->rs_rd))) {
         return UHEAP_SCAN_FALLBACK;
@@ -453,7 +453,7 @@ get_next_tuple:
                         scan->rs_base.rs_cbuf, scan->xc_undo_scan);
                 } else {
                     undoChainEnd = UHeapSearchBufferShowAnyTuplesFromUndo(&scan->curTid, scan->rs_base.rs_rd,
-                        scan->rs_base.rs_cbuf, scan->xc_undo_scan);     
+                        scan->rs_base.rs_cbuf, scan->xc_undo_scan);
                 }
                 tuple = scan->xc_undo_scan->currentUHeapTuple;
                 scan->xs_continue_undo = !undoChainEnd;
@@ -1209,7 +1209,7 @@ void UHeapRestRpos(TableScanDesc sscan)
          * reset it to true to keep heapgettup from doing the wrong thing.
          */
         scan->rs_base.rs_inited = true;
-        
+
         UHeapTuple utuple;
         UHeapTupleData uheaptupdata;
         utuple = &uheaptupdata;

@@ -302,4 +302,3 @@ void* ShareMemoryPool::CopyShareCUMem(_in_ char* localCUPtr, _in_ uint32 cuSize,
     }
     return shareCUPtr;
 }
-

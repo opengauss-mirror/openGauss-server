@@ -36,7 +36,7 @@
 #include "access/multi_redo_api.h"
 #include "knl/knl_thread.h"
 
-/* 
+/*
  * Segment buffer, used for segment meta data, e.g., segment head, space map head. We separate segment
  * meta data buffer and normal data buffer (in bufmgr.cpp) to avoid potential dead locks.
  */
@@ -204,7 +204,7 @@ bool SegPinBuffer(BufferDesc *buf)
     ereport(DEBUG5, (errmodule(MOD_SEGMENT_PAGE),
                      errmsg("[SegPinBuffer] (%u %u %u %d) %d %u ", buf->tag.rnode.spcNode, buf->tag.rnode.dbNode,
                             buf->tag.rnode.relNode, buf->tag.rnode.bucketNode, buf->tag.forkNum, buf->tag.blockNum)));
-    
+
     ResourceOwnerEnlargeBuffers(t_thrd.utils_cxt.CurrentResourceOwner);
 
     Buffer b = BufferDescriptorGetBuffer(buf);
@@ -302,7 +302,7 @@ void SegUnpinBuffer(BufferDesc *buf)
                 break;
             }
         }
-        
+
         SegmentCheck(!(buf_state & BM_PIN_COUNT_WAITER));
 
         ref->refcount = 0;
@@ -316,9 +316,9 @@ void SegReleaseBuffer(Buffer buffer)
     SegUnpinBuffer(GetBufferDescriptor(buffer - 1));
 }
 
-void SegUnlockReleaseBuffer(Buffer buffer) 
+void SegUnlockReleaseBuffer(Buffer buffer)
 {
-    LockBuffer(buffer, BUFFER_LOCK_UNLOCK); 
+    LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
     SegUnpinBuffer(GetBufferDescriptor(buffer - 1));
 }
 
@@ -364,9 +364,9 @@ void SegMarkBufferDirty(Buffer buf)
 
 void SegFlushCheckDiskLSN(SegSpace *spc, RelFileNode rNode, ForkNumber forknum, BlockNumber blocknum,
                           BufferDesc *buf_desc, char *buf)
-{   
+{
 #ifndef USE_ASSERT_CHECKING
-    if (!RecoveryInProgress() && !SS_IN_ONDEMAND_RECOVERY && ENABLE_DMS && 
+    if (!RecoveryInProgress() && !SS_IN_ONDEMAND_RECOVERY && ENABLE_DMS &&
         !SS_DISASTER_STANDBY_CLUSTER && !g_instance.dms_cxt.SSRecoveryInfo.disaster_cluster_promoting) {
         dms_buf_ctrl_t *buf_ctrl = GetDmsBufCtrl(buf_desc->buf_id);
         XLogRecPtr lsn_on_mem = PageGetLSN(buf);
@@ -377,9 +377,9 @@ void SegFlushCheckDiskLSN(SegSpace *spc, RelFileNode rNode, ForkNumber forknum, 
                 forknum, blocknum, (unsigned long long)lsn_on_mem,
                 (unsigned long long)buf_ctrl->lsn_on_disk)));
         }
-    }       
+    }
 #else
-    if (!RecoveryInProgress() && !SS_IN_ONDEMAND_RECOVERY && ENABLE_DMS && ENABLE_VERIFY_PAGE_VERSION && 
+    if (!RecoveryInProgress() && !SS_IN_ONDEMAND_RECOVERY && ENABLE_DMS && ENABLE_VERIFY_PAGE_VERSION &&
         !SS_DISASTER_STANDBY_CLUSTER && !g_instance.dms_cxt.SSRecoveryInfo.disaster_cluster_promoting) {
         char *origin_buf = (char *)palloc(BLCKSZ + ALIGNOF_BUFFER);
         char *temp_buf = (char *)BUFFERALIGN(origin_buf);
@@ -572,7 +572,7 @@ Buffer ReadSegBufferForDMS(BufferDesc* bufHdr, ReadBufferMode mode, SegSpace *sp
             securec_check_ss(ret, "\0", "\0");
         }
 #endif
-    
+
         seg_physical_read(spc, bufHdr->tag.rnode, bufHdr->tag.forkNum, bufHdr->tag.blockNum, bufBlock);
         ereport(DEBUG1,
             (errmsg("DMS SegPage ReadBuffer success, bufid:%d, blockNum:%u of reln:%s mode %d.",

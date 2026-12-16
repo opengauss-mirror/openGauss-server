@@ -606,7 +606,7 @@ List* build_index_pathkeys(PlannerInfo* root, IndexOptInfo* index, ScanDirection
         indexkey = indextle->expr;
 
 
-        
+
         if (ScanDirectionIsBackward(scandir)) {
             reverse_sort = !index->reverse_sort[i];
             nulls_first = !index->nulls_first[i];
@@ -614,8 +614,8 @@ List* build_index_pathkeys(PlannerInfo* root, IndexOptInfo* index, ScanDirection
             reverse_sort = index->reverse_sort[i];
             nulls_first = index->nulls_first[i];
         }
-        
-        /* 
+
+        /*
          * in B format, null value in insert into the minimal partition
          * desc default: nulls first -> nulls last
          * asc  default: nulls last  -> nulls

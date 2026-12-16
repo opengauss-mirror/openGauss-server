@@ -222,7 +222,7 @@ static void XLogRead(char *buf, TimeLineID tli, XLogRecPtr startptr, Size count,
                 }
                 securec_check_ss(nRet, "", "");
 
-                ereport(ERROR, (errcode_for_file_access(), errmsg("could not seek in log segment %s to offset %u: %s", 
+                ereport(ERROR, (errcode_for_file_access(), errmsg("could not seek in log segment %s to offset %u: %s",
                                                                     path, startoff, TRANSLATE_ERRNO)));
             }
             t_thrd.logical_cxt.sendOff = startoff;
@@ -776,7 +776,7 @@ static Datum pg_logical_get_area_changes_guts(FunctionCallInfo fcinfo)
     oldcontext = MemoryContextSwitchTo(per_query_ctx);
 
     CheckAreaDecodeOption(fcinfo);
- 
+
     if (ndim == 1) {
         int i = 0;
         Datum *datum_opts = NULL;

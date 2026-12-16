@@ -145,7 +145,7 @@ bool isExprSonicEnable(Expr* node)
                 }
             }
             break;
-        } 
+        }
         case T_OpExpr: {
             OpExpr* op_expr = (OpExpr*)node;
             if (list_length(op_expr->args) == 1)
@@ -2031,14 +2031,14 @@ void SonicHashAgg::AllocHashTbl(VectorBatch* batch, int idx, uint32 hashval, int
             if (u_sess->attr.attr_sql.enable_sonic_optspill) {
                 for (int j = 0; j < m_overflowFileSource[part_idx]->m_cols; j++) {
                     pVector = &batch->m_arr[j];
-                    SonicHashFilePartition* overflowFileSource = 
+                    SonicHashFilePartition* overflowFileSource =
                         (SonicHashFilePartition*)m_overflowFileSource[part_idx];
                     overflowFileSource->putVal<true>(&pVector->m_vals[idx], &pVector->m_flag[idx], j);
                 }
             } else {
                 for (int j = 0; j < m_overflowFileSource[part_idx]->m_cols; j++) {
                     pVector = &batch->m_arr[j];
-                    SonicHashFilePartition* overflowFileSource = 
+                    SonicHashFilePartition* overflowFileSource =
                         (SonicHashFilePartition*)m_overflowFileSource[part_idx];
                     overflowFileSource->putVal<false>(&pVector->m_vals[idx], &pVector->m_flag[idx], j);
                 }

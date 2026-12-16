@@ -1286,11 +1286,11 @@ ObjectAddress CreateExtension(CreateExtensionStmt* stmt)
                     errmsg("extension \"%s\" already exists in schema \"%s\", skipping", stmt->extname, schemaName)));
             return InvalidObjectAddress;
         } else {
-#ifndef ENABLE_MULTIPLE_NODES		
+#ifndef ENABLE_MULTIPLE_NODES
             ereport(ERROR,
                 (errcode(ERRCODE_DUPLICATE_OBJECT),
                     errmsg("extension \"%s\" already exists in schema \"%s\"", stmt->extname, schemaName)));
-#else					
+#else
             /*
              * Currently extension only support postgis.
              */
@@ -1300,7 +1300,7 @@ ObjectAddress CreateExtension(CreateExtensionStmt* stmt)
                         errmsg("extension \"%s\" already exists in schema \"%s\"", stmt->extname, schemaName)));
             else
                 FEATURE_NOT_PUBLIC_ERROR("EXTENSION is not yet supported.");
-#endif				
+#endif
         }
     }
 
@@ -2570,7 +2570,7 @@ ObjectAddress AlterExtensionNamespace(List* names, const char* newschema)
     changeDependencyFor(ExtensionRelationId, extensionOid, NamespaceRelationId, oldNspOid, nspOid);
 
     ObjectAddressSet(extAddr, ExtensionRelationId, extensionOid);
- 
+
     return extAddr;
 }
 
@@ -2688,7 +2688,7 @@ ObjectAddress ExecAlterExtensionStmt(AlterExtensionStmt* stmt)
      */
     ApplyExtensionUpdates(extensionOid, control, oldVersionName, updateVersions);
     ObjectAddressSet(address, ExtensionRelationId, extensionOid);
-    
+
     return address;
 }
 
@@ -2865,7 +2865,7 @@ ObjectAddress ExecAlterExtensionContentsStmt(AlterExtensionContentsStmt* stmt, O
     Assert(object.objectSubId == 0);
     if (objAddr)
         *objAddr = object;
-    
+
     /* Permission check: must own target object, too */
     check_object_ownership(GetUserId(), stmt->objtype, object, stmt->objname, stmt->objargs, relation);
 
@@ -3021,7 +3021,7 @@ void AlterExtensionOwner_oid(Oid extensionOid, Oid newOwnerId)
     heap_close(rel, NoLock);
 }
 
-/* 
+/*
  * Expand the size of extension_session_vars_array_size by twice the number
  * of extensions each time if latter is bigger.
  */

@@ -400,5 +400,3 @@ IsThereCollationInNamespace(const char *collname, Oid nspOid)
                     errmsg("collation \"%s\" already exists in schema \"%s\"",
                         collname, get_namespace_name(nspOid))));
 }
-
-

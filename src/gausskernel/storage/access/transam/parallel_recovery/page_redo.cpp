@@ -189,7 +189,7 @@ static PageRedoWorker *CreateWorker(uint32 id)
     worker->statWaitReplay = 0;
     worker->oldCtx = NULL;
     worker->remoteReadPageNum = 0;
-    
+
     worker->badPageHashTbl = BadBlockHashTblCreate();
 
     pg_atomic_write_u32(&(worker->readyStatus), PAGE_REDO_WORKER_INVALID);
@@ -527,13 +527,13 @@ static void ApplyRecordWithoutSyncUndoLog(RedoItem *item)
             XLogRecPtr lrEnd;
 
             GetReplayedRecPtrFromUndoWorkers(&lrRead, &lrEnd);
-        
+
             while (XLByteLT(lrEnd, record->EndRecPtr) || (lrEnd == InvalidXLogRecPtr)) {
                 GetReplayedRecPtrFromUndoWorkers(&lrRead, &lrEnd);
                 RedoInterruptCallBack();
             }
         }
-    
+
         if (item->shareCount == 1)
             ApplySinglePageRecord(item, true);
         else
@@ -574,7 +574,7 @@ static void wait_valid_snapshot(XLogReaderState *record)
          * Normaly, it need wait for startup thread handle xact wal records, but there be a case
          * that if a very old xid commit and no new xact comes then xlrec->latestRemovedXid >
          * t_thrd.xact_cxt.ShmemVariableCache->standbyXmin all the time.
-         * 
+         *
          * So if all xact record before current vacuum record finished, then avoid wait.
          * And if startup go fast then here on lsn, it can avoid wait too.
          */
@@ -714,8 +714,8 @@ static void ApplyMultiPageRecord(RedoItem *item, bool replayUndo)
     bool isLast = (refCount == item->shareCount);
     bool doApply = false;
 
-    /* 
-     * UStore parallel replay want to make sure the redo worker dispatcher by data page rnode 
+    /*
+     * UStore parallel replay want to make sure the redo worker dispatcher by data page rnode
      * to replay the record. Update could has two block, for this fix will use the first block
      */
     if (item->designatedWorker == USTORE_WORKER) {

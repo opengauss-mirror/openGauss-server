@@ -354,7 +354,7 @@ static void _bt_blwritepage(BTWriteState *wstate, Page page, BlockNumber blkno)
         /* We use the heap NEWPAGE record type for this */
         log_newpage(&wstate->index->rd_node, MAIN_FORKNUM, blkno, page, true);
     }
-    
+
     if (blkno >= wstate->btws_pages_written) {
         // check tablespace size limitation when extending BTREE file.
         STORAGE_SPACE_OPERATION(wstate->index, ((uint64)BLCKSZ) * (blkno - wstate->btws_pages_written + 1));
@@ -539,7 +539,7 @@ static void _bt_sortaddtup(Page page, Size itemsize, IndexTuple itup, OffsetNumb
     }
 
     if (PageAddItem(page, (Item)itup, itemsize, itup_off, false, false) == InvalidOffsetNumber)
-        ereport(ERROR, 
+        ereport(ERROR,
                 (errmodule(MOD_INDEX),
                  errcode(ERRCODE_INDEX_CORRUPTED),
                  errmsg("failed to add item to the index page"),
@@ -1113,7 +1113,7 @@ List *insert_ordered_index(List *list, TupleDesc tupdes, ScanKey indexScanKey, i
     }
     itup2 = ((BTOrderedIndexListElement *)linitial(list))->itup;
     if (itup2 == NULL) {
-        ereport(ERROR, 
+        ereport(ERROR,
                 (errmodule(MOD_INDEX),
                  errcode(ERRCODE_INDEX_CORRUPTED),
                  errmsg("fail to insert a tuple to an orderd index, the ordered tuple list is corrupted"),
@@ -1137,7 +1137,7 @@ List *insert_ordered_index(List *list, TupleDesc tupdes, ScanKey indexScanKey, i
         }
         itup2 = ((BTOrderedIndexListElement *)lfirst(curr))->itup;
         if (itup2 == NULL) {
-            ereport(ERROR, 
+            ereport(ERROR,
                     (errmodule(MOD_INDEX),
                      errcode(ERRCODE_INDEX_CORRUPTED),
                      errmsg("fail to insert a tuple to an orderd index, the ordered tuple list is corrupted"),
@@ -1325,7 +1325,7 @@ static inline void ReleaseTargetPartitionList(Relation heap, Relation index, Lis
     }
 }
 
-/* 
+/*
  * Unified routine to do index building parallel scan crossing
  * multiple layers (partition or hashbucket or both).
  */
@@ -1813,4 +1813,3 @@ void _bt_end_parallel()
 {
     BgworkerListSyncQuit();
 }
-

@@ -489,7 +489,7 @@ void ExecutorRun(QueryDesc *queryDesc, ScanDirection direction, long count)
     }
     exec_explain_plan(queryDesc);
     if (u_sess->attr.attr_resource.use_workload_manager &&
-        u_sess->attr.attr_resource.resource_track_level == RESOURCE_TRACK_OPERATOR && 
+        u_sess->attr.attr_resource.resource_track_level == RESOURCE_TRACK_OPERATOR &&
         queryDesc != NULL && queryDesc->plannedstmt != NULL &&
         queryDesc->plannedstmt->is_stream_plan && u_sess->exec_cxt.need_track_resource) {
 #ifdef STREAMPLAN
@@ -562,8 +562,8 @@ void ExecutorRun(QueryDesc *queryDesc, ScanDirection direction, long count)
         }
     }
 
-    /* 
-     * Record the number of rows affected into the session, but only support 
+    /*
+     * Record the number of rows affected into the session, but only support
      * DML statement now
      */
     if(queryDesc!=NULL && queryDesc->estate!=NULL){
@@ -1472,7 +1472,7 @@ void InitPlan(QueryDesc *queryDesc, int eflags)
 
     /* deprecated: explain_info_hashtbl/collected_info_hashtbl
      * set false disable data insertion into the hash table.
-     * deprecated function: 
+     * deprecated function:
      * - pg_stat_get_wlm_realtime_operator_info
      * - pg_stat_get_wlm_realtime_ec_operator_info
      * - pg_stat_get_wlm_ec_operator_info
@@ -2660,7 +2660,7 @@ static const char *ExecRelCheck(ResultRelInfo *resultRelInfo, TupleTableSlot *sl
             foreach (l, qual) {
                 ExprState *clause = (ExprState*)lfirst(l);
                 if(expression_tree_walker((Node *)clause->expr, (bool(*)())check_modify_varattno_walker, (void *)&chk_context)) {
-                    ereport(ERROR, 
+                    ereport(ERROR,
                             (errmodule(MOD_EXECUTOR), errcode(ERRCODE_CHECK_VIOLATION),
                                 errmsg("forbid DML because relation \"%s\" violates check constraint \"%s\"",
                                     RelationGetRelationName(rel), check[i].ccname)));
@@ -2766,7 +2766,7 @@ void CheckDisableValidateConstr(ResultRelInfo *resultRelInfo)
     int i = 0;
     for (; i < ncheck; i++) {
         if (check[i].ccdisable == check[i].cctype) {
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errmodule(MOD_EXECUTOR), errcode(ERRCODE_CHECK_VIOLATION),
                     errmsg("forbid DML because relation \"%s\" violates check constraint \"%s\"",
                         RelationGetRelationName(rel), check[i].ccname)));
@@ -2848,7 +2848,7 @@ bool ExecConstraints(ResultRelInfo *resultRelInfo, TupleTableSlot *slot, EState 
     }
     /* client_min_messages < NOTICE show error details. */
     if (client_min_messages < NOTICE) {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errmodule(MOD_EXECUTOR), errcode(ERRCODE_CHECK_VIOLATION),
                 errmsg("new row for relation \"%s\" violates check constraint \"%s\"",
                     RelationGetRelationName(rel), failed),
@@ -2856,7 +2856,7 @@ bool ExecConstraints(ResultRelInfo *resultRelInfo, TupleTableSlot *slot, EState 
                 errcause("some rows copy failed"),
                 erraction("check table definition")));
     } else {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errmodule(MOD_EXECUTOR), errcode(ERRCODE_CHECK_VIOLATION),
                 errmsg("new row for relation \"%s\" violates check constraint \"%s\"",
                     RelationGetRelationName(rel), failed),
@@ -3399,7 +3399,7 @@ HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, Item
             /*
              * This is a live tuple, so now try to lock it.
              */
-            test = tableam_tuple_lock(relation, &tuple, &buffer, 
+            test = tableam_tuple_lock(relation, &tuple, &buffer,
                                       cid, (LockTupleMode)lockmode, LockWaitBlock, &tmfd,
                                       false, false, false,InvalidSnapshot, NULL, false);
             /* We now have two pins on the buffer, get rid of one */
@@ -3913,7 +3913,7 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
                     data[i] = ExecGetJunkAttribute(epqstate->origslot, aerm->wholeAttNo + i, &null[i]);
                     attrs[i] = &epqstate->origslot->tts_tupleDescriptor->attrs[aerm->wholeAttNo - 1 + i];
                 }
-                
+
                 tupdesc = CreateTupleDesc(erm->numAttrs, false, attrs);
                 tupdesc->natts = erm->numAttrs;
                 tupdesc->tdhasoid = false;

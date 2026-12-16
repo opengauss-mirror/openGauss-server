@@ -53,7 +53,7 @@ static void MaterialAll(PlanState* node)
         ExecEarlyFree(outerPlanState(node));
 
         /* early deinit consumer in left tree of Material.
-         * It should be noticed that we can not do early deinit 
+         * It should be noticed that we can not do early deinit
          * within predpush.
          */
         if (node != NULL && !CheckParamWalker(node)) {
@@ -112,7 +112,7 @@ static TupleTableSlot* ExecNestLoop(PlanState* state)
     ExprContext* econtext = node->js.ps.ps_ExprContext;
 
     CHECK_FOR_INTERRUPTS();
-    
+
     /*
      * Check to see if we're still projecting out tuples from a previous join
      * tuple (because there is a function-returning-set in the projection
@@ -379,30 +379,30 @@ static void ExtractFuncExprArgs(Expr *clause, List **lclauses, List **rclauses)
 {
     if (IsA(clause, OpExpr)) {
         OpExpr *opexpr = (OpExpr *)clause;
- 
+
         if (list_length(opexpr->args) != 2)
             return;
- 
+
         if (!op_strict(opexpr->opno))
             return;
- 
+
         *lclauses = lappend(*lclauses, linitial(opexpr->args));
         *rclauses = lappend(*rclauses, lsecond(opexpr->args));
     } else if (IsA(clause, FuncExpr)) {
         FuncExpr *fexpr = (FuncExpr *)clause;
- 
+
         if (list_length(fexpr->args) != 2)
             return;
- 
+
         if (!func_strict(fexpr->funcid))
             return;
- 
+
         *lclauses = lappend(*lclauses, linitial(fexpr->args));
         *rclauses = lappend(*rclauses, lsecond(fexpr->args));
     } else
         elog(ERROR, "unexpected join qual in JOIN_LASJ_NOTIN join");
 }
- 
+
 /* ----------------------------------------------------------------
  * SplitJoinQualExpr
  *
@@ -422,27 +422,27 @@ static void SplitJoinQualExpr(List *joinqual, List **inner_join_keys_p, List **o
     List *lclauses = NIL;
     List *rclauses = NIL;
     ListCell *lc;
- 
+
     foreach(lc, joinqual) {
         Expr *expr = (Expr *)lfirst(lc);
- 
+
         switch (expr->type) {
             case T_FuncExpr:
             case T_OpExpr:
                 ExtractFuncExprArgs(expr, &lclauses, &rclauses);
                 break;
- 
+
             case T_BoolExpr:
             {
                 BoolExpr *bexpr = (BoolExpr *)expr;
                 ListCell *argslc;
- 
+
                 foreach(argslc, bexpr->args) {
                     ExtractFuncExprArgs((Expr *)lfirst(argslc), &lclauses, &rclauses);
                 }
             }
             break;
- 
+
             case T_Const:
             /*
              * Constant expressions do not need to be splitted into left and
@@ -450,12 +450,12 @@ static void SplitJoinQualExpr(List *joinqual, List **inner_join_keys_p, List **o
              * cases
              */
                 break;
- 
+
             default:
                 elog(ERROR, "unexpected expression type in NestLoopJoin qual");
         }
     }
- 
+
     *inner_join_keys_p = rclauses;
     *outer_join_keys_p = lclauses;
 }
@@ -509,28 +509,28 @@ NestLoopState* ExecInitNestLoop(NestLoop* node, EState* estate, int eflags)
         List *inner_join_keys;
         List *outer_join_keys;
         ListCell *lc;
- 
+
         /* not initialized yet */
         Assert(nlstate->nl_InnerJoinKeys == nullptr);
         Assert(nlstate->nl_OuterJoinKeys == nullptr);
- 
+
         SplitJoinQualExpr(node->join.joinqual,
                           &inner_join_keys,
                           &outer_join_keys);
         foreach(lc, inner_join_keys) {
             Expr *expr = (Expr *)lfirst(lc);
             ExprState *exprstate;
- 
+
             exprstate = ExecInitExpr(expr, (PlanState *)nlstate);
- 
+
             nlstate->nl_InnerJoinKeys = lappend(nlstate->nl_InnerJoinKeys, exprstate);
         }
         foreach(lc, outer_join_keys) {
             Expr *expr = (Expr *)lfirst(lc);
             ExprState *exprstate;
- 
+
             exprstate = ExecInitExpr(expr, (PlanState *)nlstate);
- 
+
             nlstate->nl_OuterJoinKeys = lappend(nlstate->nl_OuterJoinKeys, exprstate);
         }
         nlstate->js.joinqual = (List*)ExecInitExpr((Expr*)node->join.joinqual, (PlanState*)nlstate);

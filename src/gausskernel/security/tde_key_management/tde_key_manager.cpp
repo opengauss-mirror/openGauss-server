@@ -100,8 +100,8 @@ const TDEData* TDEKeyManager::create_dek()
     }
     DekInfo* dek_info = kms_instance->create_kms_dek(tde_create_data->cmk_id);
     if (dek_info == NULL) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("create KMS dek failed"), errdetail("N/A"), errcause("KMS error"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("create KMS dek failed"), errdetail("N/A"), errcause("KMS error"),
             erraction("check KMS connect or config parameter")));
     }
     /* KMS returns caller-owned palloc buffers; TDEData frees and wipes them. */
@@ -139,8 +139,8 @@ const TDEData* TDEKeyManager::get_dek(const char* cmkId, const char* dekCipher)
     }
     tde_get_data->dek_plaintext = kms_instance->get_kms_dek(tde_get_data->cmk_id, dekCipher);
     if (tde_get_data->dek_plaintext == NULL) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("get KMS dek failed"), errdetail("N/A"), errcause("KMS error"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("get KMS dek failed"), errdetail("N/A"), errcause("KMS error"),
             erraction("check KMS connect or config parameter")));
     }
     return tde_get_data;

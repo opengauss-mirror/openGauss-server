@@ -397,7 +397,7 @@ Node *const_expression_to_const(Node *node)
 static Datum stringTypeDatum_with_collation(Type tp, char* string, char*fmtstr, char* nlsfmtstr, int32 atttypmod,
     bool can_ignore, Oid collation)
 {
-    Datum result; 
+    Datum result;
     int tmp_encoding = get_valid_charset_by_collation(collation);
     int db_encoding = GetDatabaseEncoding();
 
@@ -740,7 +740,7 @@ Node* coerce_type(ParseState* pstate, Node* node, Oid inputTypeId, Oid targetTyp
                 baseTypeMod = targetTypeMod;
                 baseTypeId = getBaseTypeAndTypmod(targetTypeId, &baseTypeMod);
 
-                result = build_coercion_expression((Node *)newus, pathtype, funcId, baseTypeId, 
+                result = build_coercion_expression((Node *)newus, pathtype, funcId, baseTypeId,
                     baseTypeMod, cformat, fmtstr, nlsfmtstr, location, (cformat != COERCE_IMPLICIT_CAST));
 
                 if (targetTypeId != baseTypeId) {
@@ -1347,7 +1347,7 @@ static bool check_cast_record_type(Oid sourceType, Oid targetType)
         release_check_tupdesc(src_tupdesc, tar_tupdesc);
         return true;
     }
-    
+
     if (tatts != satts) {
         release_check_tupdesc(src_tupdesc, tar_tupdesc);
         return false;
@@ -2085,9 +2085,9 @@ static Oid choose_expr_type(ParseState* pstate, List* exprs, const char* context
                 if (context == NULL)
                     return InvalidOid;
                 /*
-                 * Skip the check only when the parameter is true 
+                 * Skip the check only when the parameter is true
                  * and the expression is WITIN GROUP
-                 * This processing is to solve the aggregate function's 
+                 * This processing is to solve the aggregate function's
                  * (cume_dist,rank,dense_rank,percent_rank)
                  * direct args and hypothetical args type is not match.
                  */
@@ -2168,7 +2168,7 @@ static bool check_category_in_whitelist(TYPCATEGORY category, Oid type)
 
     static TYPCATEGORY categoryWhitelist[] = {TYPCATEGORY_BOOLEAN, TYPCATEGORY_NUMERIC, TYPCATEGORY_STRING,
         TYPCATEGORY_UNKNOWN, TYPCATEGORY_DATETIME, TYPCATEGORY_TIMESPAN, TYPCATEGORY_USER};
-    
+
     for (unsigned int i = 0; i < sizeof(categoryWhitelist) / sizeof(categoryWhitelist[0]); i++) {
         if (category == categoryWhitelist[i]) {
             /*
@@ -3362,23 +3362,23 @@ void expression_error_callback(void* arg)
         errcontext("referenced column: %s", colname);
     }
 }
- 
+
 Node *transferConstToAconst(Node *node)
 {
     Node *result = NULL;
- 
+
     if(!IsA(node, Const)) {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_OPERATION),
                 errmsg("The variable value expr must be convertible to a constant.")));
     }
- 
+
     Datum constval = ((Const*)node)->constvalue;
     Oid consttype = ((Const*)node)->consttype;
     Value* val = NULL;
 
     if (((Const*)node)->constisnull) {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_OPERATION),
                 errmsg("The variable value expr can't be a null value.")));
     }
@@ -3432,7 +3432,7 @@ Node *transferConstToAconst(Node *node)
                         char* constr = TextDatumGetCString(((Const*)expr)->constvalue);
                         val = makeString(constr);
                     } else {
-                        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), 
+                        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION),
                                         errmsg("set value cannot be assigned to the %s type", format_type_be(consttype))));
                     }
                 }
@@ -3440,13 +3440,13 @@ Node *transferConstToAconst(Node *node)
                 {
                     (void)MemoryContextSwitchTo(oldcontext);
                     FlushErrorState();
-                    ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), 
+                    ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION),
                                     errmsg("set value cannot be assigned to the %s type", format_type_be(consttype))));
                 }
                 PG_END_TRY();
             } break;
     }
- 
+
     result = makeAConst(val, -1);
     return result;
 }
@@ -3477,7 +3477,7 @@ Const* setValueToConstExpr(SetVariableExpr* set)
                 typelen = 1;
                 typebyval = true;
             } break;
-        case PGC_INT: 
+        case PGC_INT:
             {
                 int variable = (int32)strtol((const char*)variable_str, (char**)NULL,10);
                 value = makeInteger(variable);
@@ -3522,7 +3522,7 @@ Const* setValueToConstExpr(SetVariableExpr* set)
         default:
             break;
     }
- 
+
     result = makeConst(typid,
         -1,         /* typmod -1 is OK for all cases */
         InvalidOid, /* all cases are uncollatable types */
@@ -3530,7 +3530,7 @@ Const* setValueToConstExpr(SetVariableExpr* set)
         val,
         false,
         typebyval);
- 
+
     result->location = -1;
     return result;
 }

@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #define ereport(a, b) return false;
 #define ereport_null(a, b) return NULL;
 #include <iostream>

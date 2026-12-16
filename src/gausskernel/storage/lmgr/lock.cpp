@@ -1389,7 +1389,7 @@ int LockCheckConflicts(LockMethod lockMethodTable, LOCKMODE lockmode, LOCK *lock
             conflictLocks = (lockMethodTable->conflictTab[lockmode] & otherProcLock->holdMask);
 
             /* lock conflicts and not is a stream group */
-            if (conflictLocks && (inLockGroup || !IsInSameTransaction(otherProcLock->tag.myProc, proc)) && 
+            if (conflictLocks && (inLockGroup || !IsInSameTransaction(otherProcLock->tag.myProc, proc)) &&
                 (!inLockGroup || !IsInSameLockGroup(proclock, otherProcLock))) {
                 int lock_idx = 1;
                 for (; lock_idx <= numLockModes; lock_idx++) {

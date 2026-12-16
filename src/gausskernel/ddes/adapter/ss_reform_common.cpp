@@ -287,7 +287,7 @@ static void SSReadClusterRunMode()
         LWLockRelease(ControlFileLock);
         ereport(PANIC, (errcode_for_file_access(), errmsg("[SS] could not read from control file: %m")));
     }
-    
+
     g_instance.dms_cxt.SSReformerControl.clusterRunMode = ((ss_reformer_ctrl_t*)buffer)->clusterRunMode;
 
     if (close(fd) < 0) {
@@ -307,7 +307,7 @@ void SSDisasterRefreshMode()
         g_instance.dms_cxt.SSReformerControl.clusterRunMode)));
 }
 
-void SSDisasterUpdateHAmode() 
+void SSDisasterUpdateHAmode()
 {
     SSReadClusterRunMode();
     if (SS_REFORM_REFORMER) {
@@ -341,7 +341,7 @@ void SSGrantDSSWritePermission(void)
     /*
      * Whether dss_set_server_status_wrapper leads to dead loop. There exists occasion that database maybe block
      * here but fail and success log have no print. So it is suspected greatly that dss_set_server_status_wrapper
-     * cause database stuck. 
+     * cause database stuck.
      */
     ereport(LOG, (errmodule(MOD_DMS), (errmsg("[SS reform] set dss server status as primary start."))));
     while (dss_set_server_status_wrapper() != GS_SUCCESS) {
@@ -366,11 +366,11 @@ bool SSPrimaryRestartScenario()
     return false;
 }
 
-/* 
+/*
  * PRIMARY_CLUSTER and single cluster
- *      1)standby scenario 
+ *      1)standby scenario
  *      2)primary restart -- no need exit
- *      3)switchover 
+ *      3)switchover
  *      4)failover -- need exit
  * STANDBY_CLUSTER
  *      all scenario  -- need exit
@@ -403,7 +403,7 @@ void SSProcessForceExit()
     int log_level = WARNING;
 #ifdef USE_ASSERT_CHECKING
     log_level = PANIC;
-#endif 
+#endif
     ereport(log_level, (errmodule(MOD_DMS),
         errmsg("[SS reform] db exit directly by force now")));
     _exit(0);
@@ -426,7 +426,7 @@ void SSWaitStartupExit(bool send_signal)
                 errmsg("[SS reform] send terminate startup thread signal to PM.")));
     }
 
-    
+
     if (SS_IN_REFORM && dms_reform_failed()) {
         ereport(WARNING, (errmodule(MOD_DMS),
             errmsg("[SS reform] reform failed.")));
@@ -439,7 +439,7 @@ void SSWaitStartupExit(bool send_signal)
     ereport(LOG, (errmodule(MOD_DMS),
         errmsg("[SS reform] wait startup thread exit until RTO limit time:%ld sec",
         rto_limit / (1000 * 1000))));
-    
+
     long wait_time = 0;
 #endif
     while (true) {
@@ -509,7 +509,7 @@ void SSHandleStartupWhenReformStart(dms_reform_start_context_t *rs_cxt)
 }
 
 char* SSGetLogHeaderTypeStr()
-{   
+{
     if (!SS_IN_REFORM) {
         return "[SS]";
     }
@@ -531,16 +531,16 @@ char* SSGetLogHeaderTypeStr()
 }
 
 void ProcessNoCleanBackendsScenario() {
-    /* 
+    /*
      * PM_WAIT_REFORM indicates that this node don't do actually thing during reform phase.
      * what only will be done currently is waiting this round of reform to finish.
      * 1. primary restart, standby need set PM_WAIT_REFORM
      * 2. standby restart, primary need set PM_WAIT_REFORM
-     * 3. SS_PERFORMING_SWITCHOVER, primary and standby all return. Because primary need PM_RUN to 
-     *    do ProcessDemoteRequest. 
+     * 3. SS_PERFORMING_SWITCHOVER, primary and standby all return. Because primary need PM_RUN to
+     *    do ProcessDemoteRequest.
      */
     if (SS_PERFORMING_SWITCHOVER) {
-        return;    
+        return;
     }
 
     if (((uint64)(0x1 << SS_MY_INST_ID) & g_instance.dms_cxt.SSReformInfo.bitmap_reconnect) == 0 &&
@@ -549,6 +549,6 @@ void ProcessNoCleanBackendsScenario() {
         pmState = PM_WAIT_REFORM;
         ereport(LOG, (errmodule(MOD_DMS), errmsg("[SS reform] no clean backends, pmState=%d, SSClusterState=%d, "
                       "demotion=%d-%d, rec=%d", pmState, g_instance.dms_cxt.SSClusterState, g_instance.demotion,
-                      t_thrd.walsender_cxt.WalSndCtl->demotion, t_thrd.xlog_cxt.InRecovery))); 
+                      t_thrd.walsender_cxt.WalSndCtl->demotion, t_thrd.xlog_cxt.InRecovery)));
     }
-} 
+}

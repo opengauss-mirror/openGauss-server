@@ -2435,7 +2435,7 @@ static Buffer _bt_newroot(Relation rel, Buffer lbuf, Buffer rbuf)
     left_item_sz = sizeof(IndexTupleData);
     left_item = (IndexTuple)palloc(left_item_sz);
     left_item->t_info = (unsigned short)left_item_sz;
-    
+
     if (t_thrd.proc->workingVersionNum < SUPPORT_GPI_VERSION_NUM) {
         ItemPointerSet(&(left_item->t_tid), lbkno, P_HIKEY);
     } else {
@@ -2451,7 +2451,7 @@ static Buffer _bt_newroot(Relation rel, Buffer lbuf, Buffer rbuf)
     right_item_sz = ItemIdGetLength(itemid);
     item = (IndexTuple)PageGetItem(lpage, itemid);
     right_item = CopyIndexTuple(item);
-    
+
     if (t_thrd.proc->workingVersionNum < SUPPORT_GPI_VERSION_NUM) {
         ItemPointerSet(&(right_item->t_tid), rbkno, P_HIKEY);
     } else {

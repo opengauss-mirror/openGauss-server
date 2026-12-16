@@ -1252,7 +1252,7 @@ static void StartWithWalker(StartWithTransformContext *context, Node *expr)
                     if (right_expr != NULL && nodeTag(right_expr) == T_ColumnRef) {
                         HandleSWCBColumnRef(context, right_expr);
                     } else {
-                        StartWithWalker(context, right_expr); 
+                        StartWithWalker(context, right_expr);
                     }
 
                     break;
@@ -1520,7 +1520,7 @@ static void transformStartWithClause(StartWithTransformContext *context, SelectS
  * @param:
  *     - cte: cte of SWCB converted
  *     - rte: rte of SWCB converted that pointing cte in current transform level
- *     - rte_index: rte's rt_index, a.w.k. varno, rt_fetch() 
+ *     - rte_index: rte's rt_index, a.w.k. varno, rt_fetch()
  *
  * @Return: none
  * --------------------------------------------------------------------------------------
@@ -1546,7 +1546,7 @@ void AddStartWithCTEPseudoReturnColumns(CommonTableExpr *cte,
 
     foreach(lc, ctequery->targetList) {
         TargetEntry *entry = (TargetEntry *)lfirst(lc);
- 
+
         if (IsPseudoReturnTargetEntry(entry)) {
             pseudoExist = true;
             break;
@@ -1625,7 +1625,7 @@ static void AddWithClauseToBranch(ParseState *pstate, SelectStmt *stmt, List *re
 
         foreach(lc2, pstate->p_ctenamespace) {
             CommonTableExpr* cte = (CommonTableExpr*)lfirst(lc2);
- 
+
             if (pg_strcasecmp(cte->ctename, info->relname) == 0) {
                 removed = cte;
                 break;
@@ -1657,10 +1657,10 @@ static void make_full_varnamespace(StartWithTransformContext *context, RangeSubs
     stmt->lockingClause = context->origin_stmt->lockingClause;
     stmt->windowClause = context->origin_stmt->windowClause;
     stmt->intoClause = context->origin_stmt->intoClause;
- 
+
     (void)transformStmt(context->origin_pstate, (Node *)stmt, is_first_node, is_create_view);
 }
- 
+
 static bool is_swcb_pseudo_var(Var *var, StartWithTransformContext *context)
 {
     bool is_pseudo_tbl = false;
@@ -1680,9 +1680,9 @@ static bool find_varno_in_node(Node *node, StartWithTransformContext *context)
     if (node == NULL) {
         return false;
     }
- 
+
     check_stack_depth();
- 
+
     if (IsA(node, Var)) {
         /* if var is passed from upper query, we don't push it down into start with */
         Var *var = (Var *)node;
@@ -1695,7 +1695,7 @@ static bool find_varno_in_node(Node *node, StartWithTransformContext *context)
     } else {
         return expression_tree_walker(node, (bool (*)())find_varno_in_node, (void *)context);
     }
- 
+
     return false;
 }
 
@@ -1752,14 +1752,14 @@ static void split_where_expr_by_join(Node **p_expr_join, Node **p_expr_non_join,
     if (p_expr_join == NULL || (p_expr_join != NULL && *p_expr_join == NULL)) {
         return;
     }
- 
+
     Node *expr_join = *p_expr_join;
     Node *expr_non_join = *p_expr_non_join;
- 
+
     if (IsA(expr_join, A_Expr)) {
         A_Expr *a_expr_join = (A_Expr *)expr_join;
         A_Expr *a_expr_non_join = (A_Expr *)expr_non_join;
- 
+
         if (a_expr_join->kind == AEXPR_AND || a_expr_join->kind == AEXPR_OR) {
             if (a_expr_join->lexpr != NULL) {
                 split_where_expr_by_join(&(a_expr_join->lexpr), &(a_expr_non_join->lexpr), context);
@@ -1772,7 +1772,7 @@ static void split_where_expr_by_join(Node **p_expr_join, Node **p_expr_non_join,
             } else if (a_expr_join->rexpr == NULL) {
                 *p_expr_join = a_expr_join->lexpr;
             }
- 
+
             if (a_expr_non_join->lexpr == NULL) {
                 *p_expr_non_join = a_expr_non_join->rexpr;
             } else if (a_expr_non_join->rexpr == NULL) {
@@ -2105,7 +2105,7 @@ static void transformFromList(ParseState* pstate, Query* qry, StartWithTransform
     if (context->whereClause != NULL) {
         RangeSubselect *sw_pseudo_table = makeSWCBPseudoTable();
         context->origin_pstate->p_split_where_for_swcb = true;
- 
+
         /* add pseudo var namespace and alias var namespace into where_pstate */
         make_full_varnamespace(context, sw_pseudo_table, is_first_node, is_creat_view);
         split_where_expr_by_join(&whereClauseOnlyJoin, &(context->whereClause), context);
@@ -2303,7 +2303,7 @@ static RangeSubselect *makeSWCBPseudoTable()
             continue;
         }
         att = &g_StartWithCTEPseudoReturnAtts[i];
- 
+
         /* make var for pseudo return column */
         a_const = makeNode(A_Const);
         a_const->val.type = T_Integer;
@@ -2316,10 +2316,10 @@ static RangeSubselect *makeSWCBPseudoTable()
         res_target->location = -1;
         pseudo_tlist = lappend(pseudo_tlist, res_target);
     }
- 
+
     SelectStmt *stmt = makeNode(SelectStmt);
     stmt->targetList = pseudo_tlist;
- 
+
     RangeSubselect* subselect = makeNode(RangeSubselect);
     subselect->subquery = (Node*)stmt;
     Alias* alias = makeAlias("__sw_pseudo_col_table__", NIL);

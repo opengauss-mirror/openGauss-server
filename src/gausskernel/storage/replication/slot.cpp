@@ -854,7 +854,7 @@ static void ReplicationSlotDropAcquired(void)
     t_thrd.slot_cxt.MyReplicationSlot = NULL;
     ReplicationSlotDropWithSlot(slot);
 }
- 
+
 static void ReplicationSlotDropWithSlot(ReplicationSlot *slot)
 {
     char path[MAXPGPATH];
@@ -1818,7 +1818,7 @@ static void RestoreSlotFromDisk(const char *name)
     int ret;
     int i = 0;
     bool ignore_bak = false;
-    bool restored = false; 
+    bool restored = false;
     bool retry = false;
     char *extra_content = NULL;
     ArchiveConfig *archive_cfg = NULL;
@@ -1889,7 +1889,7 @@ loop:
     readBytes = read(fd, &cp, (uint32)sizeof(ReplicationSlotOnDisk));
     pgstat_report_waitevent(WAIT_EVENT_END);
     if (readBytes != sizeof(ReplicationSlotOnDisk)) {
-        goto ERROR_READ;    
+        goto ERROR_READ;
     }
 
     /* recovery extra content */
@@ -2250,7 +2250,7 @@ char *formArchiveConfigStringFromStruct(ArchiveConfig *archive_config)
             archive_config->conn_config->obs_address,
             archive_config->conn_config->obs_bucket,
             archive_config->conn_config->obs_ak,
-            encryptSecretAccessKeyStr, 
+            encryptSecretAccessKeyStr,
             archive_config->archive_prefix,
             archive_config->is_recovery ? "1" : "0",
             archive_config->vote_replicate_first ? "1" : "0");
@@ -2415,11 +2415,11 @@ ArchiveSlotConfig* getArchiveReplicationSlot()
     if (likely(*g_tline == *l_tline) && t_thrd.arch.archive_config) {
         return t_thrd.arch.archive_config;
     }
-    
+
     for (int slotno = 0; slotno < g_instance.attr.attr_storage.max_replication_slots; slotno++) {
         ReplicationSlot *slot = &t_thrd.slot_cxt.ReplicationSlotCtl->replication_slots[slotno];
         SpinLockAcquire(&slot->mutex);
-        if (slot->in_use == true && slot->archive_config != NULL && slot->archive_config->is_recovery == false 
+        if (slot->in_use == true && slot->archive_config != NULL && slot->archive_config->is_recovery == false
             && strcmp(t_thrd.arch.slot_name, slot->data.name.data) == 0) {
             release_archive_slot(&t_thrd.arch.archive_config);
             t_thrd.arch.archive_config = (ArchiveSlotConfig *)palloc0(sizeof(ArchiveSlotConfig));
@@ -2457,13 +2457,13 @@ ArchiveSlotConfig* GetArchiveRecoverySlot()
     if (*slot_num == 0) {
         return NULL;
     }
-    
+
     volatile int *g_tline = &g_instance.archive_obs_cxt.slot_tline;
     volatile int *l_tline = &t_thrd.arch.slot_tline;
     if (likely(*g_tline == *l_tline) && t_thrd.arch.archive_config) {
         return t_thrd.arch.archive_config;
     }
-    
+
     for (int slotno = 0; slotno < g_instance.attr.attr_storage.max_replication_slots; slotno++) {
         ReplicationSlot *slot = &t_thrd.slot_cxt.ReplicationSlotCtl->replication_slots[slotno];
         SpinLockAcquire(&slot->mutex);
@@ -2508,7 +2508,7 @@ List *GetAllRecoverySlotsName()
     return result;
 }
 
-void AdvanceArchiveSlot(XLogRecPtr restart_pos) 
+void AdvanceArchiveSlot(XLogRecPtr restart_pos)
 {
     volatile int *slot_idx = &t_thrd.arch.slot_idx;
     char* extra_content = NULL;
@@ -2712,7 +2712,7 @@ void MarkArchiveSlotOperate()
 }
 
 #ifndef ENABLE_LITE_MODE
-void get_hadr_cn_info(char* keyCn, bool* isExitKey, char* deleteCn, bool* isExitDelete, 
+void get_hadr_cn_info(char* keyCn, bool* isExitKey, char* deleteCn, bool* isExitDelete,
     ArchiveSlotConfig *archive_conf)
 {
     size_t readLen = 0;

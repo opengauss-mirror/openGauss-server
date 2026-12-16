@@ -124,7 +124,7 @@ static const f_smgr smgrsw[] = {
         GetUndoFileNblocks,
         NULL,
         NULL
-    }, 
+    },
 
     /* segment-page */
     {
@@ -351,7 +351,7 @@ SMgrRelation smgropen(const RelFileNode& rnode, BackendId backend, int col /* = 
                 &hashCtrl, HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT | HASH_COMPARE);
             dlist_init(&u_sess->storage_cxt.unowned_reln);
         }
-        
+
     }
 
     START_CRIT_SECTION();
@@ -595,7 +595,7 @@ void smgrclose(SMgrRelation reln, BlockNumber blockNum)
  *  smgrcloseall() -- Close all existing SMgrRelation objects.
  */
 void smgrcloseall(void)
-{   
+{
     HASH_SEQ_STATUS status;
     SMgrRelation reln;
 
@@ -609,7 +609,7 @@ void smgrcloseall(void)
 
     while ((reln = (SMgrRelation)hash_seq_search(&status)) != NULL) {
         if (smgrhaschildern(reln)) {
-            /* 
+            /*
              * if the smgr node has children, it may incur close of all its children.
              * we can not close it in the first loop, otherwise the hashtable iterator is broken.
              */
@@ -688,12 +688,12 @@ void smgrcreate(SMgrRelation reln, ForkNumber forknum, bool isRedo)
      * to create directories on disk.
      */
     if (!t_thrd.xlog_cxt.am_wal_redo_postgres) {
-    TablespaceCreateDbspace(reln->smgr_rnode.node.spcNode, 
+    TablespaceCreateDbspace(reln->smgr_rnode.node.spcNode,
                             reln->smgr_rnode.node.dbNode,
                             isRedo);
     }
 #else
-    TablespaceCreateDbspace(reln->smgr_rnode.node.spcNode, 
+    TablespaceCreateDbspace(reln->smgr_rnode.node.spcNode,
                             reln->smgr_rnode.node.dbNode,
                             isRedo);
 #endif
@@ -725,7 +725,7 @@ void smgrdounlink(SMgrRelation reln, bool isRedo, BlockNumber blockNum)
     HTAB *unlink_rel_hashtbl = g_instance.bgwriter_cxt.unlink_rel_hashtbl;
     DelFileTag *entry = NULL;
     bool found = false;
-    
+
     if (which == EXRTO_MANAGER && (reln->smgr_rnode.node.spcNode == EXRTO_BLOCK_INFO_SPACE_OID ||
                                    is_standby_read_seg_relnode(reln->smgr_rnode.node))) {
         max_forknum = EXRTO_FORK_NUM;
@@ -1326,4 +1326,3 @@ void SmgrChunkFragmentsRestore(const RelFileNode& rnode, ForkNumber forknum, cha
 
     return;
 }
-

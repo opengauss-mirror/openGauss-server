@@ -999,7 +999,7 @@ static void btree_xlog_newroot_update(XLogReaderState *record)
 
     XLogRedoAction action = SSCheckInitPageXLog(record, BTREE_NEWROOT_ORIG_BLOCK_NUM, &buffer);
     if (action == BLK_NEEDS_REDO) {
-        XLogInitBufferForRedo(record, BTREE_NEWROOT_ORIG_BLOCK_NUM, &buffer); 
+        XLogInitBufferForRedo(record, BTREE_NEWROOT_ORIG_BLOCK_NUM, &buffer);
         ptr = XLogRecGetBlockData(record, BTREE_NEWROOT_ORIG_BLOCK_NUM, &len);
         BtreeXlogNewrootOperatorPage(&buffer, (void *)xlrec, (void *)ptr, len, &downlink);
 

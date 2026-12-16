@@ -93,8 +93,8 @@ static TupleTableSlot* ExecLimit(PlanState* state) /* return: a tuple or NULL */
             /*
              * Check for empty window; if so, treat like empty subplan.
              */
-            if (!node->noCount && 
-                ((node->count <= 0 && !node->isPercent) || 
+            if (!node->noCount &&
+                ((node->count <= 0 && !node->isPercent) ||
                 (node->isPercent && node->fraction <= 0))) {
                 node->lstate = LIMIT_EMPTY;
                 return NULL;
@@ -122,7 +122,7 @@ static TupleTableSlot* ExecLimit(PlanState* state) /* return: a tuple or NULL */
                     return NULL;
                 }
                 node->subSlot = slot;
-                
+
                 if (++node->position > node->offset)
                     break;
             }
@@ -135,7 +135,7 @@ static TupleTableSlot* ExecLimit(PlanState* state) /* return: a tuple or NULL */
 
                 /*
                  * We have a new tuple different from the previous saved tuple (if any).
-                 * We must copy it because the source subplan won't guarantee that 
+                 * We must copy it because the source subplan won't guarantee that
                  * this source tuple is still accessible after fetching the next source tuple.
                  */
                 ExecCopySlot(result_tuple_slot, slot);
@@ -145,8 +145,8 @@ static TupleTableSlot* ExecLimit(PlanState* state) /* return: a tuple or NULL */
                     tuplestore_end(node->tuplestorestate);
                     node->tuplestorestate = NULL;
                 }
-                node->tuplestorestate = 
-                            tuplestore_begin_heap(true, false, operator_mem, max_mem, 
+                node->tuplestorestate =
+                            tuplestore_begin_heap(true, false, operator_mem, max_mem,
                                 plan->plan_node_id, SET_DOP(plan->dop), true);
 
                 /* Fetching all the results from subplan */
@@ -177,7 +177,7 @@ static TupleTableSlot* ExecLimit(PlanState* state) /* return: a tuple or NULL */
                     "at node %d, memory used %d MB.",
                     plan_node->plan.plan_node_id,
                     getSessionMemoryUsageMB()));
-                
+
                 /* restore next tuple from result_tuple_slot */
                 slot = result_tuple_slot;
                 node->subSlot = slot;
@@ -430,7 +430,7 @@ void recompute_limits(LimitState* node)
 static void pass_down_bound(LimitState* node, PlanState* child_node)
 {
     /* Note: if this overflows, we'll return a negative value, which is OK */
-    int64 tuples_needed = node->noCount ? -1 : (node->count + node->offset); 
+    int64 tuples_needed = node->noCount ? -1 : (node->count + node->offset);
     if (IsA(child_node, SortState) || IsA(child_node, VecSortState)) {
         SortState* sortState = (SortState*)child_node;
         /* negative test checks for overflow in sum */
@@ -604,10 +604,10 @@ void ExecEndLimit(LimitState* node)
 
     if (node->ps.ps_ResultTupleSlot)
         (void)ExecClearTuple(node->ps.ps_ResultTupleSlot);
-    
+
     if (node->outputSlot)
         ExecDropSingleTupleTableSlot(node->outputSlot);
-    
+
     MemoryContextDelete(node->tempContext);
 
     ExecEndNode(outerPlanState(node));

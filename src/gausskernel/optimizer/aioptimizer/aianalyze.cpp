@@ -63,12 +63,12 @@ bool StatsModel::create_model(const char *model_name, HyperparameterValues *hype
     hps[slot].type = INT4OID;
     hps[slot].value = Int32GetDatum(hyper->num_mcvs);
     slot++;
-    
+
     hps[slot].name = "num_sample_rows";
     hps[slot].type = INT8OID;
     hps[slot].value = Int64GetDatum(hyper->num_sample_rows);
     slot++;
-    
+
     hps[slot].name = "num_total_rows";
     hps[slot].type = INT8OID;
     hps[slot].value = Int64GetDatum(hyper->num_total_rows);
@@ -222,7 +222,7 @@ static char *structure_learning(TableScannerSample2 *tss, double sample_size)
                 }
             }
             tss->rescan();
-            
+
             hash_seq_init(&seq, multi_col_freqs);
             TwoValueMapEntry *entry;
             while ((entry = (TwoValueMapEntry *)hash_seq_search(&seq)) != NULL) {
@@ -241,7 +241,7 @@ static char *structure_learning(TableScannerSample2 *tss, double sample_size)
             hash_destroy(multi_col_freqs);
         }
     }
-        
+
     for (uint32 i = 0; i < num_attrs; i++) {
         hash_destroy(single_col_freqs[i]);
     }
@@ -498,7 +498,7 @@ bool analyze_compute_bayesnet(int *slot_idx, Relation onerel, AnalyzeMode analyz
 
     TableScannerSample2 tss(&sample);
     StatsModel bayesnet_model;
-    
+
     char *edges_str = NULL;
     int num_edges = 0;
     if (spec->stats->num_attrs == 2) {
@@ -524,11 +524,11 @@ bool analyze_compute_bayesnet(int *slot_idx, Relation onerel, AnalyzeMode analyz
     hyper->num_sample_rows = spec->samplerows;
     hyper->num_total_rows = (double)spec->totalrows;
     hyper->edges = edges_str;
-    
+
     bayesnet_model.create_model(model_name.data, hyper, &tss);
-    
+
     pfree_ext(hyper);
-    
+
     spec->stats->stakind[*slot_idx] = STATISTIC_KIND_BAYESNET;
     spec->stats->staop[*slot_idx] = 0;
     (*slot_idx)++;
@@ -557,4 +557,3 @@ void remove_model_from_cache_and_disk(char *model_name) {
     /* Remove model from gs_model_warehouse */
     model_drop(model_name);
 }
-

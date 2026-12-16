@@ -103,7 +103,7 @@ void VectorSumCenter(Pointer v, float *x)
 
     for (int k = 0; k < vec->dim; k++) {
         x[k] += vec->x[k];
-    } 
+    }
 }
 
 void HalfvecSumCenter(Pointer v, float *x)
@@ -153,7 +153,7 @@ void VectorArrayFree(VectorArray arr)
     pfree(arr);
 }
 
-Size MmapShmemSize() 
+Size MmapShmemSize()
 {
     ereport(WARNING, (errmsg("MMap is on")));
     g_mmapOff = InitMmapOff();
@@ -618,7 +618,7 @@ HnswCandidate *MMapEntryCandidate(char *base, HnswElement entryPoint, Datum q, R
                                   PQSearchInfo *pqinfo, bool tryMmap)
 {
     if (index == NULL || !tryMmap || !entryPoint->fromMmap || !CanUseMmap(index)) {
-        return HnswEntryCandidate(base, entryPoint, q, index, procinfo, collation, loadVec, 
+        return HnswEntryCandidate(base, entryPoint, q, index, procinfo, collation, loadVec,
                                   enableRabitQ, rbqParams, rbqDiskParams, scan, enablePQ, pqinfo);
     }
     HnswCandidate *hc = (HnswCandidate *)palloc(sizeof(HnswCandidate));

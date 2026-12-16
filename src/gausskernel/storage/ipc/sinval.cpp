@@ -128,7 +128,7 @@ static bool SkipRedundantInvalMsg(SharedInvalidationMessage *msg)
     if (t_thrd.rc_cxt.rcNum >= RC_MAX_NUM) {
         t_thrd.rc_cxt.rcNum = 0;
     }
-    
+
     /* keep track of 16 deduplicated msg */
     t_thrd.rc_cxt.rcData[t_thrd.rc_cxt.rcNum] = msg->rc.relId;
     t_thrd.rc_cxt.rcNum++;
@@ -151,7 +151,7 @@ static bool SkipRedundantInvalMsg(SharedInvalidationMessage *msg)
  * and counters; it's so that a recursive call can process messages already
  * sucked out of sinvaladt.c.
  */
-void ReceiveSharedInvalidMessages(void (*invalFunction)(SharedInvalidationMessage* msg), void (*resetFunction)(void), 
+void ReceiveSharedInvalidMessages(void (*invalFunction)(SharedInvalidationMessage* msg), void (*resetFunction)(void),
     bool worksession)
 {
     knl_u_inval_context *inval_cxt;

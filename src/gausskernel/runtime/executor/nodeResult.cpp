@@ -82,7 +82,7 @@ static TupleTableSlot* ExecResult(PlanState* state)
     ExprContext* econtext = node->ps.ps_ExprContext;
 
     CHECK_FOR_INTERRUPTS();
-    
+
     /*
      * check constant qualifications like (2 > 1), if not already done
      */

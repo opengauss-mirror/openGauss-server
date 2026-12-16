@@ -929,7 +929,7 @@ void hashbucketcleanup(Relation rel, Bucket cur_bucket, Buffer bucket_buf,
 
     /*
      * Lock the bucket page to clear the garbage flag and squeeze the bucket.
-     * We already have lock on bucket page in the previous step, so release 
+     * We already have lock on bucket page in the previous step, so release
      * the overflow pages is enough.
      */
     if (buf != bucket_buf) {

@@ -906,15 +906,15 @@ static void ClearBCMStatus(uint32 first, uint32 end)
         if (relation == NULL) {
             ereport(ERROR, (errmsg("Invalid relation while clearing BCM status: rnode[%u,%u,%u], blocknum[%u], "
                                    "pageoffset[%lu], size[%u], attid[%d]",
-                                   bcmhdr.rnode.spcNode, bcmhdr.rnode.dbNode, 
+                                   bcmhdr.rnode.spcNode, bcmhdr.rnode.dbNode,
                                    bcmhdr.rnode.relNode, bcmhdr.blocknum,
                                    bcmhdr.offset, bcmhdr.data_size, (int)GETATTID((uint32)bcmhdr.attid))));
         }
 
         ereport(DEBUG5, (errmsg("clear BCM status: rnode[%u,%u,%u], blocknum[%u], "
                                 "pageoffset[%lu], size[%u], attid[%d]",
-                                bcmhdr.rnode.spcNode, bcmhdr.rnode.dbNode, bcmhdr.rnode.relNode, 
-                                bcmhdr.blocknum, bcmhdr.offset, bcmhdr.data_size, 
+                                bcmhdr.rnode.spcNode, bcmhdr.rnode.dbNode, bcmhdr.rnode.relNode,
+                                bcmhdr.blocknum, bcmhdr.offset, bcmhdr.data_size,
                                 (int)GETATTID((uint32)bcmhdr.attid))));
 
         if (bcmhdr.type == ROW_STORE) {

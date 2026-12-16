@@ -160,7 +160,7 @@ static void build_pkg_cursorrow_variable(PLpgSQL_datum* datum, const char* pkgNa
 
 bool IsOnlyCompilePackage()
 {
-    if (u_sess->plsql_cxt.curr_compile_context != NULL && 
+    if (u_sess->plsql_cxt.curr_compile_context != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile == NULL) {
             return true;
@@ -194,11 +194,11 @@ PLpgSQL_datum* plpgsql_pkg_adddatum(const List* wholeName, char** objname, char*
     hashkey.pkgOid = pkgOid;
 
     pkg = plpgsql_pkg_HashTableLookup(&hashkey);
-    
+
     if (pkg == NULL) {
         pkg = PackageInstantiation(pkgOid);
     }
-    /* 
+    /*
      * find package variable and return package datum,if not found,
      * return NULL
      */
@@ -215,7 +215,7 @@ PLpgSQL_datum* plpgsql_pkg_adddatum(const List* wholeName, char** objname, char*
 }
 
 /*
- * add package vairable to namespace 
+ * add package vairable to namespace
  */
 int plpgsql_pkg_adddatum2ns(const List* name)
 {
@@ -308,7 +308,7 @@ int plpgsql_build_pkg_variable(List* name, PLpgSQL_datum* datum, bool isSamePkg)
     char* objname = NULL;
     char* pkgname = NULL;
     char* nspname = NULL;
-    
+
     DeconstructQualifiedName(name, &nspname, &objname, &pkgname);
 
     switch (datum->dtype) {
@@ -369,10 +369,10 @@ int plpgsql_build_pkg_variable(List* name, PLpgSQL_datum* datum, bool isSamePkg)
 
 /*
  * use unknown type when compile a function which has package variable
- * because gauss doesn't support compile multiple function at the same time 
- * so we have a fake compile when compile other functions which has package 
+ * because gauss doesn't support compile multiple function at the same time
+ * so we have a fake compile when compile other functions which has package
  * variable.we only check if the package is exist,if not exist,return -1,
- * else return the variable number. 
+ * else return the variable number.
  */
 
 int plpgsql_pkg_add_unknown_var_to_namespace(List* name)
@@ -552,7 +552,7 @@ bool plpgsql_check_updel_colocate(
                 break;
             }
         }
-        
+
         if (opexpr_list != NIL) {
             list_free_ext(opexpr_list);
         }
@@ -640,7 +640,7 @@ bool check_search_path_interface(List *schemas, HeapTuple proc_tup)
 {
     if (!SUPPORT_BIND_SEARCHPATH) {
         return true;
-    }    
+    }
     bool isOidListSame = true;
     Form_pg_proc proc_struct = (Form_pg_proc)GETSTRUCT(proc_tup);
     if (proc_struct->pronamespace != PG_CATALOG_NAMESPACE) {
@@ -648,7 +648,7 @@ bool check_search_path_interface(List *schemas, HeapTuple proc_tup)
         recomputeNamespacePath();
 
         int len1 = list_length(u_sess->catalog_cxt.baseSearchPath);
-        /*   
+        /*
          * The first element of func->fn_searchpath->schemas is
          * namespace the current function belongs to.
          */
@@ -761,7 +761,7 @@ void delete_pkg_in_HashTable(Oid pkgOid)
     plpgsql_pkg_HashEnt* hentry = NULL;
     hashkey.pkgOid = pkgOid;
     bool found = false;
-    hentry = (plpgsql_pkg_HashEnt*)hash_search(u_sess->plsql_cxt.plpgsql_pkg_HashTable, &hashkey, HASH_REMOVE, NULL); 
+    hentry = (plpgsql_pkg_HashEnt*)hash_search(u_sess->plsql_cxt.plpgsql_pkg_HashTable, &hashkey, HASH_REMOVE, NULL);
     if (found) {
         u_sess->plsql_cxt.plpgsqlpkg_dlist_objects =
             dlist_delete_cell(u_sess->plsql_cxt.plpgsqlpkg_dlist_objects, hentry->cell, false);
@@ -834,13 +834,13 @@ static PLpgSQL_package* do_pkg_compile(Oid pkgOid, HeapTuple pkg_tup, PLpgSQL_pa
     } else {
         pkgsrcdatum = SysCacheGetAttr(PACKAGEOID, pkg_tup, Anum_gs_package_pkgbodydeclsrc, &isnull);
     }
-    
+
     if (isnull) {
         ereport(ERROR, (errmodule(MOD_PLSQL), errcode(ERRCODE_UNDEFINED_OBJECT),
                 errmsg("The definition of the package is null"),
                 errhint("Check whether the definition of the function is complete in the pg_proc system table.")));
     }
-   
+
     if (!isSpec) {
         pkginitdatum = SysCacheGetAttr(PACKAGEOID, pkg_tup, Anum_gs_package_pkgbodyinitsrc, &isnull);
     } else {
@@ -968,9 +968,9 @@ static PLpgSQL_package* do_pkg_compile(Oid pkgOid, HeapTuple pkg_tup, PLpgSQL_pa
              * then u_sess->catalog_cxt.baseSearchPath doesn't
              * contain currentUser schema.currenUser schema will be added in
              * PushOverrideSearchPath.
-             * 
+             *
              * It can happen executing following statements.
-             * 
+             *
              * create temp table t1(a int);
              * \d t1                     --(get schema pg_temp_xxx)
              * drop table t1;
@@ -1026,7 +1026,7 @@ static PLpgSQL_package* do_pkg_compile(Oid pkgOid, HeapTuple pkg_tup, PLpgSQL_pa
     }
     plpgsql_scanner_finish();
     pfree_ext(pkg_source);
-    
+
     if (pkg_init_source != NULL) {
         plpgsql_scanner_init(pkg_init_source);
         parse_rc = plpgsql_yyparse();
@@ -1038,7 +1038,7 @@ static PLpgSQL_package* do_pkg_compile(Oid pkgOid, HeapTuple pkg_tup, PLpgSQL_pa
         }
         plpgsql_scanner_finish();
     }
-    
+
     PopOverrideSearchPath();
     u_sess->misc_cxt.Pseudo_CurrentUserId = saved_pseudo_current_userId;
 #ifndef ENABLE_MULTIPLE_NODES
@@ -1050,7 +1050,7 @@ static PLpgSQL_package* do_pkg_compile(Oid pkgOid, HeapTuple pkg_tup, PLpgSQL_pa
                 errmsg("Debug mod,create procedure has error."),
                 errdetail("N/A"),
                 errcause("compile procedure error."),
-                erraction("check procedure error and redefine procedure")));  
+                erraction("check procedure error and redefine procedure")));
     }
 #endif
     u_sess->plsql_cxt.have_error = saved_flag;
@@ -1084,13 +1084,13 @@ static PLpgSQL_package* do_pkg_compile(Oid pkgOid, HeapTuple pkg_tup, PLpgSQL_pa
             if (row->pkg == NULL) {
                 row->pkg = pkg;
                 row->pkg_name = GetPackageListName(NameStr(pkg_struct->pkgname), namespaceOid);
-            }  
+            }
         } else if (pkg->datums[i]->dtype == PLPGSQL_DTYPE_REC) {
             PLpgSQL_rec* rec = (PLpgSQL_rec*)pkg->datums[i];
             if (rec->pkg == NULL) {
                 rec->pkg = pkg;
                 rec->pkg_name = GetPackageListName(NameStr(pkg_struct->pkgname), namespaceOid);
-            }       
+            }
         } else if (pkg->datums[i]->dtype == PLPGSQL_DTYPE_CURSORROW) {
             PLpgSQL_rec* rec = (PLpgSQL_rec*)pkg->datums[i];
             if (rec->pkg == NULL) {
@@ -1152,7 +1152,7 @@ static PLpgSQL_package* do_pkg_compile(Oid pkgOid, HeapTuple pkg_tup, PLpgSQL_pa
     pkg->isInitializing = false;
     if (!isSpec) {
         pkg->is_bodycompiled = true;
-    } 
+    }
     MemoryContext oldcxt = MemoryContextSwitchTo(pkg->pkg_cxt);
     pkg->proc_compiled_list = curr_compile->plpgsql_curr_compile_package->proc_compiled_list;
     if (hashkey && isSpec) {
@@ -1328,7 +1328,7 @@ PLpgSQL_package* plpgsql_pkg_compile(Oid pkgOid, bool for_validator, bool isSpec
                 PackageInit(pkg, isCreate, isSpec);
             } else {
                 ereport(ERROR,  (errmodule(MOD_PLSQL),  errcode(ERRCODE_CACHE_LOOKUP_FAILED),
-                    errmsg("package spec %u not found", pkgOid))); 
+                    errmsg("package spec %u not found", pkgOid)));
             }
 #endif
         }
@@ -1405,7 +1405,7 @@ void plpgsql_compile_error_callback(void* arg)
     }
 }
 
-Oid findPackageParameter(const char* objname) 
+Oid findPackageParameter(const char* objname)
 {
     Oid toid = InvalidOid;
     if (u_sess->plsql_cxt.curr_compile_context != NULL &&
@@ -1449,7 +1449,7 @@ int GetLineNumber(const char* procedureStr, int loc)
 {
 #ifdef ENABLE_MULTIPLE_NODES
     return 0;
-#endif 
+#endif
     int lines = 1;
     int jumpWords = 0;
     if (procedureStr == nullptr) {
@@ -1491,13 +1491,13 @@ int GetLineNumber(const char* procedureStr, int loc)
     get the correct line number in package or procedure,it's line number
     start with "Create"
 */
-int GetProcedureLineNumberInPackage(const char* procedureStr, int loc) 
+int GetProcedureLineNumberInPackage(const char* procedureStr, int loc)
 {
 #ifndef ENABLE_MULTIPLE_NODES
     if (!u_sess->attr.attr_common.plsql_show_all_error) {
         return 0;
     }
-#else 
+#else
     return 0;
 #endif
     int lines = GetLineNumber(procedureStr, loc);
@@ -1511,9 +1511,9 @@ int GetProcedureLineNumberInPackage(const char* procedureStr, int loc)
             return lines > 0 ? lines : 1;
         } else {
             if (lines <= 1) {
-                lines = u_sess->plsql_cxt.package_first_line; 
+                lines = u_sess->plsql_cxt.package_first_line;
             } else {
-                lines = u_sess->plsql_cxt.package_first_line + lines - 1; 
+                lines = u_sess->plsql_cxt.package_first_line + lines - 1;
             }
             return lines > 0 ? lines : 1;
         }
@@ -1535,16 +1535,16 @@ int GetProcedureLineNumberInPackage(const char* procedureStr, int loc)
 /*
     insert error line number and message into DBE_PLDEVELOPER.gs_errors
 */
-void InsertError(Oid objId) 
+void InsertError(Oid objId)
 {
 #ifdef ENABLE_MULTIPLE_NODES
     return;
 #else
-    if (u_sess->plsql_cxt.errorList == NULL || 
+    if (u_sess->plsql_cxt.errorList == NULL ||
             (!u_sess->attr.attr_common.plsql_show_all_error &&
             u_sess->attr.attr_sql.check_function_bodies)) {
         return;
-    } 
+    }
     Oid id = InvalidOid;
     Oid nspid = InvalidOid;
     char* name = NULL;
@@ -1608,7 +1608,7 @@ void InsertError(Oid objId)
         }
         ReleaseSysCache(tuple);
     }
-    StringInfoData ds;  
+    StringInfoData ds;
     char* tmp = EscapeQuotes(name);
     initStringInfo(&ds);
     appendStringInfoString(&ds,
@@ -1629,7 +1629,7 @@ void InsertError(Oid objId)
         "else "
         "objId := %u;"
         "end if;", nspid, tmp, type, objId);
-    appendStringInfo(&ds, 
+    appendStringInfo(&ds,
         "delete from DBE_PLDEVELOPER.gs_errors where nspid=%u and name=\'%s\' and type = \'%s\';\n",
         nspid, tmp, type);
     char* errmsg = NULL;
@@ -1694,7 +1694,7 @@ void InsertError(Oid objId)
 /*
     insert error line number and message into DBE_PLDEVELOPER.gs_errors
 */
-void DropErrorByOid(int objtype, Oid objoid) 
+void DropErrorByOid(int objtype, Oid objoid)
 {
     bool notInsert = u_sess->attr.attr_common.upgrade_mode != 0 || SKIP_GS_SOURCE;
     if (notInsert) {
@@ -1703,7 +1703,7 @@ void DropErrorByOid(int objtype, Oid objoid)
 
 #ifdef ENABLE_MULTIPLE_NODES
     return;
-#else 
+#else
     char* name = NULL;
     char* type = NULL;
     Oid nspid = InvalidOid;
@@ -1754,7 +1754,7 @@ void DropErrorByOid(int objtype, Oid objoid)
         }
         ReleaseSysCache(tuple);
     }
-    StringInfoData      ds;  
+    StringInfoData      ds;
     char* tmp = EscapeQuotes(name);
     initStringInfo(&ds);
     appendStringInfoString(&ds, " declare begin ");
@@ -1771,13 +1771,13 @@ void DropErrorByOid(int objtype, Oid objoid)
                         nspid, tmp, type);
         appendStringInfo(&ds, "  delete from DBE_PLDEVELOPER.gs_errors "
                         "where nspid=%u and name = \'%s\' and type = \'package body\';",
-                        nspid, tmp);    
+                        nspid, tmp);
         appendStringInfo(&ds, "  delete from DBE_PLDEVELOPER.gs_source where "
                         "nspid=%u and name = \'%s\' and type = \'%s\';",
                         nspid, tmp, type);
         appendStringInfo(&ds, "  delete from DBE_PLDEVELOPER.gs_source where "
                         "nspid=%u and name = \'%s\' and type = \'package body\';",
-                        nspid, tmp);    
+                        nspid, tmp);
     }
     appendStringInfo(&ds, " EXCEPTION WHEN OTHERS THEN NULL; \n");
     appendStringInfo(&ds, " END; ");
@@ -1822,18 +1822,18 @@ int CompileWhich()
     if (u_sess->plsql_cxt.curr_compile_context == NULL) {
         return PLPGSQL_COMPILE_NULL;
     }
-    
-    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL && 
+
+    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile != NULL) {
         if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile->fn_signature == NULL) {
             return PLPGSQL_COMPILE_NULL;
         } else {
             return PLPGSQL_COMPILE_PACKAGE_PROC;
         }
-    } else if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL && 
+    } else if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile == NULL) {
         return PLPGSQL_COMPILE_PACKAGE;
-    } else if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package == NULL && 
+    } else if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package == NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile != NULL) {
         if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile->fn_signature == NULL) {
             return PLPGSQL_COMPILE_NULL;
@@ -1850,9 +1850,9 @@ void InsertErrorMessage(const char* message, int yyloc, bool isQueryString, int 
 {
 #ifdef ENABLE_MULTIPLE_NODES
     return;
-#else 
+#else
     int rc = CompileWhich();
-    if (rc == PLPGSQL_COMPILE_NULL || 
+    if (rc == PLPGSQL_COMPILE_NULL ||
         (!u_sess->attr.attr_common.plsql_show_all_error && u_sess->attr.attr_sql.check_function_bodies)) {
         return;
     }

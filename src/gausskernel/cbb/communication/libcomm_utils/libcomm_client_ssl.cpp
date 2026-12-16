@@ -292,7 +292,7 @@ int LibCommClientSSLPasswd(SSL* pstContext, const char * path, const char * user
     return 0;
 }
 
-static 
+static
 int LibCommClientSSLLoadCertFile(LibCommConn * conn, bool have_homedir, const PathData *homeDir, bool *have_cert) {
     struct stat buf;
     char fnBuf[MAXPATH] = {0};
@@ -479,7 +479,7 @@ static int LibCommClientSSLLoadRootCertFile(LibCommConn* conn, bool have_homedir
             LibCommErrFree(err);
             return -1;
         }
-        /* check root cert file permission */ 
+        /* check root cert file permission */
 #ifndef WIN32
         if (!S_ISREG(buf.st_mode) || (buf.st_mode & (S_IRWXG | S_IRWXO)) || ((buf.st_mode & S_IRWXU) == S_IRWXU)) {
             LIBCOMM_ELOG(ERROR, "The ca file \"%s\" permission should be u=rw(600) or less.\n", conn->sslrootcert);
@@ -512,7 +512,7 @@ static int LibCommClientSSLLoadRootCertFile(LibCommConn* conn, bool have_homedir
                 LIBCOMM_ELOG(ERROR,
                     "could not get home directory to locate root certificate file\n"
                         "Either provide the file or change sslmode to disable server certificate verification.\n");
-                        
+
             } else {
                 LIBCOMM_ELOG(ERROR,
                     "root certificate file \"%s\" does not exist\n"
@@ -882,7 +882,7 @@ int LibCommClientWaitTimed(int forRead, int forWrite, LibCommConn *conn, time_t 
 }
 LibcommPollingStatusType LibCommClientSecureOpen(LibCommConn *conn, bool isUnidirectional) {
     LibcommPollingStatusType status = LIBCOMM_POLLING_OK;
-    
+
     const int timeout = 2;
     if (conn->ssl == NULL) {
         /* We cannot use MSG_NOSIGNAL to block SIGPIPE when using SSL */
@@ -892,7 +892,7 @@ LibcommPollingStatusType LibCommClientSecureOpen(LibCommConn *conn, bool isUnidi
         if ((conn->ssl = SSL_new(g_libCommClientSSLContext)) == NULL || (!SSL_set_app_data(conn->ssl, conn)) ||
             !SSL_set_fd(conn->ssl, (int)((intptr_t)(conn->socket)))) {
             char *err = LibCommErrMessage();
-            LIBCOMM_ELOG(ERROR, "could not establish SSL connection, remote datanode %s: %s, err:%s\n", 
+            LIBCOMM_ELOG(ERROR, "could not establish SSL connection, remote datanode %s: %s, err:%s\n",
                 conn->remote_nodename, err, strerror(errno));
             LibCommErrFree(err);
             LibCommClientSSLClose(conn);
@@ -977,7 +977,7 @@ ssize_t LibCommClientSSLRead(SSL *ssl, void* ptr, size_t len) {
             case SSL_ERROR_NONE:
                 if (n < 0) {
                     /* Not supposed to happen, so we don't translate the msg */
-                    LIBCOMM_ELOG(ERROR, 
+                    LIBCOMM_ELOG(ERROR,
                         "SSL_read failed but did not provide error information, err: %s\n",
                         strerror(errno));
                     /* assume the connection is broken */
@@ -1056,7 +1056,7 @@ ssize_t LibCommSSLRead(SSL *ssl, void* ptr, size_t len) {
             case SSL_ERROR_NONE:
                 if (n < 0) {
                     /* Not supposed to happen, so we don't translate the msg */
-                    LIBCOMM_ELOG(ERROR, 
+                    LIBCOMM_ELOG(ERROR,
                         "SSL_read failed but did not provide error information, err: %s\n",
                         strerror(errno));
                     /* assume the connection is broken */
@@ -1144,7 +1144,7 @@ ssize_t LibCommClientSSLWrite(SSL *ssl, const void* ptr, size_t len) {
             case SSL_ERROR_NONE:
                 if (n < 0) {
                     /* Not supposed to happen, so we don't translate the msg */
-                    LIBCOMM_ELOG(ERROR, 
+                    LIBCOMM_ELOG(ERROR,
                         "SSL_write failed but did not provide error information, error: %s\n", strerror(errno));
                     /* assume the connection is broken */
                     result_errno = ECONNRESET;

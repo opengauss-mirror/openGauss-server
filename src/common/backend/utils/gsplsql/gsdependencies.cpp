@@ -133,7 +133,7 @@ void gsplsql_do_autonomous_compile(Oid objoid, bool is_pkg)
         "begin\n");
     /* check guc value*/
     appendStringInfo(&str, "set %s=%s;\n", "behavior_compat_options", "\'plpgsql_dependency\'");
-    
+
     if (is_pkg) {
         schema_name = GetPackageSchemaName(objoid);
         obj_type = "package";
@@ -439,7 +439,7 @@ static void gsplsql_adjust_ref_pos_type(GsDependObjDesc* obj_desc)
 {
     switch (CompileWhich()) {
         case PLPGSQL_COMPILE_PACKAGE_PROC: {
-            PLpgSQL_package* pkg = 
+            PLpgSQL_package* pkg =
                 u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package;
             if (!pkg->is_spec_compiling) {
                 obj_desc->refPosType = GSDEPEND_REFOBJ_POS_IN_PKGBODY;

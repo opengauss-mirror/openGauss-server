@@ -179,4 +179,3 @@ Datum utf8_to_iso8859_1(PG_FUNCTION_ARGS)
 
     PG_RETURN_VOID();
 }
-

@@ -19,7 +19,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include "access/hbucket_am.h"
 #include "access/tableam.h"
 #include "nodes/execnodes.h"
@@ -96,7 +96,7 @@ static inline void free_hbucket_idxscan(IndexScanDesc idxscan, Relation bktHeapR
     /* bktIdxRel is NULL indicates it is a crossbucket index, high layer caller should close it. */
     if (bktIdxRel != NULL) {
         bucketCloseRelation(bktIdxRel);
-    }    
+    }
 }
 
 static void hbkt_idx_endscan(IndexScanDesc scan)

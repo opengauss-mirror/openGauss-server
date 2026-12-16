@@ -307,7 +307,7 @@ int kill_backend(ThreadId tid, bool checkPermission)
     if (u_sess->attr.attr_sql.enable_online_ddl_waitlock && !u_sess->attr.attr_common.xc_maintenance_mode)
         ereport(ERROR,
             (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), (errmsg("kill backend is prohibited during online expansion."))));
- 
+
     int r = pg_signal_backend(tid, SIGTERM, checkPermission);
     if (r == SIGNAL_BACKEND_NOPERMISSION) {
         ereport(ERROR,
@@ -315,7 +315,7 @@ int kill_backend(ThreadId tid, bool checkPermission)
                 (errmsg("must have sysadmin privilege or a member of the gs_role_signal_backend role or "
                     "the owner of the database or the same user to terminate other backend"))));
     }
-    
+
     if (t_thrd.proc && t_thrd.proc->workingVersionNum >= 92060) {
         uint64 query_id = get_query_id_beentry(tid);
         (void)gs_close_all_stream_by_debug_id(query_id);

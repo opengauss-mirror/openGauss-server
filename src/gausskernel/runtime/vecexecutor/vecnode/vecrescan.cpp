@@ -106,7 +106,7 @@ void VecExecReScan(PlanState* node)
             UpdateChangedParamSet(node->lefttree, node->chgParam);
         }
 
-        if (node->righttree != NULL) { 
+        if (node->righttree != NULL) {
             UpdateChangedParamSet(node->righttree, node->chgParam);
         }
     }

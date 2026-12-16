@@ -443,7 +443,7 @@ void vacuum(
     t_thrd.vacuum_cxt.vacuumAnalyzeTime = 0;
     t_thrd.vacuum_cxt.in_vacuum = false;
     /*
-     * Reset query cancel signal here to prevent hange 
+     * Reset query cancel signal here to prevent hange
      * when multiple vacuum triggered (e.g. toast)
      */
     if (t_thrd.int_cxt.QueryCancelPending) {
@@ -917,7 +917,7 @@ List* get_rel_oids(Oid relid, VacuumStmt* vacstmt)
                     while ((tuple = (HeapTuple) tableam_scan_getnexttuple(scan, ForwardScanDirection)) != NULL) {
                         if (t_thrd.vacuum_cxt.vac_context) {
                             oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);
-                        }    
+                        }
                         vacObj = (vacuum_object*)palloc0(sizeof(vacuum_object));
                         vacObj->tab_oid = HeapTupleGetOid(tuple);
                         vacObj->parent_oid = relationid;
@@ -970,7 +970,7 @@ List* get_rel_oids(Oid relid, VacuumStmt* vacstmt)
                     }
 
                     if (t_thrd.vacuum_cxt.vac_context) {
-                        oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);                    
+                        oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);
                     }
                     vacObj = (vacuum_object*)palloc0(sizeof(vacuum_object));
                     vacObj->tab_oid = relationid;
@@ -1059,8 +1059,8 @@ List* get_rel_oids(Oid relid, VacuumStmt* vacstmt)
             } else if (classForm->parttype == PARTTYPE_SUBPARTITIONED_RELATION) {
                 oid_list = list_concat(oid_list, GetVacuumObjectOfSubpartitionTable(HeapTupleGetOid(tuple)));
             } else {
-                /* 
-                 * Partitioned table 
+                /*
+                 * Partitioned table
                  * It is a partitioned table, so find all the partitions in pg_partition
                  */
                 Relation pgpartition;
@@ -1085,7 +1085,7 @@ List* get_rel_oids(Oid relid, VacuumStmt* vacstmt)
                 partScan = tableam_scan_begin(pgpartition, SnapshotNow, 2, keys);
                 while (NULL != (partTuple = (HeapTuple) tableam_scan_getnexttuple(partScan, ForwardScanDirection))) {
                     if (t_thrd.vacuum_cxt.vac_context) {
-                        oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);                    
+                        oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);
                     }
                     vacObj = (vacuum_object*)palloc0(sizeof(vacuum_object));
                     vacObj->tab_oid = HeapTupleGetOid(partTuple);
@@ -1094,7 +1094,7 @@ List* get_rel_oids(Oid relid, VacuumStmt* vacstmt)
                     oid_list = lappend(oid_list, vacObj);
 
                     if (t_thrd.vacuum_cxt.vac_context) {
-                        (void)MemoryContextSwitchTo(oldcontext);                    
+                        (void)MemoryContextSwitchTo(oldcontext);
                     }
                 }
 
@@ -1105,7 +1105,7 @@ List* get_rel_oids(Oid relid, VacuumStmt* vacstmt)
                  * add partitioned table to list
                  */
                 if (t_thrd.vacuum_cxt.vac_context) {
-                    oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);                
+                    oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);
                 }
                 vacObj = (vacuum_object*)palloc0(sizeof(vacuum_object));
                 vacObj->tab_oid = HeapTupleGetOid(tuple);
@@ -1114,7 +1114,7 @@ List* get_rel_oids(Oid relid, VacuumStmt* vacstmt)
                 oid_list = lappend(oid_list, vacObj);
 
                 if (t_thrd.vacuum_cxt.vac_context) {
-                    (void)MemoryContextSwitchTo(oldcontext);                
+                    (void)MemoryContextSwitchTo(oldcontext);
                 }
             }
         }
@@ -1689,7 +1689,7 @@ void vac_update_datfrozenxid(void)
             */
             if (TransactionIdIsNormal(safeAge) &&
                 TransactionIdPrecedes(safeAge, newFrozenXid)) {
-                ereport(WARNING, 
+                ereport(WARNING,
                     (errmsg(
                         "global temp table oldest relfrozenxid %lu is the oldest in the entire db", oldestGttFrozenxid),
                      errdetail("The oldest relfrozenxid in pg_class is %lu", newFrozenXid),
@@ -2185,7 +2185,7 @@ static bool vacuum_rel(Oid relid, VacuumStmt* vacstmt, bool do_toast)
 #ifdef ENABLE_MULTIPLE_NODES
         if (STMT_RETRY_ENABLED) {
         // do noting for now, if query retry is on, just to skip validateTempRelation here
-        } else if (onerel != NULL && onerel->rd_rel != NULL && 
+        } else if (onerel != NULL && onerel->rd_rel != NULL &&
 #else
         if (onerel != NULL && onerel->rd_rel != NULL &&
 #endif
@@ -2194,7 +2194,7 @@ static bool vacuum_rel(Oid relid, VacuumStmt* vacstmt, bool do_toast)
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),
                     errmsg("Temp table's data is invalid because datanode %s restart. "
-                       "Quit your session to clean invalid temp tables.", 
+                       "Quit your session to clean invalid temp tables.",
                        g_instance.attr.attr_common.PGXCNodeName)));
         }
         GetLock = true;
@@ -2429,7 +2429,7 @@ static bool vacuum_rel(Oid relid, VacuumStmt* vacstmt, bool do_toast)
         return false;
     }
 
-    /* 
+    /*
      * We don't do vaccum on temp table create by pg_redis,
      * It will be deleted after redistribution.
      */
@@ -2953,7 +2953,7 @@ void vac_open_indexes(Relation relation, LOCKMODE lockmode, int* nindexes, Relat
 
     /* allocate enough memory for all indexes */
     i = list_length(indexoidlist);
-    
+
     if (i > 0)
         *Irel = (Relation*)palloc(i * sizeof(Relation));
     else
@@ -3733,11 +3733,11 @@ static List* get_part_oid(Oid relid)
 
     while ((tuple = (HeapTuple) tableam_scan_getnexttuple(scan, ForwardScanDirection)) != NULL) {
         if (t_thrd.vacuum_cxt.vac_context) {
-            oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);        
+            oldcontext = MemoryContextSwitchTo(t_thrd.vacuum_cxt.vac_context);
         }
         oid_list = lappend_oid(oid_list, HeapTupleGetOid(tuple));
         if (t_thrd.vacuum_cxt.vac_context) {
-            (void)MemoryContextSwitchTo(oldcontext);        
+            (void)MemoryContextSwitchTo(oldcontext);
         }
     }
     tableam_scan_end(scan);
@@ -4125,12 +4125,12 @@ static bool GPIIsInvisibleTuple(ItemPointer itemptr, void* state, Oid partOid, i
             (errmsg("global index tuple's oid invalid. partOid = %u", partOid)));
         return false;
     }
-    
+
     /* check bucket id of crossbucket index tuple */
     if (pvacStates->bucketList != NULL && lookupHBucketid(pvacStates->bucketList, 0, bktId) == -1) {
         return true;
     }
-    
+
     // check partition oid of global partition index tuple
     if (OidRBTreeMemberOid(pvacStates->invisiblePartOids, partOid)) {
         return true;
@@ -4280,7 +4280,7 @@ static void UstoreVacuumMainPartitionGPIs(Relation onerel, const VacuumStmt* vac
 
         /* Cleanup process of index */
         index_bulk_delete(&ivinfo, NULL, NULL, NULL);
-        
+
         index_close(iRel[i], lockmode);
     }
     heap_close(classRel, RowExclusiveLock);
@@ -4437,4 +4437,3 @@ int GetVacuumLogLevel(void)
     return DEBUG2;
 #endif
 }
-

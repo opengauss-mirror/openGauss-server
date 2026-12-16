@@ -154,4 +154,3 @@ void LogicalQueuePop(LogicalQueue *queue)
     pg_atomic_write_u64(&queue->totalCnt, (totalCnt + 1));
     pg_atomic_write_u32(&queue->readTail, (tail + 1) & queue->mask);
 }
-

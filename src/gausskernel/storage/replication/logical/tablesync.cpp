@@ -80,7 +80,7 @@
  *			-> set in memory CATCHUP
  *			-> enter wait-loop
  *		  sync:10
- *			-> set in catalog SYNCDONE 
+ *			-> set in catalog SYNCDONE
  *			-> exit
  *		  apply:10
  *			-> exit wait-loop

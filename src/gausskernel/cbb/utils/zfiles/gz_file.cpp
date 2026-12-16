@@ -10,7 +10,7 @@
  * See the Mulan PSL v2 for more details.
  *
  * ----------------------------------------------------------
- * 
+ *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/utils/zfiles/gz_file.cpp
  *

@@ -576,4 +576,3 @@ int pgwin32_safestat(const char* path, struct stat* buf)
 }
 
 #endif
-

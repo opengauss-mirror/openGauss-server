@@ -198,7 +198,7 @@ void GetRemoteReadAddress(char* firstAddress, char* secondAddress, size_t addres
                 GetRemoteReadAddressFromReplconn(firstAddress, secondAddress, addressLen);
             } else {
                 GetFastestReplayStandByServiceAddress(firstAddress, secondAddress, addressLen);
-            }  
+            }
         } else if (serverMode == STANDBY_MODE) {
             GetPrimaryServiceAddress(firstAddress, addressLen);
             if (firstAddress[0] != '\0') {

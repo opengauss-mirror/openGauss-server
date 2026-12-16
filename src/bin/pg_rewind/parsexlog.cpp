@@ -99,7 +99,7 @@ bool extractPageMap(const char* datadir, XLogRecPtr startpoint, TimeLineID tli)
         pg_log(PG_ERROR, "out of memory\n");
         return false;
     }
-  
+
     do {
         record = XLogReadRecord(xlogreader, startpoint, &errormsg);
         if (record == NULL) {
@@ -468,7 +468,7 @@ bool checkCommonAncestorByXlog(XLogRecPtr recptr, pg_crc32 standby_reccrc, uint3
     }
     PQclear(res);
     PQfinish(conn);
-    pg_log(PG_PROGRESS, _("request lsn is %X/%X and its crc(source, target):[%u, %u]\n"), 
+    pg_log(PG_PROGRESS, _("request lsn is %X/%X and its crc(source, target):[%u, %u]\n"),
         (uint32)(recptr >> 32), (uint32)recptr, reccrc, standby_reccrc);
     if (reccrc == standby_reccrc) {
         return true;
@@ -515,7 +515,7 @@ bool IncrementalVerifyCommit(XLogRecPtr recptr, pg_crc32 sCrc, uint32 term)
     securec_check_ss_c(rc, "\0", "\0");
     res = PQexec(conn, sql);
     if (PQresultStatus(res) != PGRES_TUPLES_OK) {
-        pg_log(PG_PROGRESS, 
+        pg_log(PG_PROGRESS,
             "Incremental build verify commit failed: %s\n",
             PQerrorMessage(conn));
         succ = false;
@@ -535,7 +535,7 @@ bool IncrementalVerifyCommit(XLogRecPtr recptr, pg_crc32 sCrc, uint32 term)
     /* parse primary crc and compare with local crc. */
     pCrcStr = PQgetvalue(res, 0, 0);
     if (pCrcStr && sscanf_s(pCrcStr, "%8X", &pCrc) != 1) {
-        pg_log(PG_PROGRESS, 
+        pg_log(PG_PROGRESS,
             "Incremental build verify commit failed: crc %s is invalid.\n",
             pCrcStr);
         succ = false;
@@ -549,7 +549,7 @@ bool IncrementalVerifyCommit(XLogRecPtr recptr, pg_crc32 sCrc, uint32 term)
         succ = false;
         goto end;
     }
-    
+
     pg_log(PG_PROGRESS, "Incremental build verify commit success.\n");
 
 end:

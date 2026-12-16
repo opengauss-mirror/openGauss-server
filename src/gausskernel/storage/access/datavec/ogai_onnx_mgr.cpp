@@ -32,13 +32,13 @@ ONNXModelMgr* ONNXModelMgr::onnxModelMgr = NULL;
 static inline void InitONNXModelTag(ONNXModelTag* tag, const char* modelKey, const char* ownerName)
 {
     errno_t rc;
-    
+
     rc = memset_s(tag, sizeof(ONNXModelTag), 0, sizeof(ONNXModelTag));
     securec_check(rc, "\0", "\0");
-    
+
     rc = strncpy_s(tag->modelKey, NAMEDATALEN, modelKey, NAMEDATALEN - 1);
     securec_check(rc, "\0", "\0");
-    
+
     rc = strncpy_s(tag->ownerName, NAMEDATALEN, ownerName, NAMEDATALEN - 1);
     securec_check(rc, "\0", "\0");
 }
@@ -189,7 +189,7 @@ ONNXModelDesc* ONNXModelMgr::LoadONNXModelByKey(const char* modelKey, const char
     MemoryContext oldcontext = MemoryContextSwitchTo(onnxModelMgrCtx);
     entry->modelDesc = (ONNXModelDesc*)palloc0(sizeof(ONNXModelDesc));
     MemoryContextSwitchTo(oldcontext);
-    
+
     int ret = pthread_rwlock_init(&entry->modelDesc->mutex, nullptr);
     if (ret != 0) {
         pfree(entry->modelDesc);
@@ -198,7 +198,7 @@ ONNXModelDesc* ONNXModelMgr::LoadONNXModelByKey(const char* modelKey, const char
         ereport(ERROR, (errmsg("onnx model mgr: pthread_rwlock_init failed")));
     }
     pg_atomic_init_u32(&entry->modelDesc->refCount, 0);
-    
+
     char errbuf[OGAI_ONNX_ERRMSG_LEN] = {0};
     entry->modelDesc->handle = OgaiOnnxLoadModel(
         onnxEnvHandle, modelPath, &entry->modelDesc->dim, errbuf, sizeof(errbuf));
@@ -241,7 +241,7 @@ void ONNXModelMgr::UnloadONNXModelByKey(const char* modelKey, const char* ownerN
                  errhint("Wait for active ONNX embedding calls to finish, then retry.")));
         return;
     }
-    
+
     int ret = pthread_rwlock_wrlock(&entry->modelDesc->mutex);
     if (ret != 0) {
         pthread_rwlock_unlock(&mutex);
@@ -252,14 +252,14 @@ void ONNXModelMgr::UnloadONNXModelByKey(const char* modelKey, const char* ownerN
     if (entry->modelDesc->handle) {
         OgaiOnnxUnloadModel(entry->modelDesc->handle);
     }
-    
+
     pthread_rwlock_unlock(&entry->modelDesc->mutex);
     pthread_rwlock_destroy(&entry->modelDesc->mutex);
     pfree(entry->modelDesc);
     entry->modelDesc = NULL;
-    
+
     hash_search(onnxModelHash, &tag, HASH_REMOVE, NULL);
-    
+
     elog(LOG, "[UNLOAD] Successfully unloaded: model_key=%s, owner=%s", modelKey, ownerName);
     pthread_rwlock_unlock(&mutex);
 }

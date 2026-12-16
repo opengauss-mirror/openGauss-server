@@ -113,7 +113,7 @@ Datum report_application_error(PG_FUNCTION_ARGS)
             ereport(ERROR, (errcode(ERRCODE_RAISE_EXCEPTION), errmsg("ORA%d: %s", errnum, log)));
         }
     }
-    
+
     PG_RETURN_VOID();
 }
 

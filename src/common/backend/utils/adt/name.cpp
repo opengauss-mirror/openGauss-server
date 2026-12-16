@@ -301,4 +301,3 @@ Datum current_schemas(PG_FUNCTION_ARGS)
 
     PG_RETURN_POINTER(array);
 }
-

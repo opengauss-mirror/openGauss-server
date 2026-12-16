@@ -1344,7 +1344,7 @@ static void WLMarbiterSigTermHandler(SIGNAL_ARGS)
     t_thrd.wlm_cxt.wlm_got_sigterm = true;
 
     t_thrd.int_cxt.InterruptByCN = true;
-    
+
     /*
      * send SIGUSER2 to pooler
      */

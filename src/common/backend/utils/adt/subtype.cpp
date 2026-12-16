@@ -70,7 +70,7 @@ Datum subtype_in(PG_FUNCTION_ARGS)
     }
     subType = PG_GETARG_OID(1);
     typmod = PG_GETARG_INT32(2);
-    
+
     /* Try to get cache , if it fails, cache the required information */
     myExtra = (SubtypeIOData*)fcinfo->flinfo->fn_extra;
     if (myExtra == NULL) {
@@ -86,7 +86,7 @@ Datum subtype_in(PG_FUNCTION_ARGS)
 
     /* Do the necessary checks */
     subtype_check_input(Int32GetDatum(value), (string == NULL), myExtra);
-    
+
     if (string == NULL) {
         PG_RETURN_NULL();
     } else {

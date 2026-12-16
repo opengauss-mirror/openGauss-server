@@ -215,5 +215,3 @@ bool RawValue::check_processed_data(char *err_msg)
     }
     return true;
 }
-
-

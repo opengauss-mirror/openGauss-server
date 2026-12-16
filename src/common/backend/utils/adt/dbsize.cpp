@@ -929,9 +929,9 @@ int64 CalculateCStorePartitionedRelationSize(Relation rel, ForkNumber forknum)
     return size;
 }
 
-#ifdef ENABLE_MULTIPLE_NODES 
-/* 
- * @description: Calcute timeseries cudesc relation size. 
+#ifdef ENABLE_MULTIPLE_NODES
+/*
+ * @description: Calcute timeseries cudesc relation size.
  * @param {rel}: partition relation
  * @param {forknum} : forknum of file name
  * @return {int64} : relation size
@@ -974,8 +974,8 @@ int64 CalculateTsCudescRelationSize(const Relation rel, ForkNumber forknum)
     return totalsize;
 }
 
-/* 
- * @description: Calcute timeseries tag relation size. 
+/*
+ * @description: Calcute timeseries tag relation size.
  * @param {rel}: partition relation
  * @param {forknum} : forknum of file name
  * @return {int64} : relation size
@@ -994,7 +994,7 @@ int64 CalculateTsTagRelationSize(const Relation rel, ForkNumber forknum)
         }
         relation_close(tstag_rel, AccessShareLock);
 
-        // Add TsTag Index's size(todo, add more index) 
+        // Add TsTag Index's size(todo, add more index)
         Oid tstag_idx_oid = get_tag_index_relid(RelationGetRelationName(tstag_rel));
         Relation tstag_idx_rel = try_relation_open(tstag_idx_oid, AccessShareLock);
         if (tstag_idx_rel != NULL) {
@@ -1005,7 +1005,7 @@ int64 CalculateTsTagRelationSize(const Relation rel, ForkNumber forknum)
     return totalsize;
 }
 
-/* 
+/*
  * @description: Calcute timeseries column file size. Relation size includs:
  *               1.pg_tags_*** relation size
  *               2.pg_cudesc_*** relation size
@@ -1019,7 +1019,7 @@ int64 CalculateTStoreRelationSize(Relation rel, ForkNumber forknum)
     int64 totalsize = 0;
 
     // Add delta table's size
-    
+
     int64 file_size = CalculateTsCudescRelationSize(rel, forknum);
     if (file_size == 0) {
         // No part exist in this partition
@@ -1061,12 +1061,12 @@ int64 CalculateTStoreRelationSize(Relation rel, ForkNumber forknum)
             custore.Destroy();
         }
     }
-    
+
     return totalsize;
 }
 
-/* 
- * @description: Calcute timeseries column file size by partition. 
+/*
+ * @description: Calcute timeseries column file size by partition.
  * @param {rel}: relation
  * @param {forknum}
  * @return {int64} : relation size
@@ -2892,7 +2892,7 @@ Datum get_partition_expression_from_tuple(HeapTuple partitionTuple)
             pfree_ext(str.data);
         }
     }
-    
+
     return result;
 }
 
@@ -2929,7 +2929,7 @@ Datum pg_get_partition_expression(PG_FUNCTION_ARGS)
 
     if (result == NULL)
         PG_RETURN_NULL();
- 
+
     PG_RETURN_TEXT_P(result);
 }
 

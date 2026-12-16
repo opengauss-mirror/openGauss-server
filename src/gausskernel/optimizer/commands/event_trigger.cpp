@@ -65,7 +65,7 @@ typedef struct {
     const char     *obtypename;
     bool            supported;
 } event_trigger_support_data;
- 
+
 typedef enum {
    EVENT_TRIGGER_COMMAND_TAG_OK,
    EVENT_TRIGGER_COMMAND_TAG_NOT_SUPPORTED,
@@ -73,52 +73,52 @@ typedef enum {
 } event_trigger_command_tag_check_result;
 
 static const event_trigger_support_data event_trigger_support[] = {
-    {"ACCESS METHOD", true},                                                                                                                                   
-    {"AGGREGATE", true},                                                                                                                                       
+    {"ACCESS METHOD", true},
+    {"AGGREGATE", true},
     {"CAST", true},
-    {"CONSTRAINT", true},                                                                                                                                      
+    {"CONSTRAINT", true},
     {"COLLATION", true},
-    {"CONVERSION", true},                                                                                                                                      
+    {"CONVERSION", true},
     {"DATABASE", false},
     {"DATABASE LINK", true},
-    {"DATA SOURCE", true},    
+    {"DATA SOURCE", true},
     {"DOMAIN", true},
     {"EXTENSION", true},
     {"EVENT TRIGGER", false},
-    {"FOREIGN DATA WRAPPER", true},                                                                                                                            
-    {"FOREIGN TABLE", true},                                                                                                                                   
-    {"FUNCTION", true},                                                                                                                                        
+    {"FOREIGN DATA WRAPPER", true},
+    {"FOREIGN TABLE", true},
+    {"FUNCTION", true},
     {"INDEX", true},
     {"LANGUAGE", true},
     {"LARGE SEQUENCE", true},
-    {"MATERIALIZED VIEW", true},                                                                                                                               
+    {"MATERIALIZED VIEW", true},
     {"MATERIALIZED VIEW LOG", true},
     {"OPERATOR", true},
     {"OPERATOR CLASS", true},
-    {"OPERATOR FAMILY", true},                                                                                                                                 
+    {"OPERATOR FAMILY", true},
     {"POLICY", true},
     {"PROCEDURE", true},
-    {"PUBLICATION", true},                                                                                                                                     
+    {"PUBLICATION", true},
     {"ROLE", false},
-    {"ROUTINE", true},                                                                                                                                         
+    {"ROUTINE", true},
     {"RULE", true},
     {"SCHEMA", true},
     {"SECURITY LABEL", true},
-    {"SEQUENCE", true},                                                                                                                                        
+    {"SEQUENCE", true},
     {"SERVER", true},
     {"SET", true},
     {"STATISTICS", true},
-    {"SUBSCRIPTION", true},                                                                                                                                    
+    {"SUBSCRIPTION", true},
     {"TABLE", true},
-    {"TABLESPACE", false},                                                                                                                                     
-    {"TRANSFORM", true},                                                                                                                                       
+    {"TABLESPACE", false},
+    {"TRANSFORM", true},
     {"TRIGGER", true},
-    {"TEXT SEARCH CONFIGURATION", true},                                                                                                                       
-    {"TEXT SEARCH DICTIONARY", true},                                                                                                                          
+    {"TEXT SEARCH CONFIGURATION", true},
+    {"TEXT SEARCH DICTIONARY", true},
     {"TEXT SEARCH PARSER", true},
-    {"TEXT SEARCH TEMPLATE", true},                                                                                                                            
+    {"TEXT SEARCH TEMPLATE", true},
     {"TYPE", true},
-    {"USER MAPPING", true},                                                                                                                                    
+    {"USER MAPPING", true},
     {"VIEW", true},
     {"PACKAGE", true},
     {"PACKAGE BODY", true},
@@ -126,7 +126,7 @@ static const event_trigger_support_data event_trigger_support[] = {
     {"ROW LEVEL SECURITY POLICY", true},
     {"SYNONYM", true},
     {"EVENT", true},
-    { NULL, false }    
+    { NULL, false }
 };
 
 static void AlterEventTriggerOwner_internal(Relation rel,
@@ -157,7 +157,7 @@ Oid CreateEventTrigger(CreateEventTrigStmt *stmt)
     Oid         evtowner = GetUserId();
     ListCell   *lc;
     List       *tags = NULL;
- 
+
     /*
      * It would be nice to allow database owners or even regular users to do
      * this, but there are obvious privilege escalation risks which would have
@@ -169,7 +169,7 @@ Oid CreateEventTrigger(CreateEventTrigStmt *stmt)
              errmsg("permission denied to create event trigger \"%s\"",
                     stmt->trigname),
              errhint("Must be superuser to create an event trigger.")));
- 
+
     /* Validate event name. */
     if (strcmp(stmt->eventname, "ddl_command_start") != 0 &&
         strcmp(stmt->eventname, "ddl_command_end") != 0 &&
@@ -179,11 +179,11 @@ Oid CreateEventTrigger(CreateEventTrigStmt *stmt)
             (errcode(ERRCODE_SYNTAX_ERROR),
              errmsg("unrecognized event name \"%s\"",
                     stmt->eventname)));
- 
+
     /* Validate filter conditions. */
     foreach (lc, stmt->whenclause) {
         DefElem    *def = (DefElem *) lfirst(lc);
- 
+
         if (strcmp(def->defname, "tag") == 0) {
             if (tags != NULL)
                 error_duplicate_filter_variable(def->defname);
@@ -194,7 +194,7 @@ Oid CreateEventTrigger(CreateEventTrigStmt *stmt)
                 (errcode(ERRCODE_SYNTAX_ERROR),
                  errmsg("unrecognized filter variable \"%s\"", def->defname)));
     }
- 
+
     /* Validate tag list, if any. */
     if ((strcmp(stmt->eventname, "ddl_command_start") == 0 ||
         strcmp(stmt->eventname, "ddl_command_end") == 0 ||
@@ -204,7 +204,7 @@ Oid CreateEventTrigger(CreateEventTrigStmt *stmt)
     else if (strcmp(stmt->eventname, "table_rewrite") == 0
              && tags != NULL)
         validate_table_rewrite_tags("tag", tags);
-    
+
     /*
      * Give user a nice error message if an event trigger of the same name
      * already exists.
@@ -215,7 +215,7 @@ Oid CreateEventTrigger(CreateEventTrigStmt *stmt)
                 (errcode(ERRCODE_DUPLICATE_OBJECT),
                  errmsg("event trigger \"%s\" already exists",
                     stmt->trigname)));
- 
+
     /* Find and validate the trigger function. */
     funcoid = LookupFuncName(stmt->funcname, 0, fargtypes, false);
     funcrettype = get_func_rettype(funcoid);
@@ -224,23 +224,23 @@ Oid CreateEventTrigger(CreateEventTrigStmt *stmt)
                 (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
                  errmsg("function \"%s\" must return type \"event_trigger\"",
                         NameListToString(stmt->funcname))));
- 
+
     /* Insert catalog entries. */
     return insert_event_trigger_tuple(stmt->trigname, stmt->eventname,
                                evtowner, funcoid, tags);
 }
- 
+
  /*
   * Validate DDL command tags for event table_rewrite.
   */
 static void validate_table_rewrite_tags(const char *filtervar, List *taglist)
 {
     ListCell   *lc;
- 
+
     foreach(lc, taglist) {
         const char *tag = strVal(lfirst(lc));
         event_trigger_command_tag_check_result result;
- 
+
         result = check_table_rewrite_ddl_tag(tag);
         if (result == EVENT_TRIGGER_COMMAND_TAG_NOT_SUPPORTED)
             ereport(ERROR,
@@ -250,16 +250,16 @@ static void validate_table_rewrite_tags(const char *filtervar, List *taglist)
                             tag)));
     }
 }
- 
+
 static event_trigger_command_tag_check_result check_table_rewrite_ddl_tag(const char *tag)
 {
     if (pg_strcasecmp(tag, "ALTER TABLE") == 0 ||
         pg_strcasecmp(tag, "ALTER TYPE") == 0)
         return EVENT_TRIGGER_COMMAND_TAG_OK;
- 
+
     return EVENT_TRIGGER_COMMAND_TAG_NOT_SUPPORTED;
 }
- 
+
 /*
  * Return true when we want to fire given Event Trigger and false otherwise,
  * filtering on the session replication role and the event trigger registered
@@ -280,17 +280,17 @@ static bool filter_event_trigger(const char **tag, EventTriggerCacheItem  *item)
         if (item->enabled == TRIGGER_FIRES_ON_REPLICA)
             return false;
     }
- 
+
     /* Filter by tags, if any were specified. */
     if (item->ntags != 0 && bsearch(tag, item->tag,
                                     item->ntags, sizeof(char *),
                                     pg_qsort_strcmp) == NULL)
         return false;
- 
+
     /* if we reach that point, we're not filtering out this item */
     return true;
 }
- 
+
 
  /*
   * Validate DDL command tags.
@@ -298,7 +298,7 @@ static bool filter_event_trigger(const char **tag, EventTriggerCacheItem  *item)
 static void validate_ddl_tags(const char *filtervar, List *taglist)
 {
     ListCell   *lc;
- 
+
     foreach (lc, taglist) {
         const char *tag = strVal(lfirst(lc));
         event_trigger_command_tag_check_result result;
@@ -317,17 +317,17 @@ static void validate_ddl_tags(const char *filtervar, List *taglist)
                     tag)));
     }
 }
- 
+
 static event_trigger_command_tag_check_result check_ddl_tag(const char *tag)
 {
     const char *obtypename;
     const event_trigger_support_data     *etsd;
- 
+
     /*
      * Handle some idiosyncratic special cases.
      */
     if (pg_strcasecmp(tag, "CREATE TABLE AS") == 0 ||
-        pg_strcasecmp(tag, "REFRESH MATERIALIZED VIEW") == 0 ||            
+        pg_strcasecmp(tag, "REFRESH MATERIALIZED VIEW") == 0 ||
         pg_strcasecmp(tag, "SELECT INTO") == 0 ||
         pg_strcasecmp(tag, "ALTER DEFAULT PRIVILEGES") == 0 ||
         pg_strcasecmp(tag, "ALTER LARGE OBJECT") == 0 ||
@@ -339,7 +339,7 @@ static event_trigger_command_tag_check_result check_ddl_tag(const char *tag)
         pg_strcasecmp(tag, "SECURITY LABEL") == 0 ||
         pg_strcasecmp(tag, "DROP OWNED") == 0)
         return EVENT_TRIGGER_COMMAND_TAG_OK;
- 
+
     /*
      * Otherwise, command should be CREATE, ALTER, or DROP.
      */
@@ -351,7 +351,7 @@ static event_trigger_command_tag_check_result check_ddl_tag(const char *tag)
         obtypename = tag + 5;
     else
         return EVENT_TRIGGER_COMMAND_TAG_NOT_RECOGNIZED;
- 
+
     /*
      * ...and the object type should be something recognizable.
      */
@@ -364,7 +364,7 @@ static event_trigger_command_tag_check_result check_ddl_tag(const char *tag)
         return EVENT_TRIGGER_COMMAND_TAG_NOT_SUPPORTED;
     return EVENT_TRIGGER_COMMAND_TAG_OK;
 }
- 
+
  /*
   * Complain about a duplicate filter variable.
   */
@@ -375,7 +375,7 @@ static void error_duplicate_filter_variable(const char *defname)
              errmsg("filter variable \"%s\" specified more than once",
                 defname)));
 }
- 
+
  /*
   * Complain about an invalid filter value.
   */
@@ -387,7 +387,7 @@ error_unrecognized_filter_value(const char *var, const char *val)
              errmsg("filter value \"%s\" not recognized for filter variable \"%s\"",
                 val, var)));
 }*/
- 
+
  /*
   * Insert the new pg_event_trigger row and record dependencies.
   */
@@ -403,10 +403,10 @@ static Oid insert_event_trigger_tuple(const char *trigname, const char *eventnam
     NameData    evtnamedata,
                 evteventdata;
 
- 
+
     /* Open pg_event_trigger. */
     tgrel = heap_open(EventTriggerRelationId, RowExclusiveLock);
- 
+
     /* Build the new pg_trigger tuple. */
     memset(nulls, false, sizeof(nulls));
     namestrcpy(&evtnamedata, trigname);
@@ -422,15 +422,15 @@ static Oid insert_event_trigger_tuple(const char *trigname, const char *eventnam
     else
         values[Anum_pg_event_trigger_evttags - 1] =
             filter_list_to_array(taglist);
- 
+
     /* Insert heap tuple. */
     tuple = heap_form_tuple(tgrel->rd_att, values, nulls);
     trigoid = CatalogTupleInsert(tgrel, tuple);
     heap_freetuple(tuple);
- 
+
     /* Depend on owner. */
     recordDependencyOnOwner(EventTriggerRelationId, trigoid, evtOwner);
- 
+
     /* Depend on event trigger function. */
     myself.classId = EventTriggerRelationId;
     myself.objectId = trigoid;
@@ -439,25 +439,25 @@ static Oid insert_event_trigger_tuple(const char *trigname, const char *eventnam
     referenced.objectId = funcoid;
     referenced.objectSubId = 0;
     recordDependencyOn(&myself, &referenced, DEPENDENCY_NORMAL);
- 
+
     /* Depend on extension, if any. */
     recordDependencyOnCurrentExtension(&myself, false);
- 
+
     /* Post creation hook for new event trigger */
     InvokeObjectAccessHook(OAT_POST_CREATE,
                            EventTriggerRelationId, trigoid, 0, NULL);
- 
+
     /* Close pg_event_trigger. */
     heap_close(tgrel, RowExclusiveLock);
     return trigoid;
 }
- 
+
  /*
   * In the parser, a clause like WHEN tag IN ('cmd1', 'cmd2') is represented
   * by a DefElem whose value is a List of String nodes; in the catalog, we
   * store the list of strings as a text array.  This function transforms the
   * former representation into the latter one.
-  *    
+  *
   *
   * For cleanliness, we store command tags in the catalog as text.  It's
   * possible (although not currently anticipated) that we might have
@@ -470,24 +470,24 @@ static Datum filter_list_to_array(List *filterlist)
     Datum      *data;
     int         i = 0,
                 l = list_length(filterlist);
- 
+
     data = (Datum *) palloc(l * sizeof(Datum));
- 
+
     foreach(lc, filterlist) {
         const char *value = strVal(lfirst(lc));
         char       *result,
                    *p;
- 
+
         result = pstrdup(value);
         for (p = result; *p; p++)
             *p = pg_ascii_toupper((unsigned char) *p);
         data[i++] = PointerGetDatum(cstring_to_text(result));
         pfree(result);
     }
- 
+
     return PointerGetDatum(construct_array(data, l, TEXTOID, -1, false, 'i'));
 }
- 
+
  /*
   * Guts of event trigger deletion.
   */
@@ -495,20 +495,20 @@ void RemoveEventTriggerById(Oid trigOid)
 {
     Relation    tgrel;
     HeapTuple   tup;
- 
+
     tgrel = heap_open(EventTriggerRelationId, RowExclusiveLock);
- 
+
     tup = SearchSysCache1(EVENTTRIGGEROID, ObjectIdGetDatum(trigOid));
     if (!HeapTupleIsValid(tup))
         elog(ERROR, "cache lookup failed for event trigger %u", trigOid);
- 
+
     simple_heap_delete(tgrel, &tup->t_self);
- 
+
     ReleaseSysCache(tup);
- 
+
     heap_close(tgrel, RowExclusiveLock);
 }
- 
+
  /*
   * ALTER EVENT TRIGGER foo ENABLE|DISABLE|ENABLE ALWAYS|REPLICA
   */
@@ -521,7 +521,7 @@ Oid AlterEventTrigger(AlterEventTrigStmt *stmt)
     Oid         trigoid;
 
     tgrel = heap_open(EventTriggerRelationId, RowExclusiveLock);
- 
+
     tup = SearchSysCacheCopy1(EVENTTRIGGERNAME,
                               CStringGetDatum(stmt->trigname));
     if (!HeapTupleIsValid(tup))
@@ -534,11 +534,11 @@ Oid AlterEventTrigger(AlterEventTrigStmt *stmt)
     if (!pg_event_trigger_ownercheck(trigoid, GetUserId()))
         aclcheck_error(ACLCHECK_NOT_OWNER, ACL_KIND_EVENT_TRIGGER,
                        stmt->trigname);
- 
+
     /* tuple is a copy, so we can modify it below */
     evtForm = (Form_pg_event_trigger) GETSTRUCT(tup);
     evtForm->evtenabled = tgenabled;
- 
+
     CatalogTupleUpdate(tgrel, &tup->t_self, tup);
 
     /* clean up */
@@ -546,8 +546,8 @@ Oid AlterEventTrigger(AlterEventTrigStmt *stmt)
     heap_close(tgrel, RowExclusiveLock);
     return trigoid;
 }
- 
- 
+
+
 
  /*
   * Change event trigger's owner -- by name
@@ -555,30 +555,30 @@ Oid AlterEventTrigger(AlterEventTrigStmt *stmt)
 
 ObjectAddress AlterEventTriggerOwner(const char *name, Oid newOwnerId)
 {
-    Oid        evtOid;    
+    Oid        evtOid;
     HeapTuple   tup;
     Relation    rel;
     ObjectAddress address;
 
     rel = heap_open(EventTriggerRelationId, RowExclusiveLock);
- 
+
     tup = SearchSysCacheCopy1(EVENTTRIGGERNAME, CStringGetDatum(name));
- 
+
     if (!HeapTupleIsValid(tup))
         ereport(ERROR,
                 (errcode(ERRCODE_UNDEFINED_OBJECT),
                  errmsg("event trigger \"%s\" does not exist", name)));
- 
+
     evtOid = HeapTupleGetOid(tup);
     AlterEventTriggerOwner_internal(rel, tup, newOwnerId);
 
     ObjectAddressSet(address, EventTriggerRelationId, evtOid);
     heap_freetuple(tup);
- 
+
     heap_close(rel, RowExclusiveLock);
     return address;
 }
- 
+
  /*
   * Change extension owner, by OID
   */
@@ -586,39 +586,39 @@ void AlterEventTriggerOwner_oid(Oid trigOid, Oid newOwnerId)
 {
     HeapTuple   tup;
     Relation    rel;
- 
+
     rel = heap_open(EventTriggerRelationId, RowExclusiveLock);
- 
+
     tup = SearchSysCacheCopy1(EVENTTRIGGEROID, ObjectIdGetDatum(trigOid));
- 
+
     if (!HeapTupleIsValid(tup))
         ereport(ERROR,
                 (errcode(ERRCODE_UNDEFINED_OBJECT),
           errmsg("event trigger with OID %u does not exist", trigOid)));
- 
+
     AlterEventTriggerOwner_internal(rel, tup, newOwnerId);
- 
+
     heap_freetuple(tup);
- 
+
     heap_close(rel, RowExclusiveLock);
 }
- 
+
  /*
   * Internal workhorse for changing an event trigger's owner
   */
 static void AlterEventTriggerOwner_internal(Relation rel, HeapTuple tup, Oid newOwnerId)
 {
     Form_pg_event_trigger form;
- 
+
     form = (Form_pg_event_trigger) GETSTRUCT(tup);
- 
+
     if (form->evtowner == newOwnerId)
         return;
- 
+
     if (!pg_event_trigger_ownercheck(HeapTupleGetOid(tup), GetUserId()))
         aclcheck_error(ACLCHECK_NOT_OWNER, ACL_KIND_EVENT_TRIGGER,
                        NameStr(form->evtname));
- 
+
     /* New owner must be a superuser */
     if (!superuser_arg(newOwnerId))
         ereport(ERROR,
@@ -626,16 +626,16 @@ static void AlterEventTriggerOwner_internal(Relation rel, HeapTuple tup, Oid new
                  errmsg("permission denied to change owner of event trigger \"%s\"",
                     NameStr(form->evtname)),
                  errhint("The owner of an event trigger must be a superuser.")));
- 
+
     form->evtowner = newOwnerId;
     CatalogTupleUpdate(rel, &tup->t_self, tup);
- 
+
     /* Update owner dependency reference */
     changeDependencyOnOwner(EventTriggerRelationId,
                             HeapTupleGetOid(tup),
                             newOwnerId);
 }
- 
+
 /*
  * get_event_trigger_oid - Look up an event trigger by name to find its OID.
  *
@@ -644,8 +644,8 @@ static void AlterEventTriggerOwner_internal(Relation rel, HeapTuple tup, Oid new
  */
 Oid get_event_trigger_oid(const char *trigname, bool missing_ok)
 {
-    Oid         oid;   
- 
+    Oid         oid;
+
     oid = GetSysCacheOid1(EVENTTRIGGERNAME, CStringGetDatum(trigname));
     if (!OidIsValid(oid) && !missing_ok)
         ereport(ERROR,
@@ -687,9 +687,9 @@ static List * EventTriggerCommonSetup(Node *parsetree,
 #endif
 
     cachelist = EventCacheLookup(event);
-    if (cachelist == NIL)                                                                                                                                                                     
+    if (cachelist == NIL)
         return NIL;
- 
+
     /* Get the command tag. */
     tag = CreateCommandTag(parsetree);
     /*
@@ -701,7 +701,7 @@ static List * EventTriggerCommonSetup(Node *parsetree,
      */
     foreach (lc, cachelist) {
         EventTriggerCacheItem  *item = (EventTriggerCacheItem*)lfirst(lc);
- 
+
         /* Filter by session replication role. */
         if (filter_event_trigger(&tag, item)) {
             static const char *trigger_func_prefix = "publication_deparse_%s";
@@ -710,7 +710,7 @@ static List * EventTriggerCommonSetup(Node *parsetree,
             List *pubfuncname;
             errno_t rc;
             /* Get function oid of the publicaiton's ddl deparse event trigger */
-            rc = snprintf_s(trigger_func_name, sizeof(trigger_func_name), sizeof(trigger_func_name) - 1, 
+            rc = snprintf_s(trigger_func_name, sizeof(trigger_func_name), sizeof(trigger_func_name) - 1,
                 trigger_func_prefix, eventstr);
             securec_check_ss(rc, "", "");
             pubfuncname = SystemFuncName(trigger_func_name);
@@ -725,30 +725,30 @@ static List * EventTriggerCommonSetup(Node *parsetree,
                 }
             }
         }
- 
+
         /* Filter by tags, if any were specified. */
         //if (item->ntags != 0 && bsearch(&tag, item->tag,
         //                                item->ntags, sizeof(char *),
         //                                pg_qsort_strcmp) == NULL)
         //        continue;
- 
+
         /* We must plan to fire this trigger. */
         //runlist = lappend_oid(runlist, item->fnoid);
     }
- 
+
     /* don't spend any more time on this if no functions to run */
     if (runlist == NIL)
         return NIL;
- 
+
     trigdata->type = T_EventTriggerData;
     trigdata->event = eventstr;
     trigdata->parsetree = parsetree;
     trigdata->tag = tag;
- 
+
     return runlist;
 }
 
- 
+
  /*
   * Fire table_rewrite triggers.
   */
@@ -756,7 +756,7 @@ void EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason)
 {
     List       *runlist;
     EventTriggerData trigdata;
- 
+
     /*
      * Event Triggers are completely disabled in standalone mode.  There are
      * (at least) two reasons for this:
@@ -785,14 +785,14 @@ void EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason)
      */
     if (!currentEventTriggerState)
         return;
- 
+
     runlist = EventTriggerCommonSetup(parsetree,
                                       EVT_TableRewrite,
                                       "table_rewrite",
                                       &trigdata);
     if (runlist == NIL)
         return;
- 
+
     /*
      * Make sure pg_event_trigger_table_rewrite_oid only works when running
      * these triggers. Use PG_TRY to ensure table_rewrite_oid is reset even
@@ -802,7 +802,7 @@ void EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason)
      */
     currentEventTriggerState->table_rewrite_oid = tableOid;
     currentEventTriggerState->table_rewrite_reason = reason;
- 
+
     /* Run the triggers. */
     PG_TRY();
     {
@@ -815,20 +815,20 @@ void EventTriggerTableRewrite(Node *parsetree, Oid tableOid, int reason)
         PG_RE_THROW();
     }
     PG_END_TRY();
- 
+
     currentEventTriggerState->table_rewrite_oid = InvalidOid;
     currentEventTriggerState->table_rewrite_reason = 0;
- 
+
     /* Cleanup. */
     list_free(runlist);
- 
+
     /*
      * Make sure anything the event triggers did will be visible to the main
      * command.
      */
     CommandCounterIncrement();
 }
- 
+
  /*
   * Fire ddl_command_start triggers.
   */
@@ -836,7 +836,7 @@ void EventTriggerDDLCommandStart(Node *parsetree)
 {
     List       *runlist;
     EventTriggerData    trigdata;
- 
+
     /*
      * Event Triggers are completely disabled in standalone mode.  There are
      * (at least) two reasons for this:
@@ -855,7 +855,7 @@ void EventTriggerDDLCommandStart(Node *parsetree)
      */
     if (!IsUnderPostmaster)
         return;
- 
+
     runlist = EventTriggerCommonSetup(parsetree,
                                       EVT_DDLCommandStart, "ddl_command_start",
                                       &trigdata);
@@ -864,7 +864,7 @@ void EventTriggerDDLCommandStart(Node *parsetree)
 
     /* Run the triggers. */
     EventTriggerInvoke(runlist, &trigdata);
- 
+
     /* Cleanup. */
     list_free(runlist);
 
@@ -875,15 +875,15 @@ void EventTriggerDDLCommandStart(Node *parsetree)
     CommandCounterIncrement();
 }
 
- 
+
  /*
   * Fire ddl_command_end triggers.
   */
 void EventTriggerDDLCommandEnd(Node *parsetree)
 {
-    List                *runlist;     
+    List                *runlist;
     EventTriggerData    trigdata;
- 
+
     /*
      * See EventTriggerDDLCommandStart for a discussion about why event
      * triggers are disabled in single user mode.
@@ -903,13 +903,13 @@ void EventTriggerDDLCommandEnd(Node *parsetree)
      */
     if (!currentEventTriggerState)
         return;
- 
+
     runlist = EventTriggerCommonSetup(parsetree,
                                       EVT_DDLCommandEnd, "ddl_command_end",
                                       &trigdata);
     if (runlist == NIL)
         return;
-    
+
     /*
      * Make sure anything the main command did will be visible to the
      * event triggers.
@@ -917,7 +917,7 @@ void EventTriggerDDLCommandEnd(Node *parsetree)
     CommandCounterIncrement();
     /* Run the triggers. */
     EventTriggerInvoke(runlist, &trigdata);
-    
+
     /* Cleanup. */
     list_free(runlist);
 }
@@ -954,7 +954,7 @@ void EventTriggerSQLDrop(Node *parsetree)
      * Nothing to do if run list is empty.  Note this typically can't happen,
      * because if there are no sql_drop events, then objects-to-drop wouldn't have been
      * collected in the first place and we would have quitted above.
-     * But it could occur if event triggers were dropped partway through. 
+     * But it could occur if event triggers were dropped partway through.
      */
     if (runlist == NIL)
         return;
@@ -967,9 +967,9 @@ void EventTriggerSQLDrop(Node *parsetree)
      * variable will be removed shortly by our caller, but it seems better to
      * play safe.)
      */
-        
+
     currentEventTriggerState->in_sql_drop = true;
- 
+
     PG_TRY();
     {
         EventTriggerInvoke(runlist, &trigdata);
@@ -981,7 +981,7 @@ void EventTriggerSQLDrop(Node *parsetree)
     }
     PG_END_TRY();
     currentEventTriggerState->in_sql_drop = false;
- 
+
     /* Cleanup. */
     list_free(runlist);
 }
@@ -993,10 +993,10 @@ static void EventTriggerInvoke(List *fn_oid_list, EventTriggerData *trigdata)
     MemoryContext   context;
     MemoryContext   oldcontext;
     ListCell       *lc;
- 
+
     /* Guard against stack overflow due to recursive event trigger */
     check_stack_depth();
-    
+
     /*
      * Let's evaluate event triggers in their own memory context, so
      * that any leaks get cleaned up promptly.
@@ -1007,34 +1007,34 @@ static void EventTriggerInvoke(List *fn_oid_list, EventTriggerData *trigdata)
                                     ALLOCSET_DEFAULT_INITSIZE,
                                     ALLOCSET_DEFAULT_MAXSIZE);
     oldcontext = MemoryContextSwitchTo(context);
- 
+
     /* Call each event trigger. */
     foreach (lc, fn_oid_list) {
         Oid     fnoid = lfirst_oid(lc);
         FmgrInfo        flinfo;
         LOCAL_FCINFO(fcinfo, 0);
         PgStat_FunctionCallUsage fcusage;
- 
+
         /* Look up the function */
         fmgr_info(fnoid, &flinfo);
- 
+
         /* Call the function, passing no arguments but setting a context. */
         InitFunctionCallInfoData(*fcinfo, &flinfo, 0,
                                  InvalidOid, (Node *) trigdata, NULL);
         pgstat_init_function_usage(fcinfo, &fcusage);
         FunctionCallInvoke(fcinfo);
         pgstat_end_function_usage(&fcusage, true);
- 
+
         /* Reclaim memory. */
         MemoryContextReset(context);
- 
+
     }
- 
+
     /* Restore old memory context and delete the temporary one. */
     MemoryContextSwitchTo(oldcontext);
     MemoryContextDelete(context);
 }
- 
+
 /*
  * Do event triggers support this object type?
  */
@@ -1058,7 +1058,7 @@ bool EventTriggerSupportsObjectType(ObjectType obtype)
         case OBJECT_COLUMN:
         case OBJECT_COLLATION:
         case OBJECT_CONVERSION:
-        case OBJECT_DEFAULT:    
+        case OBJECT_DEFAULT:
         case OBJECT_DOMAIN:
         case OBJECT_DOMCONSTRAINT:
         case OBJECT_EXTENSION:
@@ -1087,7 +1087,7 @@ bool EventTriggerSupportsObjectType(ObjectType obtype)
         case OBJECT_TSPARSER:
         case OBJECT_TSTEMPLATE:
         case OBJECT_TYPE:
-        case OBJECT_USER_MAPPING:    
+        case OBJECT_USER_MAPPING:
         case OBJECT_VIEW:
         case OBJECT_RLSPOLICY:
             return true;
@@ -1097,13 +1097,13 @@ bool EventTriggerSupportsObjectType(ObjectType obtype)
 
     /* Shouldn't get here, but if we do, say "no support" */
     return false;
- }          
- 
+ }
+
  /*
   * Do event triggers support this object class?
   */
 bool EventTriggerSupportsObjectClass(ObjectClass objclass)
-{          
+{
 
     switch (objclass) {
         case OCLASS_DATABASE:
@@ -1143,7 +1143,7 @@ bool EventTriggerSupportsObjectClass(ObjectClass objclass)
         case OCLASS_DEFACL:
         case OCLASS_EXTENSION:
             return true;
- 
+
         case MAX_OCLASS:
             /*
              * This shouldn't ever happen, but we keep the case to avoid a
@@ -1170,14 +1170,14 @@ bool EventTriggerBeginCompleteQuery(void)
 {
     EventTriggerQueryState *state;
     MemoryContext   cxt;
- 
+
     /*
      * Currently, sql_drop events are the only reason to have event trigger
      * state at all; so if there are none, don't install one.
      */
     if (!trackDroppedObjectsNeeded())
         return false;
- 
+
     cxt = AllocSetContextCreate(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_EXECUTOR),
                                 "event trigger state",
                                 ALLOCSET_DEFAULT_MINSIZE,
@@ -1193,10 +1193,10 @@ bool EventTriggerBeginCompleteQuery(void)
         currentEventTriggerState->commandCollectionInhibited : false;
     state->currentCommand = NULL;
     state->commandList = NIL;
-    
+
     state->previous = currentEventTriggerState;
     u_sess->exec_cxt.EventTriggerState = (void*)state;
- 
+
     return true;
  }
 
@@ -1214,15 +1214,15 @@ bool EventTriggerBeginCompleteQuery(void)
  void EventTriggerEndCompleteQuery(void)
  {
     EventTriggerQueryState *prevstate;
- 
+
     prevstate = currentEventTriggerState->previous;
- 
+
     /* this avoids the need for retail pfree of SQLDropList items: */
     MemoryContextDelete(currentEventTriggerState->cxt);
- 
+
     u_sess->exec_cxt.EventTriggerState = (void*)prevstate;
  }
- 
+
  /*
   * Do we need to keep close track of objects being dropped?
   *
@@ -1255,7 +1255,7 @@ bool EventTriggerBeginCompleteQuery(void)
   * All this lets us support the case that an event trigger function drops
   * objects "reentrantly".
   */
- 
+
  /*
   * Register one object as being dropped by the current command.
   */
@@ -1263,20 +1263,20 @@ bool EventTriggerBeginCompleteQuery(void)
  {
     SQLDropObject  *obj;
     MemoryContext   oldcxt;
- 
+
     if (!currentEventTriggerState)
         return;
- 
+
     Assert(EventTriggerSupportsObjectClass(getObjectClass(object)));
- 
+
     /* don't report temp schemas */
     if (object->classId == NamespaceRelationId &&
         (isAnyTempNamespace(object->objectId) &&
          !isTempNamespace(object->objectId)))
         return;
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     obj = (SQLDropObject*)palloc0(sizeof(SQLDropObject));
     obj->address = *object;
     obj->original = original;
@@ -1291,22 +1291,22 @@ bool EventTriggerBeginCompleteQuery(void)
     if (is_objectclass_supported(object->classId)) {
         Relation    catalog;
         HeapTuple   tuple;
- 
+
         catalog = heap_open(obj->address.classId, AccessShareLock);
         tuple = get_catalog_object_by_oid(catalog, obj->address.objectId);
- 
+
         if (tuple) {
             AttrNumber  attnum;
             Datum       datum;
             bool        isnull;
- 
+
             attnum = get_object_attnum_namespace(obj->address.classId);
             if (attnum != InvalidAttrNumber) {
                 datum = heap_getattr(tuple, attnum,
                                      RelationGetDescr(catalog), &isnull);
                 if (!isnull) {
                     Oid     namespaceId;
- 
+
                     namespaceId = DatumGetObjectId(datum);
                     /* temp objects are only reported if they are my own */
                     if (isTempNamespace(namespaceId)) {
@@ -1325,7 +1325,7 @@ bool EventTriggerBeginCompleteQuery(void)
                     }
                 }
             }
- 
+
             if (get_object_namensp_unique(obj->address.classId) &&
                 obj->address.objectSubId == 0) {
                 attnum = get_object_attnum_name(obj->address.classId);
@@ -1338,28 +1338,28 @@ bool EventTriggerBeginCompleteQuery(void)
                 }
             }
         }
- 
+
         heap_close(catalog, AccessShareLock);
     }
     else {
         if (object->classId == NamespaceRelationId &&
             isTempNamespace(object->objectId))
             obj->istemp = true;
-    } 
+    }
 
     /* object identity, objname and objargs */
     obj->objidentity =
         getObjectIdentityParts(&obj->address, &obj->addrnames, &obj->addrargs);
- 
+
     /* object type */
     obj->objecttype = getObjectTypeDescription(&obj->address);
- 
+
     slist_push_head(&(currentEventTriggerState->SQLDropList), &obj->next);
- 
+
     MemoryContextSwitchTo(oldcxt);
  }
 
- 
+
  /*
   * pg_event_trigger_dropped_objects
   *
@@ -1374,7 +1374,7 @@ Datum pg_event_trigger_dropped_objects(PG_FUNCTION_ARGS)
     MemoryContext       per_query_ctx;
     MemoryContext       oldcontext;
     slist_iter          iter;
- 
+
     /*
      * Protect this function from being called out of context
      */
@@ -1384,7 +1384,7 @@ Datum pg_event_trigger_dropped_objects(PG_FUNCTION_ARGS)
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                  errmsg("%s can only be called in a sql_drop event trigger function",
                         "pg_event_trigger_dropped_objects()")));
- 
+
     /* check to see if caller supports us returning a tuplestore */
     if (rsinfo == NULL || !IsA(rsinfo, ReturnSetInfo))
         ereport(ERROR,
@@ -1394,22 +1394,22 @@ Datum pg_event_trigger_dropped_objects(PG_FUNCTION_ARGS)
         ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                  errmsg("materialize mode required, but it is not allowed in this context")));
- 
+
     /* Build a tuple descriptor for our result type */
     if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)
         elog(ERROR, "return type must be a row type");
- 
+
     /* Build tuplestore to hold the result rows */
     per_query_ctx = rsinfo->econtext->ecxt_per_query_memory;
     oldcontext = MemoryContextSwitchTo(per_query_ctx);
- 
+
     tupstore = tuplestore_begin_heap(true, false, u_sess->attr.attr_memory.work_mem);
     rsinfo->returnMode = SFRM_Materialize;
     rsinfo->setResult = tupstore;
     rsinfo->setDesc = tupdesc;
- 
+
     MemoryContextSwitchTo(oldcontext);
- 
+
     slist_foreach(iter, &(currentEventTriggerState->SQLDropList)) {
         SQLDropObject *obj;
         int         i = 0;
@@ -1417,53 +1417,53 @@ Datum pg_event_trigger_dropped_objects(PG_FUNCTION_ARGS)
         bool        nulls[12];
 
         obj = slist_container(SQLDropObject, next, iter.cur);
- 
+
         MemSet(values, 0, sizeof(values));
         MemSet(nulls, 0, sizeof(nulls));
- 
+
         /* classid */
         values[i++] = ObjectIdGetDatum(obj->address.classId);
- 
+
         /* objid */
         values[i++] = ObjectIdGetDatum(obj->address.objectId);
- 
+
         /* objsubid */
         values[i++] = Int32GetDatum(obj->address.objectSubId);
 
         /* original */
         values[i++] = BoolGetDatum(obj->original);
- 
+
         /* normal */
         values[i++] = BoolGetDatum(obj->normal);
- 
+
         /* is_temporary */
         values[i++] = BoolGetDatum(obj->istemp);
- 
+
         /* object_type */
         values[i++] = CStringGetTextDatum(obj->objecttype);
- 
+
         /* schema_name */
         if (obj->schemaname)
             values[i++] = CStringGetTextDatum(obj->schemaname);
         else
             nulls[i++] = true;
- 
+
         /* object_name */
         if (obj->objname)
             values[i++] = CStringGetTextDatum(obj->objname);
         else
             nulls[i++] = true;
- 
+
         /* object_identity */
         if (obj->objidentity)
             values[i++] = CStringGetTextDatum(obj->objidentity);
         else
             nulls[i++] = true;
- 
+
         /* address_names and address_args */
         if (obj->addrnames) {
             values[i++] = PointerGetDatum(strlist_to_textarray(obj->addrnames));
- 
+
             if (obj->addrargs)
                 values[i++] = PointerGetDatum(strlist_to_textarray(obj->addrargs));
             else
@@ -1473,17 +1473,17 @@ Datum pg_event_trigger_dropped_objects(PG_FUNCTION_ARGS)
             nulls[i++] = true;
             nulls[i++] = true;
         }
-        
+
         tuplestore_putvalues(tupstore, tupdesc, values, nulls);
     }
- 
+
     /* clean up and return the tuplestore */
     tuplestore_donestoring(tupstore);
- 
+
     return (Datum) 0;
 }
 
- 
+
  /*
   * pg_event_trigger_table_rewrite_oid
   *
@@ -1501,10 +1501,10 @@ Datum pg_event_trigger_table_rewrite_oid(PG_FUNCTION_ARGS)
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
          errmsg("%s can only be called in a table_rewrite event trigger function",
                 "pg_event_trigger_table_rewrite_oid()")));
- 
+
     PG_RETURN_OID(currentEventTriggerState->table_rewrite_oid);
 }
- 
+
  /*
   * pg_event_trigger_table_rewrite_reason
   *
@@ -1521,7 +1521,7 @@ Datum pg_event_trigger_table_rewrite_reason(PG_FUNCTION_ARGS)
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
          errmsg("%s can only be called in a table_rewrite event trigger function",
                 "pg_event_trigger_table_rewrite_reason()")));
- 
+
     PG_RETURN_INT32(currentEventTriggerState->table_rewrite_reason);
 }
 
@@ -1532,7 +1532,7 @@ bool EventTriggerSupportsGrantObjectType(GrantObjectType objtype)
         case ACL_OBJECT_TABLESPACE:
             /* no support for global objects */
             return false;
- 
+
         case ACL_OBJECT_COLUMN:
         case ACL_OBJECT_RELATION:
         case ACL_OBJECT_SEQUENCE:
@@ -1544,7 +1544,7 @@ bool EventTriggerSupportsGrantObjectType(GrantObjectType objtype)
         case ACL_OBJECT_LARGEOBJECT:
         case ACL_OBJECT_NAMESPACE:
         case ACL_OBJECT_TYPE:
-        case ACL_OBJECT_DIRECTORY:   
+        case ACL_OBJECT_DIRECTORY:
             return true;
         default:
             return false;
@@ -1574,16 +1574,16 @@ void EventTriggerCollectSimpleCommand(ObjectAddress address,
 {
     MemoryContext oldcxt;
     CollectedCommand *command;
- 
+
     /* ignore if event trigger context not set, or collection disabled */
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     command = (CollectedCommand*)palloc(sizeof(CollectedCommand));
- 
+
     command->type = SCT_Simple;
     command->in_extension = creating_extension;
     command->role = GetUserNameFromId(GetUserId());
@@ -1591,13 +1591,13 @@ void EventTriggerCollectSimpleCommand(ObjectAddress address,
     command->d.simple.address = address;
     command->d.simple.secondaryObject = secondaryObject;
     command->parsetree = (Node*)copyObject(parsetree);
- 
+
     currentEventTriggerState->commandList = lappend(currentEventTriggerState->commandList,
                                               command);
- 
+
     MemoryContextSwitchTo(oldcxt);
 }
- 
+
  /*
   * EventTriggerAlterTableStart
   *     Prepare to receive data on an ALTER TABLE command about to be executed
@@ -1615,16 +1615,16 @@ void EventTriggerAlterTableStart(Node *parsetree)
 {
     MemoryContext   oldcxt;
     CollectedCommand *command;
- 
+
     /* ignore if event trigger context not set, or collection disabled */
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     command = (CollectedCommand *)palloc(sizeof(CollectedCommand));
- 
+
     command->type = SCT_AlterTable;
     command->in_extension = creating_extension;
     command->role = GetUserNameFromId(GetUserId());
@@ -1637,10 +1637,10 @@ void EventTriggerAlterTableStart(Node *parsetree)
     command->parent = currentEventTriggerState->currentCommand;
 
     currentEventTriggerState->currentCommand = command;
-    
+
     MemoryContextSwitchTo(oldcxt);
 }
- 
+
  /*
   * Remember the OID of the object being affected by an ALTER TABLE.
   *
@@ -1651,10 +1651,10 @@ void EventTriggerAlterTableRelid(Oid objectId)
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     currentEventTriggerState->currentCommand->d.alterTable.objectId = objectId;
 }
- 
+
  /*
   * EventTriggerCollectAlterTableSubcmd
   *     Save data about a single part of an ALTER TABLE.
@@ -1667,18 +1667,18 @@ void EventTriggerCollectAlterTableSubcmd(Node *subcmd, ObjectAddress address, bo
 {
     MemoryContext   oldcxt;
     CollectedATSubcmd *newsub;
- 
+
     /* ignore if event trigger context not set, or collection disabled */
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     Assert(IsA(subcmd, AlterTableCmd));
     Assert(OidIsValid(currentEventTriggerState->currentCommand));
     Assert(OidIsValid(currentEventTriggerState->currentCommand->d.alterTable.objectId));
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     newsub = (CollectedATSubcmd*) palloc(sizeof(CollectedATSubcmd));
     newsub->address = address;
     newsub->parsetree = (Node*)copyObject(subcmd);
@@ -1686,7 +1686,7 @@ void EventTriggerCollectAlterTableSubcmd(Node *subcmd, ObjectAddress address, bo
     currentEventTriggerState->currentCommand->d.alterTable.rewrite |= rewrite;
     currentEventTriggerState->currentCommand->d.alterTable.subcmds =
         lappend(currentEventTriggerState->currentCommand->d.alterTable.subcmds, newsub);
- 
+
     MemoryContextSwitchTo(oldcxt);
 }
 
@@ -1885,7 +1885,7 @@ void EventTriggerAlterTableEnd(void)
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     parent = currentEventTriggerState->currentCommand->parent;
     /* If no subcommands, don't collect */
     if (list_length(currentEventTriggerState->currentCommand->d.alterTable.subcmds) != 0) {
@@ -1898,7 +1898,7 @@ void EventTriggerAlterTableEnd(void)
 
     currentEventTriggerState->currentCommand = parent;
 }
- 
+
  /*
   * EventTriggerCollectGrant
   *     Save data about a GRANT/REVOKE command being executed
@@ -1912,14 +1912,14 @@ void EventTriggerCollectGrant(InternalGrant *istmt)
     CollectedCommand *command;
     InternalGrant  *icopy;
     ListCell       *cell;
- 
+
     /* ignore if event trigger context not set, or collection disabled */
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     /*
      * This is tedious, but necessary.
      */
@@ -1930,20 +1930,20 @@ void EventTriggerCollectGrant(InternalGrant *istmt)
     icopy->col_privs = NIL;
     foreach(cell, istmt->col_privs)
         icopy->col_privs = lappend(icopy->col_privs, copyObject(lfirst(cell)));
- 
+
     /* Now collect it, using the copied InternalGrant */
     command = (CollectedCommand*)palloc(sizeof(CollectedCommand));
     command->type = SCT_Grant;
     command->in_extension = creating_extension;
     command->d.grant.istmt = icopy;
     command->parsetree = NULL;
- 
+
     currentEventTriggerState->commandList =
         lappend(currentEventTriggerState->commandList, command);
- 
+
     MemoryContextSwitchTo(oldcxt);
 }
- 
+
  /*
   * EventTriggerCollectAlterOpFam
   *     Save data about an ALTER OPERATOR FAMILY ADD/DROP command being
@@ -1954,14 +1954,14 @@ void EventTriggerCollectAlterOpFam(AlterOpFamilyStmt *stmt, Oid opfamoid,
 {
     MemoryContext   oldcxt;
     CollectedCommand *command;
- 
+
     /* ignore if event trigger context not set, or collection disabled */
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     command = (CollectedCommand*)palloc(sizeof(CollectedCommand));
     command->type = SCT_AlterOpFamily;
     command->in_extension = creating_extension;
@@ -1970,13 +1970,13 @@ void EventTriggerCollectAlterOpFam(AlterOpFamilyStmt *stmt, Oid opfamoid,
     command->d.opfam.operators = operators;
     command->d.opfam.procedures = procedures;
     command->parsetree = (Node*)copyObject(stmt);
- 
+
     currentEventTriggerState->commandList =
         lappend(currentEventTriggerState->commandList, command);
- 
+
     MemoryContextSwitchTo(oldcxt);
 }
- 
+
  /*
   * EventTriggerCollectCreateOpClass
   *     Save data about a CREATE OPERATOR CLASS command being executed
@@ -1986,14 +1986,14 @@ void EventTriggerCollectCreateOpClass(CreateOpClassStmt *stmt, Oid opcoid,
 {
     MemoryContext   oldcxt;
     CollectedCommand *command;
- 
+
     /* ignore if event trigger context not set, or collection disabled */
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     command = (CollectedCommand*)palloc0(sizeof(CollectedCommand));
     command->type = SCT_CreateOpClass;
     command->in_extension = creating_extension;
@@ -2002,13 +2002,13 @@ void EventTriggerCollectCreateOpClass(CreateOpClassStmt *stmt, Oid opcoid,
     command->d.createopc.operators = operators;
     command->d.createopc.procedures = procedures;
     command->parsetree = (Node*)copyObject(stmt);
- 
+
     currentEventTriggerState->commandList =
         lappend(currentEventTriggerState->commandList, command);
- 
+
     MemoryContextSwitchTo(oldcxt);
 }
- 
+
  /*
   * EventTriggerCollectAlterTSConfig
   *     Save data about an ALTER TEXT SEARCH CONFIGURATION command being
@@ -2019,14 +2019,14 @@ void EventTriggerCollectAlterTSConfig(AlterTSConfigurationStmt *stmt, Oid cfgId,
 {
     MemoryContext   oldcxt;
     CollectedCommand *command;
- 
+
     /* ignore if event trigger context not set, or collection disabled */
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     command = (CollectedCommand*)palloc0(sizeof(CollectedCommand));
     command->type = SCT_AlterTSConfig;
     command->in_extension = creating_extension;
@@ -2036,13 +2036,13 @@ void EventTriggerCollectAlterTSConfig(AlterTSConfigurationStmt *stmt, Oid cfgId,
     memcpy(command->d.atscfg.dictIds, dictIds, sizeof(Oid) * ndicts);
     command->d.atscfg.ndicts = ndicts;
     command->parsetree = (Node*)copyObject(stmt);
- 
+
     currentEventTriggerState->commandList =
         lappend(currentEventTriggerState->commandList, command);
- 
+
     MemoryContextSwitchTo(oldcxt);
 }
- 
+
  /*
   * EventTriggerCollectAlterDefPrivs
   *     Save data about an ALTER DEFAULT PRIVILEGES command being
@@ -2052,25 +2052,25 @@ void EventTriggerCollectAlterDefPrivs(AlterDefaultPrivilegesStmt *stmt)
 {
     MemoryContext   oldcxt;
     CollectedCommand *command;
- 
+
     /* ignore if event trigger context not set, or collection disabled */
     if (!currentEventTriggerState ||
         currentEventTriggerState->commandCollectionInhibited)
         return;
- 
+
     oldcxt = MemoryContextSwitchTo(currentEventTriggerState->cxt);
- 
+
     command = (CollectedCommand*)palloc0(sizeof(CollectedCommand));
     command->type = SCT_AlterDefaultPrivileges;
     command->d.defprivs.objtype = stmt->action->objtype;
     command->in_extension = creating_extension;
     command->parsetree = (Node*)copyObject(stmt);
- 
+
     currentEventTriggerState->commandList =
         lappend(currentEventTriggerState->commandList, command);
     MemoryContextSwitchTo(oldcxt);
 }
- 
+
  /*
   * In a ddl_command_end event trigger, this function reports the DDL commands
   * being run.
@@ -2083,7 +2083,7 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
     MemoryContext per_query_ctx;
     MemoryContext oldcontext;
     ListCell   *lc;
- 
+
     /*
      * Protect this function from being called out of context
      */
@@ -2092,7 +2092,7 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                  errmsg("%s can only be called in an event trigger function",
                         "pg_event_trigger_ddl_commands()")));
- 
+
     /* check to see if caller supports us returning a tuplestore */
     if (rsinfo == NULL || !IsA(rsinfo, ReturnSetInfo))
         ereport(ERROR,
@@ -2102,29 +2102,29 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
         ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                  errmsg("materialize mode required, but it is not allowed in this context")));
- 
+
     /* Build a tuple descriptor for our result type */
     if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)
         elog(ERROR, "return type must be a row type");
- 
+
     /* Build tuplestore to hold the result rows */
     per_query_ctx = rsinfo->econtext->ecxt_per_query_memory;
     oldcontext = MemoryContextSwitchTo(per_query_ctx);
- 
+
     tupstore = tuplestore_begin_heap(true, false, u_sess->attr.attr_memory.work_mem);
     rsinfo->returnMode = SFRM_Materialize;
     rsinfo->setResult = tupstore;
     rsinfo->setDesc = tupdesc;
- 
+
     MemoryContextSwitchTo(oldcontext);
- 
+
     foreach(lc, currentEventTriggerState->commandList) {
         CollectedCommand *cmd = (CollectedCommand*)lfirst(lc);
         Datum       values[9];
         bool        nulls[9];
         ObjectAddress addr;
         int         i = 0;
- 
+
         /*
          * For IF NOT EXISTS commands that attempt to create an existing
          * object, the returned OID is Invalid.  Don't return anything.
@@ -2138,9 +2138,9 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
         if (cmd->type == SCT_Simple &&
             !OidIsValid(cmd->d.simple.address.objectId))
             continue;
- 
+
         MemSet(nulls, 0, sizeof(nulls));
- 
+
         switch (cmd->type) {
             case SCT_Simple:
             case SCT_AlterTable:
@@ -2151,7 +2151,7 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
                     char       *identity;
                     char       *type;
                     char       *schema = NULL;
- 
+
                     if (cmd->type == SCT_Simple)
                         addr = cmd->d.simple.address;
                     else if (cmd->type == SCT_AlterTable)
@@ -2164,10 +2164,10 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
                         addr = cmd->d.createopc.address;
                     else if (cmd->type == SCT_AlterTSConfig)
                         addr = cmd->d.atscfg.address;
- 
+
                     type = getObjectTypeDescription(&addr);
                     identity = getObjectIdentity(&addr);
- 
+
                     /*
                      * Obtain schema name, if any ("pg_temp" if a temp object).
                      * If the object class is not in the supported list here,
@@ -2176,14 +2176,14 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
                      */
                     if (is_objectclass_supported(addr.classId)) {
                         AttrNumber  nspAttnum;
- 
+
                         nspAttnum = get_object_attnum_namespace(addr.classId);
                         if (nspAttnum != InvalidAttrNumber) {
                             Relation    catalog;
                             HeapTuple   objtup;
                             Oid         schema_oid;
                             bool        isnull;
- 
+
                             catalog = heap_open(addr.classId, AccessShareLock);
                             objtup = get_catalog_object_by_oid(catalog,
                                                                addr.objectId);
@@ -2202,11 +2202,11 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
                                 schema = pstrdup("pg_temp");
                             else
                                 schema = get_namespace_name(schema_oid);
- 
+
                             heap_close(catalog, AccessShareLock);
                         }
                     }
- 
+
                     /* classid */
                     values[i++] = ObjectIdGetDatum(addr.classId);
                     /* objid */
@@ -2230,7 +2230,7 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
                     values[i++] = PointerGetDatum(cmd);
                 }
                 break;
- 
+
             case SCT_AlterDefaultPrivileges:
                 /* classid */
                 nulls[i++] = true;
@@ -2252,7 +2252,7 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
                 /* command */
                 values[i++] = PointerGetDatum(cmd);
                 break;
- 
+
             case SCT_Grant:
                 /* classid */
                 nulls[i++] = true;
@@ -2276,17 +2276,17 @@ Datum pg_event_trigger_ddl_commands(PG_FUNCTION_ARGS)
                 values[i++] = PointerGetDatum(cmd);
                 break;
         }
- 
+
         tuplestore_putvalues(tupstore, tupdesc, values, nulls);
     }
- 
+
     /* clean up and return the tuplestore */
     tuplestore_donestoring(tupstore);
- 
+
     PG_RETURN_VOID();
 }
- 
- 
+
+
  /*
   * Return the GrantObjectType as a string, as it would appear in GRANT and
   * REVOKE commands.
@@ -2321,12 +2321,12 @@ static const char * stringify_grantobjtype(GrantObjectType objtype)
         case ACL_OBJECT_TYPE:
             return "TYPE";
         default:
-            elog(ERROR, "unrecognized type %d", objtype);    
-            return "???";       /* keep compiler quiet */           
+            elog(ERROR, "unrecognized type %d", objtype);
+            return "???";       /* keep compiler quiet */
     }
 }
- 
- 
+
+
  /*
   * Return the GrantObjectType as a string; as above, but use the spelling
   * in ALTER DEFAULT PRIVILEGES commands instead.
@@ -2390,7 +2390,7 @@ static const char * stringify_adefprivs_objtype(GrantObjectType objtype)
   * -modifiable representation.
   *-------------------------------------------------------------------------
   */
- 
+
  /*
   * Inhibit DDL command collection.
   */
@@ -2398,10 +2398,10 @@ void EventTriggerInhibitCommandCollection(void)
 {
     if (!currentEventTriggerState)
         return;
- 
+
     currentEventTriggerState->commandCollectionInhibited = true;
 }
- 
+
  /*
   * Re-establish DDL command collection.
   */
@@ -2409,8 +2409,6 @@ void EventTriggerUndoInhibitCommandCollection(void)
 {
     if (!currentEventTriggerState)
         return;
- 
+
     currentEventTriggerState->commandCollectionInhibited = false;
 }
- 
-

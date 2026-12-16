@@ -156,4 +156,3 @@ json_add_escaped(PQExpBuffer buf, const char *str)
     }
     appendPQExpBufferChar(buf, '"');
 }
-

@@ -21,7 +21,7 @@
  * src/gausskernel/optimizer/path/streampath_base.cpp
  *
  * -------------------------------------------------------------------------
- */  
+ */
 #include "postgres.h"
 #include "knl/knl_variable.h"
 
@@ -265,7 +265,7 @@ void JoinPathGenBase::initRangeListDistribution()
     m_rangelistOuter = IsLocatorDistributedBySlice(m_outerPath->locator_type);
     m_rangelistInner = IsLocatorDistributedBySlice(m_innerPath->locator_type);
     m_sameBoundary = false;
-    
+
     if (m_rangelistOuter || m_rangelistInner) {
         m_sameBoundary = IsSliceInfoEqualByOid(m_outerPath->rangelistOid, m_innerPath->rangelistOid);
         if (m_sameBoundary) {
@@ -1795,4 +1795,3 @@ Path* MergeJoinPathGen::createMergejoinPath()
 
     return (Path*)pathnode;
 }
-

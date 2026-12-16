@@ -122,21 +122,21 @@ static void SetModelConfigFromDB(ModelConfig* config, const char* modelKey)
     char* modelProvider = SPI_getvalue(tuple, SPI_tuptable->tupdesc, 2);
     char* apiKey = SPI_getvalue(tuple, SPI_tuptable->tupdesc, 3);
     char* url = SPI_getvalue(tuple, SPI_tuptable->tupdesc, 4);
-	
+
     if (modelName == NULL) {
         SPI_finish();
         ereport(ERROR,
                 (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                  errmsg("model_name cannot be NULL for model_key: %s", modelKey)));
     }
-	
+
     if (modelProvider == NULL) {
         SPI_finish();
         ereport(ERROR,
                 (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                  errmsg("model_provider cannot be NULL for model_key: %s", modelKey)));
     }
-	
+
     if (url == NULL) {
         SPI_finish();
         ereport(ERROR,
@@ -145,7 +145,7 @@ static void SetModelConfigFromDB(ModelConfig* config, const char* modelKey)
     }
 
     MemoryContext spiCtx = MemoryContextSwitchTo(originCtx);
-	
+
     config->modelName = pstrdup(modelName);
     if (pg_strcasecmp(modelProvider, "openai") == 0) {
         config->provider = PROVIDER_OPENAI;
@@ -162,7 +162,7 @@ static void SetModelConfigFromDB(ModelConfig* config, const char* modelKey)
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("unknown provider: %s for model_key: %s", modelProvider, modelKey)));
     }
-	
+
     config->apiKey = DecryptApiKey(apiKey);
     config->baseUrl = pstrdup(url);
     config->modelKey = pstrdup(modelKey);
@@ -216,19 +216,19 @@ static void AsyncSetModelConfigFromDB(
     char* modelProvider = SPI_getvalue(tuple, SPI_tuptable->tupdesc, 2);
     char* apiKey = SPI_getvalue(tuple, SPI_tuptable->tupdesc, 3);
     char* url = SPI_getvalue(tuple, SPI_tuptable->tupdesc, 4);
-	
+
     if (modelName == NULL) {
         ereport(ERROR,
                 (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                  errmsg("model_name cannot be NULL for model_key: %s", modelKey)));
     }
-	
+
     if (modelProvider == NULL) {
         ereport(ERROR,
                 (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                  errmsg("model_provider cannot be NULL for model_key: %s", modelKey)));
     }
-	
+
     if (url == NULL) {
         ereport(ERROR,
                 (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
@@ -236,7 +236,7 @@ static void AsyncSetModelConfigFromDB(
     }
 
     MemoryContext spiCtx = MemoryContextSwitchTo(originCtx);
-	
+
     config->modelName = pstrdup(modelName);
     if (pg_strcasecmp(modelProvider, "openai") == 0) {
         config->provider = PROVIDER_OPENAI;
@@ -252,7 +252,7 @@ static void AsyncSetModelConfigFromDB(
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("unknown provider: %s for model_key: %s", modelProvider, modelKey)));
     }
-	
+
     config->apiKey = DecryptApiKey(apiKey);
     config->baseUrl = pstrdup(url);
     config->modelKey = pstrdup(modelKey);
@@ -268,7 +268,7 @@ void GenerateModelConfig(ModelConfig* config, const char* modelKey)
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("model config or model_key cannot be NULL")));
     }
-	
+
     SetModelConfigFromDB(config, modelKey);
 }
 
@@ -280,7 +280,7 @@ void AsyncGenerateModelConfig(
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                  errmsg("model config or model_key cannot be NULL")));
     }
-	
+
     AsyncSetModelConfigFromDB(config, modelKey, ownerName);
 }
 

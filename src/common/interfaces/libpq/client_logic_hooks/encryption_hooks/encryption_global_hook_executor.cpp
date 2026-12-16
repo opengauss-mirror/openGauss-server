@@ -34,13 +34,13 @@
 #include "libpq-int.h"
 #include "cl_state.h"
 #include "keymgr/security_key_adpt.h"
-/* 
+/*
  * while using SQL :
  *      CREATE CLIENT MASTER KEY xxx WITH(
  *          KEY_STORE = xxx, KEY_PATH = "xxx", ALGORITHM = xxx);
  * the GaussDB Kernel will process the cmk object identified by "KEY_STORE & KEY_PATH"
  * the cmk entity management tools/components/services will process the cmk enrty identified by "KEY_STORE & KEY_PATH"
- * 
+ *
  * the whole process is divided into 3 stages:
  *      (1) client : pre_create() the cmk object in SQL, call cmk entity manager to process cmk entity
  *          then, send the SQL to server
@@ -120,11 +120,11 @@ bool EncryptionGlobalHookExecutor::post_create(const StringArgs& args)
     return true;
 }
 
-/* 
+/*
  * while using SQL :
  *      DROP CLIENT MASTER KEY xxx;
- * the cmk entity management tools/components/services will process all the cmk entities identified 
- * by "KEY_STORE & KEY_PATH" 
+ * the cmk entity management tools/components/services will process all the cmk entities identified
+ * by "KEY_STORE & KEY_PATH"
  */
 bool EncryptionGlobalHookExecutor::set_deletion_expected()
 {

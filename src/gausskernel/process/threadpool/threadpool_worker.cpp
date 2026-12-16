@@ -216,7 +216,7 @@ void ThreadPoolWorker::WaitMission()
                 if (t_thrd.libpq_cxt.PqRecvPointer == t_thrd.libpq_cxt.PqRecvLength) {
                     continue;
                 } else {
-                    ereport(ERROR, 
+                    ereport(ERROR,
                         (errcode(ERRCODE_PROTOCOL_VIOLATION),
                             errmsg("receive more connection message %d than expect %d",
                                 t_thrd.libpq_cxt.PqRecvLength, t_thrd.libpq_cxt.PqRecvPointer)));
@@ -224,7 +224,7 @@ void ThreadPoolWorker::WaitMission()
             }
             Assert(m_currentSession != NULL);
             Assert(u_sess != NULL);
-			
+
             /*
              * CommProxy Support
              *
@@ -235,7 +235,7 @@ void ThreadPoolWorker::WaitMission()
             }
 
             Assert(CheckMyDatabaseMatch());
-			
+
             break;
         }
     }
@@ -425,7 +425,7 @@ void ThreadPoolWorker::WaitNextSession()
         } else if (m_currentSession != NULL) {
             break;
         }
-    
+
         /* Wait for listener dispatch. */
         if (!lsn->TryFeedWorker(this)) {
             /* report thread status. */
@@ -471,7 +471,7 @@ void ThreadPoolWorker::Pending()
 
     if (m_threadStatus == THREAD_EXIT) {
         ShutDownIfNecessary();
-    } 
+    }
 }
 
 void ThreadPoolWorker::ShutDownIfNecessary()
@@ -508,7 +508,7 @@ void ThreadPoolWorker::CleanThread()
             ereport(WARNING, (errmsg("[cleanup thread] failed to flush the remaining content. detail: %d", res)));
         }
     }
-    
+
     /*
      * Clean up Allocated descs incase long jump happend
      * and they are not cleaned up in AtEOXact_Files.
@@ -661,7 +661,7 @@ bool ThreadPoolWorker::AttachSessionToThread()
             pgstat_initialize_session();
             pgstat_couple_decouple_session(true);
              /* Postgres init thread syscache. */
-            t_thrd.proc_cxt.PostInit->InitLoadLocalSysCache(u_sess->proc_cxt.MyDatabaseId, 
+            t_thrd.proc_cxt.PostInit->InitLoadLocalSysCache(u_sess->proc_cxt.MyDatabaseId,
                 u_sess->proc_cxt.MyProcPort->database_name);
             Assert(CheckMyDatabaseMatch());
             m_currentSession->status = KNL_SESS_ATTACH;
@@ -835,7 +835,7 @@ static bool InitSession(knl_session_context* session)
      */
     t_thrd.proc->workingVersionNum = pg_atomic_read_u32(&WorkingGrandVersionNum);
 
-    if(unlikely(u_sess->proc_cxt.clientIsGsrewind == true 
+    if(unlikely(u_sess->proc_cxt.clientIsGsrewind == true
         && u_sess->proc_cxt.gsRewindAddCount == false)) {
         u_sess->proc_cxt.gsRewindAddCount = true;
         (void)pg_atomic_add_fetch_u32(&g_instance.comm_cxt.current_gsrewind_count, 1);
@@ -958,7 +958,7 @@ static void SendSessionIdxToClient()
     GenerateCancelKey(true);
 
     if (t_thrd.postgres_cxt.whereToSendOutput == DestRemote && PG_PROTOCOL_MAJOR(FrontendProtocol) >= 2) {
-        
+
         Port* MyProcPort = u_sess->proc_cxt.MyProcPort;
         if (MyProcPort && MyProcPort->protocol_config->fn_send_cancel_key) {
             MyProcPort->protocol_config->fn_send_cancel_key((uint32)u_sess->session_ctr_index,

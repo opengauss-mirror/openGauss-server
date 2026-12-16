@@ -133,7 +133,7 @@ GlobalPlanCache::EnvFill(GPCEnv *env, bool depends_on_role)
     /* We should only call this function if env is not NULL and it's not filled */
     Assert(env && !env->filled);
 
-    
+
     errno_t rc = memset_s(env, sizeof(GPCEnv), 0, sizeof(GPCEnv));
     securec_check(rc, "\0", "\0");
 
@@ -791,4 +791,3 @@ bool SPIParseEnableGPC(const Node *node)
     /* keep compiler quite */
     return false;
 }
-

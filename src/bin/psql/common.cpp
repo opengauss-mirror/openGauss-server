@@ -486,11 +486,11 @@ void ResetCancelConn(void)
 static bool ISPGresultValid(const PGresult* result)
 {
     bool ret = false;
-    
+
     if (!result) {
         return false;
     }
-    
+
     switch (PQresultStatus(result)) {
         case PGRES_COMMAND_OK:
         case PGRES_TUPLES_OK:
@@ -561,7 +561,7 @@ static bool AcceptResult(const PGresult* result, bool print_error)
  * Returns true for valid result, false for error state.
  */
 
-static bool AcceptResultWithErrMsg(const PGresult* result, 
+static bool AcceptResultWithErrMsg(const PGresult* result,
                                            const char** errMsg, PGconn* conn)
 {
     bool valid = ISPGresultValid(result);
@@ -585,7 +585,7 @@ static bool AcceptResultWithErrMsg(const PGresult* result,
     }
 
     (void)CheckConnection();
-    
+
     return valid;
 }
 
@@ -1340,7 +1340,7 @@ bool SendQuery(const char* query, bool is_print, bool print_error)
 
         if (is_explain) {
             OK = GetPrintResult(&results, is_explain, is_print, query, print_error);
-#ifdef HAVE_CE            
+#ifdef HAVE_CE
             if ((pset.db != NULL) && (pset.db->client_logic != NULL)) {
                 pset.db->client_logic->isInvalidOperationOnColumn = false;
             }
@@ -1492,11 +1492,11 @@ static void* StartCopyFrom(void *arg)
     PQExpBufferData errMsgBuff;
     const char* errMsg = NULL;
     char* retMsg = nullptr;
-    
+
     initPQExpBuffer(&errMsgBuff);
 
     pthread_mutex_lock(copyarg->stream_mutex);
-    
+
     results = PQexec(copyarg->conn, "START TRANSACTION");
     if (PQresultStatus(results) != PGRES_COMMAND_OK) {
         printfPQExpBuffer(&errMsgBuff, "%s", PQerrorMessage(copyarg->conn));
@@ -1510,7 +1510,7 @@ static void* StartCopyFrom(void *arg)
     }
 
     PQclear(results);
-    
+
     results = PQexec(copyarg->conn, copyarg->query);
     pthread_mutex_unlock(copyarg->stream_mutex);
 
@@ -1557,7 +1557,7 @@ static void* StartCopyFrom(void *arg)
              * once and report any error.
              */
             success = ParallelCopyIn(copyarg, &errMsg) && success;
-            
+
             if (errMsg) {
                 appendPQExpBufferStr(&errMsgBuff, errMsg);
             }
@@ -1594,7 +1594,7 @@ static void* StartCopyFrom(void *arg)
         termPQExpBuffer(&errMsgBuff);
         return retMsg;
     }
-    
+
     termPQExpBuffer(&errMsgBuff);
     return NULL;
 }
@@ -1605,7 +1605,7 @@ static void ProcessCopyInResult(const CopyInArgs *copyargs, int nclients)
     bool allThreadsSucc = true;
     const char* endMsg = NULL;
     PGresult* result = NULL;
-    
+
     for (index = 0; index < nclients; index++) {
         if (!copyargs[index].result) {
             allThreadsSucc = false;
@@ -1620,7 +1620,7 @@ static void ProcessCopyInResult(const CopyInArgs *copyargs, int nclients)
         if (PQresultStatus(result) != PGRES_COMMAND_OK) {
             psql_error("%s", PQerrorMessage(copyargs[index].conn));
         }
-        
+
         PQclear(result);
     }
 }
@@ -1719,7 +1719,7 @@ bool MakeCopyWorker(const char* query, int nclients)
     }
 
     /*
-     * Establish longjmp destination for long wait, the main thread set flag to end subthreads. 
+     * Establish longjmp destination for long wait, the main thread set flag to end subthreads.
      * (This is only effective while sigint_interrupt_enabled is TRUE.)
      */
     if (sigsetjmp(sigint_interrupt_jmp, 1) != 0) {
@@ -1733,7 +1733,7 @@ bool MakeCopyWorker(const char* query, int nclients)
 
     for (index = 0; index < nclients; index++) {
         pthread_join(copyargs[index].thread, &retVal);
-        
+
         if (retVal) {
             if (!errPrinted) {
                 errPrinted = true;
@@ -2032,7 +2032,7 @@ static const char* skip_white_space(const char* query)
 
 /*
  * judge begin is belong to anonymous block or transaction,if it belong to
- * anonymous block,return false,otherwise return true. 
+ * anonymous block,return false,otherwise return true.
  *
  */
 static bool is_begin_transaction(const char* query) {
@@ -2195,7 +2195,7 @@ static bool command_no_begin(const char* query)
                 wordlen += PQmblen(&query[wordlen], pset.encoding);
 
             /*
-             * REINDEX [ TABLE | INDEX ] CONCURRENTLY are not allowed 
+             * REINDEX [ TABLE | INDEX ] CONCURRENTLY are not allowed
              * in xacts.
              */
             if(wordlen == 12 && pg_strncasecmp(query, "concurrently", 12) == 0)
@@ -2845,10 +2845,10 @@ bool CheckDBCompatibility(PGconn *connection, char *dbCompatibility)
 {
     bool isCompatibility = false;
     PGresult *res = PQexec(connection, "select setting from pg_catalog.pg_settings where name = 'sql_compatibility'");
-    
-    isCompatibility = (res != NULL && PQresultStatus(res) == PGRES_TUPLES_OK && 
+
+    isCompatibility = (res != NULL && PQresultStatus(res) == PGRES_TUPLES_OK &&
         PQntuples(res) == 1 && strcmp(PQgetvalue(res, 0, 0), dbCompatibility) == 0);
-    
+
     PQclear(res);
     return isCompatibility;
 }
@@ -2863,10 +2863,10 @@ bool CheckSpecificExtension(PGconn *connection, char *extension)
     securec_check_ss_c(rc, "\0", "\0");
 
     PGresult *res = PQexec(connection, sql);
-    
-    isHasExtension = (res != NULL && PQresultStatus(res) == PGRES_TUPLES_OK && 
+
+    isHasExtension = (res != NULL && PQresultStatus(res) == PGRES_TUPLES_OK &&
         PQntuples(res) == 1);
-    
+
     PQclear(res);
     return isHasExtension;
 }
@@ -2877,7 +2877,7 @@ DBFormatType GetDatabaseType()
     char* compatibilityStr;
     /* Default set A_FORMAT */
     DBFormatType dbType = A_FORMAT;
-    
+
     PGresult* res = PQexec(pset.db, "show sql_compatibility");
     if (res != NULL && PQresultStatus(res) == PGRES_TUPLES_OK) {
         compatibilityStr = PQgetvalue(res, 0, 0);

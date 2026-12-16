@@ -926,7 +926,7 @@ int main(int argc, char **argv)
         }
         rc = strcpy_s(g_datadir.dss_log, strlen(ss_instance_config.dss.vglog) + 1, ss_instance_config.dss.vglog);
         securec_check_c(rc, "\0", "\0");
-        
+
         /* The default of XLogSegmentSize was set 16M during configure, we reassign 1G to XLogSegmentSize
            when dss enable */
         XLogSegmentSize = DSS_XLOG_SEG_SIZE;

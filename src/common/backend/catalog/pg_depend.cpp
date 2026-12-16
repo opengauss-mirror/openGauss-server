@@ -579,7 +579,7 @@ void changeDependenciesOn(Oid refClassId, Oid oldRefObjectId, Oid newRefObjectId
     objAddr.objectSubId = 0;
 
     if (isObjectPinned(&objAddr, depRel))
-        ereport (ERROR, 
+        ereport (ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 errmsg("cannot remove dependency on %s because it is a system object",
                     getObjectDescription(&objAddr))));
@@ -1302,7 +1302,7 @@ void DeletePgDependObject(const ObjectAddress* object, const ObjectAddress* ref_
     bool is_null = false;
     HeapTuple tuple;
     while (HeapTupleIsValid(tuple = systable_getnext(scan))) {
-        
+
         Datum refclassid_datum = heap_getattr(tuple, Anum_pg_depend_refclassid,
                                                RelationGetDescr(relation), &is_null);
         Datum refobjid_datum = heap_getattr(tuple, Anum_pg_depend_refobjid,

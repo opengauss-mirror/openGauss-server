@@ -723,7 +723,7 @@ void setOpTbl::AllocHashSlot(VectorBatch* batch, int i, int flag, bool foundMatc
          */
         if (false == foundMatch && m_spillToDisk && m_strategy == HASH_IN_DISK) {
             /* compute  the hash for tuple save to disk.*/
-            
+
             WaitState old_state = pgstat_report_waitstatus(STATE_EXEC_HASHSETOP_WRITE_FILE);
             m_filesource->writeBatch(batch, i, DatumGetUInt32(hash_uint32(m_cacheLoc[i])));
             (void)pgstat_report_waitstatus(old_state);

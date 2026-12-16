@@ -81,7 +81,7 @@ inline double cal_skew_ratio(double mcv_ratio, int dop)
      */
     double ratio = 0.0;
     dop = SET_DOP(dop);
-    
+
     if (mcv_ratio > 0) {
         /* Divide by 0 when mcv_ratio = 1. Actually, we just need to return a value greater than SKEW_RATIO_LIMIT */
         if (mcv_ratio == 1)

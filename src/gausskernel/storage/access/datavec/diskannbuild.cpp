@@ -898,7 +898,7 @@ static void BuildIndex(Relation heap, Relation index, IndexInfo* indexInfo, Disk
         GenericXLogFinish(mstate);
         UnlockReleaseBuffer(mbuf);
     }
-    
+
     if (RelationNeedsWAL(index) || forkNum == INIT_FORKNUM)
         LogNewpageRange(index, forkNum, 0, RelationGetNumberOfBlocksInFork(index, forkNum), true);
 

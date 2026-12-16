@@ -205,7 +205,7 @@ void UndoSpace::CreateNonExistsUndoFile(int zid, uint32 dbId)
         blockno = (BlockNumber)(offset / BLCKSZ + 1);
         if (!smgrexists(reln, MAIN_FORKNUM, blockno)) {
             smgrextend(reln, MAIN_FORKNUM, blockno, NULL, false);
-            ereport(DEBUG1, (errmodule(MOD_UNDO), 
+            ereport(DEBUG1, (errmodule(MOD_UNDO),
                 errmsg(UNDOFORMAT("undo file not exists: zoneid %d, blockno %u, dbid %u."),
                     zid, blockno, dbId)));
             pg_atomic_fetch_add_u32(&g_instance.undo_cxt.undoTotalSize, segBlocks);
@@ -283,12 +283,12 @@ void UndoSpace::CheckPointUndoSpace(int fd, UndoSpaceType type)
             }
         }
 
-        if (needFlushMetaPage && 
+        if (needFlushMetaPage &&
             ((loop + 1) % UNDOSPACE_COUNT_PER_WRITE == 0 || (loop + 1) == PERSIST_ZONE_COUNT)) {
             while (cycle <= loop) {
                 /* Locate the undospace on the undo page, then refresh. */
                 uspOffset = cycle % UNDOSPACE_COUNT_PER_PAGE;
-                char *pageOffset = uspMetaPagebuffer + 
+                char *pageOffset = uspMetaPagebuffer +
                         ((cycle % UNDOSPACE_COUNT_PER_WRITE) / UNDOSPACE_COUNT_PER_PAGE) * UNDO_META_PAGE_SIZE;
                 uspMetaPointer = (UndoSpaceMetaInfo *)(pageOffset + uspOffset * sizeof(UndoSpaceMetaInfo));
 
@@ -309,7 +309,7 @@ void UndoSpace::CheckPointUndoSpace(int fd, UndoSpaceType type)
                         }
                     }
 
-                    
+
                     if (cycle < zoneCountPerLevel) {
                         uspMetaPointer->version = UNDO_SPACE_META_VERSION;
                         uspMetaPointer->lsn = usp->LSN();
@@ -348,7 +348,7 @@ void UndoSpace::CheckPointUndoSpace(int fd, UndoSpaceType type)
                 }
                 if ((cycle + 1) % UNDOSPACE_COUNT_PER_WRITE == 0 || cycle == PERSIST_ZONE_COUNT - 1) {
                     XLogWaitFlush(flushLsn);
-                    currWritePos = lseek(fd, spacePageBegin + (cycle / UNDOSPACE_COUNT_PER_WRITE) * UNDO_WRITE_SIZE, 
+                    currWritePos = lseek(fd, spacePageBegin + (cycle / UNDOSPACE_COUNT_PER_WRITE) * UNDO_WRITE_SIZE,
                         SEEK_SET);
                 RE_WRITE:
                     lseek(fd, currWritePos, SEEK_SET);
@@ -393,7 +393,7 @@ void UndoSpace::RecoveryUndoSpace(int fd, UndoSpaceType type)
         seek += totalPageCnt * UNDO_META_PAGE_SIZE;
         lseek(fd, seek, SEEK_SET);
     }
-    
+
     UNDOSPACE_META_PAGE_COUNT(PERSIST_ZONE_COUNT, UNDOSPACE_COUNT_PER_PAGE, totalPageCnt);
     spaceMetaSize = totalPageCnt * UNDO_META_PAGE_SIZE / BLCKSZ;
     g_instance.undo_cxt.undoMetaSize += spaceMetaSize;
@@ -403,12 +403,12 @@ void UndoSpace::RecoveryUndoSpace(int fd, UndoSpaceType type)
         if (zoneId % (UNDOSPACE_COUNT_PER_PAGE * PAGES_READ_NUM) == 0) {
             Size readSize;
             if ((uint32)(PERSIST_ZONE_COUNT - zoneId) < UNDOSPACE_COUNT_PER_PAGE * PAGES_READ_NUM) {
-                readSize = ((uint32)(PERSIST_ZONE_COUNT - zoneId) / UNDOSPACE_COUNT_PER_PAGE + 1) 
+                readSize = ((uint32)(PERSIST_ZONE_COUNT - zoneId) / UNDOSPACE_COUNT_PER_PAGE + 1)
                     * UNDO_META_PAGE_SIZE;
             } else {
                 readSize = UNDO_META_PAGE_SIZE * PAGES_READ_NUM;
             }
-            rc = memset_s(persistBlock, UNDO_META_PAGE_SIZE * PAGES_READ_NUM, 0, 
+            rc = memset_s(persistBlock, UNDO_META_PAGE_SIZE * PAGES_READ_NUM, 0,
                 UNDO_META_PAGE_SIZE * PAGES_READ_NUM);
             securec_check(rc, "\0", "\0");
             uint32 ret = read(fd, persistBlock, readSize);
@@ -419,7 +419,7 @@ void UndoSpace::RecoveryUndoSpace(int fd, UndoSpaceType type)
             }
         }
         if (zoneId % UNDOSPACE_COUNT_PER_PAGE == 0) {
-            uspMetaBuffer = persistBlock + 
+            uspMetaBuffer = persistBlock +
                 ((zoneId % (UNDOSPACE_COUNT_PER_PAGE * PAGES_READ_NUM)) / UNDOSPACE_COUNT_PER_PAGE)
                 * UNDO_META_PAGE_SIZE;
             uint32 count = UNDOSPACE_COUNT_PER_PAGE;
@@ -428,8 +428,8 @@ void UndoSpace::RecoveryUndoSpace(int fd, UndoSpaceType type)
             }
             /* Get page CRC from uspMetaBuffer. */
             pageCrcVal = *(pg_crc32 *)(uspMetaBuffer + sizeof(UndoSpaceMetaInfo) * count);
-            /* 
-             * Calculate the CRC value based on all undospace meta information stored on the page. 
+            /*
+             * Calculate the CRC value based on all undospace meta information stored on the page.
              * Then compare with pageCrcVal.
              */
             INIT_CRC32C(comCrcVal);

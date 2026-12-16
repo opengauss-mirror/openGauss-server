@@ -112,14 +112,14 @@ Datum ogai_generate(PG_FUNCTION_ARGS)
                 (errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
                  errmsg("failed to create generate client for model: %s", model)));
     }
-    
+
     answer = client->Generate(query);
     if (!answer) {
         ereport(ERROR,
                 (errcode(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
                  errmsg("failed to generate answer for query")));
     }
-    
+
     PG_RETURN_TEXT_P(cstring_to_text(answer));
 }
 

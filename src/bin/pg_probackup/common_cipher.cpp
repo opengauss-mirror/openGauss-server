@@ -252,14 +252,14 @@ void CryptoModuleParamsCheck(bool gen_key, char* params, const char* module_encr
     } else {
         initCryptoModule(params, module_encrypt_mode, key_type);
     }
-    
+
     if (gen_key && NULL != module_encrypt_key) {
         fprintf(stderr, ("--gen-key cannot be used with --with-key at the same time."));
     }
 
     if (module_encrypt_salt == NULL || strlen(module_encrypt_salt) != MAX_IV_LEN) {
         fprintf(stderr, ("invalid salt, salt is needed and must be 16 bytes\n"));
-        exit(1);	
+        exit(1);
     }
 
     if (module_encrypt_key) {
@@ -272,7 +272,7 @@ void CryptoModuleParamsCheck(bool gen_key, char* params, const char* module_encr
                 OPENSSL_free(tmpkey);
             }
             fprintf(stderr, ("invalid key\n"));
-            exit(1);	
+            exit(1);
         } else {
             OPENSSL_free(tmpkey);
         }

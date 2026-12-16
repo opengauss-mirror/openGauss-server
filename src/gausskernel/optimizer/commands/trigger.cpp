@@ -215,7 +215,7 @@ ObjectAddress CreateTrigger(CreateTrigStmt* stmt, const char* queryString, Oid r
                 (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                     errmsg("\"%s\" is a table", RelationGetRelationName(rel)),
                     errdetail("Tables cannot have INSTEAD OF triggers.")));
-        
+
 #ifdef ENABLE_MULTIPLE_NODES
         /* Triggers must be created on replicated table with primary key or unique index. */
         AttrNumber* indexed_col = NULL;
@@ -286,7 +286,7 @@ ObjectAddress CreateTrigger(CreateTrigStmt* stmt, const char* queryString, Oid r
             proownerid = curuser;
         }
         if (!systemDBA_arg(curuser) && proownerid != curuser)
-            ereport (ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), 
+            ereport (ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
                     errmsg("only system administrator can user definer other user ,others user definer self")));
 
         if (stmt->schemaname != NULL) {
@@ -505,7 +505,7 @@ ObjectAddress CreateTrigger(CreateTrigStmt* stmt, const char* queryString, Oid r
                     heap_close(rel, NoLock);
                     myself.classId = TriggerRelationId;
                     myself.objectId = trigoid;
-                    myself.objectSubId = 0;                    
+                    myself.objectSubId = 0;
                     return myself;
                 }
                 else {
@@ -545,7 +545,7 @@ ObjectAddress CreateTrigger(CreateTrigStmt* stmt, const char* queryString, Oid r
      */
     errno_t rc = memset_s(nulls, sizeof(nulls), false, sizeof(nulls));
     securec_check(rc, "", "");
-    
+
     if (stmt->funcSource != NULL && u_sess->attr.attr_sql.sql_compatibility == B_FORMAT) {
         values[Anum_pg_trigger_tgfbody -1] = CStringGetTextDatum(stmt->funcSource->bodySrc);
         CreateFunctionStmt* n = makeNode(CreateFunctionStmt);
@@ -1055,7 +1055,7 @@ static void ConvertTriggerToFK(CreateTrigStmt* stmt, Oid funcoid)
             continue;
         }
         if (i % divided_num) {
-            fk_attrs = lappend(fk_attrs, arg); 
+            fk_attrs = lappend(fk_attrs, arg);
         } else {
             pk_attrs = lappend(pk_attrs, arg);
         }
@@ -1277,7 +1277,7 @@ void RemoveTriggerById(Oid trigOid)
     relid = ((Form_pg_trigger)GETSTRUCT(tup))->tgrelid;
 
     rel = heap_open(relid, AccessExclusiveLock);
-    if (rel->rd_rel->relkind != RELKIND_RELATION && rel->rd_rel->relkind != RELKIND_VIEW && 
+    if (rel->rd_rel->relkind != RELKIND_RELATION && rel->rd_rel->relkind != RELKIND_VIEW &&
         rel->rd_rel->relkind != RELKIND_CONTQUERY)
         ereport(ERROR,
             (errcode(ERRCODE_WRONG_OBJECT_TYPE),
@@ -1461,7 +1461,7 @@ ObjectAddress renametrig(RenameStmt* stmt)
     ScanKeyData key[2];
     Oid relid;
     ObjectAddress address;
-    Oid      tgoid = InvalidOid;    
+    Oid      tgoid = InvalidOid;
     /*
      * Look up name, check permissions, and acquire lock (which we will NOT
      * release until end of transaction).
@@ -1797,7 +1797,7 @@ void RelationBuildTriggers(Relation relation)
         char* follows_name;
         char* precedes_name;
         char* trg_name;
-        char* time; 
+        char* time;
     };
     TriggerNameInfo* tgNameInfos = NULL;
     bool is_has_follows = false;
@@ -1917,7 +1917,7 @@ void RelationBuildTriggers(Relation relation)
                         triggers[end+gap] = triggers[end];
                         end -= gap;
                     }
-                    else 
+                    else
                         break;
                 }
                 tgNameInfos[end+gap] = temp;
@@ -3008,7 +3008,7 @@ void ExecARUpdateTriggers(EState* estate, ResultRelInfo* relinfo, Oid oldPartiti
         }
 #endif
         /* If we get there, trigtuple must be astore type, but newtuple could be ustore type.
-        To avoid potential errors in subsequent column value resolution, 
+        To avoid potential errors in subsequent column value resolution,
         we convert newtuple to astore type.*/
         if (newtuple->tupTableType == UHEAP_TUPLE) {
             Relation rel = relinfo->ri_RelationDesc;
@@ -4647,7 +4647,7 @@ void AfterTriggerBeginXact(void)
     u_sess->tri_cxt.afterTriggers->events.tail = NULL;
     u_sess->tri_cxt.afterTriggers->events.tailfree = NULL;
     u_sess->tri_cxt.afterTriggers->query_depth = -1;
-    
+
     u_sess->tri_cxt.afterTriggers->maxquerydepth = max_query_depth;
 
     /* Context for events is created only when needed */
@@ -5703,7 +5703,7 @@ static void AfterTriggerSaveEvent(EState* estate, ResultRelInfo* relinfo, uint32
                 default:
                     ereport(ERROR,
                         (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
-                            errmsg("unrecognized RI_FKey_trigger_type: %d", RI_FKey_trigger_type(trigger->tgfoid))));             
+                            errmsg("unrecognized RI_FKey_trigger_type: %d", RI_FKey_trigger_type(trigger->tgfoid))));
             }
         }
 
@@ -5978,7 +5978,7 @@ static void pgxc_ARNextNewRowpos(RowPointerData* rpid)
         /* At least of the first tuplestore has rows */
         rpid->rp_posid = rowpos1;
         if (rowpos2 >= 0) {
-            /* Both OLD and NEW are present 
+            /* Both OLD and NEW are present
              *
              * Both of them should have the same current row position.
              */
@@ -6552,7 +6552,7 @@ static char* rebuild_funcname_for_b_trigger(char* trigname, char* relname)
     do {
         if (uid++ > B_TRIGGER_ID_MAX) {
             ereport(ERROR,
-                (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), 
+                (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
                     errmsg("You cannot create the trigger function because there are too many name conflicts."),
                         errdetail("We need to build a function internal, please rename the trigger.")));
         }
@@ -6564,7 +6564,7 @@ static char* rebuild_funcname_for_b_trigger(char* trigname, char* relname)
             catlist = SearchSysCacheList1(PROCALLARGS, CStringGetDatum(funcname));
         }
         if (catlist != NULL) {
-            if (catlist->n_members > 0) 
+            if (catlist->n_members > 0)
                 ReleaseSysCacheList(catlist);
             else {
                 ReleaseSysCacheList(catlist);

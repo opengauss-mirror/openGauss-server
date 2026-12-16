@@ -2999,4 +2999,3 @@ static void usage(void)
         MAX_GS_CLEAN_WORK_NUM);
     printf("  -?, --help               print this message.\n");
 }
-

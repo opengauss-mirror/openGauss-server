@@ -666,7 +666,7 @@ static TupleTableSlot* ExecMergeJoin(PlanState* state)
                          * If one side of MergeJoin returns 0 tuple and no need to
                          * generate a fake join tuple with nulls, we should deinit
                          * the consumer under MergeJoin earlier.
-                         * It should be noticed that we can not do early deinit 
+                         * It should be noticed that we can not do early deinit
                          * within predpush.
                          */
                         if (((PlanState*)node) != NULL && !CheckParamWalker((PlanState*)node)) {
@@ -733,7 +733,7 @@ static TupleTableSlot* ExecMergeJoin(PlanState* state)
                          * If one side of MergeJoin returns 0 tuple and no need to
                          * generate a fake join tuple with nulls, we should deinit
                          * the consumer under MergeJoin earlier.
-                         * It should be noticed that we can not do early deinit 
+                         * It should be noticed that we can not do early deinit
                          * within predpush.
                          */
                         if (((PlanState*)node) != NULL && !CheckParamWalker((PlanState*)node)) {

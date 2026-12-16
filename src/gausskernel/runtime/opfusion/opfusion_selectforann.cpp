@@ -56,7 +56,7 @@ void SelectForAnnFusion::InitGlobals()
         Limit* limit = (Limit*)m_global->m_planstmt->planTree;
         if (limit->limitCount != NULL && IsA(limit->limitCount, Const) && !((Const*)limit->limitCount)->constisnull) {
             m_c_global->m_limitCount = DatumGetInt64(((Const*)limit->limitCount)->constvalue);
-        } else if (limit->limitCount != NULL && 
+        } else if (limit->limitCount != NULL &&
             (IsA(limit->limitCount, Param) || IsA(limit->limitCount, FuncExpr))) {
             reInitLimit = true;
             nodeLimitCount = limit->limitCount;
@@ -81,7 +81,7 @@ void SelectForAnnFusion::InitLocals(ParamListInfo params)
     initParams(params);
     m_local.m_receiver = NULL;
     m_local.m_isInsideRec = true;
-    
+
     Node* node = NULL;
     if (IsA(m_global->m_planstmt->planTree, Limit)) {
         node = JudgePlanIsPartIterator(m_global->m_planstmt->planTree->lefttree);

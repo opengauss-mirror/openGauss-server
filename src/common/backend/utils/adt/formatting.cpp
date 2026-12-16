@@ -4924,7 +4924,7 @@ Datum blob_to_char(PG_FUNCTION_ARGS)
     if (csid == 0) {
         enc = GetDatabaseEncodingName();
     }
-    
+
     result = DirectFunctionCall3(pg_convert, PG_GETARG_DATUM(0), CStringGetDatum(enc), CStringGetDatum(enc));
 
     PG_RETURN_DATUM(result);
@@ -7229,7 +7229,7 @@ char* format_numeric_with_fmt(text* sourceValue, text* fmt, bool withDefault, Oi
     return sourceNumstr;
 }
 
-Datum to_numeric_number_internal_with_fmt(text* sourceValue, text* fmt, bool withDefault, 
+Datum to_numeric_number_internal_with_fmt(text* sourceValue, text* fmt, bool withDefault,
     Oid fncollation, bool *resultNull)
 {
     Datum result;
@@ -7377,10 +7377,10 @@ Datum numeric_to_text_number(PG_FUNCTION_ARGS)
                     double powerOfPostMax = (pow(10, formatPostPrecision) - 1) / pow(10, formatPostPrecision);
 
                     // into numeric_float8 func
-                    double defaultValue = (double)DatumGetFloat8(DirectFunctionCall1(numeric_float8, 
+                    double defaultValue = (double)DatumGetFloat8(DirectFunctionCall1(numeric_float8,
                         NumericGetDatum(defaultNumVal)));
                     if (defaultValue > (powerOfPreMax + powerOfPostMax)) {
-                        ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), 
+                        ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                             errmsg("Exceeding the maximum value required by fmt")));
                     }
                 }
@@ -8771,7 +8771,7 @@ Datum to_timestamp_with_default_val(PG_FUNCTION_ARGS)
     struct pg_tm tm;
     struct pg_tm default_tm;
     fsec_t fsec;
- 
+
     PG_TRY();
     {
         if (!default_val_is_null) {

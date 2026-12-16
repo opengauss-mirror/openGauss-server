@@ -1207,7 +1207,7 @@ static void process_set_label(char *label, Oid settypoid, VarBit **result, Oid c
                 (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     errmsg("invalid input value for set %s: '%s'", format_type_be(settypoid), label)));
         }
-        
+
         Form_pg_set settup = (Form_pg_set)GETSTRUCT(tup);
         get_set_result(settypoid, result, settup);
 
@@ -1219,7 +1219,7 @@ static void process_set_label(char *label, Oid settypoid, VarBit **result, Oid c
 static void preprocess_set_value(char *value, Oid settypoid, VarBit **result, Oid collation)
 {
     bool hasEmpty = false;
-    
+
     if (*value == '\0') {
         return;
     } else {

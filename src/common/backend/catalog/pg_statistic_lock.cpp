@@ -153,7 +153,7 @@ static void InsertStatisticLock(Oid namespaceid, Oid relid, Oid partid, bool loc
     tuple = heap_form_tuple(RelationGetDescr(rel), values, nulls);
     (void) simple_heap_insert(rel, tuple);
     CatalogUpdateIndexes(rel, tuple);
-    
+
     heap_freetuple_ext(tuple);
     relation_close(rel, RowExclusiveLock);
 }

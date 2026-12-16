@@ -522,7 +522,7 @@ VectorBatch* SonicHashFilePartition::getBatch()
         }
     } else {
         /* read data to batch */
-        
+
         for (col_idx = 0; col_idx < m_cols; ++col_idx) {
             row_idx = 0;
             /*

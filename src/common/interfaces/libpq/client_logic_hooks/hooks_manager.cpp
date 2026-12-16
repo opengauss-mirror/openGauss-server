@@ -81,7 +81,7 @@ bool HooksManager::GlobalSettings::post_create(PGClientLogic &client_logic, cons
     return ret;
 }
 
-bool HooksManager::GlobalSettings::deprocess_column_setting(const unsigned char *processed_data, 
+bool HooksManager::GlobalSettings::deprocess_column_setting(const unsigned char *processed_data,
     size_t processed_data_size, const char *key_store, const char *key_path, const char *key_algo, unsigned char **data,
     size_t *data_size)
 {
@@ -163,7 +163,7 @@ DecryptDataRes HooksManager::deprocess_data(PGClientLogic &client_logic, const u
     int data_processed_size, unsigned char **data, int *data_plain_size)
 {
     DecryptDataRes dec_dat_res = DEC_DATA_ERR;
-    
+
     size_t column_settings_id_cnt(0);
     if (!data_processed || data_processed_size <= 0) {
         if (client_logic.m_conn->verbosity == PQERRORS_VERBOSE) {
@@ -244,7 +244,7 @@ bool HooksManager::is_set_operation_allowed(const ICachedColumn *ce)
     return true;
 }
 
-bool HooksManager::GlobalSettings::set_deletion_expected(PGClientLogic& clientLogic, 
+bool HooksManager::GlobalSettings::set_deletion_expected(PGClientLogic& clientLogic,
     const char *object_name, const bool is_schema)
 {
     const CachedGlobalSetting **global_settings(NULL);
@@ -253,7 +253,7 @@ bool HooksManager::GlobalSettings::set_deletion_expected(PGClientLogic& clientLo
         global_settings =
             clientLogic.m_cached_column_manager->get_global_settings_by_schema_name(object_name, global_settings_size);
     } else {
-        const CachedGlobalSetting *globalSetting = 
+        const CachedGlobalSetting *globalSetting =
             clientLogic.m_cached_column_manager->get_global_setting_by_fqdn(object_name);
         global_settings = (const CachedGlobalSetting **)libpq_realloc(global_settings,
             sizeof(CachedGlobalSetting *) * global_settings_size,
@@ -275,7 +275,7 @@ bool HooksManager::GlobalSettings::set_deletion_expected(PGClientLogic& clientLo
     }
     return true;
 }
-bool HooksManager::ColumnSettings::set_deletion_expected(PGClientLogic& clientLogic, 
+bool HooksManager::ColumnSettings::set_deletion_expected(PGClientLogic& clientLogic,
     const char *object_name, const bool is_schema)
 {
     const CachedColumnSetting **column_settings(NULL);
@@ -284,7 +284,7 @@ bool HooksManager::ColumnSettings::set_deletion_expected(PGClientLogic& clientLo
         column_settings =
             clientLogic.m_cached_column_manager->get_column_setting_by_schema_name(object_name, column_settings_size);
     } else {
-        const CachedColumnSetting *columnSetting = 
+        const CachedColumnSetting *columnSetting =
             clientLogic.m_cached_column_manager->get_column_setting_by_fqdn(object_name);
         column_settings = (const CachedColumnSetting **)malloc(sizeof(CachedColumnSetting *) * 1);
         if (column_settings == NULL) {

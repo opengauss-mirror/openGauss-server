@@ -99,7 +99,7 @@ void
 parray_insert(parray *array, size_t index, void *elem)
 {
     errno_t rc = 0;
-    
+
     if (array->used + 1 > array->alloced)
         parray_expand(array, array->alloced * 2);
 

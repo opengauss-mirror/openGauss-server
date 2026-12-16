@@ -136,7 +136,7 @@ ThreadPoolListener::ThreadPoolListener(ThreadPoolGroup* group)
         }
         m_match_search = 0;
         m_uninit_count = 0;
-        
+
     } else {
         m_session_nbucket = 0;
         m_session_bucket = NULL;
@@ -239,9 +239,9 @@ void ThreadPoolListener::AddEpoll(knl_session_context* session)
 #ifndef ENABLE_MULTIPLE_NODES
     if (session->proc_cxt.MyProcPort->protocol_config->server_handshake_first && session->status == KNL_SESS_UNINIT) {
         ev.events |= EPOLLOUT;
-    } 
+    }
 #endif
-    
+
     ev.data.ptr = (void*)session;
     if (session->status != KNL_SESS_UNINIT) {
         /* CommProxy Support */
@@ -297,8 +297,8 @@ void ThreadPoolListener::AddNewSession(knl_session_context* session)
 {
     AddEpoll(session);
     (void)pg_atomic_fetch_add_u32((volatile uint32*)&m_group->m_sessionCount, 1);
-    ereport(DEBUG2, 
-        (errmodule(MOD_THREAD_POOL), 
+    ereport(DEBUG2,
+        (errmodule(MOD_THREAD_POOL),
             errmsg("This group add a session, and now sessionCount is %d, ",
                 m_group->m_sessionCount)));
 }
@@ -449,7 +449,7 @@ knl_session_context* ThreadPoolListener::GetSessionBaseOnEvent(struct epoll_even
 #ifndef ENABLE_MULTIPLE_NODES
     } else if (ev->events & (EPOLLIN | EPOLLOUT)) {
 #else
-    } else if (ev->events & EPOLLIN) { 
+    } else if (ev->events & EPOLLIN) {
 #endif
         return session;
     }
@@ -584,7 +584,7 @@ void ThreadPoolListener::WakeupReadySessionList() {
 
 Dlelem *ThreadPoolListener::GetFreeWorker(knl_session_context* session)
 {
-    /* only lite mode need find right threadworker, 
+    /* only lite mode need find right threadworker,
      * otherwise since there are so many requests, we dont have any freeworkers. so optimization is not necessary */
 #ifdef ENABLE_LITE_MODE
     if (!EnableLocalSysCache()) {

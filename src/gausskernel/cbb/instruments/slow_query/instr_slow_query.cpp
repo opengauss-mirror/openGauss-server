@@ -139,4 +139,3 @@ void ReportQueryStatus(void)
     WLMSetCollectInfoStatus(WLM_STATUS_FINISHED);
     u_sess->slow_query_cxt.slow_query.n_returned_rows = 0;
 }
-

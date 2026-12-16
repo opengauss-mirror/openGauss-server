@@ -1198,4 +1198,3 @@ Datum float4_cash(PG_FUNCTION_ARGS)
     Datum cash = DirectFunctionCall1(float4_numeric, PG_GETARG_DATUM(0));
     return DirectFunctionCall1(numeric_cash, cash);
 }
-

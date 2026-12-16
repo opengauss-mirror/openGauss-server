@@ -1286,7 +1286,7 @@ static void InitStorageConfigureNamesBool()
          NULL,
          NULL,
          NULL},
-        
+
         {{"ss_enable_aio",
             PGC_POSTMASTER,
             NODE_SINGLENODE,
@@ -3828,7 +3828,7 @@ static void InitStorageConfigureNamesInt()
             NULL,
             assign_recovery_parallelism,
             NULL},
-        
+
         {{"parallel_recovery_batch",
             PGC_SIGHUP,
             NODE_SINGLENODE,
@@ -3942,7 +3942,7 @@ static void InitStorageConfigureNamesInt()
             NULL,
             NULL,
             NULL},
-#ifndef ENABLE_LITE_MODE        
+#ifndef ENABLE_LITE_MODE
         {{"standby_recycle_interval",
             PGC_SIGHUP,
             NODE_ALL,
@@ -4594,11 +4594,11 @@ static void InitStorageConfigureNamesInt()
             NULL,
             NULL,
             NULL},
-        {{"uwal_rpc_flowcontrol_value", 
-            PGC_POSTMASTER, 
-            NODE_SINGLENODE, 
-            UWAL, 
-            gettext_noop("RPC traffic limit per second(MB/s)"), 
+        {{"uwal_rpc_flowcontrol_value",
+            PGC_POSTMASTER,
+            NODE_SINGLENODE,
+            UWAL,
+            gettext_noop("RPC traffic limit per second(MB/s)"),
             NULL},
             &g_instance.attr.attr_storage.uwal_rpc_flowcontrol_value,
             128,
@@ -4607,11 +4607,11 @@ static void InitStorageConfigureNamesInt()
             NULL,
             NULL,
             NULL},
-        {{"uwal_truncate_interval", 
-            PGC_POSTMASTER, 
-            NODE_SINGLENODE, 
-            UWAL, 
-            gettext_noop("Interval(s) for moving xlog files"), 
+        {{"uwal_truncate_interval",
+            PGC_POSTMASTER,
+            NODE_SINGLENODE,
+            UWAL,
+            gettext_noop("Interval(s) for moving xlog files"),
             NULL},
             &g_instance.attr.attr_storage.uwal_truncate_interval,
             60,
@@ -4827,7 +4827,7 @@ static void InitStorageConfigureNamesReal()
             NULL,
             NULL,
             NULL},
-#endif            
+#endif
         {{"bypass_dram",
             PGC_SIGHUP,
             NODE_ALL,
@@ -4978,7 +4978,7 @@ static void InitStorageConfigureNamesInt64()
             NULL,
             NULL,
             NULL},
-#ifndef ENABLE_LITE_MODE            
+#ifndef ENABLE_LITE_MODE
         {{"max_standby_base_page_size",
             PGC_SIGHUP,
             NODE_ALL,
@@ -5008,11 +5008,11 @@ static void InitStorageConfigureNamesInt64()
             NULL,
             NULL},
 #endif
-        {{"uwal_disk_size", 
-            PGC_POSTMASTER, 
-            NODE_SINGLENODE, 
-            UWAL, 
-            gettext_noop("Disk size(Byte) used by uwal, align 2MB"), 
+        {{"uwal_disk_size",
+            PGC_POSTMASTER,
+            NODE_SINGLENODE,
+            UWAL,
+            gettext_noop("Disk size(Byte) used by uwal, align 2MB"),
             NULL},
             &g_instance.attr.attr_storage.uwal_disk_size,
             8589934592,
@@ -7209,7 +7209,7 @@ static bool check_and_assign_type_oids(List* elemlist)
 
     if ((typeoid = atooid(static_cast<char*>(list_nth(elemlist, 1)))) >= FirstBootstrapObjectId ||
         (arraytypeid = atooid(static_cast<char*>(list_nth(elemlist, 2)))) >= FirstBootstrapObjectId ||
-        ((typtype = *static_cast<char*>(list_nth(elemlist, 3))) != TYPTYPE_BASE 
+        ((typtype = *static_cast<char*>(list_nth(elemlist, 3))) != TYPTYPE_BASE
          && typtype != TYPTYPE_PSEUDO && typtype != TYPTYPE_SET && typtype != TYPTYPE_UNDEFINE))
         return false;
 
@@ -7444,7 +7444,7 @@ static bool check_ss_rdma_work_config(char** newval, void** extra, GucSource sou
     if(**newval == '\0') {
         return true;
     }
-    
+
     char* str = *newval;
     bool parsing = false;
     int cnt = 0;
@@ -7551,7 +7551,7 @@ static bool check_every_interconnect_url(char* url)
     char* port = (char*)lthird(l);
 
     if (!check_str_is_digit(instId)) {
-        return false; 
+        return false;
     }
     if (!check_str_is_digit(port)) {
         return false;
@@ -7593,7 +7593,7 @@ static bool check_ss_interconnect_url(char **newval, void **extra, GucSource sou
     if (!ENABLE_DMS) {
         return true;
     }
-    
+
     if (newval == NULL || *newval == NULL || **newval == '\0') {
         ereport(ERROR, (errmsg("ss_interconnect_url cannot be NULL.")));
         return false;
@@ -7638,7 +7638,7 @@ static bool check_ss_dss_conn_path(char** newval, void** extra, GucSource source
     if (!ENABLE_DSS) {
         return true;
     }
-    
+
     ReplStr = ReplStr + strlen;
     if (is_absolute_path(ReplStr)) {
         return true;
@@ -7895,7 +7895,7 @@ static void assign_vacuum_bulk_read_buffer_reallocate(int newval, void* extra)
         /* It be safe to charge again */
         if (u_sess->storage_cxt.bulk_buf_vacuum != NULL) {
             pfree(u_sess->storage_cxt.bulk_buf_vacuum);
-            u_sess->storage_cxt.bulk_buf_vacuum = (char*)palloc(newval * BLCKSZ); 
+            u_sess->storage_cxt.bulk_buf_vacuum = (char*)palloc(newval * BLCKSZ);
         }
         (void) MemoryContextSwitchTo(oldContext);
     }
@@ -7911,7 +7911,7 @@ static void assign_heap_bulk_read_buffer_reallocate(int newval, void* extra)
         /* It be safe to charge again */
         if (u_sess->storage_cxt.bulk_buf_read != NULL) {
             pfree(u_sess->storage_cxt.bulk_buf_read);
-            u_sess->storage_cxt.bulk_buf_read = (char*)palloc(newval * BLCKSZ); 
+            u_sess->storage_cxt.bulk_buf_read = (char*)palloc(newval * BLCKSZ);
         }
         (void) MemoryContextSwitchTo(oldContext);
     }
@@ -7930,7 +7930,7 @@ static bool check_logical_decode_options_default(char** newval, void** extra, Gu
         temp++;
     }
     if (!LogicalDecodeParseOptionsDefault(temp, extra)) {
-        GUC_check_errdetail("invalid parameter setting for loglical_decode_options_default");         
+        GUC_check_errdetail("invalid parameter setting for loglical_decode_options_default");
 	if(len != 0) {
             (*newval)[len - 1] = ch;
         }
@@ -8043,7 +8043,7 @@ static bool parse_ss_fi_entry_list(char *value, uint32 *entry_list, uint32 *coun
             if (!s_entry_list.insert(entry_list[i]).second) {
                 ereport(ERROR, (errmsg("set ss_fi_packet_loss_entries fail, duplicate fault points exist.")));
                 return false;
-            } 
+            }
         }
     }
 

@@ -891,7 +891,7 @@ static bool pqSaveMessageField(PGconn* conn, PGMessageField *pfield, const char 
     if (!processedValueStart) {
         return false;
     }
-    
+
     processedValueStart += 3; /* move forward to the \\x */
     char stop_chars[] = ",)";
     while (processedValueStart) {
@@ -931,7 +931,7 @@ static bool pqSaveMessageField(PGconn* conn, PGMessageField *pfield, const char 
                 } else if (loc != NULL) {
                     check_memset_s(memset_s(loc, strlen(value) - ((char *)processedValueStart - value), '\0',
                         strlen(loc))); /* until processed text */
-                    check_strncpy_s(strncpy_s(loc, strlen(value) - ((char *)processedValueStart - value), 
+                    check_strncpy_s(strncpy_s(loc, strlen(value) - ((char *)processedValueStart - value),
                         (char *)plaintext, plaintextSize)); /* deprocessed text */
                     check_strncat_s(strncat_s(loc, strlen(value) - ((char *)processedValueStart - value),
                         (char *)processedValueEnd, strlen((char *)processedValueEnd))); /* end of string */
@@ -1244,7 +1244,7 @@ fail:
  *			0 if error (conn->errorMessage is set)
  */
 int PQsendQuery(PGconn* conn, const char* query)
-{   
+{
     if (!PQsendQueryStart(conn))
         return 0;
 
@@ -1264,7 +1264,7 @@ int PQsendQuery(PGconn* conn, const char* query)
         } else {
             conn->client_logic->disable_once = false;
         }
-    } else { 
+    } else {
         char *temp_query = del_blanks(const_cast<char*>(query), strlen(query));
         const char *global_setting_str = "createclientmasterkey";
         const char *column_setting_str = "createcolumnencryptionkey";
@@ -1282,7 +1282,7 @@ int PQsendQuery(PGconn* conn, const char* query)
             free(temp_query);
             temp_query = NULL;
         }
-    } 
+    }
 #endif
 
     /* construct the outgoing Query message */
@@ -2352,7 +2352,7 @@ static bool PQexecStart(PGconn* conn)
             } else {
                 /* In older protocols we have to punt */
                 printfPQExpBuffer(&conn->errorMessage,
-                    libpq_gettext("COPY OUT state must be terminated first, remote datanode %s, err: %s\n"), 
+                    libpq_gettext("COPY OUT state must be terminated first, remote datanode %s, err: %s\n"),
                         conn->remote_nodename, strerror(errno));
                 return false;
             }
@@ -2444,8 +2444,8 @@ PGresult* checkRefreshCacheOnError(PGconn* conn)
                 query_to_resend[last_query_size] = '\0';
             }
             /*
-             * if an "invalid operation on a column" was detected it probably means that a DML operation was made on 
-             * "encrypted" special column. however, the client that performed the DML operation was under the 
+             * if an "invalid operation on a column" was detected it probably means that a DML operation was made on
+             * "encrypted" special column. however, the client that performed the DML operation was under the
              * impression that this is a regular column for this reason, the driver's CACHE needs to be updated again.
              */
             conn->client_logic->isDuringRefreshCacheOnError = true;
@@ -2674,12 +2674,12 @@ int PQputCopyData(PGconn* conn, const char* buffer, int nbytes)
         }
         /* Send the data (too simple to delegate to fe-protocol files) */
         if (PG_PROTOCOL_MAJOR(conn->pversion) >= 3) {
-            if (pqPutMsgStart('d', false, conn) < 0 || pqPutnchar(buffer, nbytes, conn) < 0 || pqPutMsgEnd(conn) < 0) { 
+            if (pqPutMsgStart('d', false, conn) < 0 || pqPutnchar(buffer, nbytes, conn) < 0 || pqPutMsgEnd(conn) < 0) {
                 libpq_free(encBuffer);
                 return -1;
             }
         } else {
-            if (pqPutMsgStart(0, false, conn) < 0 || pqPutnchar(buffer, nbytes, conn) < 0 || pqPutMsgEnd(conn) < 0) { 
+            if (pqPutMsgStart(0, false, conn) < 0 || pqPutnchar(buffer, nbytes, conn) < 0 || pqPutMsgEnd(conn) < 0) {
                 libpq_free(encBuffer);
                 return -1;
             }
@@ -3207,7 +3207,7 @@ int PQfformat(const PGresult* res, int field_num)
 {
     if (!check_field_number(res, field_num))
         return 0;
-    if (res->attDescs != NULL) 
+    if (res->attDescs != NULL)
         return res->attDescs[field_num].format;
     else
         return 0;
@@ -3217,7 +3217,7 @@ Oid PQftype(const PGresult* res, int field_num)
 {
     if (!check_field_number(res, field_num))
         return InvalidOid;
-    if (res->attDescs != NULL) { 
+    if (res->attDescs != NULL) {
 #ifdef HAVE_CE
         if (is_clientlogic_datatype(res->attDescs[field_num].typid))
             return res->attDescs[field_num].atttypmod;
@@ -3593,7 +3593,7 @@ static size_t PQescapeStringInternal(
                 /* Issue a complaint only once per string */
                 already_complained = true;
             }
-            
+
             pg_encoding_set_invalid(encoding, target);
             target += 2;
 
@@ -3604,7 +3604,7 @@ static size_t PQescapeStringInternal(
 			 */
             source++;
             remaining--;
-        } else {    
+        } else {
             /* Copy the character */
             for (i = 0; i < charlen; i++) {
                 *target++ = *source++;
@@ -3706,7 +3706,7 @@ static char* PQescapeInternal(PGconn* conn, const char* str, size_t len, bool as
                 }
                 validated_mb = true;
             }
-            
+
             /* Adjust s, bearing in mind that for loop will increment it. */
             s += charlen - 1;
             remaining -= charlen - 1;
@@ -4018,7 +4018,7 @@ static unsigned char *PQescapeByteaInternal(PGconn *conn, const unsigned char *f
     result = rp;
     if (add_quotes) {
         *rp++ = '\'';
-    }  
+    }
     if (use_hex) {
         if (!std_strings)
             *rp++ = '\\';
@@ -4230,7 +4230,7 @@ public:
             free(connections);
             connections = nullptr;
         }
-        
+
         if (mutexes) {
             for (int i = 0; i < size; ++i) {
                 pthread_mutex_destroy(&mutexes[i]);
@@ -4268,7 +4268,7 @@ public:
         securec_check_c(rc, "\0", "\0");
         rc = memset_s(mutexes, sizeof(pthread_mutex_t) * size, 0, sizeof(pthread_mutex_t) * size);
         securec_check_c(rc, "\0", "\0");
-        
+
         for (int i = 0; i < size; ++i) {
             PGconn *conn = PQconnectdb(connParams);
             if (PQstatus(conn) != CONNECTION_OK) {
@@ -4361,7 +4361,7 @@ public:
         if (queueCapacity <= 0) {
             queueCapacity = 0;
         }
-        
+
         pthread_mutex_init(&mutex, NULL);
         pthread_cond_init(&cond, NULL);
         queue = (QueryTask*)malloc(sizeof(QueryTask) * queueCapacity);
@@ -4628,7 +4628,7 @@ PGresult **PQexecMultiSearchParams(const char *connParams, const char *queryTemp
         for (int i = 0; i < actualConnections; ++i) {
             pthread_join(threads[i], NULL);
         }
-        
+
         free(threads);
     } catch (const std::exception &e) {
         PQclearMultiResults(results, queryCount);

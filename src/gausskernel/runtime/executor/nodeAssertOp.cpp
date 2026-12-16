@@ -25,19 +25,19 @@
 #ifdef USE_SPQ
 #include "postgres.h"
 #include "miscadmin.h"
- 
+
 #include "commands/tablecmds.h"
 #include "executor/executor.h"
 #include "executor/instrument.h"
 #include "executor/node/nodeAssertOp.h"
- 
+
 /*
  * Estimated Memory Usage of AssertOp Node.
  **/
 void ExecAssertOpExplainEnd(PlanState *planstate, struct StringInfoData *buf)
 {
 }
- 
+
 TupleTableSlot* ExecAssertOp(PlanState *state)
 {
     AssertOpState *node = castNode(AssertOpState, state);
@@ -50,7 +50,7 @@ TupleTableSlot* ExecAssertOp(PlanState *state)
     TupleTableSlot *slot = ExecProcNode(outerNode);
     if (TupIsNull(slot)) {
         return NULL;
-    }  
+    }
     ResetExprContext(econtext);
     econtext->ecxt_outertuple = slot;
     initStringInfo(&errorString);
@@ -65,12 +65,12 @@ TupleTableSlot* ExecAssertOp(PlanState *state)
                 (errcode(plannode->errcode),
                  errmsg("one or more assertions failed"),
                  errdetail("%s", errorString.data)));
-    } 
+    }
     pfree(errorString.data);
-    ResetExprContext(econtext);    
+    ResetExprContext(econtext);
     return ExecProject(proj_info, NULL);
 }
- 
+
 /**
  * Init AssertOp, which sets the ProjectInfo and
  * the Constraints to evaluate.
@@ -82,31 +82,31 @@ AssertOpState* ExecInitAssertOp(AssertOp *node, EState *estate, int eflags)
     Plan *outerPlan;
     /* Check for unsupported flags */
     Assert(!(eflags & (EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK)));
-    Assert(outerPlan(node) != NULL);    
+    Assert(outerPlan(node) != NULL);
     assertOpState = makeNode(AssertOpState);
     assertOpState->ps.plan = (Plan *) node;
     assertOpState->ps.state = estate;
-    assertOpState->ps.ExecProcNode = ExecAssertOp;   
-    ExecInitResultTupleSlot(estate, &assertOpState->ps);    
+    assertOpState->ps.ExecProcNode = ExecAssertOp;
+    ExecInitResultTupleSlot(estate, &assertOpState->ps);
     /* Create expression evaluation context */
     ExecAssignExprContext(estate, &assertOpState->ps);
     assertOpState->ps.targetlist = (List*)ExecInitExpr((Expr*)node->plan.targetlist, (PlanState*)assertOpState);
-    assertOpState->ps.qual = (List*)ExecInitExpr((Expr*)node->plan.qual, (PlanState*)assertOpState); 
+    assertOpState->ps.qual = (List*)ExecInitExpr((Expr*)node->plan.qual, (PlanState*)assertOpState);
     /*
      * Initialize outer plan
      */
     outerPlan = outerPlan(node);
-    outerPlanState(assertOpState) = ExecInitNode(outerPlan, estate, eflags);    
+    outerPlanState(assertOpState) = ExecInitNode(outerPlan, estate, eflags);
     /*
      * Initialize result type and projection.
      */
     ExecAssignResultTypeFromTL(&assertOpState->ps);
     tupDesc = ExecTypeFromTL(node->plan.targetlist, false);
-    ExecAssignProjectionInfo(&assertOpState->ps, tupDesc);    
-   
+    ExecAssignProjectionInfo(&assertOpState->ps, tupDesc);
+
     return assertOpState;
 }
- 
+
 /* Rescan AssertOp */
 void ExecReScanAssertOp(AssertOpState *node)
 {
@@ -118,7 +118,7 @@ void ExecReScanAssertOp(AssertOpState *node)
         node->ps.lefttree->chgParam == NULL)
         ExecReScan(node->ps.lefttree);
 }
- 
+
 /* Release Resources Requested by AssertOp node. */
 void ExecEndAssertOp(AssertOpState *node)
 {

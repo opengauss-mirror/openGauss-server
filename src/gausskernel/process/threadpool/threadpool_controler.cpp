@@ -272,7 +272,7 @@ void ThreadPoolControler::ParseAttr()
     /* Get attach cpu */
     m_attr.bindCpu = TrimStr(psave);
     ParseBindCpu();
-    
+
     pfree_ext(attr);
 }
 
@@ -282,7 +282,7 @@ void ThreadPoolControler::ParseStreamAttr()
     m_stream_attr.procRatio = DEFAULT_THREAD_POOL_STREAM_PROC_RATIO;
     m_stream_attr.groupNum = DEFAULT_THREAD_POOL_GROUPS;
     m_stream_attr.bindCpu = NULL;
-    
+
     char* attr = TrimStr(g_instance.attr.attr_common.thread_pool_stream_attr);
     if (IS_NULL_STR(attr)) {
         return;
@@ -291,7 +291,7 @@ void ThreadPoolControler::ParseStreamAttr()
     char* ptoken = NULL;
     char* psave = NULL;
     const char* pdelimiter = ",";
-    
+
     /* Get stream_thread_pool_stream max thread num */
     ptoken = TrimStr(strtok_r(attr, pdelimiter, &psave));
     if (IS_NULL_STR(ptoken) || !isdigit((unsigned char)*ptoken)) {
@@ -305,7 +305,7 @@ void ThreadPoolControler::ParseStreamAttr()
             errdetail("Current stream_thread_num %d is out of range [%d, %d].",
             m_stream_attr.threadNum, 0, MAX_THREAD_POOL_SIZE));
     }
-    
+
     /* Get proc ratio of stream threads */
     ptoken = TrimStr(strtok_r(NULL, pdelimiter, &psave));
     if (IS_NULL_STR(ptoken) || !isdigit((unsigned char)*ptoken)) {
@@ -320,7 +320,7 @@ void ThreadPoolControler::ParseStreamAttr()
             m_stream_attr.procRatio, 0, MAX_THREAD_POOL_STREAM_PROC_RATIO));
     }
     pfree_ext(attr);
-    
+
     return;
 }
 
@@ -562,7 +562,7 @@ void ThreadPoolControler::GetSysCpuInfo()
             m_cpuInfo.cpuArrSize[numaid]++;
             m_cpuInfo.activeCpuNum++;
         }
- 
+
     }
 
     pfree_ext(sysNumaCpuIdList);
@@ -654,7 +654,7 @@ bool ThreadPoolControler::CheckNumaDistribute(int numaNodeNum) const
             (errmsg("allbind should be used to replace nobind in thread_pool_attr when NUMA is activated.")));
         return false;
     }
-    
+
     if (!CheckCpuBind()) {
         return false;
     }
@@ -719,7 +719,7 @@ void ThreadPoolControler::ConstrainThreadNum()
                              "so reduce max thread pool size to max_connections",
                       MAX_THREAD_POOL_SIZE, g_instance.attr.attr_network.MaxConnections)));
     }
-    
+
     m_maxPoolSize = Min(MAX_THREAD_POOL_SIZE, g_instance.attr.attr_network.MaxConnections);
     m_threadNum = Min(m_threadNum, m_maxPoolSize);
 }
@@ -935,8 +935,8 @@ int ThreadPoolControler::DispatchSession(Port* port)
     }
     /* if this group is hanged, we don't accept new session */
     if (grp->isGroupAlreadyTooBusy()) {
-        ereport(WARNING, 
-                (errmodule(MOD_THREAD_POOL), 
+        ereport(WARNING,
+                (errmodule(MOD_THREAD_POOL),
                     errmsg("Group[%d] is too busy to add new session for now.", grp->GetGroupId())));
         return STATUS_ERROR;
     }

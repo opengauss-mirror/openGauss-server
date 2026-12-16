@@ -159,14 +159,14 @@ extern char* xstrdup(const char* s);
 extern char* g_local_instance_path;
 extern void check_env_value(const char* input_env_value);
 
-/* 
+/*
  ******************************************************************************
  Function    : get_local_num_datanode
  Description :
  Input       :
  Output      : None
  Return      : None
- ****************************************************************************** 
+ ******************************************************************************
 */
 uint32 get_local_num_datanode()
 {

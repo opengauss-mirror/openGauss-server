@@ -150,7 +150,7 @@ lnext:
                             errmsg("tableoid is NULL when try to lock current row.")));
                 }
             }
-            
+
             table_oid = DatumGetObjectId(datum);
             if (table_oid != RelationGetRelid(erm->relation)) {
                 /* this child is inactive right now */
@@ -241,7 +241,7 @@ lnext:
         }
 
         /* Need to merge the ustore logic with AM logic */
-        test = tableam_tuple_lock(bucket_rel, &tuple, &buffer, 
+        test = tableam_tuple_lock(bucket_rel, &tuple, &buffer,
                                       estate->es_output_cid, lock_mode, erm->waitPolicy, &tmfd,
 #ifdef ENABLE_MULTIPLE_NODES
                                   false, false, false, estate->es_snapshot, NULL, true,
@@ -315,7 +315,7 @@ lnext:
                     EvalPlanQualBegin(&node->lr_epqstate, estate);
                     epq_started = true;
                 }
-                
+
                 /* Store target tuple for relation's scan node */
                 EvalPlanQualSetTuple(&node->lr_epqstate, erm->rti, copy_tuple);
 

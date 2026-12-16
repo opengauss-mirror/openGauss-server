@@ -47,7 +47,7 @@ AnnIndexScanFusion::AnnIndexScanFusion(AnnIndexScan* node, PlannedStmt* planstmt
     m_keyInit = false;
     m_keyNum = list_length(node->indexqual);
     m_orderbyNum = list_length(node->indexorderby);
-    
+
     m_scanKeys = (ScanKey)palloc0(m_keyNum * sizeof(ScanKeyData));
     m_orderbyKeys = (ScanKey)palloc0(m_orderbyNum * sizeof(ScanKeyData));
 
@@ -113,7 +113,7 @@ AnnIndexScanFusion::AnnIndexScanFusion(AnnIndexScan* node, PlannedStmt* planstmt
     m_limit =false;
 }
 
-void AnnIndexScanFusion::SetUseLimit() 
+void AnnIndexScanFusion::SetUseLimit()
 {
     m_limit = true;
 }
@@ -174,7 +174,7 @@ void AnnIndexScanFusion::Init(long max_rows)
 #endif
     if (m_scandesc) {
         scan_handler_idx_rescan_local(m_scandesc,
-            m_keyNum > 0 ? m_scanKeys : NULL, m_keyNum, 
+            m_keyNum > 0 ? m_scanKeys : NULL, m_keyNum,
             m_orderbyNum > 0 ? m_orderbyKeys : NULL, m_orderbyNum);
     }
     if (m_limit) {
@@ -442,7 +442,7 @@ TupleTableSlot* GetUTuple::getTuple(IndexFusion* index)
         Relation rel = index->m_rel;
 
         // XXXTAM: We needt to use a common API to replace ExecGetUHeapTupleFromSlot()
-        // and getTuple() below and then use tableam_tops_deform_tuple() for the 
+        // and getTuple() below and then use tableam_tops_deform_tuple() for the
         // same returned generic tuple
         // ----------------------------------------------------------------------------
         if (!IndexGetnextSlot(index->m_scandesc, *(index->m_direction), index->m_reslot)) {

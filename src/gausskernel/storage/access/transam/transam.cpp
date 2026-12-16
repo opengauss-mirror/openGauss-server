@@ -611,7 +611,7 @@ bool LatestFetchCSNDidAbort(TransactionId transactionId) /* true if given transa
  * (and so it's not named TransactionIdDidComplete, which would be the
  * appropriate name for a function that worked that way).  The intended
  * use is just to short-circuit TransactionIdIsInProgress calls when doing
- * repeated heapam_visibility.c checks for the same XID.  If this isn't 
+ * repeated heapam_visibility.c checks for the same XID.  If this isn't
  * extremely fast then it will be counterproductive.
  *
  * Note:

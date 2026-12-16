@@ -229,7 +229,7 @@ void IMCUDataCacheMgr::BaseCacheCU(CU* srcCU, CU* slotCU)
     slotCU->m_inCUCache = true;
     slotCU->m_numericIntLike = srcCU->m_numericIntLike;
 }
- 
+
 void IMCUDataCacheMgr::CacheCU(CU* srcCU, CU* slotCU)
 {
     slotCU->m_srcBuf = srcCU->m_srcBuf;
@@ -238,7 +238,7 @@ void IMCUDataCacheMgr::CacheCU(CU* srcCU, CU* slotCU)
     slotCU->m_offset = srcCU->m_offset;
     BaseCacheCU(srcCU, slotCU);
 }
- 
+
 bool IMCUDataCacheMgr::CacheBorrowMemCU(CU* srcCU, CU* slotCU, CUDesc* cuDescPtr)
 {
     errno_t rc = EOK;

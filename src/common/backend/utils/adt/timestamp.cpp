@@ -379,9 +379,9 @@ Datum input_timestamp_in(char* str, Oid typioparam, int32 typmod, bool can_ignor
             AdjustTimestampForTypmod(&result, typmod);
             PG_RETURN_TIMESTAMP(result);
         }
-        
+
     }
-    
+
     if (TimestampTypeCheck(str, can_ignore, tm, result, fsec, dterr)){
         PG_RETURN_TIMESTAMP(GetCurrentTimestamp());
     }
@@ -940,7 +940,7 @@ Datum timestamptz_in(PG_FUNCTION_ARGS)
 
         case DTK_INVALID:
             ereport(ERROR,
-                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("date/time value \"%s\" is no longer supported", str)));
             break;
 
@@ -1414,7 +1414,7 @@ Datum interval_support(PG_FUNCTION_ARGS)
             if (noop)
                 ret = relabel_to_typmod(source, new_typmod);
         }
-    }   
+    }
 
     PG_RETURN_POINTER(ret);
 }
@@ -1669,7 +1669,7 @@ Datum new_time(PG_FUNCTION_ARGS)
     Timestamp dt = PG_GETARG_TIMESTAMP(0);
     text *timezone1 = PG_GETARG_TEXT_PP(1);
     text *timezone2 = PG_GETARG_TEXT_PP(2);
-    
+
     Timestamp result = DirectFunctionCall2(
         timestamptz_zone, PointerGetDatum(timezone2),
         timestamp_zone_for_new_time(timezone1, dt));

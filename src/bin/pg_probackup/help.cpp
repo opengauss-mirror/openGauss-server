@@ -37,14 +37,14 @@ static void help_del_instance(void);
 bool is_no_help_command(const char *command)
 {
     bool no_help = false;
-    
+
     no_help = strcmp(command, "--help") == 0
          || strcmp(command, "help") == 0
          || strcmp(command, "-?") == 0
          || strcmp(command, "--version") == 0
          || strcmp(command, "version") == 0
          || strcmp(command, "-V") == 0;
-         
+
     return no_help;
 }
 
@@ -211,7 +211,7 @@ void help_pg_probackup(void)
     printf(_("                 [--skip-external-dirs] [-I incremental_mode]\n"));
     printf(_("                 [--recovery-target-time=time|--recovery-target-xid=xid\n"));
     printf(_("                  |--recovery-target-lsn=lsn|--recovery-target-name=target-name]\n"));
-    printf(_("                 [--recovery-target-inclusive=boolean]\n"));    
+    printf(_("                 [--recovery-target-inclusive=boolean]\n"));
     printf(_("                 [--remote-proto=protocol] [--remote-host=destination]\n"));
     printf(_("                 [--remote-path=path] [--remote-user=username]\n"));
     printf(_("                 [--remote-port=port] [--ssh-options=ssh_options]\n"));
@@ -957,7 +957,7 @@ static void help_validate(void)
     printf(_("                                   the named restore point to which recovery will proceed\n"));
     printf(_("      --recovery-target-inclusive=boolean\n"));
     printf(_("                                   whether we stop just after the recovery target\n"));
-    
+
     printf(_("\n  Logging options:\n"));
     printf(_("      --log-level-console=log-level-console\n"));
     printf(_("                                   level for console logging (default: info)\n"));

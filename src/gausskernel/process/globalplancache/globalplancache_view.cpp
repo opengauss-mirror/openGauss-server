@@ -170,7 +170,7 @@ Datum GlobalPlanCache::PlanClean()
     {
         int lock_id = m_array[bucket_id].lockId;
         LWLockAcquire(GetMainLWLockByIndex(lock_id), LW_EXCLUSIVE);
-        /* Check the number of entries in the bucket again. 
+        /* Check the number of entries in the bucket again.
          * GPC Eviction might have removed the last entry while we were waiting for the shared lock. */
         int bucketEntriesCount = m_array[bucket_id].count;
         if (0 == bucketEntriesCount) {
@@ -229,7 +229,7 @@ Datum GlobalPlanCache::PlanClean()
  * @in num: PG_FUNCTION_ARGS, expected NULL
  * @return - DATUM
  */
-Datum GPCPlanClean(PG_FUNCTION_ARGS) 
+Datum GPCPlanClean(PG_FUNCTION_ARGS)
 {
     g_instance.plan_cache->PlanClean();
 

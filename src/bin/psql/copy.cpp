@@ -351,11 +351,11 @@ static void GetRelNameWithCase(char** dest, const char* token)
 {
     int len = strlen(token);
     errno_t err = EOK;
-    
+
     char* tokenCopy = (char*)pg_malloc(len + 1);
     err = strcpy_s(tokenCopy, len + 1, token);
     check_strcpy_s(err);
-    
+
     if (token[0] == '\"') {
         tokenCopy[len - 1] = '\0';
         xstrcat(dest, tokenCopy + 1);
@@ -417,7 +417,7 @@ static struct copy_options* parse_slash_copy(const char* args)
     }
 
     result->relName = pg_strdup("");
-    
+
     xstrcat(&result->before_tofrom, " ");
     xstrcat(&result->before_tofrom, token);
     GetRelNameWithCase(&result->relName, token);
@@ -509,11 +509,11 @@ static bool IsParallelCopyFrom(const struct copy_options* options)
     PGresult* result = nullptr;
     char* query = nullptr;
     char* val = nullptr;
-    
+
     if (PQtransactionStatus(pset.db) != PQTRANS_IDLE) {
         return false;
     }
-    
+
     if (!options->from || options->parallel == 0 || options->isEol
         || options->isFileBinary || pset.decryptInfo.encryptInclude) {
         return false;
@@ -536,7 +536,7 @@ static bool IsParallelCopyFrom(const struct copy_options* options)
         PQclear(result);
         return true;
     }
-    
+
     val = PQgetvalue(result, 0, 0);
     if (pg_strcasecmp(val, "t") == 0) {
         PQclear(result);
@@ -544,7 +544,7 @@ static bool IsParallelCopyFrom(const struct copy_options* options)
     }
 
     PQclear(result);
-    
+
     return true;
 }
 
@@ -1030,7 +1030,7 @@ bool ParallelCopyIn(const CopyInArgs* copyarg, const char** errMsg)
     /* Check for read error */
     if (ferror(copystream))
         OK = false;
-    
+
     pthread_mutex_lock(copyarg->stream_mutex);
     pset.parallelCopyDone = true;
     pset.parallelCopyOk = OK;

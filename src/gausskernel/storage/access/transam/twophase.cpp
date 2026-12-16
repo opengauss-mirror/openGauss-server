@@ -279,7 +279,7 @@ void TwoPhaseShmemInit(void)
 {
     int i;
     MemoryContext old = MemoryContextSwitchTo(THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_DEFAULT));
-    t_thrd.xact_cxt.TwoPhaseState = 
+    t_thrd.xact_cxt.TwoPhaseState =
         (TwoPhaseStateData**)palloc0(NUM_TWOPHASE_PARTITIONS * sizeof(TwoPhaseStateData*));
     (void)MemoryContextSwitchTo(old);
     for (i = 0; i < NUM_TWOPHASE_PARTITIONS; i++) {
@@ -1111,7 +1111,7 @@ void SetLocalSnapshotPreparedArray(Snapshot snapshot)
         AllocPrepareListMemory(snapshot, numTotalPrepXids + numPrepXid, isOverflow ? NULL : prepXid);
 
         Size size = mul_size(numPrepXid, sizeof(TransactionId));
-        if (!isOverflow) {     
+        if (!isOverflow) {
             rc = memcpy_s(snapshot->prepared_array + numTotalPrepXids, size, prepXid->validPrepXid, size);
             if (rc != EOK) {
                 /* release refcount before ereport */
@@ -3906,4 +3906,3 @@ void RemoveStaleTwophaseState(TransactionId xid)
 
     return;
 }
-

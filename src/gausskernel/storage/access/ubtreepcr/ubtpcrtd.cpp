@@ -36,7 +36,7 @@ static bool UBTreeFreezeOrInvalidIndexTuplesSetTd(const UBTreeItemId iid, uint8 
     if (!ItemIdIsUsed(iid)) {
         return true;
     }
-    
+
     *tdSlot = iid->lp_td_id;
     Assert((*tdSlot <= UBTREE_MAX_TD_COUNT) && (*tdSlot >= 0));
 
@@ -421,7 +421,7 @@ void UBTreePCRHandlePreviousTD(Relation rel, Buffer buf, uint8 *slotNo, UBTreeIt
 }
 
 /*
- * UBTreePageReserveTransactionSlot 
+ * UBTreePageReserveTransactionSlot
  *
  * Reserve the transaction slot in ubtree page.
  *

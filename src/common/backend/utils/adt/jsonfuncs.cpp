@@ -3006,7 +3006,7 @@ static void setPathArray(JsonbIterator **it, Datum *path_elems, bool *path_nulls
         errno = 0;
         val = strtol(c, &badp, 10);
         if (errno != 0 || badp == c || badp[0] != '\0' || val > INT_MAX ||
-                val < INT_MIN) 
+                val < INT_MIN)
             ereport(ERROR,
                     (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     errmsg("path element at position %d is not an integer: \"%s\"",

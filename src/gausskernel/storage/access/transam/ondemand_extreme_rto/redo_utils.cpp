@@ -315,7 +315,7 @@ void OndemandXLogParseBufferRelease(XLogRecParseState *recordstate)
  * @brief scanning the hashmap by relationTag, to find out all the
  * redoItem of target relation and read the buffer of each redoItem.
  * The blockStates will be redone at RedoForOndemandExtremeRTOQuery if need.
- * 
+ *
  * @param relation the relation need to be redone
  * @return the redoEntry num of target relation
  */
@@ -348,7 +348,7 @@ long RedoRelationForOndemandExtremeRTO(Relation relation) {
         }
 
         Buffer buf = ReadBufferExtended(relation, redoItemTag.forkNum, redoItemTag.blockNum, RBM_NORMAL, NULL);
-        
+
         ReleaseBuffer(buf);
         entryNum++;
     }
@@ -360,7 +360,7 @@ long RedoRelationForOndemandExtremeRTO(Relation relation) {
  * @brief scanning all the hashmap of each pipline, to find out all the
  * redoItem of target database and read the buffer of each redoItem.
  * The blockState will be redone at RedoForOndemandExtremeRTOQuery if need.
- * 
+ *
  * @param dbId the dbNode of database
  * @return the redoEntry num of target database
  */
@@ -556,7 +556,7 @@ XLogRecParseType GetCurrentXLogRecParseType(XLogRecParseState *preState)
                 }
                 break;
             }
-            
+
         default:
             type = PARSE_TYPE_DDL;
             break;
@@ -606,7 +606,7 @@ static XLogRecParseState *OndemandFindTargetBlockStateInOndemandRedo(XLogRecPars
 /**
  * @brief Reload redoItem according to XLogRecParseState, the redoItem has been released before
  * push into hashmap, so reload it before redo.
- * 
+ *
  * @param hashmapBlockState the blockState got from hashmap
  * @return XLogRecParseState* blockState reload from disk
  */
@@ -699,7 +699,7 @@ void OnDemandWaitRealtimeBuildShutDownInPartnerFailover()
     }
 }
 
-void OnDemandWaitRealtimeBuildShutDown() 
+void OnDemandWaitRealtimeBuildShutDown()
 {
     ondemand_extreme_rto::WaitRealtimeBuildShutdown();
 }

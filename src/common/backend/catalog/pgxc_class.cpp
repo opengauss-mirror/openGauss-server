@@ -201,7 +201,7 @@ void PgxcClassCreateForReloption(Oid pcrelid, const char* reloptionstr)
     nulls[Anum_pgxc_class_pcrelid - 1] = false;
     nulls[Anum_pgxc_class_option - 1] = false;
     PgxcClassCreateInner(nulls, values);
-    
+
     Oid relid = partid_get_parentid(pcrelid);
     /* Make dependency entries */
     myself.classId = PgxcClassRelationId;

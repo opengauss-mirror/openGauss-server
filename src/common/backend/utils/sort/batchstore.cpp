@@ -618,7 +618,7 @@ void batchstore_trim(BatchStore* state, bool from_memory)
 
     if (nremove <= 0) {
         return;
-    }        
+    }
 
     /* Release no-longer-needed tuples */
     for (i = 0; i < nremove; i++) {

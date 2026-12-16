@@ -710,27 +710,27 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
     subroot->limit_tuples = 1.0;
     subroot->cost_partition_minmax = u_sess->attr.attr_sql.partition_page_estimation;
 
-    /* 
-     * Generate pathlist by query_planner for final_rel and canonicalize 
+    /*
+     * Generate pathlist by query_planner for final_rel and canonicalize
      * all the pathkeys.
      */
     final_rel = query_planner(subroot, parse->targetList,
                               standard_qp_callback, &qp_extra);
 
-    /* 
-     * In the following, generate the best unsorted and presorted paths for 
-     * this Query (but note there may not be any presorted path). 
+    /*
+     * In the following, generate the best unsorted and presorted paths for
+     * this Query (but note there may not be any presorted path).
      */
     bool has_groupby = true;
 
     /* First of all, estimate the number of groups in the query. */
-    has_groupby = get_number_of_groups(subroot, 
-                                       final_rel, 
+    has_groupby = get_number_of_groups(subroot,
+                                       final_rel,
                                        dNumGroups);
 
     /* Then update the tuple_fraction by the number of groups in the query. */
-    update_tuple_fraction(subroot, 
-                          final_rel, 
+    update_tuple_fraction(subroot,
+                          final_rel,
                           dNumGroups);
 
     /* Partition table optimization */
@@ -743,11 +743,11 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
      * compare with the ordinary aggregate.  Sorting an unordered scan of
      * this LIMIT subquery is not an alternative that MIN/MAX can use.
      */
-    generate_cheapest_and_sorted_path(subroot, 
+    generate_cheapest_and_sorted_path(subroot,
                                       final_rel,
-                                      &cheapest_path, 
-                                      &sorted_path, 
-                                      dNumGroups, 
+                                      &cheapest_path,
+                                      &sorted_path,
+                                      dNumGroups,
                                       has_groupby,
                                       false,
                                       !final_rel->isPartitionedTable);

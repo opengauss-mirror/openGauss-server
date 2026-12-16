@@ -276,7 +276,7 @@ static void PartMapHashEntryDestroy(ListPartitionMap* listMap)
     HASH_SEQ_STATUS status;
     PartElementHashEntry *entry;
     hash_seq_init(&status, listMap->ht);
-    
+
     while ((entry = (PartElementHashEntry*)hash_seq_search(&status)) != NULL) {
         for (int i = 0; i < entry->key.partKey.count; i++) {
             Const* value = entry->key.partKey.values[i];
@@ -610,12 +610,12 @@ void unserializeListPartitionAttribute(int *len, PartitionKey** listValues, Oid*
     /* unstransform string items to Value list */
     boundary = untransformPartitionBoundary(attribute_raw_value);
     *len = list_length(boundary);
-   
+
     *listValues = (PartitionKey*)palloc0(sizeof(PartitionKey) * (*len));
     PartitionKey* partKey = *listValues;
      /* Now, for each max value item, call it's typin function, save it in datum */
     counter = 0;
-    
+
     foreach (cell, boundary) {
         Const** listkeys = NULL;
         Value* list_value = (Value*)lfirst(cell);
@@ -649,7 +649,7 @@ void unserializeListPartitionAttribute(int *len, PartitionKey** listValues, Oid*
     list_free_ext(boundary);
 }
 
-void unserializeHashPartitionAttribute(Const** hashBuckets, int outMaxValueLen, 
+void unserializeHashPartitionAttribute(Const** hashBuckets, int outMaxValueLen,
     Oid relid, int2vector* partKeyAttrNo, HeapTuple partition_tuple, int att_num,
     TupleDesc pg_partition_tupledsc)
 {
@@ -882,7 +882,7 @@ static void RelationInitPartitionMapExtended(Relation relation, bool isSubPartit
     } else {
         partitioned_tuple = searchPgPartitionByParentIdCopy(PART_OBJ_TYPE_PARTED_TABLE, relation->rd_id);
     }
-    
+
     if (!HeapTupleIsValid(partitioned_tuple)) {
         if (RecoveryInProgress()) {
             ereport(ERROR,
@@ -1341,7 +1341,7 @@ ListPartElement* CopyListElements(ListPartElement* src, int elementNum)
     securec_check(rc, "\0", "\0");
 
     for (i = 0; i < elementNum; i++) {
-        ret[i].boundary = (PartitionKey*)palloc0(sizeof(PartitionKey) * src[i].len); 
+        ret[i].boundary = (PartitionKey*)palloc0(sizeof(PartitionKey) * src[i].len);
         for (j = 0; j < src[i].len; j++) {
             keyCount = src[i].boundary[j].count;
             ret[i].boundary[j].count = keyCount;
@@ -1472,7 +1472,7 @@ void PartitionMapDestroyHashArray(HashPartElement* hashArray, int arrLen)
 
             pfree_ext(value);
             value = NULL;
-        } 
+        }
     }
     pfree_ext(hashArray);
 }
@@ -2092,8 +2092,8 @@ bool CheckHashPartitionMap(HashPartElement* hash_eles, int len)
             actualPartitionNum = DatumGetInt32(hash_eles[i].boundary[0]->constvalue);
         }
     }
-    /* During DDL, like exchange partition, a temporary partition is added. 
-     * In this case, we do not check because the actual number of partitions may be larger than the original. 
+    /* During DDL, like exchange partition, a temporary partition is added.
+     * In this case, we do not check because the actual number of partitions may be larger than the original.
      */
     if (actualPartitionNum != len - 1) {
         return true;
@@ -2200,7 +2200,7 @@ static void BuildHashPartitionMap(Relation relation, Form_pg_partition partition
             BuildElementForPartKeyExpr(&(hash_eles[hash_itr]), partition_tuple, partitionno,
                 RelationGetDescr(pg_partition), partkeystr, PART_STRATEGY_HASH);
         }
-    
+
         hash_itr++;
     }
 
@@ -2370,7 +2370,7 @@ Const* transformDatum2ConstForPartKeyExpr(PartitionMap* partMap, PartKeyExprResu
     cnst->constbyval = boundary->constbyval;
     cnst->location = -1; /* "unknown" */
     cnst->ismaxvalue = false;
-    return cnst;    
+    return cnst;
 }
 
 /*
@@ -3025,9 +3025,9 @@ int getPartitionNumber(PartitionMap* map)
 
     if (map->type == PART_TYPE_RANGE || map->type == PART_TYPE_INTERVAL) {
         result = ((RangePartitionMap*)map)->rangeElementsNum;
-    } else if (map->type == PART_TYPE_LIST) { 
+    } else if (map->type == PART_TYPE_LIST) {
         result = ((ListPartitionMap*)map)->listElementsNum;
-    } else if (map->type == PART_TYPE_HASH) { 
+    } else if (map->type == PART_TYPE_HASH) {
         result = ((HashPartitionMap*)map)->hashElementsNum;
     } else {
         ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("unsupported partitioned strategy")));

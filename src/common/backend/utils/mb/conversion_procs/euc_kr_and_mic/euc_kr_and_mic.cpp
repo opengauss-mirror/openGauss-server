@@ -137,4 +137,3 @@ static void mic2euc_kr(const unsigned char* mic, unsigned char* p, int len)
     }
     *p = '\0';
 }
-

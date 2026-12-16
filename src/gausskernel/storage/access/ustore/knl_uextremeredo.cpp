@@ -1039,12 +1039,12 @@ void UHeapXlogMultiInsertOperatorPage(RedoBufferInfo *buffer, void *recorddata, 
     UndoRecPtr urecptr = *lastUrecptr;
     curxlogptr = (char *)lastUrecptr + sizeof(*lastUrecptr);
     undo::XlogUndoMeta *xlundometa = (undo::XlogUndoMeta *)curxlogptr;
-    
+
     /* copy xlundometa to local struct */
     CopyUndoMeta(*xlundometa, undometa);
     uint32 undoMetaSize = undometa.Size();
     curxlogptr += undoMetaSize;
-    
+
     if (isinit) {
         xidBase = (TransactionId *)curxlogptr;
         curxlogptr += sizeof(TransactionId);
@@ -1348,7 +1348,7 @@ static void UHeapXlogDeleteBlock(XLogBlockHead *blockhead, XLogBlockDataParse *b
         char *maindata = XLogBlockDataGetMainData(datadecode, NULL);
         Size recordlen = datadecode->main_data_len;
         UHeapXlogDeleteOperatorPage(bufferinfo, (void *)maindata, recordlen, recordxid, hasCSN);
-        
+
         Size freespace = (bufferinfo->pageinfo.page) ? PageGetUHeapFreeSpace(bufferinfo->pageinfo.page) : 0;
         if (freespace < BLCKSZ / FREESPACE_FRACTION && t_thrd.role == PAGEREDO) {
             RelFileNode rnode;
@@ -1433,7 +1433,7 @@ static void UHeapXlogUpdateBlock(XLogBlockHead *blockhead, XLogBlockDataParse *b
 
 static void UHeapXlogMultiInsertBlock(XLogBlockHead *blockhead, XLogBlockDataParse *blockdatarec,
     RedoBufferInfo *bufferinfo)
-{   
+{
     bool isinit = (XLogBlockHeadGetInfo(blockhead) & XLOG_UHEAP_INIT_PAGE) != 0;
     bool istoast = (XLogBlockHeadGetInfo(blockhead) & XLOG_UHEAP_INIT_TOAST_PAGE) != 0;
     TransactionId recordxid = XLogBlockHeadGetXid(blockhead);
@@ -1915,8 +1915,8 @@ static void RedoUndoUpdateBlock(XLogBlockHead *blockhead, XLogBlockUndoParse *bl
             appendBinaryStringInfo(oldundorec->Rawdata(), (char *)&newtid, sizeof(ItemPointerData));
         } else {
             UndoRecord *undorec = (*t_thrd.ustore_cxt.urecvec)[0];
-            appendBinaryStringInfo(undorec->Rawdata(), 
-                blockdatarec->updateUndoParse.xlogXorDelta, 
+            appendBinaryStringInfo(undorec->Rawdata(),
+                blockdatarec->updateUndoParse.xlogXorDelta,
                 blockdatarec->updateUndoParse.undoXorDeltaSize);
         }
 
@@ -1956,7 +1956,7 @@ static void RedoUndoUpdateBlock(XLogBlockHead *blockhead, XLogBlockUndoParse *bl
 
 static void RedoUndoMultiInsertBlock(XLogBlockHead *blockhead, XLogBlockUndoParse *blockdatarec,
     RedoBufferInfo *bufferinfo)
-{   
+{
     TransactionId recxid = blockdatarec->multiInsertUndoParse.recxid;
     XLogRecPtr lsn = blockdatarec->multiInsertUndoParse.lsn;
 
@@ -1995,7 +1995,7 @@ static void RedoUndoMultiInsertBlock(XLogBlockHead *blockhead, XLogBlockUndoPars
     /* pass first undo record in and let UHeapPrepareUndoMultiInsert set urecptr according to xlog */
     urecptr = UHeapPrepareUndoMultiInsert(xlundohdr->relOid, xlundohdrextra->partitionOid, relNode,
         spcNode, UNDO_PERMANENT, InvalidBuffer, nranges, recxid, InvalidCommandId, xlundohdrextra->blkprev,
-        xlundohdrextra->prevurp, &urecvec, NULL, urpvec, 
+        xlundohdrextra->prevurp, &urecvec, NULL, urpvec,
         blockdatarec->multiInsertUndoParse.blkno, xlundohdr, xlundometa, subxid);
 
     /*
@@ -2213,7 +2213,7 @@ static void RedoSlotExtendBlock(XLogBlockHead *blockhead, XLogBlockUndoParse *bl
 void RedoUndoBlock(XLogBlockHead *blockhead, XLogBlockUndoParse *blockdatarec, RedoBufferInfo *bufferinfo)
 {
     uint8 info = XLogBlockHeadGetInfo(blockhead) & ~XLR_INFO_MASK;
-    
+
     switch (info & XLOG_UHEAP_OPMASK) {
         case XLOG_UNDO_DISCARD:
             RedoUndoDiscardBlock(blockhead, blockdatarec, bufferinfo);
@@ -2424,7 +2424,7 @@ static void UHeapUndoXlogAbortSpecInsertBlock(XLogBlockHead *blockhead, XLogBloc
 void RedoUndoActionBlock(XLogBlockHead *blockhead, XLogBlockDataParse *blockdatarec, RedoBufferInfo *bufferinfo)
 {
     uint8 info = XLogBlockHeadGetInfo(blockhead) & ~XLR_INFO_MASK;
-    
+
     switch (info & XLOG_UHEAP_OPMASK) {
         case XLOG_UHEAPUNDO_RESET_SLOT:
             UHeapUndoXlogResetSlotBlock(blockhead, blockdatarec, bufferinfo);
@@ -2441,7 +2441,7 @@ void RedoUndoActionBlock(XLogBlockHead *blockhead, XLogBlockDataParse *blockdata
 }
 
 void RedoRollbackFinishBlock(XLogBlockHead *blockhead, XLogBlockUndoParse *blockdatarec, RedoBufferInfo *bufferinfo)
-{ 
+{
     uint8 info = XLogBlockHeadGetInfo(blockhead) & ~XLR_INFO_MASK;
     UndoSlotPtr slotPtr = blockdatarec->rollbackFinishParse.slotPtr;
     XLogRecPtr lsn = blockdatarec->rollbackFinishParse.lsn;

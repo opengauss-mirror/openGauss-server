@@ -234,7 +234,7 @@ CstoreBitmapIndexScanState* ExecInitCstoreBitmapIndexScan(CStoreIndexCtidScan* n
             /* get the first index partition */
             if (indexstate->biss_IndexPartitionList != NIL) {
                 currentindex = (Partition)list_nth(indexstate->biss_IndexPartitionList, 0);
-                indexstate->biss_CurrentIndexPartition = 
+                indexstate->biss_CurrentIndexPartition =
                     partitionGetRelation(indexstate->biss_RelationDesc, currentindex);
 
                 indexstate->biss_ScanDesc = scan_handler_idx_beginscan_bitmap(indexstate->biss_CurrentIndexPartition,
@@ -503,7 +503,7 @@ void ExecReScanCstoreIndexCtidScan(CStoreIndexCtidScanState* state)
 }
 
 /*
- * handle with where clause is like that t1.a in [value1, values2, ..., valueN], as for cbtree index, 
+ * handle with where clause is like that t1.a in [value1, values2, ..., valueN], as for cbtree index,
  * in cstoreIndexCtidScan,we get each scalar element from [value1, values2, ..., valueN] clause, then scan cbtree.
  * if the [value1, values2, ..., valueN] clause have duplicate data, cstoreIndexCtidScan will scan duplicate result
  * set, so we must eliminate.
@@ -560,4 +560,3 @@ static void EliminateDuplicateScalarArrayElem(BitmapIndexScanState* node)
         securec_check(rc, "\0", "\0");
     }
 }
-

@@ -590,18 +590,18 @@ void UnlinkUndoFile(const RelFileNodeBackend& rnode, ForkNumber forkNum, bool is
         Assert(uzone != NULL);
         GetUndoFilePath(zid, rnode.node.dbNode, segno - 1, prev_path, UNDO_FILE_PATH_LEN);
         if (access(prev_path, F_OK) == 0) {
-            ereport(WARNING, (errmodule(MOD_UNDO), 
+            ereport(WARNING, (errmodule(MOD_UNDO),
                 errmsg(UNDOFORMAT("Undo unlink file discontunue: path %s, prevPath %s."
                 "spaceInfo: head %lu, tail %lu, lsn %lu."
                 "slotSpaceInfo: head %lu, tail %lu, lsn %lu."
                 "zoneInfo: insertURecPtr %lu, forceDiscardURecPtr %lu, discardURecPtr %lu, allcateTSlotPtr %lu,"
                 "recycleTSlotPtr %lu, recycleXid %lu, frozenXid %lu, lsn %lu."
                 ),
-                path, prev_path, 
-                uzone->GetUndoSpace()->Head(), uzone->GetUndoSpace()->Tail(), uzone->GetUndoSpace()->LSN(), 
+                path, prev_path,
+                uzone->GetUndoSpace()->Head(), uzone->GetUndoSpace()->Tail(), uzone->GetUndoSpace()->LSN(),
                 uzone->GetSlotSpace()->Head(), uzone->GetSlotSpace()->Tail(), uzone->GetSlotSpace()->LSN(),
-                uzone->GetInsertURecPtr(), uzone->GetForceDiscardURecPtr(), 
-                uzone->GetDiscardURecPtr(), uzone->GetAllocateTSlotPtr(), 
+                uzone->GetInsertURecPtr(), uzone->GetForceDiscardURecPtr(),
+                uzone->GetDiscardURecPtr(), uzone->GetAllocateTSlotPtr(),
                 uzone->GetRecycleTSlotPtr(), uzone->GetRecycleXid(), uzone->GetFrozenXid(), uzone->GetLSN()
                )));
         }

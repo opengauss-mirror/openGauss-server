@@ -353,7 +353,7 @@ void HeapXlogInsertOperatorPage(RedoBufferInfo *buffer, void *recorddata, bool i
         phdr->pd_multi_base = 0;
 
         rec_data += sizeof(TransactionId);
-        /* 
+        /*
          * When it comes to the TDE record, we prefer to remake the init page in TDE format.
          * And set TDE flag which on the PAGE to the enabled state.
          */
@@ -433,7 +433,7 @@ void HeapXlogMultiInsertOperatorPage(RedoBufferInfo *buffer, const void *recored
         phdr->pd_multi_base = 0;
 
         rec_data += sizeof(TransactionId);
-        /* 
+        /*
          * When it comes to the TDE record, we prefer to remake the init page in TDE format.
          * And set TDE flag which on the PAGE to the enabled state.
          */
@@ -623,7 +623,7 @@ void HeapXlogUpdateOperatorNewpage(RedoBufferInfo *buffer, void *recorddata, boo
         phdr->pd_multi_base = 0;
 
         rec_data += sizeof(TransactionId);
-        /* 
+        /*
          * When it comes to the TDE record, we prefer to remake the init page in TDE format.
          * And set TDE flag which on the PAGE to the enabled state.
          */
@@ -1173,7 +1173,7 @@ static XLogRecParseState *HeapXlogVisibleParseBlock(XLogReaderState *record, uin
         }
         XLogRecSetBlockDataState(record, HEAP_VISIBLE_DATA_BLOCK_NUM, blockstate, BLOCK_DATA_MAIN_DATA_TYPE, true);
     }
-    
+
     return recordstatehead;
 }
 

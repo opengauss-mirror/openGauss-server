@@ -1527,7 +1527,7 @@ void AtEOXact_HashTables(bool isCommit)
 
         for (i = 0; i < t_thrd.dyhash_cxt.num_seq_scans; i++) {
             HTAB* htab = t_thrd.dyhash_cxt.scan_cold->seq_scan_tables[i];
-            elog(WARNING, "leaked hash_seq_search scan for hash table %s", 
+            elog(WARNING, "leaked hash_seq_search scan for hash table %s",
                  ((htab == NULL) ? NULL : htab->tabname));
         }
     }
@@ -1548,7 +1548,7 @@ void AtEOSubXact_HashTables(bool isCommit, int nestDepth)
         if (t_thrd.dyhash_cxt.scan_cold->seq_scan_level[i] >= nestDepth) {
             if (isCommit) {
                 HTAB* htab = t_thrd.dyhash_cxt.scan_cold->seq_scan_tables[i];
-                elog(WARNING, "leaked hash_seq_search scan for hash table %s", 
+                elog(WARNING, "leaked hash_seq_search scan for hash table %s",
                      ((htab == NULL) ? NULL : htab->tabname));
             }
             t_thrd.dyhash_cxt.scan_cold->seq_scan_tables[i] =

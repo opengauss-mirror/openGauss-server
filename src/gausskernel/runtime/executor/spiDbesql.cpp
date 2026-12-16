@@ -213,7 +213,7 @@ void SpiDescribeColumnsCallback(CommandDest dest, const char *src, ArrayType** r
         connected = true;
         /* Do the query. */
         SpiGetColumnFromPlan(src, resDescribe, memctx,parserSetup, parserSetupArg);
-        
+
         connected = false;
         (void)SPI_finish();
     }

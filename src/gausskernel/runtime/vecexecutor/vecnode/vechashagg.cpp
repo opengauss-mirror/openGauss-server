@@ -161,7 +161,7 @@ HashAggRunner::HashAggRunner(VecAggState* runtime) : BaseAggRunner(runtime, true
 HashAggRunner::~HashAggRunner()
 {
     DaeSessionCleanup();
-    
+
     if (m_dpaContext != nullptr) {
         MemoryContextDelete(m_dpaContext);
         m_dpaContext = nullptr;
@@ -435,7 +435,7 @@ void HashAggRunner::Build()
             (void)pgstat_report_waitstatus(old_status);
             return;
         }
-        
+
         /*
          * m_aggNum == 0: VecHashAgg node used only for dedup/distinct
          * (e.g. the EXISTS semi-join processing in Q4).  DPA handles
@@ -455,12 +455,12 @@ void HashAggRunner::Build()
             DaeParallelBuild(outer_batch);
         }
     }
-    
+
     for (;;) {
         outer_batch = m_hashSource->getBatch();
         if (unlikely(BatchIsNull(outer_batch)))
             break;
-        
+
         if (use_dpa) {
             DaeParallelBuild(outer_batch);
         } else {
@@ -1156,7 +1156,7 @@ static bool DaeCapHTBLRows(struct wd_dae_hash_table *newTable, __u32 row_size)
                            (row_size == EXT_ROW_SIZE2) ? (__u32)EXT_ROW_BYTES2 : 0;
     __u32 max_std_rows = (__u32)(MaxAllocSize / row_size);
     __u32 max_ext_rows = (max_std_rows > ext_extra_rows) ? (max_std_rows - ext_extra_rows) : MIN_EXT_ROWS;
-    
+
     if (newTable->std_table_row_num > max_std_rows) {
         ereport(DEBUG1, (errmsg("DPA: capping std_table_row_num from %u to %u (MaxAllocSize constraint)",
                                 newTable->std_table_row_num, max_std_rows)));
@@ -1183,7 +1183,7 @@ void HashAggRunner::DaeAllocHTBL(struct wd_dae_hash_table *table_, struct wd_dae
 	/* Use DPA context for DPA hash table memory */
     MemoryContext oldContext = MemoryContextSwitchTo(m_dpaContext);
     new_table->std_table = palloc(row_size * new_table->std_table_row_num);
-    
+
     __u64 size;
     if (row_size == EXT_ROW_SIZE1) {
         size = (__u64)row_size * (new_table->ext_table_row_num + EXT_ROW_BYTES1);
@@ -1231,7 +1231,7 @@ static wd_agg_alg MapAggFuncOidToAlg(Oid aggFuncOid, bool *isAvg = nullptr)
     if (isAvg != nullptr) {
         *isAvg = false;
     }
-    
+
     switch (aggFuncOid) {
         case INT4SUMFUNCOID:
         case INT4_SUM_TRANSFUNC_OID:
@@ -1266,12 +1266,12 @@ static wd_agg_alg MapAggFuncOidToAlg(Oid aggFuncOid, bool *isAvg = nullptr)
 static bool DaeSetupBpcharKeyType(struct wd_key_col_info *colInfo, int4 typeMod)
 {
     colInfo->input_data_type = WD_DAE_CHAR;
-    
+
     if (typeMod <= (int32)VARHDRSZ) {
         ereport(WARNING, (errmsg("DPA: Invalid BPCHAR typeMod: %d", typeMod)));
         return false;
     }
-    
+
     int charLen = typeMod - VARHDRSZ;
     if (charLen > DPA_MAX_CHAR_SIZE) {
         ereport(WARNING,
@@ -1279,7 +1279,7 @@ static bool DaeSetupBpcharKeyType(struct wd_key_col_info *colInfo, int4 typeMod)
                     charLen, DPA_MAX_CHAR_SIZE)));
         return false;
     }
-    
+
     colInfo->col_data_info = charLen;
     return true;
 }
@@ -1391,12 +1391,12 @@ static bool DaeSetupSumInputType(struct wd_agg_col_info *colInfo, Oid inputColTy
 static bool DaeSetupCountBpcharType(struct wd_agg_col_info *colInfo, int4 typeMod)
 {
     colInfo->input_data_type = WD_DAE_CHAR;
-    
+
     if (typeMod <= (int32)VARHDRSZ) {
         ereport(WARNING, (errmsg("DPA: Invalid BPCHAR typeMod: %d for COUNT aggregation", typeMod)));
         return false;
     }
-    
+
     int charLen = typeMod - VARHDRSZ;
     colInfo->col_data_info = charLen;
     return true;
@@ -1412,7 +1412,7 @@ static void DaeBuildColBasicType(
 {
     DestType *dest = (DestType *)col->value;
     uint8 *empty = col->empty;
-    
+
     for (int32 j = 0; j < rows; j++) {
         if (likely(NOT_NULL(flags[j]))) {
             dest[j] = convert(vals[j]);
@@ -1422,7 +1422,7 @@ static void DaeBuildColBasicType(
             empty[j] = 1;
         }
     }
-    
+
     col->value_size = rows * sizeof(DestType);
     col->empty_size = rows * sizeof(__u8);
 }
@@ -1471,13 +1471,13 @@ static inline bool IsCountStar(Oid aggFuncOid, VecAggStatePerAgg per_agg_state)
 static DetectCountStarResult DetectCountStarInAggregations(uint32 aggNum, VecAggState* runtime)
 {
     DetectCountStarResult result = {0, 0, -1};
-    
+
     ereport(DEBUG1, (errmsg("DPA: Phase 1 - Detecting COUNT(*), m_aggNum=%u", aggNum)));
-    
+
     for (uint32 i = 0; i < aggNum; i++) {
         const Oid aggFuncOid = runtime->aggInfo[i].vec_agg_function->flinfo->fn_oid;
         int pervecagg_idx = aggNum - 1 - i;
-        
+
         if (IsCountStar(aggFuncOid, &runtime->pervecagg[pervecagg_idx])) {
             result.countStarCount++;
             if (result.countStarAggInfoIdx < 0) {
@@ -1491,7 +1491,7 @@ static DetectCountStarResult DetectCountStarInAggregations(uint32 aggNum, VecAgg
 				(errmsg("DPA: Phase 1 - Regular agg at aggInfo[%u], count=%u", i, result.regularAggCount)));
         }
     }
-    
+
     return result;
 }
 
@@ -1519,7 +1519,7 @@ static void DaeBuildColNumeric(struct wd_dae_col_addr *col, ScalarValue* vals, u
     __int128 *dest = (__int128 *)col->value;
     uint8 *empty = col->empty;
     bool scaleFound = scaleAlreadySet;
-    
+
     for (int32 j = 0; j < rows; j++) {
         if (!NOT_NULL(flags[j])) {
             dest[j] = 0;
@@ -1551,7 +1551,7 @@ static void DaeBuildColNumeric(struct wd_dae_col_addr *col, ScalarValue* vals, u
             empty[j] = 1;
         }
     }
-    
+
     col->value_size = rows * sizeof(__int128);
     col->empty_size = rows * sizeof(__u8);
 }
@@ -1621,23 +1621,23 @@ bool HashAggRunner::DaeCollectAggCollInfo(struct wd_agg_col_info *agg_cols_info,
         ereport(WARNING, (errmsg("DPA: Unsupported aggregation function OID: %u", aggFuncOid)));
         return false;
     }
-    
+
     // For AVG operations, we need both COUNT and SUM
     // Note: openGauss stores AVG state as {COUNT, SUM}, not {SUM, COUNT}!
     if (isAvg) {
         agg_cols_info[idx].col_alg_num = DPA_AVG_ALG_NUM;
-        
+
         // Setup input type (same for both COUNT and SUM)
         bool setup_ok = DaeSetupSumInputType(&agg_cols_info[idx], inputColType, typeMod);
         if (!setup_ok) {
             return false;
         }
-        
+
         // Configure first output: COUNT (must be first to match openGauss order!)
         // COUNT always outputs WD_DAE_LONG (int64)
         agg_cols_info[idx].output_data_types[0] = WD_DAE_LONG;
         agg_cols_info[idx].output_col_algs[0] = WD_AGG_COUNT;
-        
+
         // Configure second output: SUM (must be second to match openGauss order!)
         // For AVG, outputColType might be numeric[] (1231), but we need the actual SUM output type
         // We determine it based on the input type:
@@ -1654,15 +1654,15 @@ bool HashAggRunner::DaeCollectAggCollInfo(struct wd_agg_col_info *agg_cols_info,
             ereport(WARNING, (errmsg("DPA: Unsupported AVG input type OID: %u", inputColType)));
             return false;
         }
-        
+
         agg_cols_info[idx].output_data_types[1] = sumOutputType;
         agg_cols_info[idx].output_col_algs[1] = WD_AGG_SUM;
         return true;
     }
-    
+
     // Regular aggregation (SUM or COUNT only)
     agg_cols_info[idx].col_alg_num = 1;
-    
+
     bool setup_ok = false;
     if (aggAlg == WD_AGG_SUM) {
         setup_ok = DaeSetupSumInputType(&agg_cols_info[idx], inputColType, typeMod);
@@ -1672,7 +1672,7 @@ bool HashAggRunner::DaeCollectAggCollInfo(struct wd_agg_col_info *agg_cols_info,
         ereport(WARNING, (errmsg("DPA: Unknown aggregation algorithm type")));
         return false;
     }
-    
+
     if (!setup_ok) {
         return false;
     }
@@ -1685,7 +1685,7 @@ bool HashAggRunner::DaeCollectAggCollInfo(struct wd_agg_col_info *agg_cols_info,
         }
         agg_cols_info[idx].output_col_algs[j] = aggAlg;
     }
-    
+
     return true;
 }
 
@@ -1694,12 +1694,12 @@ void HashAggRunner::DaeFreeHTBL(struct wd_dae_hash_table *table)
     if (!table) {
         return;
     }
-    
+
     if (table->std_table) {
         pfree(table->std_table);
         table->std_table = nullptr;
     }
-    
+
     if (table->ext_table) {
         if (table->table_row_size == EXT_ROW_SIZE1) {
             table->ext_table -= EXT_ROW_SIZE1 * EXT_ROW_BYTES1;
@@ -1733,22 +1733,22 @@ void HashAggRunner::DaeFreeInputOutputMem()
         DaeFreeValueAddr(daeReq_.key_cols, daeReq_.key_cols_num);
         daeReq_.key_cols = nullptr;
     }
-    
+
     if (daeReq_.out_key_cols) {
         DaeFreeValueAddr(daeReq_.out_key_cols, daeReq_.out_key_cols_num);
         daeReq_.out_key_cols = nullptr;
     }
-    
+
     if (daeReq_.agg_cols) {
         DaeFreeValueAddr(daeReq_.agg_cols, daeReq_.agg_cols_num);
         daeReq_.agg_cols = nullptr;
     }
-    
+
     if (daeReq_.out_agg_cols) {
         DaeFreeValueAddr(daeReq_.out_agg_cols, daeReq_.out_agg_cols_num);
         daeReq_.out_agg_cols = nullptr;
     }
-    
+
     errno_t rc = memset_s(&daeReq_, sizeof(daeReq_), 0, sizeof(daeReq_));
     securec_check_c(rc, "\0", "\0");
 }
@@ -1984,7 +1984,7 @@ bool HashAggRunner::DaeInitInputOutputMem(struct wd_agg_sess_setup *setup, Vecto
     daeReq_.out_row_count = DEFAULT_ROW_NUM;
     daeReq_.in_row_count = batch->m_rows;
     daeReq_.out_key_cols_num = setup->key_cols_num;
-    
+
     // Calculate out_agg_cols_num by summing up col_alg_num for each agg column
     // This is important for AVG which has col_alg_num=2 (COUNT+SUM)
     __u32 calculated_out_agg_cols = 0;
@@ -1995,11 +1995,11 @@ bool HashAggRunner::DaeInitInputOutputMem(struct wd_agg_sess_setup *setup, Vecto
     if (setup->is_count_all) {
         calculated_out_agg_cols += 1;
     }
-    
+
     daeReq_.out_agg_cols_num = calculated_out_agg_cols;
     daeReq_.key_cols_num = setup->key_cols_num;
     daeReq_.agg_cols_num = setup->agg_cols_num;
-    
+
     ereport(DEBUG1,
 		(errmsg("DPA: DaeInitInputOutputMem - agg_cols_num=%u, out_agg_cols_num=%u (calculated), is_count_all=%d",
         	daeReq_.agg_cols_num, daeReq_.out_agg_cols_num, setup->is_count_all)));
@@ -2013,22 +2013,22 @@ static void DaeBuildColBpchar(struct wd_dae_col_addr *col, ScalarValue* vals, ui
     char *dest = (char *)col->value;
     uint8 *empty = col->empty;
     char *destPtr = dest;
-    
+
     for (int32 j = 0; j < rows; j++) {
         if (likely(NOT_NULL(flags[j]))) {
             // Non-NULL value: copy and pad
             int actual_len = VARSIZE_ANY_EXHDR(vals[j]);
             int copy_len = (actual_len < dataLen) ? actual_len : dataLen;
-            
+
             errno_t rc = memcpy_s(destPtr, dataLen, VARDATA_ANY(vals[j]), copy_len);
             securec_check(rc, "\0", "\0");
-            
+
             // Pad with spaces if needed (BPCHAR requirement)
             if (actual_len < dataLen) {
                 rc = memset_s(destPtr + copy_len, dataLen - copy_len, ' ', dataLen - copy_len);
                 securec_check(rc, "\0", "\0");
             }
-            
+
             empty[j] = 0;
         } else {
             // NULL value: fill with spaces
@@ -2036,10 +2036,10 @@ static void DaeBuildColBpchar(struct wd_dae_col_addr *col, ScalarValue* vals, ui
             securec_check(rc, "\0", "\0");
             empty[j] = 1;
         }
-        
+
         destPtr += dataLen;
     }
-    
+
     col->value_size = rows * dataLen;
     col->empty_size = rows * sizeof(__u8);
 }
@@ -2050,7 +2050,7 @@ static void DaeBuildColVarchar(struct wd_dae_col_addr *col, ScalarValue* vals, u
     char *dest = (char *)col->value;
     uint8 *empty = col->empty;
     __u32 total_size = 0;
-    
+
     offset[0] = 0;
     for (int32 j = 0; j < rows; j++) {
         if (likely(NOT_NULL(flags[j]))) {
@@ -2076,7 +2076,7 @@ static void DaeBuildColVarchar(struct wd_dae_col_addr *col, ScalarValue* vals, u
 bool HashAggRunner::ParallelBuildKeyValue(VectorBatch* batch)
 {
     int32 rows = batch->m_rows;
-    
+
     for (uint32 i = 0; i < m_key; i++) {
         ScalarVector& tile = batch->m_arr[m_keyIdx[i]];
         const Oid colType = tile.m_desc.typeId;
@@ -2127,7 +2127,7 @@ bool HashAggRunner::ParallelBuildAggValue(VectorBatch* batch)
             ereport(DEBUG1, (errmsg("DPA: Skipping COUNT(*) (no input column)")));
             continue;
         }
-        
+
         // Use mapping to get DPA setup index (pervecagg_idx → setup_idx)
         // This directly gives us the index in daeReq_.agg_cols and daeAggCols_
         int setupIdx = pervecaggToRegularIdx_[i];
@@ -2135,7 +2135,7 @@ bool HashAggRunner::ParallelBuildAggValue(VectorBatch* batch)
             elog(WARNING, "Invalid mapping for pervecagg[%d]", i);
             return false;
         }
-        
+
         VecAggStatePerAgg per_agg_state = &m_runtime->pervecagg[i];
         VectorBatch* agg_batch = NULL;
         ScalarVector* p_vector = NULL;
@@ -2350,7 +2350,7 @@ static void DaeProbeOutputBpchar(ScalarValue* vals, uint8* flags, char* srcData,
 {
     int totalLen = dataLen + VARHDRSZ;
     char *bulkMem = (char *)palloc(totalLen * outRows);
-    
+
     for (int j = 0; j < outRows; j++) {
         char *dest = bulkMem + j * totalLen;
         SET_VARSIZE(dest, totalLen);
@@ -2368,7 +2368,7 @@ static void DaeProbeOutputVarchar(ScalarValue* vals, uint8* flags, char* baseVal
     __u32 total_data_size = offset[outRows] - baseOff;
     char *bulkMem = (char *)palloc(total_data_size + outRows * VARHDRSZ);
     char *destPtr = bulkMem;
-    
+
     for (int j = 0; j < outRows; j++) {
         int dataLen = offset[j + 1] - offset[j];
         int totalLen = dataLen + VARHDRSZ;
@@ -2511,7 +2511,7 @@ void HashAggRunner::DaeParallelProbe()
      * but m_scanBatch arrays are limited to BatchMaxSize (1000).
      * We process output in batches, tracking our offset in the DPA buffer.
      */
-    
+
     if (!daeProbeHasPendingRows_) {
         /* No pending rows, fetch new data from DPA */
         int ret = UadkAggGetOutputSync(daeSess_, &daeReq_);
@@ -2521,29 +2521,29 @@ void HashAggRunner::DaeParallelProbe()
                  errmsg("DPA: UadkAggGetOutputSync failed, ret = %d", ret)));
             return;
         }
-        
+
         daeProbeOutputTotalRows_ = daeReq_.real_out_row_count;
         daeProbeOutputOffset_ = 0;
-        
+
         if (daeProbeOutputTotalRows_ <= 0) {
             if (daeReq_.output_done) {
                 ereport(DEBUG1, (errmsg("DPA: All output data retrieved")));
             }
             return;
         }
-        
+
         ereport(DEBUG1, (errmsg("DPA: Fetched %d rows from DPA, will process in batches",
                                daeProbeOutputTotalRows_)));
     }
-    
+
     /* Calculate how many rows to process this batch */
     int remaining_rows = daeProbeOutputTotalRows_ - daeProbeOutputOffset_;
     int outRows = (remaining_rows > BatchMaxSize) ? BatchMaxSize : remaining_rows;
     int offset = daeProbeOutputOffset_;
-    
+
     ereport(DEBUG1, (errmsg("DPA: Processing batch: offset=%d, outRows=%d, total=%d",
                            offset, outRows, daeProbeOutputTotalRows_)));
-    
+
     /* Update offset for next batch */
     daeProbeOutputOffset_ += outRows;
     daeProbeHasPendingRows_ = (daeProbeOutputOffset_ < daeProbeOutputTotalRows_);
@@ -2551,7 +2551,7 @@ void HashAggRunner::DaeParallelProbe()
     for (uint32 i = 0; i < daeReq_.out_key_cols_num; i++) {
         /* Use m_keyIdxInCell to get the correct index in m_scanBatch */
         int scanBatchIdx = m_keyIdxInCell[i];
-        
+
         /* Bounds check for m_scanBatch */
         if (scanBatchIdx < 0 || scanBatchIdx >= m_scanBatch->m_cols) {
             ereport(ERROR,
@@ -2560,21 +2560,21 @@ void HashAggRunner::DaeParallelProbe()
                         scanBatchIdx, m_scanBatch->m_cols, i)));
             return;
         }
-        
+
         ScalarVector* p_vector = &m_scanBatch->m_arr[scanBatchIdx];
-        
+
         /* Update column descriptor with saved type information */
         const Oid colType = daeKeyColTypes_[i];
         const int4 typeMod = daeKeyColTypeMods_[i];
         p_vector->m_desc.typeId = colType;
         p_vector->m_desc.typeMod = typeMod;
         p_vector->m_desc.encoded = COL_IS_ENCODE(colType);
-        
+
         ScalarValue* vals = p_vector->m_vals;
         uint8* flags = p_vector->m_flag;
         /* Apply offset to read from correct position in DPA buffer */
         uint8* empty = daeReq_.out_key_cols[i].empty + offset;
-        
+
         if (colType == BPCHAROID) {
             int dataLen = (typeMod > (int32)VARHDRSZ) ?
                            (typeMod - VARHDRSZ) : 0;
@@ -2613,24 +2613,24 @@ void HashAggRunner::DaeParallelProbe()
 
     // Process regular aggregation columns (excluding COUNT(*) if present)
     uint32 regular_agg_out_count = daeReq_.out_agg_cols_num - (hasCountStar_ ? 1 : 0);
-    
+
     for (uint32 i = 0; i < m_aggNum; i++) {
         // pervecagg[i] corresponds to aggInfo[m_aggNum - 1 - i]
         int aggInfo_idx = m_aggNum - 1 - i;
-        
+
         // Skip COUNT(*) in regular processing - will handle it separately
         if (hasCountStar_ && aggInfo_idx == countStarAggInfoIdx_) {
             ereport(DEBUG1, (errmsg("DPA: Skipping COUNT(*) at pervecagg[%d] in probe", i)));
             continue;
         }
-        
+
         /*
          * Agg columns: reverse order to match ProducerBatch projection expectations
          * out_agg_cols[0] (pervecagg[0]) fills m_scanBatch[m_cellVarLen + m_aggNum - 1]
          * out_agg_cols[1] (pervecagg[1]) fills m_scanBatch[m_cellVarLen + m_aggNum - 2]
          */
         int scanBatchIdx = m_cellVarLen + m_aggNum - 1 - i;
-        
+
         /* Bounds check for m_scanBatch agg column */
         if (scanBatchIdx < 0 || scanBatchIdx >= m_scanBatch->m_cols) {
             ereport(ERROR,
@@ -2640,21 +2640,21 @@ void HashAggRunner::DaeParallelProbe()
                        	scanBatchIdx, m_scanBatch->m_cols, m_cellVarLen, m_aggNum, i)));
             return;
         }
-        
+
         ScalarVector* p_vector = &m_scanBatch->m_arr[scanBatchIdx];
-        
+
         /*
          * Get the actual output type from aggInfo (which is in SELECT order)
          */
         const Oid colType = m_runtime->aggInfo[aggInfo_idx].vec_agg_function->flinfo->fn_rettype;
-        
+
         /* Update type descriptor to match actual data type */
         p_vector->m_desc.typeId = colType;
         p_vector->m_desc.encoded = COL_IS_ENCODE(colType);
-        
+
         ScalarValue* vals = p_vector->m_vals;
         uint8* flags = p_vector->m_flag;
-        
+
         // Check if this is an AVG operation
         bool isAvg = (isAvgOperation_ != nullptr && aggInfo_idx < m_aggNum && isAvgOperation_[aggInfo_idx]);
 
@@ -2662,20 +2662,20 @@ void HashAggRunner::DaeParallelProbe()
             // AVG operation: compute SUM / COUNT from DPA outputs
             // Note: openGauss stores AVG state as {COUNT, SUM}
             ereport(DEBUG1, (errmsg("DPA: Processing AVG for aggInfo[%u]", aggInfo_idx)));
-            
+
             int countIdx = avgCountOutputIdx_[aggInfo_idx];
             int sumIdx = avgSumOutputIdx_[aggInfo_idx];
-            
+
             if (sumIdx < 0 || countIdx < 0) {
                 ereport(ERROR, (errmsg("DPA: Invalid AVG output indices for aggInfo[%u]: count=%d, sum=%d",
                                       aggInfo_idx, countIdx, sumIdx)));
                 return;
             }
-            
+
             /* Apply offset to read from correct position in DPA buffer */
             uint8* count_empty = daeReq_.out_agg_cols[countIdx].empty + offset;
             uint8* sum_empty = daeReq_.out_agg_cols[sumIdx].empty + offset;
-            
+
             // Get the SUM data type to determine how to read it
             // SUM is at index 1 in output_data_types (COUNT at 0, SUM at 1)
             // Use mapping to access setup.agg_cols_info with correct index
@@ -2685,10 +2685,10 @@ void HashAggRunner::DaeParallelProbe()
                 return;
             }
             wd_dae_data_type sumDataType = daeAggCols_[setupIdx].output_data_types[1];
-            
+
             /* Get base pointers with offset applied */
             int64* count_values = (int64 *)daeReq_.out_agg_cols[countIdx].value + offset;
-            
+
             int scale = DaeResolveNumericScale(daeAggColScaleSet_, daeAggColActualScales_,
                                                 daeAggColTypeMods_, i);
             if (!DaeProbeComputeAvgRows(vals, flags, outRows, count_values, count_empty,
@@ -2696,28 +2696,28 @@ void HashAggRunner::DaeParallelProbe()
                 ereport(ERROR, (errmsg("DPA: Unsupported SUM data type %u for AVG", sumDataType)));
                 return;
             }
-            
+
             p_vector->m_rows = outRows;
 
             ereport(DEBUG1, (errmsg("DPA: AVG computed for %d rows", outRows)));
             continue;
         }
-        
+
         // Normal (non-AVG) aggregation processing
         int setupIdx = pervecaggToRegularIdx_[i];
         if (setupIdx < 0) {
             ereport(ERROR, (errmsg("DPA: Invalid mapping for pervecagg[%u] in normal agg processing", i)));
             return;
         }
-        
+
         int daeAggIdx = 0;
         for (int s = 0; s < setupIdx; s++) {
             daeAggIdx += daeAggCols_[s].col_alg_num;
         }
-        
+
         /* Apply offset to read from correct position in DPA buffer */
         uint8* empty = daeReq_.out_agg_cols[daeAggIdx].empty + offset;
-        
+
         bool is_count = (daeAggCols_ && (uint32)setupIdx < regular_agg_out_count &&
                         daeAggCols_[setupIdx].output_col_algs[0] == WD_AGG_COUNT);
 
@@ -2746,7 +2746,7 @@ void HashAggRunner::DaeParallelProbe()
             // SUM(NUMERIC) outputs NUMERIC and stores as WD_DAE_LONG_DECIMAL (int128)
             // Use mapping to access setup.agg_cols_info with correct index
             wd_dae_data_type actualType = daeAggCols_[setupIdx].output_data_types[0];
-            
+
             if (actualType == WD_DAE_LONG) {
                 int64* srcData = (int64 *)daeReq_.out_agg_cols[daeAggIdx].value + offset;
                 DaeProbeOutputInt8AsNumeric(vals, flags, srcData, empty, outRows, is_count);
@@ -2769,7 +2769,7 @@ void HashAggRunner::DaeParallelProbe()
         }
         p_vector->m_rows = outRows;
     }
-    
+
     /*
      * Handle COUNT(*) separately if present
      *
@@ -2782,11 +2782,11 @@ void HashAggRunner::DaeParallelProbe()
     if (hasCountStar_) {
         // DPA output index: COUNT(*) is always at the end
         uint32 countStarDpaIdx = daeReq_.out_agg_cols_num - 1;
-        
+
         // scanBatch index: direct calculation from aggInfo index
         // Aggregation columns: scanBatch[m_cellVarLen + aggInfo_idx]
         int scanBatchIdx = m_cellVarLen + countStarAggInfoIdx_;
-        
+
         /* Bounds check for COUNT(*) scanBatchIdx */
         if (scanBatchIdx < 0 || scanBatchIdx >= m_scanBatch->m_cols) {
             ereport(ERROR,
@@ -2796,27 +2796,27 @@ void HashAggRunner::DaeParallelProbe()
                         	scanBatchIdx, m_scanBatch->m_cols, m_cellVarLen, countStarAggInfoIdx_)));
             return;
         }
-        
+
         ereport(DEBUG1,
             (errmsg("DPA: COUNT(*) - aggInfo[%d] → scanBatch[%d], DPA out[%u]",
                     countStarAggInfoIdx_, scanBatchIdx, countStarDpaIdx)));
-        
+
         // Setup output vector
         ScalarVector* p_vector = &m_scanBatch->m_arr[scanBatchIdx];
         p_vector->m_desc.typeId = INT8OID;  // COUNT(*) always returns INT8
         p_vector->m_desc.encoded = COL_IS_ENCODE(INT8OID);
-        
+
         ScalarValue* vals = p_vector->m_vals;
         uint8* flags = p_vector->m_flag;
-        
+
         /* Apply offset to read from correct position in DPA buffer */
         int64* srcData = (int64 *)daeReq_.out_agg_cols[countStarDpaIdx].value + offset;
         uint8* src_empty = daeReq_.out_agg_cols[countStarDpaIdx].empty + offset;
-        
+
         // Output COUNT(*) result (always non-NULL)
         DaeProbeOutputInt8(vals, flags, srcData, src_empty, outRows,
                           true);  // forceNotNull = true (COUNT(*) never returns NULL)
-        
+
         p_vector->m_rows = outRows;
     }
 
@@ -2835,16 +2835,16 @@ bool HashAggRunner::DaeSessionInit(VectorBatch* batch)
         ereport(WARNING, (errmsg("DPA: Session already initialized")));
         return true;
     }
-    
+
     if (daeSessionState_ == DAE_SESS_INITIALIZING) {
         ereport(WARNING, (errmsg("DPA: Session is being initialized")));
         return false;
     }
-    
+
     daeSessionState_ = DAE_SESS_INITIALIZING;
     daeKeyColsNum_ = m_key;
     daeAggColsNum_ = m_aggNum;
-    
+
     if (daeKeyColsNum_ > DPA_MAX_KEY_COLS) {
         ereport(WARNING,
             (errmsg("DPA: Key columns number %u exceeds hardware limit %d, fallback to CPU",
@@ -2916,7 +2916,7 @@ bool HashAggRunner::DaeSessionInit(VectorBatch* batch)
     for (uint32 i = 0; i < setup.key_cols_num; i++) {
         const Oid colType = batch->m_arr[m_keyIdx[i]].m_desc.typeId;
         const int4 typeMod = batch->m_arr[m_keyIdx[i]].m_desc.typeMod;
-        
+
         /* Save type information for probe output processing */
         daeKeyColTypes_[i] = colType;
         daeKeyColTypeMods_[i] = typeMod;
@@ -2962,7 +2962,7 @@ bool HashAggRunner::DaeSessionInit(VectorBatch* batch)
                     "Falling back to native implementation.", detectResult.countStarCount)));
         return false;
     }
-    
+
     hasCountStar_ = (detectResult.countStarCount == 1);
     countStarAggInfoIdx_ = detectResult.countStarAggInfoIdx;
     uint32 regular_agg_count = detectResult.regularAggCount;
@@ -2981,7 +2981,7 @@ bool HashAggRunner::DaeSessionInit(VectorBatch* batch)
         }
         ereport(DEBUG1, (errmsg("DPA: COUNT(*) detected, %u regular aggregations", regular_agg_count)));
     }
-    
+
     /*
      * 3. collect agg col info
      * Phase 2: Process regular aggregations (skip COUNT(*))
@@ -2997,18 +2997,18 @@ bool HashAggRunner::DaeSessionInit(VectorBatch* batch)
     for (uint32 i = 0; i < m_aggNum; i++) {
         const Oid aggFuncOid = m_runtime->aggInfo[i].vec_agg_function->flinfo->fn_oid;
         int pervecagg_idx = m_aggNum - 1 - i;
-        
+
         if (IsCountStar(aggFuncOid, &m_runtime->pervecagg[pervecagg_idx])) {
             ereport(DEBUG1, (errmsg("DPA: Phase 2 - Skipping COUNT(*) at aggInfo[%u]", i)));
             continue;
         }
-        
+
         /*
          * aggInfo[i] corresponds to pervecagg[m_aggNum - 1 - i] as per vecagg.cpp:686-691
          * We need to fill agg_cols_info in pervecagg order to match ParallelBuildAggValue
          * Note: pervecagg_idx already calculated above
          */
-        
+
         // Check if this is an AVG operation
         bool isAvg = false;
         wd_agg_alg aggAlg = MapAggFuncOidToAlg(aggFuncOid, &isAvg);
@@ -3017,7 +3017,7 @@ bool HashAggRunner::DaeSessionInit(VectorBatch* batch)
             ereport(WARNING, (errmsg("DPA: Unsupported agg function OID: %u, fallback to CPU", aggFuncOid)));
             return false;
         }
-        
+
         isAvgOperation_[i] = isAvg;
         if (m_runtime->pervecagg[pervecagg_idx].evalproj == NULL) {
             DaeSessionCleanup();
@@ -3025,11 +3025,11 @@ bool HashAggRunner::DaeSessionInit(VectorBatch* batch)
                 pervecagg_idx, i, aggFuncOid)));
             return false;
         }
-        
+
         const Oid inputColType = m_runtime->pervecagg[pervecagg_idx].evalproj->pi_batch->m_arr->m_desc.typeId;
         const int4 inputTypeMod = m_runtime->pervecagg[pervecagg_idx].evalproj->pi_batch->m_arr->m_desc.typeMod;
         const Oid outputColType = m_runtime->aggInfo[i].vec_agg_function->flinfo->fn_rettype;
-        
+
         // CRITICAL FIX: Use regular_idx for setup.agg_cols_info (UADK expects contiguous 0,1,2...)
         // But use pervecagg_idx for daeAggColTypeMods_ (Probe uses pervecagg order)
         if (!DaeCollectAggCollInfo(setup.agg_cols_info, inputColType, outputColType, regular_idx, inputTypeMod,
@@ -3039,73 +3039,73 @@ bool HashAggRunner::DaeSessionInit(VectorBatch* batch)
                 regular_idx, pervecagg_idx)));
             return false;
         }
-        
+
         // Store typeMod in pervecagg order to match DaeParallelProbe loop
         // DaeParallelProbe iterates in pervecagg order (i=0 is pervecagg[0])
         daeAggColTypeMods_[pervecagg_idx] = inputTypeMod;
-        
+
         // Store mapping: pervecagg_idx → regular_idx
         pervecaggToRegularIdx_[pervecagg_idx] = regular_idx;
-        
+
         ereport(DEBUG1,
             (errmsg("DPA: Second pass[%u] - regular_idx=%u, pervecagg_idx=%d, OID=%u, inputType=%u, mapping[%d]=%u",
                 i, regular_idx, pervecagg_idx, aggFuncOid, inputColType, pervecagg_idx, regular_idx)));
         regular_idx++;
     }
-    
+
     setup.sched_param = nullptr;
     setup.is_count_all = hasCountStar_;
     setup.count_all_data_type = WD_DAE_LONG;
-    
+
     ereport(DEBUG1, (errmsg(
             "DPA: Before UadkAggAllocSess - agg_cols_num=%u, agg_cols_info=%p, is_count_all=%d, key_cols_num=%u",
             setup.agg_cols_num, setup.agg_cols_info, setup.is_count_all, setup.key_cols_num)));
-    
+
     daeSess_ = UadkAggAllocSess(&setup);
     if (!daeSess_) {
         DaeSessionCleanup();
         ereport(WARNING, (errmsg("DPA: Failed to allocate DAE session")));
         return false;
     }
-    
+
     __u32 row_size = UadkAggGetTableRowsize(daeSess_);
     if (row_size <= 0) {
         DaeSessionCleanup();
         ereport(WARNING, (errmsg("DPA: Invalid hash table row size: %u", row_size)));
         return false;
     }
-    
+
     /* Get estimated number of groups from optimizer for hash table sizing */
     VecAgg* agg_plan = (VecAgg*)m_runtime->ss.ps.plan;
     __u32 estimated_groups = (agg_plan && agg_plan->numGroups > 0) ? (__u32)agg_plan->numGroups : 0;
-    
+
     ereport(DEBUG1,
         (errmsg("DPA: Allocating hash table with estimated_groups=%u from optimizer", estimated_groups)));
-    
+
     DaeAllocHTBL(NULL, &daeHashTable_, row_size, estimated_groups);
     if (!daeHashTable_.std_table || !daeHashTable_.ext_table) {
         DaeSessionCleanup();
         ereport(WARNING, (errmsg("DPA: Failed to allocate hash table")));
         return false;
     }
-    
+
     ereport(DEBUG1,
         (errmsg("DPA: Hash table allocated: std_rows=%u, ext_rows=%u",
                 daeHashTable_.std_table_row_num, daeHashTable_.ext_table_row_num)));
-    
+
     int ret = UadkAggSetHashTable(daeSess_, &daeHashTable_);
     if (ret != 0) {
         DaeSessionCleanup();
         ereport(WARNING, (errmsg("DPA: Failed to set hash table, ret: %d", ret)));
         return false;
     }
-    
+
     if (DaeInitInputOutputMem(&setup, batch)) {
         DaeSessionCleanup();
         ereport(WARNING, (errmsg("DPA: Failed to initialize input/output memory")));
         return false;
     }
-    
+
     daeSessionState_ = DAE_SESS_READY;
     ereport(DEBUG1,
         (errmsg("DPA: Session initialized successfully, key_cols: %u, agg_cols: %u, row_size: %u",
@@ -3118,27 +3118,27 @@ void HashAggRunner::DaeSessionCleanup()
     if (daeSessionState_ == DAE_SESS_UNINIT) {
         return;
     }
-    
+
     ereport(DEBUG1, (errmsg("DPA: Cleaning up DAE session")));
-    
+
     DaeFreeInputOutputMem();
-    
+
     if (daeHashTable_.std_table || daeHashTable_.ext_table) {
         DaeFreeHTBL(&daeHashTable_);
         errno_t rc = memset_s(&daeHashTable_, sizeof(daeHashTable_), 0, sizeof(daeHashTable_));
         securec_check_c(rc, "\0", "\0");
     }
-    
+
     if (daeSess_) {
         UadkAggFreeSess(daeSess_);
         daeSess_ = 0;
     }
-    
+
     if (daeKeyCols_) {
         pfree(daeKeyCols_);
         daeKeyCols_ = nullptr;
     }
-    
+
     if (daeAggCols_) {
         pfree(daeAggCols_);
         daeAggCols_ = nullptr;

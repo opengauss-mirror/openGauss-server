@@ -899,7 +899,7 @@ static Tuplesortstate* tuplesort_begin_common(int64 workMem, bool randomAccess, 
      */
     sortcontext = AllocSetContextCreate(CurrentMemoryContext, "TupleSort main", ALLOCSET_DEFAULT_MINSIZE,
         ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE, STANDARD_CONTEXT, workMem * 1024L);
-    
+
     tuplecontext = AllocSetContextCreate(sortcontext,
                                          "Caller tuples",
                                          ALLOCSET_DEFAULT_MINSIZE,
@@ -1486,7 +1486,7 @@ static bool grow_memtuples(Tuplesortstate* state)
     /* Must enlarge array by at least one element, else report failure */
     if (newmemtupsize <= memtupsize) {
         needAutoSpread = true;
-    } else { 
+    } else {
         growRatio = unspreadGrowRatio;
     }
 
@@ -2138,7 +2138,7 @@ static bool tuplesort_gettuple_common(Tuplesortstate* state, bool forward, SortT
                  */
                 state->lastReturnedTuple = stup->tuple;
 
-                
+
                 /*
                  * Pull next tuple from tape, and replace the returned tuple
                  * at top of the heap with it.

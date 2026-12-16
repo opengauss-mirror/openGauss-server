@@ -135,16 +135,16 @@ bool JNIConnCursor::load(const char *query)
     /* connection should be built before load data through jdbc so that jni_cl_impl is valid */
     jobject jni_cl_impl = get_jdbc_cl_impl();
     if (JNI_TRUE == get_jni_env()->IsSameObject(jni_cl_impl, NULL)) {
-        fprintf(stderr, "Client encryption cache query: '%s' failed with error: jobject %p was invalid!\n", 
+        fprintf(stderr, "Client encryption cache query: '%s' failed with error: jobject %p was invalid!\n",
                 query, jni_cl_impl);
         return false;
     }
 
-    /* 
+    /*
      * routine of invoke query is as below
      * 1. get obejct class
      * 2. get methodid for specific method by method name from class
-     * 3. invoke the method by methodid 
+     * 3. invoke the method by methodid
      */
     jclass jdbc_cl_impl_cls = get_jni_env()->GetObjectClass(jni_cl_impl);
     if (jdbc_cl_impl_cls == NULL) {

@@ -102,7 +102,7 @@ int GsPolicyLabel::operator - (const GsPolicyLabel& arg) const
 
 /*
  * append_schema
- * 
+ *
  * add oid of schema into GsPolicyFQDN label
  */
 static inline void append_schema(GsPolicyFQDN *fqdn, const char *schema)
@@ -116,7 +116,7 @@ static inline void append_schema(GsPolicyFQDN *fqdn, const char *schema)
 
 /*
  * append_object
- * 
+ *
  * add object into GsPolicyFQDN of label, we use lablel_item_type to idendify type of object
  */
 static bool append_object(GsPolicyFQDN *fqdn, const char *object, const char *label_item_type)
@@ -141,7 +141,7 @@ static bool append_object(GsPolicyFQDN *fqdn, const char *object, const char *la
 
 /*
  * fqdn_get_name
- * 
+ *
  * get policy FQDN info from RangeVar
  */
 static bool fqdn_get_name(const char *label_item_type, GsPolicyFQDN *fqdn, RangeVar *rel)
@@ -177,7 +177,7 @@ static bool fqdn_get_name(const char *label_item_type, GsPolicyFQDN *fqdn, Range
 
 /*
  * get_relation_id
- * 
+ *
  * get oid from schemaname or relname
  */
 static Oid get_relation_id(RangeVar *rel, bool is_column)
@@ -196,7 +196,7 @@ static Oid get_relation_id(RangeVar *rel, bool is_column)
 
 /*
  * verify_function_name
- * 
+ *
  * walk through cache list looking for the func
  */
 static bool verify_function_name(Oid namespaceId, const char *funcname)
@@ -233,7 +233,7 @@ static bool verify_function_name(Oid namespaceId, const char *funcname)
 
 /*
  * get_view_rules
- * 
+ *
  * walk through cache list looking for the func
  */
 static List *get_view_rules(RuleLock *rules)
@@ -251,8 +251,8 @@ static List *get_view_rules(RuleLock *rules)
 
 /*
  * verify_column_name
- * 
- * walk through all the rules for relid to check whether contain colname 
+ *
+ * walk through all the rules for relid to check whether contain colname
  */
 static bool verify_column_name(Oid relid, const char *colname)
 {
@@ -292,8 +292,8 @@ static bool verify_column_name(Oid relid, const char *colname)
 
 /*
  * verify_temp_table
- * 
- * walk through all the rules for relid to check whether contain relname 
+ *
+ * walk through all the rules for relid to check whether contain relname
  */
 static void verify_temp_table(Oid relid, const char *relname, Relation relation, bool ignore = false)
 {
@@ -478,7 +478,7 @@ static void verify_label_resource(const char *label_item_type, RangeVar *rel, Re
 
 /*
  * verify_column_is_bound_to_label
- * 
+ *
  * Note that the fqdn should not be bound to any labels info, output error when bounded
  */
 void verify_column_is_bound_to_label(policy_labels_map *existing_labels, GsPolicyFQDN *fqdn)
@@ -503,10 +503,10 @@ void verify_column_is_bound_to_label(policy_labels_map *existing_labels, GsPolic
 
 /*
  *  insert_policy_tuple
- * 
+ *
  *  insert a label tuple into relation, if is_empty, just insert blank
  */
-static void insert_policy_tuple(CreatePolicyLabelStmt *stmt, Relation relation, const char *label_item_type, 
+static void insert_policy_tuple(CreatePolicyLabelStmt *stmt, Relation relation, const char *label_item_type,
                                 GsPolicyFQDN *fqdn, bool is_empty)
 {
     const char *label_name = stmt->label_name;
@@ -535,11 +535,11 @@ static void insert_policy_tuple(CreatePolicyLabelStmt *stmt, Relation relation, 
 
 /*
  *  insert_stmt_label_item
- * 
+ *
  *  insert label items from CreatePolicyLabelStmt into relation,
  *  if is a column without table, close relation and report error.
  */
-static void insert_stmt_label_item(CreatePolicyLabelStmt *stmt, Relation relation, policy_labels_map *existing_labels) 
+static void insert_stmt_label_item(CreatePolicyLabelStmt *stmt, Relation relation, policy_labels_map *existing_labels)
 {
     GsPolicyFQDN fqdn;
     if (stmt->label_items == NULL) { /* empty label */
@@ -575,7 +575,7 @@ static void insert_stmt_label_item(CreatePolicyLabelStmt *stmt, Relation relatio
 
 /*
  *  create policy label
- * 
+ *
  *  load policy labels info into buffer to make it faster using load_labels_hook
  *  only works when policy feature is set
  */
@@ -638,7 +638,7 @@ void create_policy_label(CreatePolicyLabelStmt *stmt)
 
 /*
  * fqdn_to_string
- * 
+ *
  * get fqdn string info depending on whehter fqdn is function
  */
 static void fqdn_to_string(const GsPolicyFQDN *fqdn, gs_stl::gs_string *res, bool is_function)
@@ -670,7 +670,7 @@ static void fqdn_to_string(const GsPolicyFQDN *fqdn, gs_stl::gs_string *res, boo
 
 /*
  * load_existing_labels
- * 
+ *
  * loading all labels into buffer
  */
 void load_existing_labels(Relation rel, policy_labels_map *existing_labels)
@@ -720,10 +720,10 @@ static inline int get_stmt_type(const char *stmt_type)
 
 /*
  * add_policy_label
- * 
+ *
  * add a GsPolicyLabel item to policy label table, if this item exists, just report an error.
  */
-static void add_policy_label(Relation relation, GsPolicyLabel *item, 
+static void add_policy_label(Relation relation, GsPolicyLabel *item,
                              policy_labels_map *existing_labels, bool is_exist)
 {
     /* if the label exists in relation, just return an error */
@@ -762,10 +762,10 @@ static void add_policy_label(Relation relation, GsPolicyLabel *item,
 
 /*
  * remove_policy_label
- * 
+ *
  * delete a GsPolicyLabel item in policy label table, if this item doesn't exists, just report an error.
  */
-static void remove_policy_label(Relation relation, GsPolicyLabel *item, 
+static void remove_policy_label(Relation relation, GsPolicyLabel *item,
                                 policy_labels_map *existing_labels, bool is_exist)
 {
     /* if the label doesn't exist in relation, just return an error */
@@ -781,7 +781,7 @@ static void remove_policy_label(Relation relation, GsPolicyLabel *item,
     SysScanDesc tgscan = systable_beginscan(relation, GsPolicyLabelOidIndexId, true, NULL, 1, &skey);
     HeapTuple tup = systable_getnext(tgscan);
     if (!HeapTupleIsValid(tup)) {
-        ereport(ERROR, (errcode(ERRCODE_TRIGGERED_INVALID_TUPLE), 
+        ereport(ERROR, (errcode(ERRCODE_TRIGGERED_INVALID_TUPLE),
             errmsg("Could not find tuple for label %lld", item->m_id)));
     }
     /* Delete the label tuple */
@@ -792,11 +792,11 @@ static void remove_policy_label(Relation relation, GsPolicyLabel *item,
 
 /*
  * alter_stmt_label_item
- * 
+ *
  * deal with statements about alter label, include add label and remove label.
  * input relation is GsPolicyLabelRelationId, and existing_labels include all labels in GsPolicyLabelRelationId.
  */
-static void alter_stmt_label_item(AlterPolicyLabelStmt *stmt, Relation relation, 
+static void alter_stmt_label_item(AlterPolicyLabelStmt *stmt, Relation relation,
                                   policy_labels_map *existing_labels)
 {
     const char *label_name = stmt->label_name;
@@ -833,7 +833,7 @@ static void alter_stmt_label_item(AlterPolicyLabelStmt *stmt, Relation relation,
             item.m_type = label_type;
             item.m_data_type = label_item_type;
             fqdn_to_string(&item.m_data_value_fqdn, &item.m_data_value, !strcasecmp(label_item_type, "function"));
-            
+
             /*
             * Whether labelname exists has been verified before.
             * So empty label means the label for view type in DN (nothing records).
@@ -846,8 +846,8 @@ static void alter_stmt_label_item(AlterPolicyLabelStmt *stmt, Relation relation,
                     item.m_id = i_it->m_id;
                 }
             }
-            /* 
-             * if item founded in existing_labels, we can only remove it, 
+            /*
+             * if item founded in existing_labels, we can only remove it,
              * and if not found, we can only add it.
              */
             switch (stmt_type) {
@@ -866,7 +866,7 @@ static void alter_stmt_label_item(AlterPolicyLabelStmt *stmt, Relation relation,
 
 /*
  *  alter policy label
- * 
+ *
  *  load policy labels info into buffer to make it faster using load_labels_hook
  *  only works when policy feature is set
  */
@@ -928,7 +928,7 @@ void alter_policy_label(AlterPolicyLabelStmt *stmt)
 
 /*
  * remove_label
- * 
+ *
  * remove labels from the system table
  */
 static void remove_label(const policy_labels_set *label_resources, Relation relation)
@@ -954,7 +954,7 @@ static void remove_label(const policy_labels_set *label_resources, Relation rela
 
 /*
  * check_labels_to_drop
- * 
+ *
  * validate that this label is not bound to any policy feature such as mask audit or rls
  */
 static bool check_labels_to_drop(const policy_labels_map *labels_to_drop)
@@ -984,8 +984,8 @@ static bool check_labels_to_drop(const policy_labels_map *labels_to_drop)
 
 /*
  * drop_policy_label
- * 
- * go through all the labels to validate whether can drop it safely, then update the label buffer 
+ *
+ * go through all the labels to validate whether can drop it safely, then update the label buffer
  */
 void drop_policy_label(DropPolicyLabelStmt *stmt)
 {
@@ -1055,7 +1055,7 @@ void drop_policy_label(DropPolicyLabelStmt *stmt)
     if (!check_labels_to_drop(&labels_to_drop)) {
         heap_close(labels_relation, RowExclusiveLock);
         send_manage_message(AUDIT_FAILED);
-        ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), 
+        ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                         errmsg("One or more labels bound to policies - cannot drop")));
         return;
     }
@@ -1183,4 +1183,3 @@ bool get_files_list(const char *dir,std::vector<std::string>& files, const char 
     return files.size() > 0;
 }
 #endif
-

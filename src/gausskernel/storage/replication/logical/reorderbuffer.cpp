@@ -2270,7 +2270,7 @@ static void ReorderBufferProcessTXN(
                         RelationClose(relation);
                         continue;
                     }
-                    
+
                     relrewrite = RelationGetRelrewriteOption(relation);
                     if (RelationIsLogicallyLogged(relation) &&
                         (!OidIsValid(relrewrite) || rb->output_rewrites)) {
@@ -2942,7 +2942,7 @@ void ReorderBufferAddInvalidations(LogicalDecodingContext *ctx, TransactionId xi
     change->data.inval.ninvalidations = nmsgs;
     change->data.inval.invalidations = (SharedInvalidationMessage *)
         palloc(sizeof(SharedInvalidationMessage) * nmsgs);
-    
+
     rc = memcpy_s(change->data.inval.invalidations,
                   sizeof(SharedInvalidationMessage) * nmsgs,
                   msgs,
@@ -4330,7 +4330,7 @@ static void ReorderBufferToastReplace(ReorderBuffer *rb, ReorderBufferTXN *txn, 
      */
     RelationClose(toast_rel);
     pfree_ext(tmphtup);
- 
+
     for (int natt = 0; natt < desc->natts; natt++) {
         if (free[natt]) {
             pfree(DatumGetPointer(attrs[natt]));

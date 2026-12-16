@@ -157,7 +157,7 @@ Datum track_model_train_opt(PG_FUNCTION_ARGS)
     } else {
         modelName = (char*)(text_to_cstring(PG_GETARG_TEXT_P(1)));
     }
-    
+
     char* labels = NULL;
     int nLabel;
     char* buf = (char*)palloc0(sizeof(char) * CURL_BUF_SIZE);
@@ -202,7 +202,7 @@ Datum track_model_train_opt(PG_FUNCTION_ARGS)
     }
     ereport(INFO, (errmodule(MOD_OPT_AI),
                    errmsg("The training process of %s is recorded in the following file:", modelName)));
-    
+
     pfree_ext(templateName);
     pfree_ext(modelName);
 

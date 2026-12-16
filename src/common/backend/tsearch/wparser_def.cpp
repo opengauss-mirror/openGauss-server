@@ -535,7 +535,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
         const pg_locale_t mylocale = 0;
 
         if (unlikely(prs->lenstr < 0)) {
-            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter  'len' should not be negative.")));
         }
         prs->usewide = true;
@@ -546,7 +546,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
              */
 
             if (unlikely(prs->lenstr > (int)(UINT_MAX / sizeof(pg_wchar)) - 1)) {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter 'len' is out of limit.")));
             } else {
                 prs->pgwstr = (pg_wchar*)palloc(sizeof(pg_wchar) * (prs->lenstr + 1));
@@ -554,7 +554,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
             }
         } else {
             if (unlikely(prs->lenstr > (int)(UINT_MAX / sizeof(wchar_t)) - 1)) {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter 'len' is out of limit.")));
             } else {
                 prs->wstr = (wchar_t*)palloc(sizeof(wchar_t) * (prs->lenstr + 1));
@@ -675,7 +675,7 @@ static void TParserCopyClose(TParser* prs)
  *	- if locale is C the we use pgwstr instead of wstr
  */
 #ifdef USE_WIDE_UPPER_LOWER
-        
+
 #define p_iswhat(type)                                                        \
     static int p_is##type(TParser* prs)                                       \
     {                                                                         \

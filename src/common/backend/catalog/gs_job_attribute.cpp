@@ -2079,8 +2079,8 @@ static void enable_job_by_job_class(const Datum job_class_name, Datum enable_val
 /*
  * @brief check_enable_program_privilege
  *  check if a program can be enabled.
- * @param rel 
- * @param program_name 
+ * @param rel
+ * @param program_name
  */
 static void check_enable_program_privilege(Relation rel, Datum program_name)
 {

@@ -78,11 +78,11 @@ static void write_barrier_id_to_obs(const char* barrier_name, ArchiveConfig *arc
     ArchiveWrite(BARRIER_FILE, barrier_name, MAX_BARRIER_ID_LENGTH - 1, &obsConfig);
 }
 
-static void WaitBarrierArch(XLogRecPtr barrierLsn, const char *slotName) 
+static void WaitBarrierArch(XLogRecPtr barrierLsn, const char *slotName)
 {
     ereport(LOG,
             (errmsg("WaitBarrierArch start: 0x%lx", barrierLsn)));
-    
+
     int cnt = 0;
     const int interval = 100;
     do {
@@ -91,12 +91,12 @@ static void WaitBarrierArch(XLogRecPtr barrierLsn, const char *slotName)
         if (NULL == archive_task_status) {
             ereport(ERROR, (errcode(ERRCODE_OPERATE_NOT_SUPPORTED), errmsg("Obs slot <%s> not exist.", slotName)));
         }
-        
+
         if (XLByteLE(pg_atomic_read_u64(&barrierLsn),
             pg_atomic_read_u64(&archive_task_status->archived_lsn))) {
             break;
         }
-        
+
         CHECK_FOR_INTERRUPTS();
         /* Also check stop flag */
         if (t_thrd.barrier_arch.ready_to_stop) {
@@ -124,14 +124,14 @@ static void WaitBarrierArch(XLogRecPtr barrierLsn, const char *slotName)
 }
 
 /*
- * Make sure the current BARRIER WAL record has been archived.If not, wait until 
+ * Make sure the current BARRIER WAL record has been archived.If not, wait until
  * the BARRIER WAL record has been archived.
  */
 void ProcessBarrierQueryArchive(char* id)
 {
     ereport(LOG,
         (errmsg("Receive BARRIER <%s> QUERY message on Coordinator or Datanode", id)));
-    
+
     StringInfoData buf;
     char *slotName;
     char *lsn;
@@ -141,14 +141,14 @@ void ProcessBarrierQueryArchive(char* id)
         ereport(ERROR,
             (errcode(ERRCODE_OPERATE_NOT_SUPPORTED),
                 errmsg("The BARRIER QUERY ARCHIVE target lsn is null")));
-    } 
+    }
     XLogRecPtr barrierTargetLsn = atolsn(lsn);
     ereport(LOG,
         (errmsg("Receive LSN <%lx> message on Coordinator or Datanode", barrierTargetLsn)));
-    
+
     ereport(LOG,
         (errmsg("Receive BARRIER QUERY message slotname: %s", slotName)));
-    
+
     if (!IsConnFromCoord())
         ereport(ERROR,
             (errcode(ERRCODE_OPERATE_NOT_SUPPORTED),
@@ -158,7 +158,7 @@ void ProcessBarrierQueryArchive(char* id)
     if (!IS_PGXC_COORDINATOR) {
         WaitBarrierArch(barrierTargetLsn, slotName);
     }
-    
+
     pq_beginmessage(&buf, 'b');
     pq_sendstring(&buf, id);
     pq_endmessage(&buf);
@@ -201,7 +201,7 @@ static void BarrierArchSetupSignalHook(void)
 }
 
 #ifdef ENABLE_MULTIPLE_NODES
-static PGXCNodeAllHandles* GetAllNodesHandles() 
+static PGXCNodeAllHandles* GetAllNodesHandles()
 {
     List* barrierDataNodeList = GetAllDataNodes();
     List* barrierCoordList = GetAllCoordNodes();
@@ -242,7 +242,7 @@ static void SendBarrierArchRequest(const PGXCNodeAllHandles* handles, int count,
 
         for (int i = 0; i < count; i++) {
             if (barrierLsnInfo[i].nodeoid == handle->nodeoid) {
-                rc = snprintf_s(barrierInfo, BARRIER_ARCH_INFO_LEN, BARRIER_ARCH_INFO_LEN - 1, "0x%lx:%s", 
+                rc = snprintf_s(barrierInfo, BARRIER_ARCH_INFO_LEN, BARRIER_ARCH_INFO_LEN - 1, "0x%lx:%s",
                     barrierLsnInfo[i].barrierLsn, t_thrd.barrier_arch.slot_name);
             }
         }
@@ -315,21 +315,21 @@ static void QueryBarrierArch(PGXCNodeAllHandles* handles, ArchiveConfig *archive
     int archivMaxNodeCnt = g_instance.archive_obs_cxt.max_node_cnt;
     if (connCnt >= archivMaxNodeCnt) {
         SpinLockRelease(&g_instance.archive_obs_cxt.barrier_lock);
-        ereport(DEBUG2, (errmsg("current cn get connCnt: <%d> max than cluster connCnt: <%d>", 
+        ereport(DEBUG2, (errmsg("current cn get connCnt: <%d> max than cluster connCnt: <%d>",
             connCnt, archivMaxNodeCnt)));
         return;
     }
-    
+
     ArchiveBarrierLsnInfo barrierLsnInfo[g_instance.archive_obs_cxt.max_node_cnt];
 
-    if (strncmp(t_thrd.barrier_arch.barrierName, g_instance.archive_obs_cxt.barrierName, 
+    if (strncmp(t_thrd.barrier_arch.barrierName, g_instance.archive_obs_cxt.barrierName,
         strlen(g_instance.archive_obs_cxt.barrierName)) == 0) {
         SpinLockRelease(&g_instance.archive_obs_cxt.barrier_lock);
         return;
     }
 
     errno_t errorno = memcpy_s(t_thrd.barrier_arch.barrierName, MAX_BARRIER_ID_LENGTH,
-                               g_instance.archive_obs_cxt.barrierName, 
+                               g_instance.archive_obs_cxt.barrierName,
                                sizeof(g_instance.archive_obs_cxt.barrierName));
     securec_check(errorno, "\0", "\0");
 
@@ -339,12 +339,12 @@ static void QueryBarrierArch(PGXCNodeAllHandles* handles, ArchiveConfig *archive
             return;
         }
     }
-    errorno = memcpy_s(&barrierLsnInfo, sizeof(ArchiveBarrierLsnInfo) * g_instance.archive_obs_cxt.max_node_cnt, 
-                       g_instance.archive_obs_cxt.barrier_lsn_info, 
+    errorno = memcpy_s(&barrierLsnInfo, sizeof(ArchiveBarrierLsnInfo) * g_instance.archive_obs_cxt.max_node_cnt,
+                       g_instance.archive_obs_cxt.barrier_lsn_info,
                        sizeof(ArchiveBarrierLsnInfo) * g_instance.archive_obs_cxt.max_node_cnt);
     SpinLockRelease(&g_instance.archive_obs_cxt.barrier_lock);
     securec_check(errorno, "\0", "\0");
-    
+
     SendBarrierArchRequest(handles, connCnt, barrierLsnInfo);
 
     CheckBarrierArchCommandStatus(handles, connCnt, t_thrd.barrier_arch.barrierName);
@@ -358,21 +358,21 @@ static void QueryBarrierArch(PGXCNodeAllHandles* handles, ArchiveConfig *archive
 static void SingleBarrierArch(ArchiveConfig *archive_obs)
 {
     XLogRecPtr barrierLsn;
-    
+
     SpinLockAcquire(&g_instance.archive_obs_cxt.barrier_lock);
-    if (strncmp(t_thrd.barrier_arch.barrierName, g_instance.archive_obs_cxt.barrierName, 
+    if (strncmp(t_thrd.barrier_arch.barrierName, g_instance.archive_obs_cxt.barrierName,
         strlen(g_instance.archive_obs_cxt.barrierName)) == 0) {
         SpinLockRelease(&g_instance.archive_obs_cxt.barrier_lock);
         /* if barrier not change, we wait for a while here. */
         pg_usleep(250000);
         return;
     }
-        
-    errno_t errorno = memcpy_s(t_thrd.barrier_arch.barrierName, MAX_BARRIER_ID_LENGTH, 
-                                g_instance.archive_obs_cxt.barrierName, 
+
+    errno_t errorno = memcpy_s(t_thrd.barrier_arch.barrierName, MAX_BARRIER_ID_LENGTH,
+                                g_instance.archive_obs_cxt.barrierName,
                                 sizeof(g_instance.archive_obs_cxt.barrierName));
     securec_check(errorno, "\0", "\0");
-    
+
     barrierLsn = g_instance.archive_obs_cxt.barrierLsn;
     SpinLockRelease(&g_instance.archive_obs_cxt.barrier_lock);
 
@@ -488,7 +488,7 @@ NON_EXEC_STATIC void BarrierArchMain(knl_thread_arg* arg)
     pgstat_report_activity(STATE_IDLE, NULL);
 
     pg_usleep_retry(1000000L, 0);
-    
+
     obsArchiveSlot = getArchiveReplicationSlotWithName(t_thrd.barrier_arch.slot_name);
     if (obsArchiveSlot == NULL) {
         t_thrd.barrier_arch.ready_to_stop = true;
@@ -501,7 +501,7 @@ NON_EXEC_STATIC void BarrierArchMain(knl_thread_arg* arg)
     do {
         if (IsFirstCn())
             break;
-        
+
         ereport(DEBUG1, (errmsg("[BarrierArch] Current node is not first node: %s",
             g_instance.attr.attr_common.PGXCNodeName)));
         if (IsGotPoolReload()) {
@@ -527,7 +527,7 @@ NON_EXEC_STATIC void BarrierArchMain(knl_thread_arg* arg)
 
     while (!t_thrd.barrier_arch.ready_to_stop) {
         CHECK_FOR_INTERRUPTS();
-        
+
         if (g_instance.archive_obs_cxt.barrierName == NULL || strlen(g_instance.archive_obs_cxt.barrierName) == 0) {
             ereport(WARNING, (errmsg("[BarrierArch] barrierName is null.")));
             break;
@@ -544,7 +544,7 @@ NON_EXEC_STATIC void BarrierArchMain(knl_thread_arg* arg)
         PGXCNodeAllHandles* handles = GetAllNodesHandles();
 
         QueryBarrierArch(handles, &obsArchiveSlot->archive_config);
-        
+
         pfree_pgxc_all_handles(handles);
 #else
         SingleBarrierArch(&obsArchiveSlot->archive_config);

@@ -41,7 +41,7 @@ typedef enum {
 } DropDdlType;
 
 #define ClogCtl(n) (&t_thrd.shemem_ptr_cxt.ClogCtl[CBufHashPartition(n)])
- 
+
 const static uint32 MAX_NUM_PER_FILE = 0x10000;
 
 typedef struct {
@@ -248,14 +248,14 @@ void update_delay_ddl_file_truncate_clog(XLogRecPtr lsn, int64 pageno)
     StandbyReadDelayDdlState *stat = &g_instance.comm_cxt.predo_cxt.standby_read_delay_ddl_stat;
     enter_state(&stat->insert_stat);
     uint64 insert_start = pg_atomic_read_u64(&stat->next_index_can_insert);
- 
+
     char path[MAXPGPATH];
     errno_t errorno = snprintf_s(path, MAXPGPATH, MAXPGPATH - 1, DELAY_DDL_FILE_NAME "_%08X_%lX",
         t_thrd.shemem_ptr_cxt.ControlFile->timeline, insert_start / MAX_NUM_PER_FILE);
     securec_check_ss(errorno, "", "");
- 
+
     off_t off_set = (off_t)(insert_start % MAX_NUM_PER_FILE * sizeof(DelayDdlInfo));
- 
+
     DelayDdlInfo truncate_clog_info = {0};
     truncate_clog_info.type = TRUNCATE_CLOG;
     truncate_clog_info.len = sizeof(DelayDdlInfo);
@@ -264,7 +264,7 @@ void update_delay_ddl_file_truncate_clog(XLogRecPtr lsn, int64 pageno)
     INIT_CRC32C(truncate_clog_info.crc);
     COMP_CRC32C(truncate_clog_info.crc, (char*)&truncate_clog_info, offsetof(DelayDdlInfo, crc));
     FIN_CRC32C(truncate_clog_info.crc);
- 
+
     if (write_delay_ddl_info(path, &truncate_clog_info, sizeof(DelayDdlInfo), off_set)) {
         pg_atomic_write_u64(&stat->next_index_can_insert, insert_start + 1);
     }

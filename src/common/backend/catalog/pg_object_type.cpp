@@ -188,7 +188,7 @@ Datum object_table_value(FunctionCallInfo fcinfo)
     Form_pg_type typtup = NULL;
     HeapTuple classtuple = NULL;
     Form_pg_class pgclasstuple = NULL;
-    
+
     if (A_FORMAT != u_sess->attr.attr_sql.sql_compatibility) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("value function is only supported in database which dbcompatibility='A'.")));
@@ -255,7 +255,7 @@ bool isObjectTypeAttributes(Oid objtypeid, char* attr)
     }
     typmod = typeform->typtypmod;
     ReleaseSysCache(tuple);
-    
+
     tupleDesc = lookup_rowtype_tupdesc(objtypeid, typmod);
 
     for (parent_attno = 1; parent_attno <= tupleDesc->natts; parent_attno++) {

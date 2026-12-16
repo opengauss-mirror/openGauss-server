@@ -1047,7 +1047,7 @@ void RecordQueryPlanIssues(const List* results)
     if (t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->query_plan_issue) {
         Assert(u_sess->attr.attr_resource.resource_track_level == RESOURCE_TRACK_OPERATOR);
 
-        rc = sprintf_s((char*)max_issue_desc, MAX_OPTIMIZER_WARNING_LEN, "%s\n", 
+        rc = sprintf_s((char*)max_issue_desc, MAX_OPTIMIZER_WARNING_LEN, "%s\n",
             t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->query_plan_issue);
         securec_check_ss_c(rc, "\0", "\0");
 

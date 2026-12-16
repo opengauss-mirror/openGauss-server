@@ -272,4 +272,3 @@ void LZ4FileClearBuffer(LZ4File* lz4File)
     lz4File->readOffset = 0;
     lz4File->srcDataSize = 0;
 }
-

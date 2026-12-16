@@ -684,9 +684,9 @@ List* PullColumnRefs(Node* node)
 {
     PullColumnRefContext context;
     context.columnRefs = NIL;
-    
+
     PullColumnRefWalker(node, &context);
-    
+
     return context.columnRefs;
 }
 
@@ -967,7 +967,7 @@ static RangeTblEntry* transformRangeFunction(ParseState* pstate, RangeFunction* 
             funcExpr->funcresulttype_orig = InvalidOid;
         }
     }
-    
+
     pstate->p_lateral_active = false;
 
     /*
@@ -2440,7 +2440,7 @@ static Index transformGroupClauseExpr(List** flatresult, Bitmapset* seen_local, 
     } else {
         tle = findTargetlistEntrySQL92(pstate, gexpr, targetlist, GROUP_CLAUSE, exprKind);
     }
-    
+
     if (tle->ressortgroupref > 0) {
         ListCell* sl = NULL;
 
@@ -3031,50 +3031,50 @@ bool expression_args_tree_walker(Node* node, bool (*walker)(), void* context)
             break;
         case T_WithCheckOption:
             break;
-            
+
         case T_Aggref: {
             Aggref* expr = (Aggref*)node;
             return expression_args_tree_walker((Node*)expr->args, walker, context);
         }
-        
+
         case T_GroupingFunc: {
             GroupingFunc* grouping = (GroupingFunc*)node;
             return expression_args_tree_walker((Node*)grouping->args, walker, context);
         }
-        
+
         case T_WindowFunc: {
             WindowFunc* expr = (WindowFunc*)node;
             return expression_args_tree_walker((Node*)expr->args, walker, context);
         }
-        
+
         case T_ArrayRef:
             break;
-        
+
         case T_FuncExpr: {
             FuncExpr* expr = (FuncExpr*)node;
             return expression_args_tree_walker((Node*)expr->args, walker, context);
         }
-        
+
         case T_NamedArgExpr:
             return p2walker(((NamedArgExpr*)node)->arg, context);
-        
+
         case T_OpExpr:
         case T_DistinctExpr:
         case T_NullIfExpr: {
             OpExpr* expr = (OpExpr*)node;
             return expression_args_tree_walker((Node*)expr->args, walker, context);
         }
-        
+
         case T_ScalarArrayOpExpr: {
             ScalarArrayOpExpr* expr = (ScalarArrayOpExpr*)node;
             return expression_args_tree_walker((Node*)expr->args, walker, context);
         }
-        
+
         case T_BoolExpr: {
             BoolExpr* expr = (BoolExpr*)node;
             return expression_args_tree_walker((Node*)expr->args, walker, context);
         }
-        
+
         case T_SubLink:
         case T_SubPlan:
         case T_AlternativeSubPlan:
@@ -3082,12 +3082,12 @@ bool expression_args_tree_walker(Node* node, bool (*walker)(), void* context)
 
         case T_FieldSelect:
             return p2walker(((FieldSelect*)node)->arg, context);
-            
+
         case T_FieldStore: {
             FieldStore* fstore = (FieldStore*)node;
             return p2walker(fstore->arg, context);
         }
-        
+
         case T_RelabelType:
             return p2walker(((RelabelType*)node)->arg, context);
         case T_CoerceViaIO:
@@ -3102,13 +3102,13 @@ bool expression_args_tree_walker(Node* node, bool (*walker)(), void* context)
             CaseExpr* caseexpr = (CaseExpr*)node;
             return p2walker(caseexpr->arg, context);
         }
-        
+
         case T_ArrayExpr:
             break;
         case T_RowExpr:
             /* Assume colnames isn't interesting */
             return p2walker(((RowExpr*)node)->args, context);
-            
+
         case T_RowCompareExpr: {
             RowCompareExpr* rcexpr = (RowCompareExpr*)node;
             if (p2walker(rcexpr->largs, context)) {
@@ -3182,7 +3182,7 @@ bool expression_args_tree_walker(Node* node, bool (*walker)(), void* context)
             TableSampleClause* tsc = (TableSampleClause*)node;
             return expression_tree_walker((Node*)tsc->args, walker, context);
         }
-        
+
         case T_TimeCapsuleClause:
         case T_PlaceHolderInfo:
         case T_AutoIncrement:
@@ -3512,11 +3512,11 @@ List* addTargetToSortList(
         /*
          * For a single table query if the sorted column has constraints,
          * we can remove NULLS LAST/FIRST to get a better plan.
-         * In some scenarios, we cannot optimize NULLS LAST/FIRST, such as the full outer join statement, 
+         * In some scenarios, we cannot optimize NULLS LAST/FIRST, such as the full outer join statement,
          * because the processing process may complement the null value in the non-null constraint column.
          * If NULLS LAST/FIRST is removed, the null value will be sorted incorrectly,
          * so we only optimize the single table query.
-         */ 
+         */
         if (sortby->sortby_nulls != SORTBY_NULLS_DEFAULT && is_single_table_query(pstate) &&
             has_not_null_constraint(pstate, tle)) {
             sortby->sortby_nulls = SORTBY_NULLS_DEFAULT;
@@ -3708,7 +3708,7 @@ static Node* transformFrameOffset(ParseState* pstate, int frameOptions, Node* cl
     /* Quick exit if no offset expression */
     if (clause == NULL) {
         return NULL;
-    }    
+    }
 
     if (frameOptions & FRAMEOPTION_ROWS) {
         /* Transform the raw expression tree */
@@ -3739,8 +3739,8 @@ static Node* transformFrameOffset(ParseState* pstate, int frameOptions, Node* cl
 }
 
 /*
- * special handle for UserSetElement used in group clause 
- * it must set at top of targetList to get value before real 
+ * special handle for UserSetElement used in group clause
+ * it must set at top of targetList to get value before real
  * targetList to ensure @var appeard in real List got right
  * value. resjunk must be true, because we do not want this
  * UserSetElement actually appeared
@@ -3756,7 +3756,7 @@ void pretransformAggWithUserSet(ParseState* pstate, List** targetList, Node* gro
 
     foreach (tllc, *targetList) {
         target = (TargetEntry*)lfirst(tllc);
-        target->resno++; 
+        target->resno++;
     }
     pstate->p_next_resno++;
     *targetList = list_concat(list_make1(entry), *targetList);

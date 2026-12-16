@@ -1464,7 +1464,7 @@ static void connectFailureMessage(PGconn* conn, int errorno)
 #if defined(WIN32) || defined(_WIN64)
             rcs = strcpy_s(host_addr, NI_MAXHOST, "inet_net_ntop() unsupported on Windows");
 #else
-            if (inet_net_ntop(AF_INET, 
+            if (inet_net_ntop(AF_INET,
                 &((struct sockaddr_in*)addr)->sin_addr.s_addr, 32, host_addr, sizeof(host_addr)) == NULL) {
                 rcs = strcpy_s(host_addr, NI_MAXHOST, "???");
             }
@@ -1475,7 +1475,7 @@ static void connectFailureMessage(PGconn* conn, int errorno)
 #if defined(WIN32) || defined(_WIN64)
             rcs = strcpy_s(host_addr, NI_MAXHOST, "inet_net_ntop() unsupported on Windows");
 #else
-            if (inet_net_ntop(AF_INET6, 
+            if (inet_net_ntop(AF_INET6,
                 &((struct sockaddr_in6*)addr)->sin6_addr.s6_addr, 128, host_addr, sizeof(host_addr)) == NULL) {
                 rcs = strcpy_s(host_addr, NI_MAXHOST, "???");
             }
@@ -1868,8 +1868,8 @@ static int connectDBComplete(PGconn* conn)
                 destroyPQExpBuffer(errMsgBuf);
 #endif
                 char* replication = conn->replication;
-                if (conn->status == CONNECTION_OK && (replication == NULL || strcasecmp(replication, "false") == 0 || 
-                    strcasecmp(replication, "off") == 0 || strcasecmp(replication, "no") == 0 || 
+                if (conn->status == CONNECTION_OK && (replication == NULL || strcasecmp(replication, "false") == 0 ||
+                    strcasecmp(replication, "off") == 0 || strcasecmp(replication, "no") == 0 ||
                     strcasecmp(replication, "0") == 0)) {
                     PQgetDBCompatibility(conn);
                 }

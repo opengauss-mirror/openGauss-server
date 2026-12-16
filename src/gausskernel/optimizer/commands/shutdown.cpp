@@ -10,10 +10,10 @@
  * See the Mulan PSL v2 for more details.
  *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * shutdown.cpp
  *     do shutdown command
- * 
+ *
  * IDENTIFICATION
  *        src/gausskernel/optimizer/commands/shutdown.cpp
  *

@@ -69,7 +69,7 @@ void DcfCallBackThreadShmemInit(DcfCallBackType dcfCbType)
     t_thrd.fake_session->status = KNL_SESS_FAKE;
     u_sess = t_thrd.fake_session;
     t_thrd.proc_cxt.MyProcPid = gs_thread_self();
-    
+
     switch (dcfCbType) {
         case NON_CALLBACK:
             t_thrd.proc_cxt.MyProgName = "DcfNonCallbackWorker";
@@ -164,7 +164,7 @@ int ReplyBuildInfo(unsigned int src_node_id)
                     sizeof(ReplyMsg->system_id) - 1, UINT64_FORMAT, GetSystemIdentifier());
     securec_check_ss(rc, "\0", "\0");
 
-    rc = snprintf_s(ReplyMsg->tli, sizeof(ReplyMsg->tli), 
+    rc = snprintf_s(ReplyMsg->tli, sizeof(ReplyMsg->tli),
                     sizeof(ReplyMsg->tli) - 1, "%u", GetRecoveryTargetTLI());
     securec_check_ss(rc, "\0", "\0");
 
@@ -172,7 +172,7 @@ int ReplyBuildInfo(unsigned int src_node_id)
     localMode = hashmdata->current_mode;
     SpinLockRelease(&hashmdata->mutex);
 
-    rc = snprintf_s(ReplyMsg->server_mode, sizeof(ReplyMsg->server_mode), 
+    rc = snprintf_s(ReplyMsg->server_mode, sizeof(ReplyMsg->server_mode),
                     sizeof(ReplyMsg->server_mode) - 1, "%u", localMode);
     securec_check_ss(rc, "\0", "\0");
 
@@ -183,11 +183,11 @@ int ReplyBuildInfo(unsigned int src_node_id)
     bool sent = (dcf_send_msg(1, src_node_id, reinterpret_cast<char*>(ReplyMsg), sizeof(BuildReasonMsg)) == 0);
     pfree(ReplyMsg);
     if (sent) {
-        ereport(LOG, 
+        ereport(LOG,
                 (errmsg("DCF leader send reply to follower %u successfully, crc %u.", src_node_id, crc)));
         return 0;
     } else {
-        ereport(WARNING, 
+        ereport(WARNING,
                 (errmsg("DCF leader failed to send reply to follower %u.", src_node_id)));
         return -1;
     }
@@ -323,7 +323,7 @@ void SetBuildState(unsigned int src_node_id, const char* msg, unsigned int msg_s
     COMP_CRC32C(crc, const_cast<char*>(msg), msg_size);
     FIN_CRC32C(crc);
 
-    ereport(LOG, 
+    ereport(LOG,
             (errmsg("DCF follower received reply from leader %u successfully, crc %u.", src_node_id, crc)));
 
     if (t_thrd.dcf_cxt.dcfCtxInfo->dcf_need_build_set) {
@@ -441,8 +441,8 @@ bool ProcessConfigFileMessage(char *buf, Size len)
         return false;
     }
 
-    /* 1. lock postgresql.conf 
-     * Get two locks for postgresql.conf before making changes, please refer to 
+    /* 1. lock postgresql.conf
+     * Get two locks for postgresql.conf before making changes, please refer to
      * AlterSystemSetConfigFile() in guc.cpp for detailed explanations.
      */
     if (get_file_lock(t_thrd.dcf_cxt.dcfCtxInfo->gucconf_lock_file, &filelock) != CODE_OK) {
@@ -581,7 +581,7 @@ static void ProcessArchiveXlogMessage(uint32 srcNodeID, const char* msg, uint32 
     char* msgData = const_cast<char*>(msg) + 1;
     const ArchiveXlogMessage* archive_xlog_message = reinterpret_cast<ArchiveXlogMessage*>(msgData);
     ereport(LOG, (errmsg("get archive xlog message %s :%X/%X from leader %u",
-                         archive_xlog_message->slot_name, 
+                         archive_xlog_message->slot_name,
                          static_cast<uint32>(archive_xlog_message->targetLsn >> 32),
                          static_cast<uint32>(archive_xlog_message->targetLsn),
                          srcNodeID)));
@@ -599,7 +599,7 @@ static void ProcessArchiveXlogMessage(uint32 srcNodeID, const char* msg, uint32 
     }
     unsigned int expected = PITR_TASK_NONE;
     int failed_times = 0;
-    /* 
+    /*
      * lock for archiver get PITR_TASK_GET flag, but works on old task.
      * if archiver works between set flag and set task details.
      */
@@ -656,7 +656,7 @@ void CheckLeaderReply(unsigned int src_node_id, const char* msg, unsigned int ms
     }
 }
 
-/* 
+/*
  * Leader and follower share this func to deal with message.
  * Always return 0 cause dcf currently ignore ret val.
  */
@@ -713,7 +713,7 @@ bool CheckBuildReasons()
         ereport(LOG,
                 (errmsg("DCF follower send build reason query to leader %u successfully.", leader_id)));
     } else {
-        ereport(WARNING, 
+        ereport(WARNING,
                 (errmsg("DCF follower failed to send build reason query to leader %u.", leader_id)));
     }
 
@@ -723,7 +723,7 @@ bool CheckBuildReasons()
     return t_thrd.dcf_cxt.dcfCtxInfo->dcf_build_done;
 }
 
-int ReceiveLogCbFunc(unsigned int stream_id, unsigned long long index, 
+int ReceiveLogCbFunc(unsigned int stream_id, unsigned long long index,
                      const char* buf, unsigned int len, unsigned long long lsn)
 {
     DcfCallBackThreadShmemInit(RECVLOG_CALLBACK);
@@ -769,7 +769,7 @@ int ReceiveLogCbFunc(unsigned int stream_id, unsigned long long index,
         alignOffset = static_cast<uint32>(receiveSegPtr - paxosStartPtr);
     }
 
-    /* 
+    /*
      * It will hardly happen as full build is done already.
      * Or DCF lost its data, in that case, just keep all data and debug.
      */
@@ -892,8 +892,8 @@ bool SyncConfigFile(unsigned int* follower_id)
 /*
  * ConsensusLogCbFunc called by paxos replication module
  */
-int ConsensusLogCbFunc(unsigned int stream_id, unsigned long long paxosIdx, 
-                       const char* buf, unsigned int len, unsigned long long lsn, int error_no) 
+int ConsensusLogCbFunc(unsigned int stream_id, unsigned long long paxosIdx,
+                       const char* buf, unsigned int len, unsigned long long lsn, int error_no)
 {
     DcfCallBackThreadShmemInit(CONSENSUS_CALLBACK);
     ereport(DEBUG1,
@@ -920,7 +920,7 @@ int ConsensusLogCbFunc(unsigned int stream_id, unsigned long long paxosIdx,
     return 0;
 }
 
-void PromoteCallbackFunc() 
+void PromoteCallbackFunc()
 {
     ereport(LOG, (errmsg("Enter PromoteCallbackFunc, isDcfShmemInited = %d", t_thrd.dcf_cxt.isDcfShmemInited)));
     /* prevent build reason check when leader call follower call back func */
@@ -974,7 +974,7 @@ void DemoteCallbackFunc()
     ereport(LOG, (errmsg("Exit DemoteCallbackFunc, isDcfShmemInited = %d", t_thrd.dcf_cxt.isDcfShmemInited)));
 }
 
-int PromoteOrDemote(unsigned int stream_id, dcf_role_t new_role) 
+int PromoteOrDemote(unsigned int stream_id, dcf_role_t new_role)
 {
     DcfCallBackThreadShmemInit(PROMOTE_DEMOTE_CALLBACK);
     if (new_role == DCF_ROLE_LEADER) {
@@ -999,7 +999,7 @@ int DCFExceptionCbFunc(unsigned int stream_id, dcf_exception_t dcfException)
     return 0;
 }
 
-/* 
+/*
  * Every time election happened, every follower call it (old leader heartbeat timeout).
  */
 int ElectionCbFunc(unsigned int stream_id, unsigned int new_leader)

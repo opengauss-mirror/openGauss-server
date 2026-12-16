@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include "expr_parts_list.h"
 #include "expr_parts.h"
 #include "libpq-int.h"
@@ -33,7 +33,7 @@ ExprPartsList::~ExprPartsList()
 bool ExprPartsList::add(ExprParts *expr_parts)
 {
     if (m_expr_parts_list_size % RESIZE_FACTOR == 0) {
-        m_expr_parts_list = (ExprParts *)libpq_realloc(m_expr_parts_list, 
+        m_expr_parts_list = (ExprParts *)libpq_realloc(m_expr_parts_list,
             sizeof(*m_expr_parts_list) * m_expr_parts_list_size,
             sizeof(*m_expr_parts_list) * (m_expr_parts_list_size + RESIZE_FACTOR));
     }

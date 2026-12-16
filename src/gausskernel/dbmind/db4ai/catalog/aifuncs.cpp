@@ -176,4 +176,3 @@ bool is_supervised(AlgorithmML algorithm)
 {
     return ((get_algorithm_api(algorithm)->flags & ALGORITHM_ML_UNSUPERVISED) == 0);
 }
-

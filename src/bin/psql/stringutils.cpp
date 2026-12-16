@@ -64,10 +64,10 @@ char* strtokx(const char* s, const char* whitespace, const char* delim, const ch
 {
     /* store the local copy of the users string
     * here */
-    static char* storage = NULL; 
+    static char* storage = NULL;
     /* pointer into storage where to continue on
     * next call */
-    static char* string = NULL;  
+    static char* string = NULL;
 
     /* variously abused variables: */
     unsigned int offset;
@@ -325,4 +325,3 @@ char* quote_if_needed(const char* source, const char* entails_quote, char quote,
 
     return ret;
 }
-

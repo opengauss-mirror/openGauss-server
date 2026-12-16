@@ -580,7 +580,7 @@ void BgworkerListWaitFinish(int *nparticipants)
     bool alldone = false;
     uint32 disable_count;
     int nfinished;
-    int nunstarts = 0; 
+    int nunstarts = 0;
 
     Assert(nparticipants != NULL);
     WaitState oldStatus = pgstat_report_waitstatus(STATE_WAIT_SYNC_BGWORKERS);

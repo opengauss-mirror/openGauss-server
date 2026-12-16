@@ -37,7 +37,7 @@
 #include "storage/cfs/cfs_md.h"
 #include "storage/page_compression.h"
 
-#define DSS_FD_CHECK(fd) (ENABLE_DSS) && (fd < DSS_HANDLE_BASE) 
+#define DSS_FD_CHECK(fd) (ENABLE_DSS) && (fd < DSS_HANDLE_BASE)
 
 static const mode_t SEGMENT_FILE_MODE = S_IWUSR | S_IRUSR;
 
@@ -173,7 +173,7 @@ bool df_ss_update_segfile_size(SegLogicFile *sf, BlockNumber target_block)
             pfree(filename);
             return false;
         }
-        
+
         sf->file_num++;
         sf->segfiles[0].fd = fd;
         sf->segfiles[0].sliceno = 0;
@@ -510,7 +510,7 @@ void df_open_files(SegLogicFile *sf)
 void df_extend_internal(SegLogicFile *sf)
 {
     int fd = sf->segfiles[sf->file_num - 1].fd;
-    
+
     if (DSS_FD_CHECK(fd)) {
         /* If fd = 0 under the DSS environment, we should open again. */
         char *filename = slice_filename(sf->filename, sf->file_num - 1);
@@ -777,9 +777,9 @@ void df_unlink(SegLogicFile *sf)
     filelock.lock();
 
     /*
-     * We first record "drop tablespace" xlog, then do the unlink. When the recovery thread 
+     * We first record "drop tablespace" xlog, then do the unlink. When the recovery thread
      * replay the drop tablespace xlog, it will reopen the space, i.e., finding all data files
-     * from 0 to n. Thus, we should unlink files from back to front in case of failure happens 
+     * from 0 to n. Thus, we should unlink files from back to front in case of failure happens
      * on half, so that the recovery thread can still unlink all files.
      */
     for (int i = sf->file_num-1; i >= 0; i--) {

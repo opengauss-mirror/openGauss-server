@@ -307,7 +307,7 @@ bool UBTreePagePrune(Relation rel, Buffer buf, TransactionId oldestXmin, OidRBTr
 
     END_CRIT_SECTION();
     UBTreeVerify(rel, page, BufferGetBlockNumber(buf));
-    
+
     return has_pruned;
 }
 
@@ -785,7 +785,7 @@ static TransactionId UBTreeCheckUnique(Relation rel, IndexTuple itup, Relation h
                 if (!UBTreeIsEqual<UBTPageOpaqueInternal>(rel, page, offset, itup_key->keysz, itup_key->scankeys)) {
                     break; /* we're past all the equal tuples */
                 }
-                
+
                 /* okay, we gotta fetch the heap tuple ... */
                 curitup = (IndexTuple) PageGetItem(page, curitemid);
                 htid = curitup->t_tid;

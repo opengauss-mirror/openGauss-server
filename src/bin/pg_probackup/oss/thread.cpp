@@ -265,7 +265,7 @@ void* backupReaderThreadMain(void* thread_args)
         }
         setReaderState(readerCxt, READER_THREAD_STATE_FLUSHING);
     }
-    return NULL; 
+    return NULL;
 }
 
 void copyFileToFileBuffer(ReaderCxt* readerCxt, int fileIndex, backup_files_arg* arg)

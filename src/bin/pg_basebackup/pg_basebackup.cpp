@@ -153,7 +153,7 @@ void replace_password(int argc, char** argv, const char* optionName)
     int count = 0;
     char* pchPass = NULL;
     char* pchTemp = NULL;
-    
+
     // Check if password option is specified in command line
     for (count = 0; count < argc; count++) {
         // Password can be specified by optionName
@@ -1311,9 +1311,9 @@ static void BaseBackup(void)
         sysidentifier = NULL;
         disconnect_and_exit(1);
     }
-    
+
     PQclear(res);
- 
+
 
     /*
      * Get the starting xlog position
@@ -2244,7 +2244,7 @@ static int GsBaseBackup(int argc, char** argv)
             fprintf(stderr, _("%s:The specified port is missing, it can be specified by -p parameter "
                    "or import environment variables PGPORT.\n"), progname);
             fprintf(stderr, _("Try \"%s --help\" for more information.\n"), progname);
-            exit(1); 
+            exit(1);
         }
     }
 

@@ -287,7 +287,7 @@ int main(int argc, char* argv[])
         }
         appendPQExpBuffer(&sql, " PASSWORD ");
         appendPQExpBuffer(&sql, "'%s'", newpassword);
-        
+
     }
     if (superuser == TRI_YES) {
         appendPQExpBuffer(&sql, " SUPERUSER");
@@ -482,4 +482,3 @@ static bool CheckUserPasswd(const char* username, const char* passwd)
     }
     return true;
 }
-

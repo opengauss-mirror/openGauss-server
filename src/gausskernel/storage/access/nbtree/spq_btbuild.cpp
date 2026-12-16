@@ -25,7 +25,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #ifdef USE_SPQ
 #include "access/nbtree.h"
 #include "utils/snapmgr.h"
@@ -42,23 +42,23 @@ void spq_build_main(const BgWorkerContext *bwc);
 SPQSharedContext *spq_init_shared(Relation heap, Relation index, bool isconcurrent);
 
 SPQWorkerState *spq_worker_init(Relation heap, Relation index, SPQSharedContext *shared);
- 
+
 void spq_worker_produce(SPQWorkerState *workstate);
- 
+
 void spq_init_buffer(IndexTupleBuffer *buffer);
- 
+
 bool index_form_tuple_buffer(SPQWorkerState *workstate, IndexTupleBuffer *buffer, uint64 begin);
- 
+
 void spq_worker_finish(SPQWorkerState *workstate);
- 
+
 void spq_leafbuild(SPQLeaderState *spqleader);
 
 void spq_leader_finish(SPQLeaderState *spqleader);
 
 void condition_time_wait(SPQSharedContext *shared);
- 
+
 void condition_signal(SPQSharedContext *shared);
- 
+
 bool enable_spq_btbuild(Relation rel)
 {
     if ((rel)->rd_options && (rel)->rd_rel->relkind == RELKIND_INDEX && (rel)->rd_rel->relam == BTREE_AM_OID) {
@@ -88,23 +88,23 @@ IndexTuple index_form_tuple_allocated(TupleDesc tuple_descriptor, Datum *values,
     bool hasnull = false;
     uint16 tupmask = 0;
     int attributeNum = tuple_descriptor->natts;
- 
+
     Size (*computedatasize_tuple)(TupleDesc tuple_desc, Datum * values, const bool *isnull);
     void (*filltuple)(TupleDesc tuple_desc, Datum * values, const bool *isnull, char *data, Size data_size,
                       uint16 *infomask, bits8 *bit);
- 
+
     computedatasize_tuple = &heap_compute_data_size;
     filltuple = &heap_fill_tuple;
- 
+
 #ifdef TOAST_INDEX_HACK
     Datum untoasted_values[INDEX_MAX_KEYS];
     bool untoasted_free[INDEX_MAX_KEYS];
 #endif
- 
+
     if (attributeNum > INDEX_MAX_KEYS)
         ereport(ERROR, (errcode(ERRCODE_TOO_MANY_COLUMNS),
                         errmsg("number of index columns (%d) exceeds limit (%d)", attributeNum, INDEX_MAX_KEYS)));
- 
+
 #ifdef TOAST_INDEX_HACK
     uint32 toastTarget = TOAST_INDEX_TARGET;
     if (tuple_descriptor->tdTableAmType == TAM_USTORE) {
@@ -112,14 +112,14 @@ IndexTuple index_form_tuple_allocated(TupleDesc tuple_descriptor, Datum *values,
     }
     for (i = 0; i < attributeNum; i++) {
         Form_pg_attribute att = tuple_descriptor->attrs[i];
- 
+
         untoasted_values[i] = values[i];
         untoasted_free[i] = false;
- 
+
         /* Do nothing if value is NULL or not of varlena type */
         if (isnull[i] || att->attlen != -1)
             continue;
- 
+
         /*
          * If value is stored EXTERNAL, must fetch it so we are not depending
          * on outside storage.	This should be improved someday.
@@ -130,7 +130,7 @@ IndexTuple index_form_tuple_allocated(TupleDesc tuple_descriptor, Datum *values,
             untoasted_values[i] = PointerGetDatum(heap_tuple_fetch_attr((struct varlena *)DatumGetPointer(values[i])));
             untoasted_free[i] = true;
         }
- 
+
         /*
          * If value is above size target, and is of a compressible datatype,
          * try to compress it in-line.
@@ -149,17 +149,17 @@ IndexTuple index_form_tuple_allocated(TupleDesc tuple_descriptor, Datum *values,
         }
     }
 #endif
- 
+
     for (i = 0; i < attributeNum; i++) {
         if (isnull[i]) {
             hasnull = true;
             break;
         }
     }
- 
+
     if (hasnull)
         infomask |= INDEX_NULL_MASK;
- 
+
     hoff = IndexInfoFindDataOffset(infomask);
 #ifdef TOAST_INDEX_HACK
     data_size = computedatasize_tuple(tuple_descriptor, untoasted_values, isnull);
@@ -168,15 +168,15 @@ IndexTuple index_form_tuple_allocated(TupleDesc tuple_descriptor, Datum *values,
 #endif
     size = hoff + data_size;
     size = MAXALIGN(size); /* be conservative */
- 
+
     *used = size;
- 
+
     if (size > free)
         return NULL;
- 
+
     tp = start;
     tuple = (IndexTuple)tp;
- 
+
     filltuple(tuple_descriptor,
 #ifdef TOAST_INDEX_HACK
               untoasted_values,
@@ -184,14 +184,14 @@ IndexTuple index_form_tuple_allocated(TupleDesc tuple_descriptor, Datum *values,
               values,
 #endif
               isnull, (char *)tp + hoff, data_size, &tupmask, (hasnull ? (bits8 *)tp + sizeof(IndexTupleData) : NULL));
- 
+
 #ifdef TOAST_INDEX_HACK
     for (i = 0; i < attributeNum; i++) {
         if (untoasted_free[i])
             pfree(DatumGetPointer(untoasted_values[i]));
     }
 #endif
- 
+
     /*
      * We do this because heap_fill_tuple wants to initialize a "tupmask"
      * which is used for HeapTuples, but we want an indextuple infomask. The
@@ -200,7 +200,7 @@ IndexTuple index_form_tuple_allocated(TupleDesc tuple_descriptor, Datum *values,
      */
     if (tupmask & HEAP_HASVARWIDTH)
         infomask |= INDEX_VAR_MASK;
- 
+
     /*
      * Here we make sure that the size will fit in the field reserved for it
      * in t_info.
@@ -209,9 +209,9 @@ IndexTuple index_form_tuple_allocated(TupleDesc tuple_descriptor, Datum *values,
         ereport(ERROR,
                 (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("index row requires %lu bytes, maximum size is %lu",
                                                                  (unsigned long)size, (unsigned long)INDEX_SIZE_MASK)));
- 
+
     infomask |= size;
- 
+
     /*
      * initialize metadata
      */
@@ -226,13 +226,13 @@ IndexBuildResult *spqbtbuild(Relation heap, Relation index, IndexInfo *indexInfo
     IndexBuildResult *result = NULL;
     BTBuildState buildstate;
     double *allPartTuples = NULL;
- 
+
     /*
      * check if it is expr index
      */
     if (indexInfo->ii_Expressions)
         ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("spq btree build does not support expr index.")));
- 
+
     buildstate.isUnique = indexInfo->ii_Unique;
     buildstate.haveDead = false;
     buildstate.heapRel = heap;
@@ -241,20 +241,20 @@ IndexBuildResult *spqbtbuild(Relation heap, Relation index, IndexInfo *indexInfo
     buildstate.indtuples = 0;
     buildstate.btleader = NULL;
     buildstate.spqleader = NULL;
- 
+
 #ifdef BTREE_BUILD_STATS
     if (u_sess->attr.attr_resource.log_btree_build_stats) {
         ResetUsage();
     }
 #endif /* BTREE_BUILD_STATS */
- 
+
     /* We expect to be called exactly once for any index relation. If that's
      * not the case, big trouble's what we have. */
     if (RelationGetNumberOfBlocks(index) != 0) {
         ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
                         errmsg("index \"%s\" already contains data", RelationGetRelationName(index))));
     }
- 
+
     /*
      * scan & sort using spi
      */
@@ -304,9 +304,9 @@ void spq_scansort(BTBuildState *buildstate, Relation heap, Relation index, bool 
 
     /* Launch workers */
     LaunchBackgroundWorkers(1, shared, spq_build_main, NULL);
- 
+
     buildstate->spqleader = spqleader = (SPQLeaderState *)palloc0(sizeof(SPQLeaderState));
- 
+
     spqleader->heap = heap;
     spqleader->index = index;
     spqleader->shared = shared;
@@ -314,7 +314,7 @@ void spq_scansort(BTBuildState *buildstate, Relation heap, Relation index, bool 
     spqleader->processed = 0;
     spqleader->snapshot = snapshot;
 }
- 
+
 /* SPQSharedContext initialization */
 SPQSharedContext *spq_init_shared(Relation heap, Relation index, bool isconcurrent)
 {
@@ -452,12 +452,12 @@ SPQWorkerState *spq_worker_init(Relation heap, Relation index, SPQSharedContext*
 
     return worker;
 }
- 
+
 void spq_worker_produce(SPQWorkerState *worker)
 {
     SPQSharedContext *shared = worker->shared;
     IndexTupleBuffer *buffer = NULL;
- 
+
     for (;;) {
         {
             while (true) {
@@ -474,10 +474,10 @@ void spq_worker_produce(SPQWorkerState *worker)
                 condition_time_wait(shared);
             }
         }
- 
+
         Assert(buffer);
         spq_init_buffer(buffer);
- 
+
         {
             if (!worker->all_fetched) {
                 /* save itup from last SPI_cursor_fetch at worker->processed */
@@ -487,10 +487,10 @@ void spq_worker_produce(SPQWorkerState *worker)
                     SPI_freetuptable(SPI_tuptable);
                 }
             }
- 
+
             /* fetch SPQ_BATCH_SIZE nums of tuples from portal */
             SPI_cursor_fetch(worker->portal, true, SPQ_BATCH_SIZE);
- 
+
             if (SPI_processed == 0 && worker->all_fetched) {
                 SpinLockAcquire(&shared->mutex);
                 shared->done = true;
@@ -498,7 +498,7 @@ void spq_worker_produce(SPQWorkerState *worker)
                 condition_signal(shared);
                 return;
             }
- 
+
             /* reset worker status, save itup from the beginning */
             worker->processed = 0;
             worker->all_fetched = true;
@@ -507,7 +507,7 @@ void spq_worker_produce(SPQWorkerState *worker)
             } else {
                 SPI_freetuptable(SPI_tuptable);
             }
- 
+
         produce_buffer:
             SpinLockAcquire(&shared->mutex);
             shared->bufferidx++;
@@ -516,14 +516,14 @@ void spq_worker_produce(SPQWorkerState *worker)
         }
     }
 }
- 
+
 void spq_init_buffer(IndexTupleBuffer *buffer)
 {
     buffer->queue_size = 0;
     buffer->offset = 0;
     buffer->idx = 0;
 }
- 
+
 bool index_form_tuple_buffer(SPQWorkerState *worker, IndexTupleBuffer *buffer, uint64 begin)
 {
     for (uint64 i = begin; i < SPI_processed; i++) {
@@ -534,30 +534,30 @@ bool index_form_tuple_buffer(SPQWorkerState *worker, IndexTupleBuffer *buffer, u
         Size used;
         HeapTuple tup = SPI_tuptable->vals[i];
         heap_deform_tuple(tup, SPI_tuptable->tupdesc, values, nulls);
- 
+
         ip = (ItemPointer)values[0];
         ituple =
             index_form_tuple_allocated(RelationGetDescr(worker->index), values + 1, nulls + 1,
                                        GET_BUFFER_MEM(buffer) + buffer->offset, SPQ_MEM_SIZE - buffer->offset, &used);
- 
+
         if (ituple == NULL) {
             worker->processed = i;
             worker->all_fetched = false;
             return false;
         }
- 
+
         SPQSharedContext *shared = worker->shared;
- 
+
         elog(DEBUG5, "spq btbuild worker, put index tuple, buffer %d, offset %d, citd (%u, %u)", shared->producer,
              buffer->offset, ItemPointerGetBlockNumber(ip), ItemPointerGetOffsetNumber(ip));
- 
+
         ituple->t_tid = *ip;
         buffer->addr[buffer->queue_size++] = buffer->offset;
         buffer->offset += used;
     }
     return true;
 }
- 
+
 void spq_worker_finish(SPQWorkerState *worker)
 {
     SPI_freetuptable(SPI_tuptable);
@@ -566,7 +566,7 @@ void spq_worker_finish(SPQWorkerState *worker)
     SPI_finish();
     PopActiveSnapshot();
 }
- 
+
 void spq_leafbuild(SPQLeaderState *spqleader)
 {
     BTWriteState wstate;
@@ -583,31 +583,31 @@ void spq_leafbuild(SPQLeaderState *spqleader)
     wstate.index = spqleader->index;
     wstate.inskey = _bt_mkscankey(wstate.index, NULL);
     wstate.inskey->allequalimage = btree_allequalimage(wstate.index, true);
- 
+
     /*
      * We need to log index creation in WAL iff WAL archiving/streaming is
      * enabled UNLESS the index isn't WAL-logged anyway.
      */
     wstate.btws_use_wal = XLogIsNeeded() && RelationNeedsWAL(wstate.index);
- 
+
     /* reserve the metapage */
     wstate.btws_pages_alloced = BTREE_METAPAGE + 1;
     wstate.btws_pages_written = 0;
     wstate.btws_zeropage = NULL; /* until needed */
- 
+
     spq_load(wstate);
- 
+
     if (wstate.btws_zeropage != NULL) {
         pfree(wstate.btws_zeropage);
         wstate.btws_zeropage = NULL;
     }
 }
- 
+
 IndexTuple spq_consume(SPQLeaderState *spqleader)
 {
     SPQSharedContext *shared = spqleader->shared;
     IndexTupleBuffer *buffer = spqleader->buffer;
- 
+
     for (;;) {
         if (buffer && buffer->idx < buffer->queue_size) {
             Size offset = buffer->addr[buffer->idx++];
@@ -616,7 +616,7 @@ IndexTuple spq_consume(SPQLeaderState *spqleader)
                  offset, ItemPointerGetBlockNumber(&itup->t_tid), ItemPointerGetOffsetNumber(&itup->t_tid));
             return itup;
         }
- 
+
         /* notify producer */
         if (buffer) {
             SpinLockAcquire(&shared->mutex);
@@ -625,12 +625,12 @@ IndexTuple spq_consume(SPQLeaderState *spqleader)
             condition_signal(shared);
             spqleader->processed++;
         }
- 
+
         /* get buffer */
         {
             while (true) {
                 SpinLockAcquire(&shared->mutex);
- 
+
                 if (shared->bufferidx > 0) {
                     int next = GET_IDX(shared->consumer);
                     shared->consumer = next;
@@ -639,7 +639,7 @@ IndexTuple spq_consume(SPQLeaderState *spqleader)
                     spqleader->buffer = buffer = GET_BUFFER(shared, next);
                     break;
                 }
- 
+
                 if (shared->done) {
                     SpinLockRelease(&shared->mutex);
                     return NULL;
@@ -650,13 +650,13 @@ IndexTuple spq_consume(SPQLeaderState *spqleader)
         }
     }
 }
- 
+
 void condition_time_wait(SPQSharedContext *shared)
 {
     struct timespec time_to_wait;
     (void)pthread_mutex_lock(&shared->m_mutex);
     (void)clock_gettime(CLOCK_MONOTONIC, &time_to_wait);
- 
+
     time_to_wait.tv_nsec += 100 * NANOSECONDS_PER_MILLISECOND;
     if (time_to_wait.tv_nsec >= NANOSECONDS_PER_SECOND) {
         time_to_wait.tv_nsec -= NANOSECONDS_PER_SECOND;
@@ -668,7 +668,7 @@ void condition_time_wait(SPQSharedContext *shared)
     }
     (void)pthread_mutex_unlock(&shared->m_mutex);
 }
- 
+
 void condition_signal(SPQSharedContext *shared)
 {
     (void)pthread_mutex_lock(&shared->m_mutex);

@@ -472,7 +472,7 @@ int process_global_settings(CreateClientLogicGlobal *parsetree)
     /*
      * try to report a nicer error message rather than 'duplicate key'
      */
-    MemoryContext old_context = CurrentMemoryContext;	
+    MemoryContext old_context = CurrentMemoryContext;
     Oid global_key_id = InvalidOid;
     PG_TRY();
     {
@@ -483,7 +483,7 @@ int process_global_settings(CreateClientLogicGlobal *parsetree)
          * nicer error message using try...catch
          */
         global_key_id = finish_processing(&rel, &htup);
-    } 
+    }
     PG_CATCH();
     {
         ErrorData* edata = NULL;
@@ -699,7 +699,7 @@ static int process_column_settings_args(CreateClientLogicColumn *parsetree, Oid 
                 column_function = columnParam->value;
                 break;
             case ClientLogicColumnProperty::CEK_ALGORITHM: {
-                ColumnEncryptionAlgorithm  column_encryption_algorithm = 
+                ColumnEncryptionAlgorithm  column_encryption_algorithm =
                     get_cek_algorithm_from_string(columnParam->value);
                 if (column_encryption_algorithm == ColumnEncryptionAlgorithm::INVALID_ALGORITHM) {
                     ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("Invalid algorithm")));
@@ -712,7 +712,7 @@ static int process_column_settings_args(CreateClientLogicColumn *parsetree, Oid 
                     ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("Invalid encrypted value")));
                 }
                 size_t encrypted_value_size = strlen(columnParam->value);
-                if (encrypted_value_size < ENCRYPTED_VALUE_MIN_LENGTH || 
+                if (encrypted_value_size < ENCRYPTED_VALUE_MIN_LENGTH ||
                     encrypted_value_size > ENCRYPTED_VALUE_MAX_LENGTH) {
                     ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("Invalid encrypted value")));
                 }
@@ -815,7 +815,7 @@ int process_column_settings(CreateClientLogicColumn *parsetree)
     /*
      * try to report a nicer error message rather than 'duplicate key'
      */
-    MemoryContext old_context = CurrentMemoryContext;	
+    MemoryContext old_context = CurrentMemoryContext;
     Oid column_key_id = InvalidOid;
     PG_TRY();
     {
@@ -826,7 +826,7 @@ int process_column_settings(CreateClientLogicColumn *parsetree)
          * nicer error message using try...catch
          */
         column_key_id = finish_processing(&rel, &htup);
-    } 
+    }
     PG_CATCH();
     {
         ErrorData* edata = NULL;
@@ -898,7 +898,7 @@ int drop_global_settings(DropStmt *stmt)
             (errcode(ERRCODE_OPERATE_NOT_SUPPORTED),
                 errmsg("Un-support to drop client master key when client encryption is disabled.")));
     }
-    
+
     char *global_key_name = NULL;
     ListCell *cell = NULL;
     foreach (cell, stmt->objects) {
@@ -1295,7 +1295,7 @@ bool IsFullEncryptedRel(char* objSchema, char* objName)
     ReleaseSysCacheList(catlist);
     return is_encrypted;
 }
- 
+
 bool IsFuncProcOnEncryptedRel(char* objSchema, char* objName)
 {
     bool is_encrypted = false;
@@ -1346,7 +1346,7 @@ bool is_full_encrypted_rel(Relation rel)
  * if a column is encrypted, we will rewrite its type and
  *  (1) store its source col_type in catalog 'gs_encrypted_columns'
  *  (2) store its new col_type in catalog 'pg_attribute'
- * 
+ *
  * while process 'CREATE TABLE AS' / 'SELECT INTO' statement,
  * we need get the source col_type from  'gs_encrypted_columns', then rewrite the parse tree
  */
@@ -1378,7 +1378,7 @@ ClientLogicColumnRef *get_column_enc_def(Oid rel_oid, const char *col_name)
     enc_def->orig_typname = makeTypeNameFromOid(enc_col->data_type_original_oid,  enc_col->data_type_original_mod);
     enc_def->dest_typname = NULL;
     enc_def->location = -1; /* not used */
-    
+
     ReleaseSysCache(enc_col_tup);
     ReleaseSysCache(cek_tup);
 
@@ -1395,17 +1395,17 @@ Datum get_client_info(PG_FUNCTION_ARGS)
     tupdesc = CreateTemplateTupleDesc(COLUMN_NUM, false);
     TupleDescInitEntry(tupdesc, (AttrNumber)1, "sid", INT8OID, -1, 0);
     TupleDescInitEntry(tupdesc, (AttrNumber)2, "client_info", TEXTOID, -1, 0);
- 
+
     tupstore = tuplestore_begin_heap(true, false, u_sess->attr.attr_memory.work_mem);
     rsinfo->returnMode = SFRM_Materialize;
     rsinfo->setResult = tupstore;
     rsinfo->setDesc = BlessTupleDesc(tupdesc);
- 
+
     (void)MemoryContextSwitchTo(oldcontext);
     if (ENABLE_THREAD_POOL) {
         g_threadPoolControler->GetSessionCtrl()->getSessionClientInfo(rsinfo->setResult, rsinfo->setDesc);
     }
- 
+
     tuplestore_donestoring(rsinfo->setResult);
     return (Datum)0;
 }

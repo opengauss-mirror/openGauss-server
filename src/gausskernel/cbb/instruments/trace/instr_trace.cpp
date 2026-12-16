@@ -1155,4 +1155,3 @@ void instr_trace_register_hook()
 
     RegisterXactCallback(instr_trace_xact_callback, NULL);
 }
-

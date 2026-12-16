@@ -465,8 +465,8 @@ Oid createdb(const CreatedbStmt* stmt)
         bool isLimit = TableSpaceUsageManager::IsLimited(dst_deftablespace, &tablespaceMaxSize);
         if (isLimit && (tablespaceMaxSize < currSize)) {
             ereport(ERROR,
-                (errcode(ERRCODE_INSUFFICIENT_RESOURCES), 
-                    errmsg("default database size %lu is bigger than max_size %lu set in tablespace \"%s\".", 
+                (errcode(ERRCODE_INSUFFICIENT_RESOURCES),
+                    errmsg("default database size %lu is bigger than max_size %lu set in tablespace \"%s\".",
                             currSize, tablespaceMaxSize, tablespacename)));
         }
 
@@ -684,7 +684,7 @@ Oid createdb(const CreatedbStmt* stmt)
              * We don't need to copy subdirectories
              */
             (void)copydir(srcpath, dstpath, false, ERROR);
-            
+
             hasCopied = true;
 
             /* Record the filesystem change in XLOG */
@@ -717,7 +717,7 @@ Oid createdb(const CreatedbStmt* stmt)
             } else {
                 char* dstpath = GetDatabasePath(dboid, dst_deftablespace);
                 (void)copydir(srcpath, dstpath, false, ERROR);
-                
+
                 /* Record the filesystem change in XLOG */
                 xl_dbase_create_rec xlrec;
                 xlrec.db_id = dboid;
@@ -901,7 +901,7 @@ void ts_dropdb_xact_callback(bool isCommit, const void* arg)
     }
     (void)pg_atomic_sub_fetch_u32(&g_instance.ts_compaction_cxt.drop_db_count, 1);
     ereport(LOG, (errmodule(MOD_TIMESERIES), errcode(ERRCODE_LOG),
-        errmsg("drop db callback have drop db session count after subtract %u", 
+        errmsg("drop db callback have drop db session count after subtract %u",
         pg_atomic_read_u32(&g_instance.ts_compaction_cxt.drop_db_count))));
 }
 
@@ -920,17 +920,17 @@ void handle_compaction_dropdb(const char* dbname)
         (void)pg_atomic_add_fetch_u32(&g_instance.ts_compaction_cxt.drop_db_count, 1);
         g_instance.ts_compaction_cxt.dropdb_id = drop_databse_oid;
         ereport(LOG, (errmodule(MOD_TIMESERIES), errcode(ERRCODE_LOG),
-            errmsg("drop db callback have drop db session count after add %u", 
+            errmsg("drop db callback have drop db session count after add %u",
             pg_atomic_read_u32(&g_instance.ts_compaction_cxt.drop_db_count))));
-               
-        while (!g_instance.ts_compaction_cxt.compaction_rest && 
+
+        while (!g_instance.ts_compaction_cxt.compaction_rest &&
             g_instance.ts_compaction_cxt.state == Compaction::COMPACTION_IN_PROGRESS) {
             pg_usleep(100 * USECS_PER_MSEC);
         }
-        
+
         set_dbcleanup_callback(ts_dropdb_xact_callback, &g_instance.ts_compaction_cxt.dropdb_id,
             sizeof(g_instance.ts_compaction_cxt.dropdb_id));
-  
+
     }
 }
 #endif
@@ -971,7 +971,7 @@ static void InitDropDbInfo(Oid dbOid, DropDbArg** dropDbInfo)
      * XXX change this when a generic fix for SnapshotNow races is implemented
      */
     snapshot = RegisterSnapshot(GetLatestSnapshot());
-    
+
     rel = heap_open(TableSpaceRelationId, AccessShareLock);
     scan = tableam_scan_begin(rel, snapshot, 0, NULL);
     while ((tuple = (HeapTuple) tableam_scan_getnexttuple(scan, ForwardScanDirection)) != NULL) {
@@ -1002,7 +1002,7 @@ static void InitDropDbInfo(Oid dbOid, DropDbArg** dropDbInfo)
     InsertDropDbInfo(dbOid, dropDbInfo, pendingDeletesList);
     list_free(pendingDeletesList);
 }
-/* 
+/*
  * Use record tablespace oid list instead of using snapshot scan,
  * because we cannot see the information of target db after dropping
  * database success.
@@ -1164,7 +1164,7 @@ void dropdb(const char* dbname, bool missing_ok)
             errdetail_plural("There is %d subscription.", "There are %d subscriptions.", nsubscriptions,
             nsubscriptions)));
     }
-    
+
 #ifdef ENABLE_HTAP
     ClearImcstoreCacheIfNeed(db_id);
 #endif
@@ -1383,7 +1383,7 @@ ObjectAddress RenameDatabase(const char* oldname, const char* newname)
      */
     heap_close(rel, NoLock);
     /*
-     * change the database name in the pg_job. 
+     * change the database name in the pg_job.
      */
     pg_job_tbl = heap_open(PgJobRelationId, ExclusiveLock);
     scan = tableam_scan_begin(pg_job_tbl, SnapshotNow, 0, NULL);
@@ -1925,7 +1925,7 @@ Oid AlterDatabaseSet(AlterDatabaseSetStmt* stmt)
  */
 ObjectAddress AlterDatabaseOwner(const char* dbname, Oid newOwnerId)
 {
-    Oid db_id;    
+    Oid db_id;
     HeapTuple tuple;
     Relation rel;
     ScanKeyData scankey;
@@ -2015,7 +2015,7 @@ ObjectAddress AlterDatabaseOwner(const char* dbname, Oid newOwnerId)
         /* Update owner dependency reference */
         changeDependencyOnOwner(DatabaseRelationId, HeapTupleGetOid(tuple), newOwnerId);
     }
-    
+
     ObjectAddressSet(address, DatabaseRelationId, db_id);
     systable_endscan(scan);
 
@@ -2487,7 +2487,7 @@ void do_db_drop(Oid dbId, Oid tbSpcId)
 
     /* Also, clean out any fsync requests that might be pending in md.c */
     ForgetDatabaseSyncRequests(dbId);
-    
+
     /* Clean out the xlog relcache too */
     XLogDropDatabase(dbId);
     spc_drop_space_node(tbSpcId, dbId);
@@ -2514,7 +2514,7 @@ void do_db_drop(Oid dbId, Oid tbSpcId)
 void xlogRemoveRemainSegsByDropDB(Oid dbId, Oid tablespaceId)
 {
     Assert(dbId != InvalidOid || tablespaceId != InvalidOid);
-    
+
     AutoMutexLock remainSegsLock(&g_instance.xlog_cxt.remain_segs_lock);
     remainSegsLock.lock();
     if (t_thrd.xlog_cxt.remain_segs == NULL) {
@@ -2525,7 +2525,7 @@ void xlogRemoveRemainSegsByDropDB(Oid dbId, Oid tablespaceId)
     hash_seq_init(&status, t_thrd.xlog_cxt.remain_segs);
     ExtentTag *extentTag = NULL;
     while ((extentTag = (ExtentTag *)hash_seq_search(&status)) != NULL) {
-        if ((dbId != InvalidOid && extentTag->remainExtentHashTag.rnode.dbNode != dbId) || 
+        if ((dbId != InvalidOid && extentTag->remainExtentHashTag.rnode.dbNode != dbId) ||
             (tablespaceId != InvalidOid && extentTag->remainExtentHashTag.rnode.spcNode != tablespaceId)) {
             continue;
         }
@@ -2578,10 +2578,10 @@ void dbase_redo(XLogReaderState* record)
 
 /*
  * Get remote nodes prepared xacts, if remote nodes have prepared xacts,
- * we cannot drop database. Otherwise, drop database finally failed in 
+ * we cannot drop database. Otherwise, drop database finally failed in
  * remote nodes and gs_clean cannot connect to database in CN to clean
  * the in-doubt transactions.
- * The memory palloc in PortalHeapMemory context, it will release after 
+ * The memory palloc in PortalHeapMemory context, it will release after
  * operation finished, it also can be released in abort transaction if operation
  * failed.
  */

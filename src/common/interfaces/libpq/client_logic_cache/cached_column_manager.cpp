@@ -82,8 +82,8 @@ bool CachedColumnManager::remove_schema(const char* schema_name)
     return m_cache_loader->remove_schema(schema_name);
 }
 
-void CachedColumnManager::set_user_schema(const char* user_name) 
-{ 
+void CachedColumnManager::set_user_schema(const char* user_name)
+{
     m_cache_loader->set_user_schema(user_name);
 }
 
@@ -92,8 +92,8 @@ void CachedColumnManager::load_search_path(const char* search_path, const char* 
     m_cache_loader->load_search_path(search_path, username);
 }
 
-const CachedGlobalSetting** CachedColumnManager::get_global_settings_by_schema_name(const char* schema_name, 
-    size_t& global_settings_list_size) const 
+const CachedGlobalSetting** CachedColumnManager::get_global_settings_by_schema_name(const char* schema_name,
+    size_t& global_settings_list_size) const
 {
     return m_cache_loader->get_global_settings_by_schema_name(schema_name, global_settings_list_size);
 }
@@ -381,7 +381,7 @@ bool CachedColumnManager::filter_cached_columns(const ICachedColumns *cached_col
         bool is_found(false);
         const ExprParts *expr_part = where_exprs_list->at(i);
 
-        if (expr_part->column_ref != NULL) { 
+        if (expr_part->column_ref != NULL) {
             /* get column definiation from [where a.col1 = ...] */
             ColumnRefData column_ref_data;
             if (!exprProcessor::expand_column_ref(expr_part->column_ref, column_ref_data)) {

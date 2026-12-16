@@ -566,7 +566,7 @@ void ToastTupleSplicing(Datum *attrs, TupleDesc desc, bool *isnull, TupleDesc to
             ParallelReorderBufferChange *cchange = NULL;
             ReorderBufferTupleBuf *ctup = NULL;
             Pointer chunk = NULL;
-            
+
             cchange = dlist_container(ParallelReorderBufferChange, node, it.cur);
             ctup = cchange->data.tp.newtuple;
             if (isHeap) {
@@ -605,7 +605,7 @@ void ToastTupleSplicing(Datum *attrs, TupleDesc desc, bool *isnull, TupleDesc to
         rc = memset_s(&redirect_pointer, sizeof(redirect_pointer), 0, sizeof(redirect_pointer));
         securec_check(rc, "", "");
         redirect_pointer.pointer = reconstructed;
-    
+
         SET_VARTAG_EXTERNAL(new_datum, VARTAG_INDIRECT);
         rc = memcpy_s(VARDATA_EXTERNAL(new_datum), sizeof(redirect_pointer), &redirect_pointer,
             sizeof(redirect_pointer));
@@ -715,9 +715,9 @@ bool ToastTupleReplace(ParallelReorderBuffer *rb, Relation relation, ParallelReo
         } else {
             tmphtup = (HeapTuple)UHeapFormTuple(desc, attrs, isnull);
         }
-    
+
         Assert(ReorderBufferTupleBufData(newtup) == newtup->tuple.t_data);
-    
+
         rc = memcpy_s(newtup->tuple.t_data, newtup->alloc_tuple_size, tmphtup->t_data, tmphtup->t_len);
         securec_check(rc, "", "");
         newtup->tuple.t_len = tmphtup->t_len;
@@ -1446,7 +1446,7 @@ static void ParallelCheckPrepare(StringInfo out, logicalLog *change, ParallelDec
     }
     *oldCtxPtr = MemoryContextSwitchTo(pdata->context);
 }
-    
+
 /*
  * Parallel decoding check whether this batch should be sent.
  */
@@ -1841,7 +1841,7 @@ void ParallelReorderBufferAssignChild(ParallelReorderBuffer *prb, TransactionId 
     dlist_push_tail(&txn->subtxns, &subtxn->node);
     txn->nsubtxns++;
 }
- 
+
 void ParallelReorderBufferChildAssignment(ParallelReorderBuffer *prb, logicalLog *logChange)
 {
     for (int i = 0; i < logChange->nsubxacts; i++) {

@@ -1673,7 +1673,7 @@ DiskPQParams* InitDiskPQParamsOnDisk(Relation index, FmgrInfo *procinfo, int dim
 
     params->funcType = GetFunctionType(procinfo, DiskAnnOptionalProcInfo(index, DISKANN_NORM_PROC));
     params->dim = dim;
-    
+
     uint16 pqTableNblk;
     uint32 pqTableSize;
     uint16 pqCentroidsblk;

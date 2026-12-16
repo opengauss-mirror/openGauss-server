@@ -253,7 +253,7 @@ void FencedUDFMasterSigHandle()
  *      * receive a terminate signal when happens */
     prctl(PR_SET_PDEATHSIG, SIGTERM);
 #endif
-    
+
     return;
 }
 
@@ -349,7 +349,7 @@ void UDFMasterServerLoop()
         sigrelse(SIGINT);
         sigrelse(SIGQUIT);
         sigrelse(SIGTERM);
-        
+
         /* must set timeout each time; some OSes change it! */
         struct timeval timeout;
 
@@ -461,7 +461,7 @@ pid_t StartUDFWorker(int socket)
             break;
         }
         case 0: {
-            /* Child process */			
+            /* Child process */
             /* Just make set_ps_dispaly ok */
             IsUnderPostmaster = true;
 
@@ -500,7 +500,7 @@ static inline void SendMsg(int socket, char* val, int len)
             if (errno == EINTR)
                 continue; /* Ok if interrupted */
             ereport(ERROR,
-                (errmodule(MOD_UDF), errcode(ERRCODE_CONNECTION_FAILURE), 
+                (errmodule(MOD_UDF), errcode(ERRCODE_CONNECTION_FAILURE),
                     errmsg("Socket send %d bytes: %s", nbytes, TRANSLATE_ERRNO)));
         }
         startPtr += nbytes;
@@ -636,7 +636,7 @@ static char* GetBasicUDFInformation(FunctionCallInfoData* fcinfo)
         flinfo->fn_ext->fn_lib_path[len] = 0;
 
         /* Get Argument number */
-        GetFixedMsgValSafe(readPtr, (char*)&flinfo->fn_nargs, sizeof(flinfo->fn_nargs), sizeof(flinfo->fn_nargs), 
+        GetFixedMsgValSafe(readPtr, (char*)&flinfo->fn_nargs, sizeof(flinfo->fn_nargs), sizeof(flinfo->fn_nargs),
             remainLen);
 
         /* Macro is OK */
@@ -650,7 +650,7 @@ static char* GetBasicUDFInformation(FunctionCallInfoData* fcinfo)
         }
 
         /* Get Result Type */
-        GetFixedMsgValSafe(readPtr, (char*)&flinfo->fn_rettype, sizeof(flinfo->fn_rettype), sizeof(flinfo->fn_rettype), 
+        GetFixedMsgValSafe(readPtr, (char*)&flinfo->fn_rettype, sizeof(flinfo->fn_rettype), sizeof(flinfo->fn_rettype),
             remainLen);
     }
     return readPtr;
@@ -1012,8 +1012,8 @@ Datum UDFArgumentHandler(FunctionCallInfoData* fcinfo, int idx, Datum val)
                     GetFixedMsgVal(readPtr, (char*)&valLen, sizeof(valLen), sizeof(valLen));
                     if (valLen < 0) {
                         ereport(ERROR,
-                            (errmodule(MOD_UDF), 
-                                errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                            (errmodule(MOD_UDF),
+                                errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                                 errmsg("Variable length %d cannot be negative", valLen)));
                     }
                     char* buffer = (char*)palloc0(valLen + 1);
@@ -1053,8 +1053,8 @@ Datum UDFArgumentHandler(FunctionCallInfoData* fcinfo, int idx, Datum val)
                     GetFixedMsgVal(readPtr, (char*)&valLen, sizeof(valLen), sizeof(valLen));
                     if (valLen < 0) {
                         ereport(ERROR,
-                            (errmodule(MOD_UDF), 
-                                errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                            (errmodule(MOD_UDF),
+                                errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                                 errmsg("Variable length %d cannot be negative", valLen)));
                     }
                     char* ptr = (char*)palloc0(valLen + 1);
@@ -1141,8 +1141,8 @@ Datum UDFArgumentHandler(FunctionCallInfoData* fcinfo, int idx, Datum val)
                     GetFixedMsgVal(readPtr, (char*)&valLen, sizeof(valLen), sizeof(valLen));
                     if (valLen < 0) {
                         ereport(ERROR,
-                            (errmodule(MOD_UDF), 
-                                errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                            (errmodule(MOD_UDF),
+                                errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                                 errmsg("Variable length %d cannot be negative", valLen)));
                     }
                     char* buffer = (char*)palloc0(valLen + 1);
@@ -1708,11 +1708,11 @@ Datum RPCFencedUDF(FunctionCallInfo fcinfo)
     /* Step 3: Get UDF result */
     int len = 0;
     resetStringInfo(fcinfo->extra->udfInfo.udfMsgBuf);
-    RecvMsg(UDFRPCSocket, (char*)&len, sizeof(len));    
+    RecvMsg(UDFRPCSocket, (char*)&len, sizeof(len));
     if (len < 0) {
         ereport(ERROR,
-            (errmodule(MOD_UDF), 
-                errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+            (errmodule(MOD_UDF),
+                errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("Variable length %d cannot be negative", len)));
     }
     char* ptr = (char*)palloc(len + 1);
@@ -1739,8 +1739,8 @@ Datum RPCFencedUDF(FunctionCallInfo fcinfo)
         GetFixedMsgVal(fcinfo->extra->udfInfo.msgReadPtr, (char*)&valLen, sizeof(valLen), sizeof(valLen));
         if (valLen < 0) {
             ereport(ERROR,
-                (errmodule(MOD_UDF), 
-                    errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                (errmodule(MOD_UDF),
+                    errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("Variable length %d cannot be negative", valLen)));
         }
         char* errMsg = (char*)palloc0(valLen + 1);
@@ -1850,7 +1850,7 @@ static void FindOrInsertUDFHashTab(FunctionCallInfoData* fcinfo)
 #ifdef ENABLE_PYTHON2
                 plpython_call_handler = (Datum(*)(FunctionCallInfoData *))pg_dlsym(libpl_handler, "plpython_call_handler");
 #else
-                plpython_call_handler = 
+                plpython_call_handler =
                             (Datum(*)(FunctionCallInfoData *))pg_dlsym(libpl_handler, "plpython3_call_handler");
 #endif
                 if (NULL == plpython_call_handler) {

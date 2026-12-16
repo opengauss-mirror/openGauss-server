@@ -60,21 +60,21 @@ void SSSavePrimaryInstId(int id)
  * find reform failed in recovery phase, maybe other node restart
  * pageredo or startup thread may trapped in LockBuffer for page request
  * to solve this: reform_proc thread need exit process
- * 
+ *
  * reform failed during recovery phase has three situation
  * 1) primary restart 2) restart failover 3) alive failover
- *  
+ *
  * 1) primary restart 2) restart failover:
  *      gaussdb will restart
  * 3) alive failover:
- *      try to exit startup thread, 
+ *      try to exit startup thread,
  *      if success, gaussdb still alive and prepare next reform
  *      if not, gaussdb need exit cause pageredo or startup may trapped in LockBuffer
 */
 bool SSRecoveryNodes()
 {
     bool result = false;
-    
+
     long max_wait_time = 300000000L;
     long wait_time = 0;
     while (true) {
@@ -214,7 +214,7 @@ void SSInitReformerControlPages(void)
 void SShandle_promote_signal()
 {
     if (pmState == PM_WAIT_BACKENDS) {
-        /* 
+        /*
          * SS_ONDEMAND_REALTIME_BUILD_DISABLED represent 2 conditions
          * 1. SS_PRIMARY_MODE
          * 2. SS_STANDBY_MODE and not ENABLE_ONDEMAND_REALTIME_BUILD
@@ -342,7 +342,7 @@ XLogRedoAction SSCheckInitPageXLog(XLogReaderState *record, uint8 block_id, Redo
         if (BufferIsInvalid(buf)) {
             ereport(PANIC, (errmsg("[SS redo][%u/%u/%u/%d %d-%u] buffer should be found.",
                 blockinfo.rnode.spcNode, blockinfo.rnode.dbNode, blockinfo.rnode.relNode,
-                blockinfo.rnode.bucketNode, blockinfo.forknum, blockinfo.blkno))); 
+                blockinfo.rnode.bucketNode, blockinfo.forknum, blockinfo.blkno)));
         }
         redo_buf->buf = buf;
         LockBuffer(buf, BUFFER_LOCK_SHARE);
@@ -407,7 +407,7 @@ bool SSPageReplayNeedSkip(RedoBufferInfo *bufferinfo, XLogRecPtr xlogLsn, XLogRe
         SSUnPinBuffer(buf_desc);
         return false;
     }
-    
+
     LWLockAcquire(buf_desc->content_lock, LW_SHARED);
     dms_buf_ctrl_t *buf_ctrl = GetDmsBufCtrl(buf_id);
     if (DMS_BUF_CTRL_IS_OWNER(buf_ctrl)) {

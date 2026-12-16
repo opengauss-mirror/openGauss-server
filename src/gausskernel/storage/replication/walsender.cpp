@@ -3301,7 +3301,7 @@ static void ProcessArchiveFeedbackMessage(void)
     /* Decipher the reply message */
     pq_copymsgbytes(t_thrd.walsender_cxt.reply_message, (char*)&reply, sizeof(ArchiveXlogResponseMessage));
     ereport(LOG,
-        (errmsg("ProcessArchiveFeedbackMessage %s : %d %X/%X", 
+        (errmsg("ProcessArchiveFeedbackMessage %s : %d %X/%X",
             reply.slot_name, reply.pitr_result, (uint32)(reply.targetLsn >> 32), (uint32)(reply.targetLsn))));
 
 
@@ -3309,7 +3309,7 @@ static void ProcessArchiveFeedbackMessage(void)
     archive_task_status = find_archive_task_status(reply.slot_name);
     if (archive_task_status == NULL) {
         ereport(ERROR,
-            (errmsg("ProcessArchiveFeedbackMessage %s : %d %X/%X, but not find slot", 
+            (errmsg("ProcessArchiveFeedbackMessage %s : %d %X/%X, but not find slot",
                 reply.slot_name, reply.pitr_result, (uint32)(reply.targetLsn >> 32), (uint32)(reply.targetLsn))));
     }
     SpinLockAcquire(&archive_task_status->mutex);
@@ -3322,7 +3322,7 @@ static void ProcessArchiveFeedbackMessage(void)
         * and arch thread is not start yet, so we ignore this message unti arch thread is normal
         */
         ereport(WARNING,
-            (errmsg("master received archive feedback message, but arch not work yet  %d %X/%X", reply.pitr_result, 
+            (errmsg("master received archive feedback message, but arch not work yet  %d %X/%X", reply.pitr_result,
                 (uint32)(reply.targetLsn >> 32), (uint32)(reply.targetLsn))));
         return ;
     }
@@ -3569,8 +3569,8 @@ static void LogCtrlCalculateIndicatorChange(int64 *gapDiff, int64 *gap, bool *is
         *gapDiff = walsnd->log_ctrl.current_RTO - walsnd->log_ctrl.prev_RTO;
     }
     ereport(DEBUG4, (errmodule(MOD_RTO_RPO),
-                        errmsg("[CalculateIndicatorChange] gap=%d, gap_diff=%d," 
-                            "isEagerMode=%d, isHadrRPO=%d", 
+                        errmsg("[CalculateIndicatorChange] gap=%d, gap_diff=%d,"
+                            "isEagerMode=%d, isHadrRPO=%d",
                             (int)*gap, (int)*gapDiff,(int)*isEagerMode, (int)isHadrRPO)));
 
 }
@@ -3591,7 +3591,7 @@ static void LogCtrlTreatNoDataSend(int64 *sleepTime)
 /*
  * If current RTO/RPO is less than target_rto/time_to_target_rpo, primary need less sleep.
  * If current RTO/RPO is more than target_rto/time_to_target_rpo, primary need more sleep.
- * If current RTO/RPO equals to target_rto/time_to_target_rpo, primary will sleep 
+ * If current RTO/RPO equals to target_rto/time_to_target_rpo, primary will sleep
  * according to balance_sleep to maintain rto.
  */
 static void LogCtrlCalculateSleepTime(int64 logCtrlSleepTime, int64 balanceSleepTime, const bool isHadrRPO)
@@ -3752,7 +3752,7 @@ static void LogCtrlCalculateCurrentRPO(StandbyReplyMessage *reply)
             flushPtr = g_instance.xlog_cxt.ssReplicationXLogCtl->insertHead;
         } else {
             flushPtr = g_instance.xlog_cxt.shareStorageXLogCtl->insertHead;
-        } 
+        }
     } else {
         got_recptr = SyncRepGetSyncRecPtr(&receivePtr, &writePtr, &flushPtr, &replayPtr, &amSync, false);
         if (got_recptr != true) {
@@ -4544,7 +4544,7 @@ static int WalSndLoop(WalSndSendDataCallback send_data)
         /* In the streaming dr switchover, and complete the service truncation */
         if (g_instance.streaming_dr_cxt.isInSwitchover &&
             g_instance.streaming_dr_cxt.switchoverBarrierLsn != InvalidXLogRecPtr &&
-            t_thrd.walsender_cxt.MyWalSnd->is_cross_cluster && 
+            t_thrd.walsender_cxt.MyWalSnd->is_cross_cluster &&
             t_thrd.walsender_cxt.MyWalSnd->interactiveState >= SDRS_INTERACTION_BEGIN) {
             WalSndHadrSwitchoverRequest();
         }
@@ -4857,7 +4857,7 @@ static void InitWalSnd(void)
         ereport(FATAL, (errcode(ERRCODE_TOO_MANY_CONNECTIONS), errmsg("number of requested standby connections "
                                                                       "exceeds max_wal_senders (currently %d)",
                                                                       g_instance.attr.attr_storage.max_wal_senders)));
-    
+
 #ifdef ENABLE_NEON
     /* Sync MyWalSnd with t_thrd context */
     MyWalSnd = t_thrd.walsender_cxt.MyWalSnd;
@@ -5757,7 +5757,7 @@ static void XLogSendUwalLSN(void)
     keepalive_message.peer_state = get_local_dbstate();
     keepalive_message.walEnd = t_thrd.walsender_cxt.sentPtr;
     WalSndSetState(WALSNDSTATE_STREAMING);
-    
+
     keepalive_message.sendTime = GetCurrentTimestamp();
     keepalive_message.replyRequested = false;
     keepalive_message.catchup = (t_thrd.walsender_cxt.MyWalSnd->state == WALSNDSTATE_CATCHUP);
@@ -5778,7 +5778,7 @@ static void XLogSendUwalLSN(void)
                        sizeof(PrimaryKeepaliveMessage));
     securec_check(errorno, "\0", "\0");
     (void)pq_putmessage_noblock('d', t_thrd.walsender_cxt.output_xlog_message, sizeof(PrimaryKeepaliveMessage) + 1);
-    
+
     /* Flush the keepalive message to standby immediately. */
     if (pq_flush_if_writable() != 0)
         WalSndShutdown();
@@ -5814,7 +5814,7 @@ void XLogCompression(int* compressedSize, XLogRecPtr startPtr, Size nbytes)
             (int)WS_MAX_SEND_SIZE);
         compressedBuf = t_thrd.walsender_cxt.compressBuf;
     }
-    
+
     XLogRead(xlogReadBuf, startPtr, nbytes);
     *compressedSize = LZ4_compress_default(xlogReadBuf, compressedBuf, nbytes, LZ4_compressBound(nbytes));
     if (*compressedSize > g_instance.attr.attr_storage.MaxSendSize * 1024) {
@@ -6363,7 +6363,7 @@ Datum get_paxos_replication_info(PG_FUNCTION_ARGS)
     int ret = 0;
     int j = 0;
     errno_t rc = EOK;
-    
+
     rc = memset_s(nulls, sizeof(nulls), 0, sizeof(nulls));
     securec_check(rc, "\0", "\0");
 
@@ -6774,8 +6774,8 @@ Datum pg_stat_get_wal_senders(PG_FUNCTION_ARGS)
          * if the walsener's pid has changed,we consider is is not a sync standby
          */
         for(k = 0; k < num_standbys; k++) {
-            if(sync_standbys[k].walsnd_index == i  
-                && sync_standbys[k].pid == walsnd->pid 
+            if(sync_standbys[k].walsnd_index == i
+                && sync_standbys[k].pid == walsnd->pid
                 && sync_standbys[k].lwpId == walsnd->lwpId) {
                 is_sync_standby = true;
                 break;
@@ -6960,7 +6960,7 @@ Datum pg_stat_get_wal_senders(PG_FUNCTION_ARGS)
         pfree(sync_standbys);
         sync_standbys = NULL;
     }
-    
+
     if (sync_priority != NULL) {
         pfree(sync_priority);
         sync_priority = NULL;
@@ -7187,7 +7187,7 @@ static void WalSndArchiveXlog(ArchiveXlogMessage *archive_message)
     errno_t errorno = EOK;
     ereport(LOG,
         (errmsg("%s : WalSndArchiveXlog %X/%X", archive_message->slot_name,
-            (uint32)(archive_message->targetLsn >> 32), 
+            (uint32)(archive_message->targetLsn >> 32),
             (uint32)(archive_message->targetLsn))));
 
     /* Prepend with the message type and send it. */
@@ -7395,7 +7395,7 @@ static bool SendConfigFile(char *path)
         return false;
     }
     /**
-     * Get two locks for config file before making changes, please refer to 
+     * Get two locks for config file before making changes, please refer to
      * AlterSystemSetConfigFile() in guc.cpp for detailed explanations.
      */
     if (get_file_lock(t_thrd.walsender_cxt.path_cold->gucconf_lock_file, &filelock) != CODE_OK) {
@@ -7666,7 +7666,7 @@ XLogSegNo WalGetSyncCountWindow(void)
     return (XLogSegNo)(uint32)(u_sess->attr.attr_storage.wal_keep_segments);
 }
 
-void add_archive_task_to_list(int archive_task_status_idx, WalSnd *walsnd) 
+void add_archive_task_to_list(int archive_task_status_idx, WalSnd *walsnd)
 {
     if (walsnd == NULL) {
         Assert(0);
@@ -7678,7 +7678,7 @@ void add_archive_task_to_list(int archive_task_status_idx, WalSnd *walsnd)
     SpinLockRelease(&walsnd->mutex_archive_task_list);
 }
 
-ArchiveXlogMessage* get_archive_task_from_list() 
+ArchiveXlogMessage* get_archive_task_from_list()
 {
     volatile WalSnd *walsnd = t_thrd.walsender_cxt.MyWalSnd;
     SpinLockAcquire(&walsnd->mutex_archive_task_list);
@@ -7757,7 +7757,7 @@ static void WalSndHadrSwitchoverRequest()
                        sizeof(WalDataMessageHeader) + g_instance.attr.attr_storage.MaxSendSize * 1024,
                        &hadrSwithoverMessage, sizeof(HadrSwitchoverMessage));
     securec_check(errorno, "\0", "\0");
-    (void)pq_putmessage_noblock('d', t_thrd.walsender_cxt.output_xlog_message, 
+    (void)pq_putmessage_noblock('d', t_thrd.walsender_cxt.output_xlog_message,
         sizeof(HadrSwitchoverMessage) + 1);
 
     if (walsnd->isMasterInstanceReady) {
@@ -7780,7 +7780,7 @@ static void ProcessHadrSwitchoverMessage()
     HadrSwitchoverMessage hadrSwithoverMessage;
     XLogRecPtr switchoverBarrierLsn;
     volatile WalSnd *walsnd = t_thrd.walsender_cxt.MyWalSnd;
-    pq_copymsgbytes(t_thrd.walsender_cxt.reply_message, (char*)&hadrSwithoverMessage, 
+    pq_copymsgbytes(t_thrd.walsender_cxt.reply_message, (char*)&hadrSwithoverMessage,
         sizeof(HadrSwitchoverMessage));
 
     switchoverBarrierLsn = hadrSwithoverMessage.switchoverBarrierLsn;
@@ -7800,8 +7800,8 @@ static void ProcessHadrSwitchoverMessage()
     ereport(LOG,
         (errmsg("ProcessHadrSwitchoverMessage: target switchover barrier lsn  %X/%X, "
             "receive switchover barrier lsn %X/%X, the hadr receiver flush Lsn is %X/%X, "
-            "interactiveState %d, isMasterInstanceReady %d", 
-            (uint32)(g_instance.streaming_dr_cxt.switchoverBarrierLsn >> 32), 
+            "interactiveState %d, isMasterInstanceReady %d",
+            (uint32)(g_instance.streaming_dr_cxt.switchoverBarrierLsn >> 32),
             (uint32)(g_instance.streaming_dr_cxt.switchoverBarrierLsn),
             (uint32)(switchoverBarrierLsn >> 32), (uint32)(switchoverBarrierLsn),
             (uint32)(walsnd->flush >> 32), (uint32)(walsnd->flush),

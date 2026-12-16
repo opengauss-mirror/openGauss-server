@@ -429,7 +429,7 @@ Datum UHeapFastGetAttr(UHeapTuple tup, int attnum, TupleDesc tupleDesc, bool *is
                 !(TupleDescAttr(tupleDesc, 0)->attbyval) && (TupleDescAttr(tupleDesc, 0)->attcacheoff == 0);
             return TupleDescAttr(tupleDesc, attnum - 1)->attcacheoff >= 0 && !noUseCache
                 ? (fetchatt(TupleDescAttr(tupleDesc, attnum - 1), (dp + TupleDescAttr(tupleDesc, attnum - 1)->attcacheoff)))
-                : (UHeapNoCacheGetAttr((tup), (attnum), (tupleDesc)));  
+                : (UHeapNoCacheGetAttr((tup), (attnum), (tupleDesc)));
         } else {
             return att_isnull((attnum)-1, (tup)->disk_tuple->data)
                 ? ((*(isnull) = true), (Datum)NULL)
@@ -762,7 +762,7 @@ reacquire_buffer:
     Assert(UHEAP_XID_IS_TRANS(tuple->disk_tuple->flag));
     if (u_sess->attr.attr_storage.ustore_verify_level >= USTORE_VERIFY_FAST) {
         UpageVerify((UHeapPageHeader)page, InvalidXLogRecPtr, NULL, rel, NULL, blkno, false,
-            (USTORE_VERIFY_UPAGE_HEADER | USTORE_VERIFY_UPAGE_TUPLE | USTORE_VERIFY_UPAGE_ROW), 
+            (USTORE_VERIFY_UPAGE_HEADER | USTORE_VERIFY_UPAGE_TUPLE | USTORE_VERIFY_UPAGE_ROW),
             ItemPointerGetOffsetNumber(&(tuple->ctid)));
         UndoRecordVerify(undorec);
     }
@@ -954,12 +954,12 @@ static bool TestPriorXmaxGuts(UHeapTupleTransInfo *tdinfo, const UHeapTuple tupl
 
         if (TransactionIdEquals(priorXmax, urec->Xid())) {
             valid = true;
-            break; 
+            break;
         }
 
         tdinfo->xid = urec->OldXactId();
         tdinfo->urec_add = urec->Blkprev();
-        
+
         // switch to undo chain of a different TD
         if (prev_trans_slot_id != tdinfo->td_slot) {
             UHeapUpdateTDInfo(tdinfo->td_slot, buffer, offnum, tdinfo);
@@ -1615,21 +1615,21 @@ static void UHeapExecuteLockTuple(Relation relation, Buffer buffer, UHeapTuple u
     if (RelationNeedsWAL(relation) && t_thrd.proc->workingVersionNum >= UHEAP_LOCK_VERSION_NUM) {
         XlUHeapLock xlrec = {0};
         XLogRecPtr recptr;
- 
+
         xlrec.locking_xid = xid;
         xlrec.offnum = ItemPointerGetOffsetNumber(&utuple->ctid);
         xlrec.tuple_flag = utuple->disk_tuple->flag;
         xlrec.xlog_flag = 0;
         xlrec.version = 0;
- 
+
         if (mode == LockTupleShared) {
             xlrec.xlog_flag |= XLOG_UHEAP_LOCK_SHARE;
         }
- 
+
         if (multi) {
             xlrec.xlog_flag |= XLOG_UHEAP_LOCK_MULTI;
         }
- 
+
         XLogBeginInsert();
         XLogRegisterData((char *)&xlrec, SIZE_OF_UHEAP_LOCK_TUPLE);
         XLogRegisterBuffer(0, buffer, REGBUF_STANDARD);
@@ -1730,7 +1730,7 @@ TM_Result UHeapLockTuple(Relation relation, UHeapTuple tuple, Buffer* buffer,
 
 check_tup_satisfies_update:
     result = UHeapTupleSatisfiesUpdate(relation, snapshot, tid, &utuple, cid, *buffer, &ctid, &tdinfo, &updateSubXid,
-        &lockerXid, &lockerSubXid, eval, multixidIsMyself, &inplaceUpdatedOrLocked, allowLockSelf, 
+        &lockerXid, &lockerSubXid, eval, multixidIsMyself, &inplaceUpdatedOrLocked, allowLockSelf,
         !isSelectForUpdate, conflictXid, isUpsert);
     updateXid = tdinfo.xid;
     multixidIsMyself = false;
@@ -1855,7 +1855,7 @@ bool TableFetchAndStore(Relation scanRelation, Snapshot snapshot, Tuple tuple, B
     bool keepTup, TupleTableSlot *slot, Relation statsRelation)
 {
     if (RelationIsUstoreFormat(scanRelation)) {
-        if (UHeapFetch(scanRelation, snapshot, &((UHeapTuple)tuple)->ctid, (UHeapTuple)tuple, 
+        if (UHeapFetch(scanRelation, snapshot, &((UHeapTuple)tuple)->ctid, (UHeapTuple)tuple,
             userbuf, keepBuf, keepTup)) {
 
             /*
@@ -2092,7 +2092,7 @@ TM_Result UHeapDelete(Relation relation, ItemPointer tid, CommandId cid, Snapsho
     int retryTimes = 0;
 
     Assert(ItemPointerIsValid(tid));
-    
+
     BlockNumber blkno = ItemPointerGetBlockNumber(tid);
     Page page = GetPageBuffer(relation, blkno, buffer);
 
@@ -3140,7 +3140,7 @@ check_tup_satisfies_update:
     undoXorDeltaSize += sizeof(uint8) + oldtup.disk_tuple->t_hoff - OffsetTdId + sizeof(uint8);
     undoXorDeltaSize += oldlen - prefixlen - suffixlen;
 
-    urecptr = UHeapPrepareUndoUpdate(relOid, partitionOid, RelationGetRelFileNode(relation), 
+    urecptr = UHeapPrepareUndoUpdate(relOid, partitionOid, RelationGetRelFileNode(relation),
         RelationGetRnodeSpace(relation), persistence, buffer, newbuf,
         ItemPointerGetOffsetNumber(&oldtup.ctid), fxid, subxid, cid, prevUrecptr, newPrevUrecptr,
         INVALID_UNDO_REC_PTR, &oldTD, &oldtup, useInplaceUpdate,
@@ -3553,7 +3553,7 @@ reacquire_buffer:
 
         if (!skipUndo) {
             lower = phdr->pd_lower;
-            tdSlot = UHeapPageReserveTransactionSlot(relation, buffer, fxid, &prevUrecptr, &lockReacquired, 
+            tdSlot = UHeapPageReserveTransactionSlot(relation, buffer, fxid, &prevUrecptr, &lockReacquired,
                 InvalidBuffer, &minXidInTDSlots);
             /*
              * It is possible that available space on the page changed
@@ -3875,7 +3875,7 @@ static bool UHeapPageReserveTransactionSlotReuseLoop(int *pslotNo, Page page, Un
  *
  * If we've reserved a transaction slot of a committed but not all-visible
  * transaction, we set slotReused as true, false otherwise.
- * 
+ *
  * aggressiveSearch - we try to reuse td slots from committed and aborted txns.
  * If none, we extend the td slots beyond the initial threshold
  */
@@ -4083,11 +4083,11 @@ int UHeapPageReserveTransactionSlot(Relation relation, Buffer buf, TransactionId
  *
  * aggressiveFreeze will not only consider xids older than globalRecycleXid but also
  * try to reuse slots from committed and aborted transactions.
- * 
+ *
  * This function returns true if it manages to free some transaction slot,
  * false otherwise.
  */
-bool UHeapPageFreezeTransSlots(Relation relation, Buffer buf, bool *lockReacquired, TD *transinfo, 
+bool UHeapPageFreezeTransSlots(Relation relation, Buffer buf, bool *lockReacquired, TD *transinfo,
     Buffer otherBuf)
 {
     int nFrozenSlots = 0;
@@ -4375,7 +4375,7 @@ void UHeapFreezeOrInvalidateTuples(Buffer buf, int nSlots, const int *slots, boo
                 if (isFrozen) {
                     if (RowPtrIsDeleted(rowptr)) {
                         /*
-                         
+
                          * the corresponding slot is being marked as frozen.
                          * So, marking it as unused.
                          */
@@ -4427,7 +4427,7 @@ void UHeapReserveDualPageTDSlot(Relation relation, Buffer oldbuf, Buffer newbuf,
     /*
      * Try again if the buffer lock is released and reacquired. Or if we
      * are not able to reserve any slot.
-     * 
+     *
      * If we have reacquired the lock while reserving a slot, then
      * we would have already released lock on the old buffer.  See
      * otherBuf handling in UHeapPageFreezeTransSlots.
@@ -4963,7 +4963,7 @@ static void LogUHeapDelete(UHeapWALInfo *walinfo)
     LogCSN(&curCSN);
 
     XLogRegisterData((char *)&xlundohdr, SizeOfXLUndoHeader);
-   
+
     if ((walinfo->flag & XLOG_UNDO_HEADER_HAS_SUB_XACT) != 0) {
         XLogRegisterData((char *)&(walinfo->hasSubXact), sizeof(bool));
     }
@@ -5571,7 +5571,7 @@ UndoRecPtr UHeapPrepareUndoUpdate(Oid relOid, Oid partitionOid, Oid relfilenode,
     Assert(IS_VALID_UNDO_REC_PTR(urecptr));
 
     /* Once the memory for the UndoRecord is allocated, copy the tuple */
-    
+
     MemoryContext old_cxt = MemoryContextSwitchTo(urec->mem_context());
     initStringInfo(urec->Rawdata());
     MemoryContextSwitchTo(old_cxt);

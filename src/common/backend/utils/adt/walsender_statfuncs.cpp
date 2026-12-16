@@ -123,7 +123,7 @@ Datum gs_stat_walsender(PG_FUNCTION_ARGS)
                 if (walStat == nullptr || walStat->walsnd == nullptr) {
                     continue;
                 }
-                
+
                 WalSenderStat& outStats = userContext->outputStats[userContext->usedCount];
                 userContext->usedCount++;
                 outStats.sendTimes = walStat->sendTimes;
@@ -215,7 +215,7 @@ Datum gs_stat_walsender(PG_FUNCTION_ARGS)
         /* last_reset_time */
         isnulls[colIdx] = (userContext->lastResetTime == 0);
         values[colIdx++] = TimestampTzGetDatum(userContext->lastResetTime);
-       
+
         /* avg_send_interval */
         int64 avgInterval;
         if (outStat.sendTimes > 1) {

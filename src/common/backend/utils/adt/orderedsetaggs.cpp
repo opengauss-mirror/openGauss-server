@@ -426,7 +426,7 @@ Datum percentile_cont_interval_final(PG_FUNCTION_ARGS)
 
 /*
  * @description: get most common value from Tuplesortstate.
- * 
+ *
  * @param (IN):  osatate, OrderedSetAggState.
  * @param (IN):  equal_fn, equal function for the data type.
  * @param (IN):  fn_collation, collation for mode function.
@@ -493,7 +493,7 @@ Datum get_mode_from_sort_state(OrderedSetAggState* osastate, FmgrInfo* equal_fn,
  * @description: Mode() within group (anyelement).
  * The mode_final function is the final function of mode aggregate.
  * Perform sorting on osastate and then return most common value if input is not NULL.
- * 
+ *
  * @param: fcinfo, function info data.
  * @return: most common value.
  */
@@ -515,14 +515,14 @@ Datum mode_final(PG_FUNCTION_ARGS)
     /* number_of_rows could be zero if we only saw NULL input values */
     if (osastate->number_of_rows == 0)
         PG_RETURN_NULL();
-    
+
     /* Look up the equality function for the datatype */
     equal_fn = (FmgrInfo*)palloc0(sizeof(FmgrInfo));
     fmgr_info_cxt(get_opcode(osastate->eq_operator), equal_fn, CurrentMemoryContext);
 
     collation = PG_GET_COLLATION();
     mode_val = get_mode_from_sort_state(osastate, equal_fn, collation, mode_freq);
-    
+
     if (equal_fn != NULL) {
         pfree(equal_fn);
     }
@@ -543,11 +543,11 @@ static void Merge(TdigestData *td);
 void TdAdd(TdigestData *td, double mean, int64 count)
 {
     CentroidPoint cp;
-    
+
     if ((td->merged_nodes + td->unmerged_nodes) == td->cap) {
         Merge(td);
     }
-    
+
     cp.count = count;
     cp.mean = mean;
     td->nodes[td->merged_nodes + td->unmerged_nodes] = cp;
@@ -587,7 +587,7 @@ static void MergeAct(TdigestData *td, int num)
     TotalCount = td->merged_count + td->unmerged_count;
     denom = 2 * M_PI * TotalCount * log(TotalCount);
     normalizer = td->compression / denom;
-    
+
     while (i < num) {
         double ProposedCount = td->nodes[cur].count + td->nodes[i].count;
         double z = ProposedCount * normalizer;
@@ -662,7 +662,7 @@ double CalQuantile(TdigestData *td, double val, int index, CentroidPoint *cp, do
     CentroidPoint *cpr = cp;
     CentroidPoint *cpl = cp - 1;
     CountVal -= ((double)cpl->count / 2);
-    
+
     double m = (cpr->mean - cpl->mean) / ((double)cpl->count / 2 + (double)cpr->count / 2);
     double x = (val - cpl->mean) / m;
     double res = (CountVal + x) / td->merged_count;
@@ -675,12 +675,12 @@ double TdQuantileOf(TdigestData *td, double val)
     int i = 0;
     CentroidPoint *cp = NULL;
     double res = 0;
-   
+
     Merge(td);
     if (td->merged_nodes == 0) {
         return NAN;
     }
-     
+
     // find a value greater than val
     while (i < td->merged_nodes) {
         cp = &td->nodes[i];
@@ -727,7 +727,7 @@ double CalValue(TdigestData *td, CentroidPoint *cp, double goal, double count, i
         cpr = cp;
         count -= ((double)cpl->count / 2);
     }
-    
+
     double x = goal - count;
     double m = (cpr->mean - cpl->mean) / ((double)cpl->count / 2 + (double)cpr->count / 2);
     return m * x + cpl->mean;
@@ -860,7 +860,7 @@ Datum tdigest_merge_to_one(PG_FUNCTION_ARGS)
 /*
  * Final function for percentile_of_value
  */
- 
+
 Datum calculate_quantile_of(PG_FUNCTION_ARGS)
 {
     if (PG_ARGISNULL(0))
@@ -882,7 +882,7 @@ Datum calculate_quantile_of(PG_FUNCTION_ARGS)
  * Outputs:   param 0
  *    param0:  Store results.
  */
- 
+
 Datum tdigest_mergep(PG_FUNCTION_ARGS)
 {
 #ifdef ENABLE_MULTIPLE_NODES
@@ -916,7 +916,7 @@ Datum tdigest_mergep(PG_FUNCTION_ARGS)
         SET_VARSIZE(res, memsize);
         res->compression = compression;
         res->cap = (memsize - sizeof(TdigestData)) / sizeof(CentroidPoint);
-        
+
         res->valuetoc = PG_GETARG_FLOAT8(2);
         /* add one point */
         TdAdd(res, newval, 1);
@@ -940,7 +940,7 @@ Datum tdigest_mergep(PG_FUNCTION_ARGS)
 /*
  * Final function for value_of_percentile
  */
- 
+
 Datum calculate_value_at(PG_FUNCTION_ARGS)
 {
     if (PG_ARGISNULL(0))
@@ -1159,7 +1159,7 @@ Datum hypothetical_dense_rank_final(PG_FUNCTION_ARGS)
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_STATUS),
              errmsg("wrong number of arguments in hypothetical-set function")));
-    
+
     nargs /= HYPOFUNC_ARGS_FACTOR;
     hypothetical_check_argtypes(fcinfo, nargs, osastate->tupdesc);
 

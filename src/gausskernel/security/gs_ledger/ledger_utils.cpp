@@ -29,7 +29,7 @@ static HTAB *g_recnum_cache = NULL;
 
 /*
  * reload_next_g_blocknum -- load next blocknum from gchain.
- * 
+ *
  * Note:If gchain is empty, next blocknum will start from 0.
  */
 static uint32 reload_next_g_blocknum()
@@ -59,7 +59,7 @@ static uint32 reload_next_g_blocknum()
 
 /*
  * get_next_g_blocknum -- get next blocknum for gchain record.
- * 
+ *
  * Note:provide next blocknum and auto increment itself.
  */
 uint64 get_next_g_blocknum()

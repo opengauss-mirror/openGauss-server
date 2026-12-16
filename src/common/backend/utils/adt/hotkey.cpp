@@ -1151,7 +1151,7 @@ Datum global_stat_clean_hotkeys(PG_FUNCTION_ARGS)
                 (errmsg("It is not supported to clean hotkeys statistics info on DN."))));
         PG_RETURN_BOOL(false);
     }
-    
+
     if (!superuser() && !isMonitoradmin(GetUserId())) {
         ereport(ERROR,
             (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), (errmsg("only system/monitor admin can clean hotkeys info"))));

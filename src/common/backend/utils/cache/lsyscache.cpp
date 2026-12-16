@@ -2246,7 +2246,7 @@ Oid get_rel_tablespace(Oid relid)
  */
 char get_rel_persistence(Oid relid)
 {
-    HeapTuple    tp;    
+    HeapTuple    tp;
     Form_pg_class reltup;
 
     tp = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
@@ -2258,7 +2258,7 @@ char get_rel_persistence(Oid relid)
     } else {
         /*
          * for partition table.
-         * global temp table does not support partitioning. 
+         * global temp table does not support partitioning.
          */
         return '\0';
     }
@@ -2632,7 +2632,7 @@ Oid getBaseTypeAndTypmod(Oid typid, int32* typmod)
     if (typid == DATEOID || typid == TIMESTAMPOID || typid == BPCHAROID || typid == VARCHAROID) {
         return typid;
     }
-    
+
     return getBaseTypeAndOtherAttr(typid, typmod);
 }
 
@@ -3817,7 +3817,7 @@ static List* GetSliceBoundary(Relation rel, Datum boundaries, List* distKeyPosLi
     Value* boundaryValue = NULL;
     Node* boundaryNode = NULL;
     bool isFirstDefault = true;
-        
+
     if (attIsNull) {
         resultBoundaryList = NIL;
     } else {
@@ -3849,7 +3849,7 @@ static List* GetSliceBoundary(Relation rel, Datum boundaries, List* distKeyPosLi
     return resultBoundaryList;
 }
 
-static DistState* BuildDistStateHelper(DistributionType distType, List* sliceDefinitions) 
+static DistState* BuildDistStateHelper(DistributionType distType, List* sliceDefinitions)
 {
     DistState* distState = makeNode(DistState);
     distState->strategy = (distType == DISTTYPE_RANGE) ? 'r' : 'l';
@@ -3986,7 +3986,7 @@ DistributeBy* getTableHBucketDistribution(Relation rel)
         result = makeNode(DistributeBy);
         result->disttype = DISTTYPE_HASH;
         for (int i = 0; i < rel->rd_bucketkey->bucketKey->dim1; i++) {
-            result->colname = lappend(result->colname, 
+            result->colname = lappend(result->colname,
                                       makeString(get_attname(rel->rd_id, rel->rd_bucketkey->bucketKey->values[i])));
         }
     }
@@ -5605,7 +5605,7 @@ Oid get_func_oid(const char* funcname, Oid funcnamespace, Expr* expr, bool noPkg
 
         /*
          * User will define their own function (UDF).
-         * 
+         *
          * GaussDB compares the number of input parameters, the type of each parameters, and return type
          * to find the corresponding function.
          *
@@ -5629,7 +5629,7 @@ Oid get_func_oid(const char* funcname, Oid funcnamespace, Expr* expr, bool noPkg
         /*
          * Support the same function name, same number of arguments and different argument type
          */
-        if (expr != NULL && IsA(expr, FuncExpr) 
+        if (expr != NULL && IsA(expr, FuncExpr)
 #ifdef ENABLE_MULTIPLE_NODES
             && !is_streaming_hash_group_func(funcname, funcnamespace)
 #endif   /* ENABLE_MULTIPLE_NODES */
@@ -5766,12 +5766,12 @@ char get_typecategory(Oid typid)
 Oid get_check_constraint_relid(Oid oidCheckconstraint)
 {
     HeapTuple tp;
- 
+
     tp = SearchSysCache(CONSTROID, ObjectIdGetDatum(oidCheckconstraint), 0, 0, 0);
     if (HeapTupleIsValid(tp)) {
         Form_pg_constraint contup = (Form_pg_constraint)GETSTRUCT(tp);
         Oid result;
- 
+
         result = contup->conrelid;
         ReleaseSysCache(tp);
         return result;
@@ -5789,31 +5789,31 @@ List *get_check_constraint_oids(Oid oidRel)
     Relation conrel;
     ScanKeyData scankey;
     SysScanDesc sscan;
- 
+
     /*
      * lookup constraints for relation from the catalog table
      *
      * SELECT * FROM pg_constraint WHERE conrelid = :1
      */
     conrel = heap_open(ConstraintRelationId, AccessShareLock);
- 
+
     ScanKeyInit(&scankey, Anum_pg_constraint_conrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(oidRel));
     sscan = systable_beginscan(conrel, InvalidOid, false, NULL, 1, &scankey);
- 
+
     while (HeapTupleIsValid(htup = systable_getnext(sscan))) {
         Form_pg_constraint contuple = (Form_pg_constraint)GETSTRUCT(htup);
- 
+
         // only consider check constraints
         if (CONSTRAINT_CHECK != contuple->contype || !contuple->convalidated) {
             continue;
         }
- 
+
         plConstraints = lappend_oid(plConstraints, HeapTupleGetOid(htup));
     }
- 
+
     systable_endscan(sscan);
     heap_close(conrel, AccessShareLock);
- 
+
     return plConstraints;
 }
 /*
@@ -5827,16 +5827,16 @@ Node *get_check_constraint_expr_tree(Oid oidCheckconstraint)
 {
     HeapTuple tp;
     Node *result = NULL;
- 
+
     tp = SearchSysCache(CONSTROID, ObjectIdGetDatum(oidCheckconstraint), 0, 0, 0);
     if (HeapTupleIsValid(tp)) {
         Datum conbin;
         bool isnull;
- 
+
         conbin = SysCacheGetAttr(CONSTROID, tp, Anum_pg_constraint_conbin, &isnull);
         if (!isnull)
             result = (Node *)stringToNode(TextDatumGetCString(conbin));
- 
+
         ReleaseSysCache(tp);
     }
     return result;
@@ -5865,11 +5865,11 @@ Oid get_agg_transtype(Oid aggid)
 {
     HeapTuple tp;
     Oid result;
- 
+
     tp = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(aggid));
     if (!HeapTupleIsValid(tp))
         elog(ERROR, "cache lookup failed for aggregate %u", aggid);
- 
+
     result = ((Form_pg_aggregate)GETSTRUCT(tp))->aggtranstype;
     ReleaseSysCache(tp);
     return result;
@@ -5886,17 +5886,17 @@ bool is_agg_partial_capable(Oid aggid)
     HeapTuple aggTuple;
     Form_pg_aggregate aggform;
     bool result = true;
- 
+
     aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(aggid));
     if (!HeapTupleIsValid(aggTuple))
         elog(ERROR, "cache lookup failed for aggregate %u", aggid);
     aggform = (Form_pg_aggregate)GETSTRUCT(aggTuple);
- 
+
     ReleaseSysCache(aggTuple);
- 
+
     return result;
 }
- 
+
 /*
  * is_ordered_agg
  * 		Given aggregate id, check if it is an ordered aggregate
@@ -5906,16 +5906,16 @@ bool is_agg_ordered(Oid aggid)
     HeapTuple aggTuple;
     char aggkind;
     bool isnull = false;
- 
+
     aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(aggid));
     if (!HeapTupleIsValid(aggTuple))
         elog(ERROR, "cache lookup failed for aggregate %u", aggid);
- 
+
     aggkind = DatumGetChar(SysCacheGetAttr(AGGFNOID, aggTuple, Anum_pg_aggregate_aggkind, &isnull));
     Assert(!isnull);
- 
+
     ReleaseSysCache(aggTuple);
- 
+
     return AGGKIND_IS_ORDERED_SET(aggkind);
 }
 /*
@@ -5931,9 +5931,9 @@ bool get_cast_func(Oid oidSrc, Oid oidDest, bool *is_binary_coercible, Oid *oidC
         *oidCastFunc = 0;
         return true;
     }
- 
+
     *is_binary_coercible = false;
- 
+
     *pathtype = find_coercion_pathway(oidDest, oidSrc, COERCION_IMPLICIT, oidCastFunc);
     if (*pathtype == COERCION_PATH_RELABELTYPE)
         *is_binary_coercible = true;
@@ -5957,14 +5957,14 @@ SPQCmpType get_comparison_type(Oid oidOp)
 {
     OpBtreeInterpretation *opBti;
     List *opBtis;
- 
+
     opBtis = get_op_btree_interpretation(oidOp);
- 
+
     if (opBtis == NIL) {
 	    /* The operator does not belong to any B-tree operator family */
 	    return CmptOther;
     }
- 
+
     /*
      * XXX: Arbitrarily use the first found operator family. Usually
      * there is only one, but e.g. if someone has created a reverse ordering
@@ -5973,7 +5973,7 @@ SPQCmpType get_comparison_type(Oid oidOp)
      * or the greater than operator for the descending opfamily.
      */
     opBti = (OpBtreeInterpretation*)linitial(opBtis);
- 
+
     switch (opBti->strategy) {
         case BTLessStrategyNumber:
             return CmptLT;
@@ -6013,29 +6013,29 @@ Oid get_aggregate(const char *aggname, Oid oidType)
     CatCList *catlist;
     int i;
     Oid oidResult;
- 
+
     // lookup pg_proc for functions with the given name and arg type
     catlist = SearchSysCacheList1(PROCNAMEARGSNSP, CStringGetDatum((char *)aggname));
- 
+
     oidResult = InvalidOid;
     for (i = 0; i < catlist->n_members; i++) {
         HeapTuple htup = t_thrd.lsc_cxt.FetchTupleFromCatCList(catlist, i);
         Oid oidProc = HeapTupleGetOid(htup);
         Form_pg_proc proctuple = (Form_pg_proc)GETSTRUCT(htup);
- 
+
         // skip functions with the wrong number of type of arguments
         if (1 != proctuple->pronargs || oidType != proctuple->proargtypes.values[0]) {
             continue;
         }
- 
+
         if (SearchSysCacheExists(AGGFNOID, ObjectIdGetDatum(oidProc), 0, 0, 0)) {
             oidResult = oidProc;
             break;
         }
     }
- 
+
     ReleaseSysCacheList(catlist);
- 
+
     return oidResult;
 }
 /*
@@ -6076,7 +6076,7 @@ Oid get_comparison_operator(Oid oidLeft, Oid oidRight, SPQCmpType cmpt)
     Relation pg_amop;
     ScanKeyData scankey[4];
     SysScanDesc sscan;
- 
+
     switch (cmpt) {
         case CmptLT:
             opstrat = BTLessStrategyNumber;
@@ -6096,9 +6096,9 @@ Oid get_comparison_operator(Oid oidLeft, Oid oidRight, SPQCmpType cmpt)
         default:
             return InvalidOid;
     }
- 
+
     pg_amop = heap_open(AccessMethodOperatorRelationId, AccessShareLock);
- 
+
     /*
      * SELECT * FROM pg_amop
      * WHERE amoplefttype = :1 and amoprighttype = :2 and amopmethod = :3 and amopstrategy = :4
@@ -6107,21 +6107,21 @@ Oid get_comparison_operator(Oid oidLeft, Oid oidRight, SPQCmpType cmpt)
     ScanKeyInit(&scankey[1], Anum_pg_amop_amoprighttype, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(oidRight));
     ScanKeyInit(&scankey[2], Anum_pg_amop_amopmethod, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(BTREE_AM_OID));
     ScanKeyInit(&scankey[3], Anum_pg_amop_amopstrategy, BTEqualStrategyNumber, F_INT2EQ, Int16GetDatum(opstrat));
- 
+
     /* XXX: There is no index for this, so this is slow! */
     sscan = systable_beginscan(pg_amop, InvalidOid, false, NULL, 4, scankey);
- 
+
     /* XXX: There can be multiple results. Arbitrarily use the first one */
     while (HeapTupleIsValid(ht = systable_getnext(sscan))) {
         Form_pg_amop amoptup = (Form_pg_amop)GETSTRUCT(ht);
- 
+
         result = amoptup->amopopr;
         break;
     }
- 
+
     systable_endscan(sscan);
     heap_close(pg_amop, AccessShareLock);
- 
+
     return result;
 }
 /*
@@ -6133,7 +6133,7 @@ void pfree_ptr_array(char **ptrarray, int nelements)
     int i;
     if (NULL == ptrarray)
         return;
- 
+
     for (i = 0; i < nelements; i++) {
         if (NULL != ptrarray[i]) {
             pfree(ptrarray[i]);
@@ -6141,7 +6141,7 @@ void pfree_ptr_array(char **ptrarray, int nelements)
     }
     pfree(ptrarray);
 }
- 
+
 /*
  * get_func_output_arg_types
  * 		Given procedure id, return the function's output argument types
@@ -6155,13 +6155,13 @@ List *get_func_output_arg_types(Oid funcid)
     char *argmodes = NULL;
     List *l_argtypes = NIL;
     int i;
- 
+
     tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
     if (!HeapTupleIsValid(tp))
         elog(ERROR, "cache lookup failed for function %u", funcid);
- 
+
     numargs = get_func_arg_info(tp, &argtypes, &argnames, &argmodes);
- 
+
     if (NULL == argmodes) {
         pfree_ptr_array(argnames, numargs);
         if (NULL != argtypes) {
@@ -6170,20 +6170,20 @@ List *get_func_output_arg_types(Oid funcid)
         ReleaseSysCache(tp);
         return NULL;
     }
- 
+
     for (i = 0; i < numargs; i++) {
         Oid argtype = argtypes[i];
         char argmode = argmodes[i];
- 
+
         if (PROARGMODE_INOUT == argmode || PROARGMODE_OUT == argmode || PROARGMODE_TABLE == argmode) {
             l_argtypes = lappend_oid(l_argtypes, argtype);
         }
     }
- 
+
     pfree_ptr_array(argnames, numargs);
     pfree(argtypes);
     pfree(argmodes);
- 
+
     ReleaseSysCache(tp);
     return l_argtypes;
 }
@@ -6195,7 +6195,7 @@ char func_data_access(Oid funcid)
 {
     return PRODATAACCESS_NONE;
 }
- 
+
 /*
  * func_exec_location
  *		Given procedure id, return the function's proexeclocation field
@@ -6204,7 +6204,7 @@ char func_exec_location(Oid funcid)
 {
     return PRODATAACCESS_ANY;
 }
- 
+
 /*
  * get_func_arg_types
  * 		Given procedure id, return all the function's argument types
@@ -6215,17 +6215,17 @@ List *get_func_arg_types(Oid funcid)
     Form_pg_proc procstruct;
     oidvector *args;
     List *result = NIL;
- 
+
     tp = SearchSysCache(PROCOID, ObjectIdGetDatum(funcid), 0, 0, 0);
     if (!HeapTupleIsValid(tp))
         elog(ERROR, "cache lookup failed for function %u", funcid);
- 
+
     procstruct = (Form_pg_proc)GETSTRUCT(tp);
     args = &procstruct->proargtypes;
     for (int i = 0; i < args->dim1; i++) {
         result = lappend_oid(result, args->values[i]);
     }
- 
+
     ReleaseSysCache(tp);
     return result;
 }
@@ -6259,9 +6259,9 @@ char *get_type_name(Oid oid)
 HeapTuple get_att_stats(Oid relid, AttrNumber attrnum)
 {
     HeapTuple result;
- 
+
     char stakind = STARELKIND_CLASS;
- 
+
     /*
      * This is used by ORCA, and ORCA doesn't know that there are two different kinds of stats,
      * the inherited stats and the non-inherited. Use the inherited stats, i.e. stats that
@@ -6278,7 +6278,7 @@ HeapTuple get_att_stats(Oid relid, AttrNumber attrnum)
                                      CharGetDatum(stakind),
                                      Int16GetDatum(attrnum),
                                      BoolGetDatum(false));
- 
+
     return result;
 }
 /*
@@ -6294,24 +6294,24 @@ bool has_subclass_slow(Oid relationId)
     Relation rel;
     SysScanDesc sscan;
     bool result;
- 
+
     if (!has_subclass(relationId)) {
         return false;
     }
- 
+
     rel = heap_open(InheritsRelationId, AccessShareLock);
- 
+
     ScanKeyInit(&scankey, Anum_pg_inherits_inhparent, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(relationId));
- 
+
     /* no index on inhparent */
     sscan = systable_beginscan(rel, InvalidOid, false, NULL, 1, &scankey);
- 
+
     result = (systable_getnext(sscan) != NULL);
- 
+
     systable_endscan(sscan);
- 
+
     heap_close(rel, AccessShareLock);
- 
+
     return result;
 }
 /*
@@ -6326,31 +6326,31 @@ List *get_index_opfamilies(Oid oidIndex)
     int indnkeyatts;
     Datum indclassDatum;
     oidvector *indclass;
- 
+
     htup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(oidIndex));
     if (!HeapTupleIsValid(htup))
         elog(ERROR, "Index %u not found", oidIndex);
- 
+
     /*
      * use SysCacheGetAttr() to retrieve number of index attributes, and the oid
      * vector of indclass
      */
     indnkeyatts = DatumGetInt16(SysCacheGetAttr(INDEXRELID, htup, Anum_pg_index_indnkeyatts, &isnull));
     Assert(!isnull);
- 
+
     indclassDatum = SysCacheGetAttr(INDEXRELID, htup, Anum_pg_index_indclass, &isnull);
     if (isnull)
         return NIL;
     indclass = (oidvector *)DatumGetPointer(indclassDatum);
- 
+
     opfam_oids = NIL;
     for (int i = 0; i < indnkeyatts; i++) {
         Oid oidOpClass = indclass->values[i];
         Oid opfam = get_opclass_family(oidOpClass);
- 
+
         opfam_oids = lappend_oid(opfam_oids, opfam);
     }
- 
+
     ReleaseSysCache(htup);
     return opfam_oids;
 }
@@ -6362,7 +6362,7 @@ bool relation_is_partitioned(Oid relid)
 {
     HeapTuple tuple;
     tuple = SearchSysCache1(PARTRELID, ObjectIdGetDatum(relid));
- 
+
     if (HeapTupleIsValid(tuple)) {
         ReleaseSysCache(tuple);
         return true;
@@ -6390,48 +6390,48 @@ List *get_operator_opfamilies(Oid opno)
     List *opfam_oids;
     CatCList *catlist;
     int i;
- 
+
     opfam_oids = NIL;
- 
+
     /* SELECT * FROM pg_amop WHERE amopopr = :1 */
     catlist = SearchSysCacheList1(AMOPOPID, ObjectIdGetDatum(opno));
     for (i = 0; i < catlist->n_members; i++) {
         HeapTuple htup = t_thrd.lsc_cxt.FetchTupleFromCatCList(catlist, i);
         Form_pg_amop amop_tuple = (Form_pg_amop)GETSTRUCT(htup);
- 
+
         opfam_oids = lappend_oid(opfam_oids, amop_tuple->amopfamily);
     }
- 
+
     ReleaseSysCacheList(catlist);
- 
+
     return opfam_oids;
 }
- 
+
 Oid get_compatible_hash_opfamily(Oid opno)
 {
     Oid result = InvalidOid;
     CatCList *catlist;
     int i;
- 
+
     /*
      * Search pg_amop to see if the target operator is registered as the "="
      * operator of any hash opfamily.  If the operator is registered in
      * multiple opfamilies, assume we can use any one.
      */
     catlist = SearchSysCacheList1(AMOPOPID, ObjectIdGetDatum(opno));
- 
+
     for (i = 0; i < catlist->n_members; i++) {
         HeapTuple tuple = t_thrd.lsc_cxt.FetchTupleFromCatCList(catlist, i);
         Form_pg_amop aform = (Form_pg_amop)GETSTRUCT(tuple);
- 
+
         if (aform->amopmethod == HASH_AM_OID && aform->amopstrategy == HTEqualStrategyNumber) {
             result = aform->amopfamily;
             break;
         }
     }
- 
+
     ReleaseSysCacheList(catlist);
- 
+
     return result;
 }
 Oid get_compatible_legacy_hash_opfamily(Oid opno)
@@ -6439,7 +6439,7 @@ Oid get_compatible_legacy_hash_opfamily(Oid opno)
     return InvalidOid;
 }
 /*				---------- TRIGGER CACHE ----------					 */
- 
+
 /*
  * child_triggers
  * Return true if the table is partitioned and any of the child partitions
@@ -6450,7 +6450,7 @@ bool child_triggers(Oid relationId, int32 triggerType)
     /* GPDB_12_MERGE_FIXME */
     return false;
 }
- 
+
 /*
  * get_trigger_type
  * 		Given trigger id, return the trigger's type
@@ -6462,24 +6462,24 @@ int32 get_trigger_type(Oid triggerid)
     int32 result = -1;
     ScanKeyData scankey;
     SysScanDesc sscan;
- 
+
     /* ObjectIdAttributeNumber as other systable_beginscan called */
     ScanKeyInit(&scankey, ObjectIdAttributeNumber, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(triggerid));
     rel = heap_open(TriggerRelationId, AccessShareLock);
     sscan = systable_beginscan(rel, TriggerOidIndexId, true, NULL, 1, &scankey);
- 
+
     tp = systable_getnext(sscan);
     if (!HeapTupleIsValid(tp))
         elog(ERROR, "cache lookup failed for trigger %u", triggerid);
- 
+
     result = ((Form_pg_trigger)GETSTRUCT(tp))->tgtype;
- 
+
     systable_endscan(sscan);
     heap_close(rel, AccessShareLock);
- 
+
     return result;
 }
- 
+
 /*
  * trigger_enabled
  * 		Given trigger id, return the trigger's enabled flag
@@ -6491,16 +6491,16 @@ bool trigger_enabled(Oid triggerid)
     bool result = false;
     ScanKeyData scankey;
     SysScanDesc sscan;
- 
+
     /* ObjectIdAttributeNumber as other systable_beginscan called */
     ScanKeyInit(&scankey, ObjectIdAttributeNumber, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(triggerid));
     rel = heap_open(TriggerRelationId, AccessShareLock);
     sscan = systable_beginscan(rel, TriggerOidIndexId, true, NULL, 1, &scankey);
- 
+
     tp = systable_getnext(sscan);
     if (!HeapTupleIsValid(tp))
         elog(ERROR, "cache lookup failed for trigger %u", triggerid);
- 
+
     char tgenabled = ((Form_pg_trigger)GETSTRUCT(tp))->tgenabled;
     switch (tgenabled) {
         case TRIGGER_FIRES_ON_ORIGIN:
@@ -6521,28 +6521,28 @@ bool trigger_enabled(Oid triggerid)
         default:
             elog(ERROR, "Unknown trigger type: %c", tgenabled);
     }
- 
+
     systable_endscan(sscan);
     heap_close(rel, AccessShareLock);
- 
+
     return result;
 }
- 
+
 /* Does table have update triggers? */
 bool has_update_triggers(Oid relid)
 {
     Relation relation;
     bool result = false;
- 
+
     /* Assume the caller already holds a suitable lock. */
     relation = heap_open(relid, NoLock);
- 
+
     if (relation->rd_rel->relhastriggers) {
         bool found = false;
- 
+
         if (relation->trigdesc == NULL)
             RelationBuildTriggers(relation);
- 
+
         if (relation->trigdesc) {
             for (int i = 0; i < relation->trigdesc->numtriggers && !found; i++) {
                 Trigger trigger = relation->trigdesc->triggers[i];
@@ -6552,16 +6552,16 @@ bool has_update_triggers(Oid relid)
                     break;
             }
         }
- 
+
         /* GPDB_96_MERGE_FIXME: Why is this not allowed? */
         if (found || child_triggers(relation->rd_id, TRIGGER_TYPE_UPDATE))
             result = true;
     }
     heap_close(relation, NoLock);
- 
+
     return result;
 }
- 
+
 bool spq_get_attstatsslot(AttStatsSlot *sslot, HeapTuple statstuple, int reqkind, Oid reqop, int flags)
 {
     Form_pg_statistic stats = (Form_pg_statistic)GETSTRUCT(statstuple);
@@ -6573,19 +6573,19 @@ bool spq_get_attstatsslot(AttStatsSlot *sslot, HeapTuple statstuple, int reqkind
     int narrayelem;
     HeapTuple typeTuple;
     Form_pg_type typeForm;
- 
+
     /* initialize *sslot properly */
     memset(sslot, 0, sizeof(AttStatsSlot));
- 
+
     for (i = 0; i < STATISTIC_NUM_SLOTS; i++) {
         if ((&stats->stakind1)[i] == reqkind && (reqop == InvalidOid || (&stats->staop1)[i] == reqop))
             break;
     }
     if (i >= STATISTIC_NUM_SLOTS)
         return false; /* not there */
- 
+
     sslot->staop = (&stats->staop1)[i];
- 
+
     /*
      * XXX Hopefully-temporary hack: if stacoll isn't set, inject the default
      * collation.  This won't matter for non-collation-aware datatypes.  For
@@ -6596,34 +6596,34 @@ bool spq_get_attstatsslot(AttStatsSlot *sslot, HeapTuple statstuple, int reqkind
      * functions won't get the word right away about filling stacoll during
      * ANALYZE, so we'll probably need this for awhile.
      */
- 
+
     if (flags & ATTSTATSSLOT_VALUES) {
         val = SysCacheGetAttr(STATRELATTINH, statstuple, Anum_pg_statistic_stavalues1 + i, &isnull);
         if (isnull)
             elog(ERROR, "stavalues is null");
- 
+
         /*
          * Detoast the array if needed, and in any case make a copy that's
          * under control of this AttStatsSlot.
          */
         statarray = DatumGetArrayTypePCopy(val);
- 
+
         /*
          * Extract the actual array element type, and pass it back in case the
          * caller needs it.
          */
         sslot->valuetype = arrayelemtype = ARR_ELEMTYPE(statarray);
- 
+
         /* Need info about element type */
         typeTuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(arrayelemtype));
         if (!HeapTupleIsValid(typeTuple))
             elog(ERROR, "cache lookup failed for type %u", arrayelemtype);
         typeForm = (Form_pg_type)GETSTRUCT(typeTuple);
- 
+
         /* Deconstruct array into Datum elements; NULLs not expected */
         deconstruct_array(statarray, arrayelemtype, typeForm->typlen, typeForm->typbyval, typeForm->typalign,
             &sslot->values, NULL, &sslot->nvalues);
- 
+
         /*
          * If the element type is pass-by-reference, we now have a bunch of
          * Datums that are pointers into the statarray, so we need to keep
@@ -6634,33 +6634,33 @@ bool spq_get_attstatsslot(AttStatsSlot *sslot, HeapTuple statstuple, int reqkind
             sslot->values_arr = statarray;
         else
             pfree(statarray);
- 
+
         ReleaseSysCache(typeTuple);
     }
- 
+
     if (flags & ATTSTATSSLOT_NUMBERS) {
         val = SysCacheGetAttr(STATRELATTINH, statstuple, Anum_pg_statistic_stanumbers1 + i, &isnull);
         if (isnull)
             elog(ERROR, "stanumbers is null");
- 
+
         /*
          * Detoast the array if needed, and in any case make a copy that's
          * under control of this AttStatsSlot.
          */
         statarray = DatumGetArrayTypePCopy(val);
         narrayelem = ARR_DIMS(statarray)[0];
- 
+
         /* Give caller a pointer directly into the statarray */
         sslot->numbers = (float4 *)ARR_DATA_PTR(statarray);
         sslot->nnumbers = narrayelem;
- 
+
         /* We'll free the statarray in free_attstatsslot */
         sslot->numbers_arr = statarray;
     }
- 
+
     return true;
 }
- 
+
 void spq_free_attstatsslot(AttStatsSlot *sslot)
 {
     /* The values[] array was separately palloc'd by deconstruct_array */

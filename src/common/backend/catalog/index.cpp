@@ -307,7 +307,7 @@ void index_check_primary_key(Relation heapRel, IndexInfo* indexInfo, bool is_alt
         EventTriggerAlterTableStart((Node *) stmt);
         AlterTableInternal(RelationGetRelid(heapRel), cmds, false);
         EventTriggerAlterTableEnd();
-    }    
+    }
 }
 
 /*
@@ -943,7 +943,7 @@ Oid index_create(Relation heapRelation, const char *indexRelationName, Oid index
     if (extra->isGlobalPartitionedIndex) {
         relKind = RELKIND_GLOBAL_INDEX;
     }
-    /* 
+    /*
      * for normal relation index and global partition index, isLocalPart should be false.
      * more description refers to defination of IndexCreateExtraArgs;
      */
@@ -1364,16 +1364,16 @@ Oid partition_index_create(const char* partIndexName, /* the name of partition i
 
 /*
  * index_concurrently_create_copy
- * 
- * Create concurrently an index based on the definition of the one provided 
+ *
+ * Create concurrently an index based on the definition of the one provided
  * by caller. The index is inserted into catalogs and needs to be built later
  * on. This is called during concurrent reindex processing.
- * 
+ *
  * If index is partitioned, every index partitions will be created, but not be built.
- * 
+ *
  * If oldIndexPartId is not InvalidOid, return new index partition oid, this new index
  * partition is on the same partition with old index partition.
- * 
+ *
  * If oldIndexPartId is InvalidOid, return new index oid.
  */
 Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid oldIndexPartId, const char* newName)
@@ -1425,7 +1425,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
     if (indexInfo->ii_Expressions != NIL) {
         Datum       exprDatum;
         char       *exprString;
- 
+
         exprDatum = SysCacheGetAttr(INDEXRELID, indexTuple,
                                     Anum_pg_index_indexprs, &isnull);
         Assert(!isnull);
@@ -1443,7 +1443,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
         Assert(!isnull);
         predString = TextDatumGetCString(predDatum);
         indexInfo->ii_Predicate = (List *) stringToNode(predString);
- 
+
         /* Also convert to implicit-AND format */
         indexInfo->ii_Predicate = make_ands_implicit((Expr *) indexInfo->ii_Predicate);
         pfree(predString);
@@ -1462,16 +1462,16 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
 
     /* Make the indexCreateExtraArgs */
     IndexCreateExtraArgs extra;
-    SetIndexCreateExtraArgs(&extra, indexRelation->rd_rel->relcudescrelid, 
+    SetIndexCreateExtraArgs(&extra, indexRelation->rd_rel->relcudescrelid,
                             RelationIsPartitioned(indexRelation) ||
                             (indexRelation->rd_rel->relkind == RELKIND_GLOBAL_INDEX),
                             indexRelation->rd_rel->relkind == RELKIND_GLOBAL_INDEX);
 
     /* Now create the new index */
-    newIndexId = index_create(heapRelation, 
-                                            newName, 
-                                            InvalidOid, 
-                                            InvalidOid, 
+    newIndexId = index_create(heapRelation,
+                                            newName,
+                                            InvalidOid,
+                                            InvalidOid,
                                             indexInfo,
                                             indexColNames,
                                             indexRelation->rd_rel->relam,
@@ -1489,7 +1489,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
                                             true,
                                             &extra
                                             );
-    
+
     if (!RelationIsPartitioned(indexRelation)) {
         /* Close the relations used and clean up */
         index_close(indexRelation, NoLock);
@@ -1525,7 +1525,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
                 ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("cache lookup failed for partition index %u", partId)));
             }
             indexPartForm = (Form_pg_partition)GETSTRUCT(indexPartTuple);
-    
+
             heapPartId = indexPartForm->indextblid;
 
             partitiontspid = indexPartForm->reltablespace;
@@ -1546,16 +1546,16 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
                     (void)partition_index_create(partIndexname, InvalidOid, heapPart, partitiontspid, newIndexRelation, heapRelation,
                                             pg_partition_rel, indexInfo, indexColNames, optionDatum, true, &partExtra, false);
                 }
-            } else    
+            } else
                 (void)partition_index_create(partIndexname, InvalidOid, heapPart, partitiontspid, newIndexRelation, heapRelation,
                                             pg_partition_rel, indexInfo, indexColNames, optionDatum, true, &partExtra);
-            
+
             partitionClose(indexRelation, indexPart, NoLock);
             partitionClose(heapRelation, heapPart, NoLock);
             ReleaseSysCache(indexPartTuple);
         }
     }
-    
+
     /* Close the relations used and clean up */
     heap_close(pg_partition_rel, RowExclusiveLock);
     index_close(indexRelation, NoLock);
@@ -1570,7 +1570,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
 
 /*
  * index_concurrently_build
- * 
+ *
  * Build index for a concurrent operation. Low-level locks are taken when
  * this operation is performed to prevent only schema change, but they need
  * to be kept until the end of the transaction performing this operation.
@@ -1629,7 +1629,7 @@ void index_concurrently_build(Oid heapRelationId, Oid indexRelationId, bool isPr
      * insert new entries into the index for insertions and non-HOT updates.
      */
     index_set_state_flags(indexRelationId, INDEX_CREATE_SET_READY);
-} 
+}
 
 /*
  * index_concurrently_swap_name
@@ -1650,7 +1650,7 @@ void index_concurrently_swap_name(Oid newIndexId, Oid oldIndexId, const char* ol
     newClassTuple = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(newIndexId));
     if (!HeapTupleIsValid(newClassTuple))
         elog(ERROR, "could not find tuple for relation %u", newIndexId);
-    
+
     oldClassForm = (Form_pg_class) GETSTRUCT(oldClassTuple);
     newClassForm = (Form_pg_class) GETSTRUCT(newClassTuple);
 
@@ -1662,7 +1662,7 @@ void index_concurrently_swap_name(Oid newIndexId, Oid oldIndexId, const char* ol
     CatalogUpdateIndexes(pg_class, oldClassTuple);
     simple_heap_update(pg_class, &newClassTuple->t_self, newClassTuple);
     CatalogUpdateIndexes(pg_class, newClassTuple);
-    
+
     heap_freetuple(oldClassTuple);
     heap_freetuple(newClassTuple);
 
@@ -1760,7 +1760,7 @@ void index_concurrently_swap_constraints(Oid newIndexId, Oid oldIndexId)
         constraintTuple = SearchSysCacheCopy1(CONSTROID, ObjectIdGetDatum(constraintOid));
         if (!HeapTupleIsValid(constraintTuple))
             elog(ERROR, "could not find tuple for constraint %u", constraintOid);
-        
+
         conForm = (Form_pg_constraint) GETSTRUCT(constraintTuple);
 
         if (conForm->conindid == oldIndexId) {
@@ -1774,9 +1774,9 @@ void index_concurrently_swap_constraints(Oid newIndexId, Oid oldIndexId)
 
         /* Search for trigger records */
         ScanKeyInit(&key[0], Anum_pg_trigger_tgconstraint, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(constraintOid));
-        
+
         scan = systable_beginscan(pg_trigger, TriggerConstraintIndexId, true, NULL, 1, key);
-        
+
         while (HeapTupleIsValid(triggerTuple = systable_getnext(scan))) {
             Form_pg_trigger tgForm = (Form_pg_trigger) GETSTRUCT(triggerTuple);
 
@@ -1862,7 +1862,7 @@ void index_concurrently_swap(Oid newIndexId, Oid oldIndexId, const char* oldName
 
     /* Move constraints and triggers over to the new index */
     index_concurrently_swap_constraints(newIndexId, oldIndexId);
-    
+
     /* Move comment if any */
     index_concurrently_swap_description(newIndexId, oldIndexId);
 
@@ -1921,7 +1921,7 @@ void index_concurrently_set_dead(Oid heapId, Oid indexId)
 
     /*
      * No more predicate locks will be acquired on this index, and we're
-     * about to stop doing inserts into the index which could show 
+     * about to stop doing inserts into the index which could show
      * conflicts with existing predicate locks, so now is the time to move
      * them to the heap relation.
      */
@@ -1951,7 +1951,7 @@ void index_concurrently_set_dead(Oid heapId, Oid indexId)
     index_close(userIndexRelation, NoLock);
 }
 
-/* 
+/*
  * index_concurrently_part_build
  *
  * Build index partition for a concurrent operation. Low-level locks are taken when
@@ -2010,10 +2010,10 @@ void index_concurrently_part_build(Oid heapRelationId, Oid heapPartitionId, Oid 
     heap_close(heapRelation, NoLock);
 }
 
-/* 
+/*
  * index_concurrently_part_swap
  *
- * Swap name of the old index partition over to the new  index partition, 
+ * Swap name of the old index partition over to the new  index partition,
  * swap parent index oid while marking the old index partition as unusable.
  */
 void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const char *oldName)
@@ -2026,7 +2026,7 @@ void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const 
 
     Oid oldIndexRelationId = PartIdGetParentId(oldIndexPartId, false);
     Oid newIndexRelationId = PartIdGetParentId(newIndexPartId, false);
-    
+
     Relation oldIndexRelation = index_open(oldIndexRelationId, AccessExclusiveLock);
     Relation newIndexRelation = index_open(newIndexRelationId, AccessExclusiveLock);
 
@@ -2042,7 +2042,7 @@ void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const 
     oldIndexPartTuple = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(oldIndexPartId));
     if (!HeapTupleIsValid(oldIndexPartTuple))
         elog(ERROR, "could not find tuple for relation %u", oldIndexPartId);
-    
+
     newIndexPartTuple = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(newIndexPartId));
     if (!HeapTupleIsValid(newIndexPartTuple))
         elog(ERROR, "could not find tuple for relation %u", newIndexPartId);
@@ -2071,7 +2071,7 @@ void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const 
     heap_freetuple(oldIndexPartTuple);
     heap_freetuple(newIndexPartTuple);
 
-    /* Get parentid from oldIndexPartition for init new index partition stat info, 
+    /* Get parentid from oldIndexPartition for init new index partition stat info,
      * because new index partition parentid in catalog is old partitioned index.
      *
      * if not swap and init, the old index partition stat info will be lost.
@@ -2143,7 +2143,7 @@ void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const 
  */
 ObjectAddress index_constraint_create(Relation heapRelation, Oid indexRelationId, IndexInfo* indexInfo,
     const char* constraintName, char constraintType, bool deferrable, bool initdeferred, bool mark_as_primary,
-    bool update_pgindex, bool remove_old_dependencies, bool allow_system_table_mods, 
+    bool update_pgindex, bool remove_old_dependencies, bool allow_system_table_mods,
     bool isvalidated, bool isdisable)
 {
     Oid namespaceId = RelationGetNamespace(heapRelation);
@@ -2187,7 +2187,7 @@ ObjectAddress index_constraint_create(Relation heapRelation, Oid indexRelationId
      * index into a UNIQUE or PRIMARY KEY constraint.
      */
     if (remove_old_dependencies) {
-        (void)deleteDependencyRecordsForClass(RelationRelationId, indexRelationId, 
+        (void)deleteDependencyRecordsForClass(RelationRelationId, indexRelationId,
             RelationRelationId, DEPENDENCY_AUTO);
     }
 
@@ -3359,10 +3359,10 @@ static void partition_index_update_stats(
 }
 
 static IndexBuildResult* index_build_storage(Relation heapRelation, Relation indexRelation, IndexInfo* indexInfo)
-{   
+{
     IndexBuildResult* stats;
     RegProcedure procedure = indexRelation->rd_am->ambuild;
-    
+
     if (use_index_am_routine(indexRelation)) {
         stats = indexRelation->rd_amroutine->ambuild(heapRelation, indexRelation, indexInfo);
     } else {
@@ -3637,7 +3637,7 @@ void index_build(Relation heapRelation, Partition heapPartition, Relation indexR
         } else if (!RELATION_OWN_BUCKET(heapRelation)) {
             indexInfo->ii_ParallelWorkers = parallel_workers;
         }
-        
+
         if ((indexRelation->rd_rel->relam == UBTREE_AM_OID) &&
             RelationIsPartitioned(indexRelation) &&
             partitionType == INDEX_CREATE_LOCAL_PARTITION) {
@@ -3874,7 +3874,7 @@ static inline bool IsRedisExtraIndex(const Relation heapRelation, const Relation
 {
     int rc = 0;
     char index_name[NAMEDATALEN];
-    
+
     if (inRedistribute && indexInfo->ii_NumIndexAttrs == 2 &&
         (indexInfo->ii_KeyAttrNumbers[1] == slot->tts_tupleDescriptor->natts) &&
         (indexInfo->ii_KeyAttrNumbers[0] == (slot->tts_tupleDescriptor->natts - 1))) {
@@ -3974,7 +3974,7 @@ double IndexBuildHeapScan(Relation heapRelation, Relation indexRelation, IndexIn
     } else {
         predicate = (List*)ExecPrepareExpr((Expr *)indexInfo->ii_Predicate, estate);
     }
-    
+
 
     /*
      * Prepare for scan of the base relation.  In a normal index build, we use
@@ -4106,8 +4106,8 @@ double IndexBuildHeapScan(Relation heapRelation, Relation indexRelation, IndexIn
                 } else if (!inRedistribution) {
                 /*
                  * Determine the status of tuples for redistribution.
-                 * In redistribution, data in the temporary table is inserted into by 
-                 * original table, No delete or update operation is performed. 
+                 * In redistribution, data in the temporary table is inserted into by
+                 * original table, No delete or update operation is performed.
                  * All tuples are valid.
                  */
                     ereport(LOG, (errmsg("In redistribution, skip HeapTupleSatisfiesVacuum for table %s",
@@ -4573,7 +4573,7 @@ double* GetGlobalIndexTuplesForSubPartition(Relation heapRelation, Relation inde
         subPartitionIdList = relationGetPartitionOidList(heapPartRel);
         Assert(subPartitionIdList != NULL);
         int subPartNum = subPartitionIdList->length;
-        
+
         if (globalIndexTuples != NULL) {
             globalIndexTuples = (double*)repalloc(globalIndexTuples, (subPartitionIdx + subPartNum) * sizeof(double));
         } else {
@@ -5348,7 +5348,7 @@ Oid PartIndexGetPartition(Oid partIndexId, bool missing_ok)
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for partition index %u", partIndexId)));
     }
     indexForm = (Form_pg_partition)GETSTRUCT(tuple);
-    
+
     result = indexForm->indextblid;
     ReleaseSysCache(tuple);
     return result;
@@ -5371,7 +5371,7 @@ Oid PartIdGetParentId(Oid partIndexId, bool missing_ok)
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for partition %u", partIndexId)));
     }
     indexForm = (Form_pg_partition)GETSTRUCT(tuple);
-    
+
     result = indexForm->parentid;
     ReleaseSysCache(tuple);
     return result;
@@ -6254,7 +6254,7 @@ bool reindexPartition(Oid relid, Oid partOid, int flags, int reindexType)
 
     /* Register invalidation of the relation's relcache entry. */
     CacheInvalidateRelcache(rel);
-    
+
     /*
      * Close rel, but continue to hold the lock.
      */
@@ -6743,7 +6743,7 @@ void ScanHeapInsertCBI(Relation parentRel, Relation heapRel, Relation idxRel, Oi
  * Description	:
  * Notes		:
  */
-void ScanPartitionInsertIndex(Relation partTableRel, Relation partRel, const List* indexRelList, 
+void ScanPartitionInsertIndex(Relation partTableRel, Relation partRel, const List* indexRelList,
     const List* indexInfoList)
 {
     TableScanDesc scan = NULL;
@@ -6813,7 +6813,7 @@ void ScanPartitionInsertIndex(Relation partTableRel, Relation partRel, const Lis
  * Description	:
  * Notes		:
  */
-void AddCBIForPartition(Relation partTableRel, Relation tempTableRel, const List* indexRelList, 
+void AddCBIForPartition(Relation partTableRel, Relation tempTableRel, const List* indexRelList,
     const List* indexDestOidList)
 {
     ListCell* cell1 = NULL;
@@ -7196,7 +7196,7 @@ void mergeBTreeIndexes(List* mergingBtreeIndexes, List* srcPartMergeOffset, int2
      * step2: Call the access method's build procedure, merge is a special build method
      */
     procedure = targetIndexRelation->rd_am->ammerge;
-    
+
     if (use_index_am_routine(targetIndexRelation)) {
         targetIndexRelation->rd_amroutine->ammerge(targetIndexRelation, mergeBTScanList, srcPartMergeOffset);
     } else {
@@ -7246,7 +7246,7 @@ bool RecheckIndexTuple(const IndexScanDesc scan, TupleTableSlot *slot)
     /* form index datum with correct tuple descriptor */
     FormIndexDatum(so->indexInfo, slot, so->fakeEstate, values, isnull);
 
-    IndexTuple trueItup = index_form_tuple(RelationGetDescr(scan->indexRelation), values, isnull, 
+    IndexTuple trueItup = index_form_tuple(RelationGetDescr(scan->indexRelation), values, isnull,
                                            RelationIsUBTree(scan->indexRelation));
     trueItup->t_tid = itup->t_tid;
     /*
@@ -7302,11 +7302,11 @@ TupleDesc GetPsortTupleDesc(TupleDesc indexTupDesc)
     return psortTupDesc;
 }
 
-/* 
+/*
  * indexRelOptions is passed in by a third parameter but not fetched from indexRelation,
  * because when called indexRelation may not hold the options at all.
  * tablespaceId: tablespace used for psort index, which may be different from indexRelation
- *               if it's a partition. 
+ *               if it's a partition.
  */
 Oid psort_create(const char* indexRelationName, Relation indexRelation, Oid tablespaceId, Datum indexRelOptions)
 {
@@ -7669,7 +7669,7 @@ void cbi_set_enable_clean(Relation rel)
     heap_freetuple_ext(tuple);
     heap_freetuple_ext(newTuple);
     heap_close(pg_class, RowExclusiveLock);
-    
+
 }
 
 

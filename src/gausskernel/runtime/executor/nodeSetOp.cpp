@@ -660,7 +660,7 @@ SetOpState* ExecInitSetOp(SetOp* node, EState* estate, int eflags)
      */
     if (node->strategy == SETOP_HASHED) {
         eflags &= ~EXEC_FLAG_REWIND;
-    }  
+    }
     outerPlanState(setopstate) = ExecInitNode(outerPlan(node), estate, eflags);
 
     /*

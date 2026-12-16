@@ -310,7 +310,7 @@ int64 pqGetInt64(int64 *result, PGconn *conn)
 {
     uint32        h32;
     uint32        l32;
-    
+
     if (conn->inCursor + 4 > conn->inEnd)
         return EOF;
     check_memcpy_s(memcpy_s(&h32, sizeof(uint32), conn->inBuffer + conn->inCursor, 4));

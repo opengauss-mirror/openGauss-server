@@ -59,9 +59,9 @@ typedef struct FixedParamState {
 typedef struct VarParamState {
     Oid** paramTypes; /* array of parameter type OIDs */
     int* numParams;   /* number of array entries */
-#ifndef ENABLE_MULTIPLE_NODES	
+#ifndef ENABLE_MULTIPLE_NODES
     char **paramTypeNames;
-#endif	
+#endif
 } VarParamState;
 
 static Node* fixed_paramref_hook(ParseState* pstate, ParamRef* pref);

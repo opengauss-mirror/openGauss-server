@@ -55,7 +55,7 @@ static const char* SegmentXLogOpName[] = {
     "bucket add redis info"
 };
 
-/* 
+/*
  * It should be defined in segxlog.cpp, but pg_xlogdump is an individual binary and
  * only includes segpagedesc.cpp, thus we define the function here.
  */
@@ -155,11 +155,11 @@ static void segpage_atomic_op_desc(StringInfo buf, DecodedXLogBlockOp* decoded_o
 
 void segpage_smgr_desc(StringInfo buf, XLogReaderState *record)
 {
-    uint8 info = XLogRecGetInfo(record) & ~XLR_INFO_MASK;    
+    uint8 info = XLogRecGetInfo(record) & ~XLR_INFO_MASK;
     RelFileNode rnode;
     ForkNumber forknum;
     BlockNumber blknum;
-    
+
     if (info == XLOG_SEG_ATOMIC_OPERATION) {
         int nbuffers = *(int *)XLogRecGetData(record);
         appendStringInfo(buf, "[segpage] xlog atomic operation, contains %d buffers:\n", nbuffers);
@@ -207,8 +207,8 @@ void segpage_smgr_desc(StringInfo buf, XLogReaderState *record)
         BlockNumber firstPage = *(BlockNumber *)XLogRecGetData(record);
 
         appendStringInfo(buf, "[segpage] init map page for segpage file [%u, %u, %u, %d] fork %d,"
-                         "block num %u, map first page is %u.", 
-                         rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, forknum, 
+                         "block num %u, map first page is %u.",
+                         rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, forknum,
                          blknum, firstPage);
     } else if (info == XLOG_SEG_ADD_NEW_GROUP) {
         XLogRecGetBlockTag(record, 0, &rnode, &forknum, &blknum);
@@ -221,8 +221,8 @@ void segpage_smgr_desc(StringInfo buf, XLogReaderState *record)
         XLogRecGetBlockTag(record, 0, &rnode, &forknum, &blknum);
         BlockNumber nblocks = *(BlockNumber *)XLogRecGetBlockData(record, 0, NULL);
         appendStringInfo(buf, "[segpage] seg truncate for rel node[%u, %u, %u, %d] fork %d,"
-                         "block num %u truncate block to %u.", 
-                         rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, forknum, 
+                         "block num %u truncate block to %u.",
+                         rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, forknum,
                          blknum, nblocks);
     } else if (info == XLOG_SEG_SPACE_SHRINK) {
         XLogDataSpaceShrink *xlog_data = (XLogDataSpaceShrink *)XLogRecGetData(record);
@@ -266,4 +266,3 @@ const char* segpage_smgr_type_name(uint8 subtype)
         return "unknown_type";
     }
 }
-

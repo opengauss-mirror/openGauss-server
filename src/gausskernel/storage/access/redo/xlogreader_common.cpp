@@ -119,7 +119,7 @@ void RestoreBlockImage(const char *bkp_image, uint16 hole_offset, uint16 hole_le
     }
 }
 
-void XLogRecGetPhysicalBlock(const XLogReaderState *record, uint8 blockId, 
+void XLogRecGetPhysicalBlock(const XLogReaderState *record, uint8 blockId,
                              uint8 *segFileno, BlockNumber *segBlockno)
 {
     const DecodedBkpBlock *bkpb = &record->blocks[blockId];
@@ -159,7 +159,7 @@ void XLogRecGetVMPhysicalBlock(const XLogReaderState *record, uint8 blockId,
 
     if (!bkpb->in_use)
         return;
-    
+
     if (bkpb->has_vm_loc) {
         if (vmFileno != NULL) {
             *vmFileno = bkpb->vm_seg_fileno;

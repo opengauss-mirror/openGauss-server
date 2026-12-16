@@ -518,7 +518,7 @@ bool HeapFetchRowVersion(TidScanState* node, Relation relation,
     Snapshot scanSnap;
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(relation, (Scan *)node->ss.ps.plan, &node->ss);
@@ -558,7 +558,7 @@ static TupleTableSlot* TidFetchTuple(TidScanState* node, bool b_backward, Relati
     TupleTableSlot* slot = node->ss.ss_ScanTupleSlot;
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(heap_relation, (Scan *)node->ss.ps.plan, &node->ss);

@@ -236,7 +236,7 @@ static void GetScanItems(IndexScanDesc scan, Datum value)
 
                 tuples++;
             }
-            
+
             searchPage = IvfflatPageGetOpaque(page)->nextblkno;
 
             UnlockReleaseBuffer(buf);
@@ -996,7 +996,7 @@ static void GetScanItemsRabitQ(IndexScanDesc scan, Datum value)
 
                 tuples++;
             }
-            
+
             searchPage = IvfflatPageGetOpaque(page)->nextblkno;
 
             UnlockReleaseBuffer(buf);
@@ -1265,7 +1265,7 @@ IndexScanDesc ivfflatbeginscan_internal(Relation index, int nkeys, int norderbys
 
     GetPQInfoOnDisk(so, index);
     so->pqCtx = AllocSetContextCreate(CurrentMemoryContext, "IVFPQ scan temporary context", ALLOCSET_DEFAULT_SIZES);
-    
+
     so->RabitqCtx = AllocSetContextCreate(CurrentMemoryContext,
         "IVFRabitQ scan temporary context", ALLOCSET_DEFAULT_SIZES);
     so->rbqParams = (RabitqQueryParams *)palloc0(sizeof(RabitqQueryParams));
@@ -1442,7 +1442,7 @@ bool ivfflatgettuple_internal(IndexScanDesc scan, ScanDirection dir)
             }
         }
         isDone = tuplesort_gettupleslot(so->sortstate, true, so->slot, NULL);
-        
+
         /* Clean up if we allocated a new value */
         if (value != scan->orderByData->sk_argument) {
             pfree(DatumGetPointer(value));

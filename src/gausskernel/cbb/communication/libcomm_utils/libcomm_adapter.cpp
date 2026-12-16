@@ -1224,11 +1224,11 @@ int gs_s_build_tcp_ctrl_connection(libcommaddrinfo* libcomm_addrinfo, int node_i
             mc_strerror(errno));
     }
 #endif
-    
+
     g_instance.attr.attr_network.comm_ctrl_channel_conn[node_idx - 1]->socket = tcp_sock;
 #ifdef USE_SSL
     if (g_instance.attr.attr_network.comm_enable_SSL) {
-        LibcommPollingStatusType status = 
+        LibcommPollingStatusType status =
             LibCommClientSecureOpen(g_instance.attr.attr_network.comm_ctrl_channel_conn[node_idx - 1], false);
         if (status != LIBCOMM_POLLING_OK) {
             LIBCOMM_ELOG(LOG, "comm_ctrl_channel_conn secure open failed status:%d\n", status);
@@ -1509,7 +1509,7 @@ int CommEpollCreate(int size)
 int CommEpollCtl(int epfd, int op, int fd, struct epoll_event *event)
 {
     int rc = -1;
-    /* 
+    /*
      * If the current connection is libcomm, the upper-layer fd value is -1.
      * When the current connection is libpq, the upper-layer fd value is a valid value.
      * The CN DN logical connection function must be compatible with the preceding two modes.

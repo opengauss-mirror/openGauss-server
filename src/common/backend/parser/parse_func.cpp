@@ -733,7 +733,7 @@ Node* ParseFuncOrColumn(ParseState* pstate, List* funcname, List* fargs, Node* l
             List* tlist = NIL;
 
             wfunc->winkpfirst = aggKeep->rank_first;
-            
+
             foreach (lc, aggKeep->keep_order) {
                 SortBy* arg = (SortBy*)lfirst(lc);
                 wfunc->keep_args = lappend(wfunc->keep_args, transformExprRecurse(pstate, arg->node));
@@ -1742,7 +1742,7 @@ FuncDetailCode func_get_detail(List* funcname, List* fargs, List* fargnames, int
 
 #ifndef ENABLE_MULTIPLE_NODES
     if (enable_out_param_override()) {
-        /* For A compatiablity, CALL statement only can invoke Procedure in SQL or Function in PLSQL, */ 
+        /* For A compatiablity, CALL statement only can invoke Procedure in SQL or Function in PLSQL, */
         /* and SELECT statement can only invoke Function. but now it does't distinguish for compatible with the old code.*/
         raw_candidates = FuncnameGetCandidates(funcname, nargs, fargnames, expand_variadic, expand_defaults, false, true, PROKIND_UNKNOWN);
     } else {
@@ -2072,9 +2072,9 @@ static void unify_hypothetical_args(ParseState *pstate,
          * Select common type, giving preference to the aggregated argument's
          * type (we'd rather coerce the direct argument once than coerce all
          * the aggregated values).
-         * 
-         * In A compatibility, we always coerce the direct argument to the type 
-         * of the aggregated values. So that even if they are not in the same 
+         *
+         * In A compatibility, we always coerce the direct argument to the type
+         * of the aggregated values. So that even if they are not in the same
          * type category, we can still do the coercing.
          */
         if (DB_IS_CMPT(A_FORMAT)) {
@@ -2647,7 +2647,7 @@ static List* GetDefaultVale(Oid funcoid, const int* argnumbers, int ndargs, bool
         while (ndelete-- > 0) {
             defaults = list_delete_first(defaults);
         }
-        
+
         *defaultValid = CheckDefaultArgsPosition(defaultargpos, pronargdefaults, ndargs,
                                                  pronallargs, pronargs, tuple);
     }

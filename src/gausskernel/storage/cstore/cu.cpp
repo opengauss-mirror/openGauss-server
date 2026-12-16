@@ -1778,13 +1778,13 @@ void CU::CUDataDecrypt(char* buf)
     return;
 }
 
-/* 
+/*
  * @description: memmove cu.m_srcData to cu.m_srcBuf + null_size
  *               then copy null buffer to cu.m_srcBuf, ts function
  * @param {CU}
  * @param {bitmap*} : bitmap of null data
  * @param {null_size*} : bitmap size
- * @return {void} 
+ * @return {void}
  */
 void CU::copy_nullbuf_to_cu(const char* bitmap, uint16 null_size)
 {
@@ -1797,9 +1797,9 @@ void CU::copy_nullbuf_to_cu(const char* bitmap, uint16 null_size)
     m_bpNullRawSize = null_size;
 }
 
-/* 
+/*
  * @description:  we estimate the memory size, not so exactly, ts function
- * @param {reserved_cu_byte} 
+ * @param {reserved_cu_byte}
  * @return {uint32} total_field_srcbuf_size
  */
 uint32 CU::init_field_mem(const int reserved_cu_byte)
@@ -1818,7 +1818,7 @@ uint32 CU::init_field_mem(const int reserved_cu_byte)
     return m_srcBufSize;
 }
 
-/* 
+/*
  * @description:  Init time rows used memory in CU
  * @param {CU}
  * @return {} total_time_srcbuf_size

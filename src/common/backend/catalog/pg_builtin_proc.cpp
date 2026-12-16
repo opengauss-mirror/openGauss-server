@@ -103,7 +103,7 @@ static void InitHashTable(int size)
                                 HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT);
 }
 
-static HTAB* get_name_hash_table_type() 
+static HTAB* get_name_hash_table_type()
 {
 #if (!defined(ENABLE_MULTIPLE_NODES)) && (!defined(ENABLE_PRIVATEGAUSS))
     if (CUR_THR_IS_WORKER() && IsNormalProcessingMode()) {

@@ -1037,7 +1037,7 @@ static void describeDumpableObject(DumpableObject* obj, char* buf, int bufsize)
                 buf, bufsize, bufsize - 1, "EVENT TRIGGER %s (ID %d OID %u)", obj->name, obj->dumpId, obj->catId.oid);
             securec_check_ss_c(nRet, "\0", "\0");
             return;
-            
+
         case DO_EXTENSION:
             if (true == include_extensions) {
                 nRet = snprintf_s(

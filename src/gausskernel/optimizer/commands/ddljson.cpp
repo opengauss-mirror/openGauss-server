@@ -699,7 +699,7 @@ deparse_ddl_json_to_string(char *json_str, char** owner)
         key.type = jbvString;
         key.string.val = "myowner";
         key.string.len = strlen(key.string.val);
-        
+
         JsonbValue *value;
         JsonbSuperHeader data = VARDATA(jsonb);
         value = findJsonbValueFromSuperHeader(data, JB_FOBJECT, NULL, &key);

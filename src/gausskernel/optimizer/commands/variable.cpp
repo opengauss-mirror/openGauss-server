@@ -612,7 +612,7 @@ bool check_XactIsoLevel(char** newval, void** extra, GucSource source)
             GUC_check_errhint("You can use REPEATABLE READ instead.");
             return false;
         }
-        
+
         do {
             /* Supporting the gs_dump in DSS mode */
             if (strcmp(u_sess->attr.attr_common.application_name, "gs_dump") == 0 && SS_PRIMARY_MODE)

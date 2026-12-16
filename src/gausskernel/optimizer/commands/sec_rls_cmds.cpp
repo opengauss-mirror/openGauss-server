@@ -205,10 +205,10 @@ void CreateRlsPolicy(CreateRlsPolicyStmt* stmt)
         existRlsNum++;
     }
 
-    /* 
-     * existRlsNum refers to the number of row level policies that already exist in the table, 
-     * excluding the new policy that will be inserted. When the existing number of policies in the 
-     * table already reach MaxRlsPolciesForRelation, excute exit in advance. 
+    /*
+     * existRlsNum refers to the number of row level policies that already exist in the table,
+     * excluding the new policy that will be inserted. When the existing number of policies in the
+     * table already reach MaxRlsPolciesForRelation, excute exit in advance.
      */
     if (existRlsNum >= MaxRlsPolciesForRelation) {
         ereport(ERROR,
@@ -473,7 +473,7 @@ void AlterRlsPolicy(AlterRlsPolicyStmt* stmt)
  */
 ObjectAddress RenameRlsPolicy(RenameStmt* renameStmt)
 {
-    Oid rlsp_id;    
+    Oid rlsp_id;
     ObjectAddress address;
 
     Assert(renameStmt != NULL);

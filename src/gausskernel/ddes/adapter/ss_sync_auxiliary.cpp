@@ -92,7 +92,7 @@ void sync_auxiliary_handle_exception()
     }
 
     LWLockReleaseAll();
- 
+
     /* Report the error to the server log */
     EmitErrorReport();
 

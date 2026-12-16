@@ -1038,7 +1038,7 @@ static bool skip_some_tblspc_files(pgFile *file)
     sscanf_res = sscanf_s(file->rel_path, PG_TBLSPC_DIR "/%u/%[^/]/",
                           &tblspcOid, tmp_rel_path, sizeof(tmp_rel_path));
     equ_tbs_version_dir = (strcmp(tmp_rel_path, TABLESPACE_VERSION_DIRECTORY) == 0);
-    prefix_equ_tbs_version_dir = (strncmp(tmp_rel_path, TABLESPACE_VERSION_DIRECTORY, 
+    prefix_equ_tbs_version_dir = (strncmp(tmp_rel_path, TABLESPACE_VERSION_DIRECTORY,
                                   strlen(TABLESPACE_VERSION_DIRECTORY)) == 0);
 
     /* In DSS mode, we should skip PG_9.2_201611171 */
@@ -1083,7 +1083,7 @@ static void *ProgressReportRestore(void *arg)
             continue;
         } else {
             break;
-        }        
+        }
     } while (((g_doneFiles + g_directoryFiles) < g_totalFiles) && g_progressFlag);
     percent = 100;
     GenerateProgressBar(percent, progressBar);
@@ -1153,7 +1153,7 @@ static void remove_redundant_files(const char *pgdata_path,
         }
 
         /* if file does not exists in destination list, then we can safely unlink it */
-        if (parray_bsearch(dest_backup->files, file, 
+        if (parray_bsearch(dest_backup->files, file,
             pgFileCompareRelPathWithExternal) == NULL) {
             char    fullpath[MAXPGPATH];
             fio_location path_location;
@@ -1161,12 +1161,12 @@ static void remove_redundant_files(const char *pgdata_path,
             if (file->external_dir_num) {
                 char *external_path = (char *)parray_get(external_dirs,
                                                          file->external_dir_num - 1);
-                join_path_components(fullpath, external_path, file->rel_path);                
+                join_path_components(fullpath, external_path, file->rel_path);
             } else if (is_dss_type(file->type)) {
                 join_path_components(fullpath, dssdata_path, file->rel_path);
             } else {
                 join_path_components(fullpath, pgdata_path, file->rel_path);
-            }            
+            }
 
             path_location = is_dss_type(file->type) ? FIO_DSS_HOST : FIO_DB_HOST;
             fio_delete(file->mode, fullpath, path_location);
@@ -1292,7 +1292,7 @@ static void threads_handle(pthread_t *threads,
     }
 
     time(&end_time);
-    
+
     g_progressFlag = true;
     pthread_mutex_lock(&g_mutex);
     pthread_cond_signal(&g_cond);
@@ -1326,7 +1326,7 @@ static void sync_restored_files(parray *dest_files,
 {
     char        pretty_time[20];
     time_t      start_time, end_time;
-    
+
     elog(INFO, "Start Syncing restored files to disk");
     pthread_t progressThread;
     pthread_create(&progressThread, nullptr, ProgressReportSyncRestoreFile, nullptr);
@@ -1643,10 +1643,10 @@ create_recovery_conf(time_t backup_id,
      * in "the past" relatively to latest state in the archive?
      * We will get a replica that is "in the future" to the master.
      * We accept this risk because its probability is low.
-     * 
-     * if rt recovery is not bigger than backup, we dont need to 
+     *
+     * if rt recovery is not bigger than backup, we dont need to
      * generate recovery.conf file
-     * 
+     *
      * rt is malloc 0 before
      */
     pitr_requested =
@@ -1785,7 +1785,7 @@ static void construct_restore_cmd(FILE *fp, pgRecoveryTarget *rt,
         fio_fprintf(fp, "recovery_target_timeline = 'current'\n");
 #endif
     }
-    
+
     if (restore_command_provided)
     {
         char restore_command_guc[16384];
@@ -1795,7 +1795,7 @@ static void construct_restore_cmd(FILE *fp, pgRecoveryTarget *rt,
         elog(LOG, "Setting restore command to '%s'", restore_command_guc);
     } else {
         elog(WARNING, "you need to input restore command manually.");
-        
+
     }
 }
 
@@ -1997,7 +1997,7 @@ satisfy_recovery_target(const pgBackup *backup, const pgRecoveryTarget *rt)
 
     if (rt->lsn_string)
         return backup->stop_lsn <= rt->target_lsn;
-    
+
     if (rt->target_name)
 	    return strcmp(backup->recovery_name, rt->target_name) == 0;
 

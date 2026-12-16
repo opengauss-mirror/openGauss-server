@@ -272,4 +272,3 @@ bool pg_prng_bool(pg_prng_state *state)
 
     return (bool) (v >> 63);
 }
-

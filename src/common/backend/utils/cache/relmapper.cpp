@@ -374,7 +374,7 @@ void RelationMapInvalidateAll(void)
         }
         return;
     }
-    
+
     LWLockAcquire(RelationMappingLock, LW_SHARED);
     if (IS_MAGIC_EXIST(u_sess->relmap_cxt->shared_map->magic)) {
         load_relmap_file(true, u_sess->relmap_cxt->shared_map);

@@ -262,7 +262,7 @@ bool SensitiveStrCheck(const char* target)
     for (j = 0; j < target_len; j++) {
         target_copy[j] = toupper(target_copy[j]);
     }
-    
+
     if (strstr(target_copy, "PASSWORD") != NULL || strstr(target_copy, "IDENTIFIED") != NULL ||
         strstr(target_copy, "GS_ENCRYPT_AES128") != NULL || strstr(target_copy, "GS_DECRYPT_AES128") != NULL ||
         strstr(target_copy, "GS_ENCRYPT") != NULL || strstr(target_copy, "GS_DECRYPT") != NULL ||

@@ -170,14 +170,14 @@ bool get_stored_password(const char* role, password_info* pass_info)
 static bool GetValidPeriod(const char *role, password_info *passInfo)
 {
     bool save_ImmediateInterruptOK = t_thrd.int_cxt.ImmediateInterruptOK;
-    
+
     /*
      * Disable immediate interrupts while doing database access.  (Note we
      * don't bother to turn this back on if we hit one of the failure
      * conditions, since we can expect we'll just exit right away anyway.)
      */
     t_thrd.int_cxt.ImmediateInterruptOK = false;
-    
+
     /* Get role info from pg_authid */
     if (strchr(role, '@') && !OidIsValid(u_sess->proc_cxt.MyDatabaseId))
         ereport(ERROR,(errcode(ERRCODE_INVALID_NAME),errmsg("@ can't be allowed in username")));
@@ -186,29 +186,29 @@ static bool GetValidPeriod(const char *role, password_info *passInfo)
         t_thrd.int_cxt.ImmediateInterruptOK = save_ImmediateInterruptOK;
         return false;	/* no such user */
     }
-    
+
     /*Get the date validation of password, including starting and expiration time */
     Datum datum1 = SysCacheGetAttr(AUTHNAME, roleTup,
                                    Anum_pg_authid_rolvalidbegin, &(passInfo->isnull_begin));
-    
+
     if (!(passInfo->isnull_begin)) {
         passInfo->vbegin = DatumGetTimestampTz(datum1);
     }
-    
+
     Datum datum2 = SysCacheGetAttr(AUTHNAME, roleTup,
                                    Anum_pg_authid_rolvaliduntil, &(passInfo->isnull_until));
-    
+
     if (!(passInfo->isnull_until)) {
         passInfo->vuntil = DatumGetTimestampTz(datum2);
     }
-    
+
     ReleaseSysCache(roleTup);
-    
+
     /* Resume response to SIGTERM/SIGINT/timeout interrupts */
     t_thrd.int_cxt.ImmediateInterruptOK = save_ImmediateInterruptOK;
     /* And don't forget to detect one that already arrived */
     CHECK_FOR_INTERRUPTS();
-    
+
     return true;
 }
 
@@ -695,7 +695,7 @@ int crypt_verify(const Port* port, const char* role, char* client_pass)
                     return STATUS_ERROR;
                 }
             }
-    
+
             if (isSM3(shadow_pass)) {
                 /*Encrypt user-supplied password to match stored SHA256 */
                 crypt_client_pass = (char*)palloc(SM3_PASSWD_LEN + 1);

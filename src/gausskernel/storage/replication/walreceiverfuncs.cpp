@@ -228,7 +228,7 @@ static void SetWalRcvConninfo(ReplConnTarget conn_target)
             t_thrd.walreceiverfuncs_cxt.WalReplIndex++;
             break;
         }
-        
+
         /* remove any '%zone' part from an IPv6 address string */
         ipNoZone = remove_ipv6_zone(conninfo->remotehost, ipNoZoneData, IP_LEN);
         if (connNode.conn_mode == SPECIFY_CONNECTION &&
@@ -438,7 +438,7 @@ static void set_rcv_slot_name(const char *slotname)
     SpinLockAcquire(&hashmdata->mutex);
     replIdx = hashmdata->current_repl;
     SpinLockRelease(&hashmdata->mutex);
-    if ((IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE || SS_DISASTER_MAIN_STANDBY_NODE)       
+    if ((IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE || SS_DISASTER_MAIN_STANDBY_NODE)
             && replIdx >= MAX_REPLNODE_NUM) {
         replIdx = replIdx - MAX_REPLNODE_NUM;
     }
@@ -714,7 +714,7 @@ void RequestXLogStreaming(XLogRecPtr *recptr, const char *conninfo, ReplConnTarg
         set_rcv_slot_name(slotname);
         SpinLockAcquire(&walrcv->mutex);
     }
-    
+
     walrcv->startTime = now;
 
     /*

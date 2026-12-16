@@ -80,7 +80,7 @@ void* gsutil_filemap(const char* fname, size_t nbytes, int prot, int flags, stru
     int ret;
     struct stat statbuf;
     errno_t rc;
-        
+
     rc = memset_s(&statbuf, sizeof(statbuf), 0, sizeof(statbuf));
     securec_check_c(rc, "\0", "\0");
     ret = lstat(fname, &statbuf);
@@ -251,4 +251,3 @@ char* gsutil_get_cgroup_name(struct cgroup* cg)
 
     return (char*)cg;
 }
-

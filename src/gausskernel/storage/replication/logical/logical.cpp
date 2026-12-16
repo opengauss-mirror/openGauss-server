@@ -1141,7 +1141,7 @@ static void ddl_cb_wrapper(ReorderBuffer *cache, ReorderBufferTXN *txn, Transact
 
     if (ctx->callbacks.ddl_cb == NULL)
         return;
-    
+
     /* Push callback + info on the error context stack */
     state.ctx = ctx;
     state.callback_name = "ddl";

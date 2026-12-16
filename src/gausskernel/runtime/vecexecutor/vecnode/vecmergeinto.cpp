@@ -256,7 +256,7 @@ void ExecVecMerge(VecModifyTableState* mtstate)
 
         if (merge_not_matched_action_states != NIL) {
             /* copy all batch data, must before updateBatch pack */
-            
+
             insert_batch->Reset(true);
             insert_batch->Copy<true, false>(plan_batch);
             insert_batch->PackT<true, false>(insert_sel);
@@ -359,7 +359,7 @@ void ExecVecMerge(VecModifyTableState* mtstate)
     }
 
     /* process last data in operator cached */
-    
+
     if (merge_matched_action_states != NIL) {
         if (RelationIsCUFormat(result_relation_desc)) {
             ((CStoreUpdate*)batch_opt_update)->EndUpdate(update_options);
@@ -386,7 +386,7 @@ void ExecVecMerge(VecModifyTableState* mtstate)
     }
 
     /* Restore es_result_relation_info before exiting */
-    
+
     estate->es_result_relation_info = saved_result_rel_info;
     estate->es_result_remoterel = saved_result_remote_rel;
 

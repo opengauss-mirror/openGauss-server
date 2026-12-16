@@ -160,12 +160,12 @@ static bool ReadKeyContentFromFile(const char* cipherkeyfile, const char* randfi
 {
         if (!ReadContentFromFile(cipherkeyfile, cipherFileContent, sizeof(CipherkeyFile)) ||
             !ReadContentFromFile(randfile, randFileContent, sizeof(RandkeyFile))) {
-            ereport(DEBUG1, (errmodule(MOD_OPT_AI), 
+            ereport(DEBUG1, (errmodule(MOD_OPT_AI),
                              errmsg("Read data source cipher file or random parameter file failed.")));
             return false;
         }
         if (!CipherFileIsValid(cipherFileContent) || !RandFileIsValid(randFileContent)) {
-            ereport(DEBUG1, (errmodule(MOD_OPT_AI), 
+            ereport(DEBUG1, (errmodule(MOD_OPT_AI),
                              errmsg("Data source cipher file or random parameter file is invalid.")));
             return false;
         }
@@ -240,7 +240,7 @@ static GS_UCHAR* DecodeClientKey(StringInfo cahome)
     securec_check_ss_c(ret, "\0", "\0");
     rc = memset_s(plainpwd, CIPHER_LEN + 1, 0, CIPHER_LEN + 1);
     securec_check(rc, "\0", "\0");
-    
+
     /* first,read the cipher file and rand file to buffer */
     if (!ReadKeyContentFromFile(cipherkeyfile,
                                 randfile,
@@ -251,8 +251,8 @@ static GS_UCHAR* DecodeClientKey(StringInfo cahome)
         pfree(plainpwd);
         ereport(ERROR, (errmodule(MOD_OPT_AI), errmsg("Read from key file failed.")));
     }
-    if (!DecryptInputKey(cipherFileContent.cipherkey, 
-                         CIPHER_LEN, randFileContent.randkey, 
+    if (!DecryptInputKey(cipherFileContent.cipherkey,
+                         CIPHER_LEN, randFileContent.randkey,
                          cipherFileContent.key_salt,
                          cipherFileContent.vector_salt,
                          plainpwd,
@@ -262,7 +262,7 @@ static GS_UCHAR* DecodeClientKey(StringInfo cahome)
         ClearRandKeyFile(&randFileContent);
         pfree(plainpwd);
         ereport(ERROR, (errmodule(MOD_OPT_AI), errmsg("decrypt input key failed.")));
-        } 
+        }
     ClearCipherKeyFile(&cipherFileContent);
     ClearRandKeyFile(&randFileContent);
     return plainpwd;
@@ -300,7 +300,7 @@ static void GetCurlClientCerts(AiConn* connHandle)
         curl_easy_setopt(connHandle->curl, CURLOPT_SSLKEY, keyPath->data);
         curl_easy_setopt(connHandle->curl, CURLOPT_KEYPASSWD, plainpwd);
     } else {
-        ereport(ERROR, (errmodule(MOD_OPT_AI), errcode_for_file_access(), 
+        ereport(ERROR, (errmodule(MOD_OPT_AI), errcode_for_file_access(),
         errmsg("Read certificate files failed.")));
     }
 

@@ -538,8 +538,8 @@ static void SetOckLogPath(knl_instance_attr_dms* dms_attr, char *ock_log_path)
     }
 }
 
-static void SetWorkThreadpoolConfig(dms_profile_t *profile) 
-{    
+static void SetWorkThreadpoolConfig(dms_profile_t *profile)
+{
     char* attr = TrimStr(g_instance.attr.attr_storage.dms_attr.work_thread_pool_attr);
     if (IS_NULL_STR(attr)) {
         profile->enable_mes_task_threadpool = false;
@@ -554,7 +554,7 @@ static void SetWorkThreadpoolConfig(dms_profile_t *profile)
 }
 
 #ifdef USE_ASSERT_CHECKING
-static void set_dms_fi() 
+static void set_dms_fi()
 {
     knl_session_attr_dms* attr = &u_sess->attr.attr_storage.dms_attr;
     ss_fi_set_entries(DDES_FI_TYPE_PACKET_LOSS, (unsigned int *)attr->packet_loss.fi_entries,

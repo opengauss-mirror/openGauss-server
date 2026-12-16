@@ -395,7 +395,7 @@ void ExecEarlyFreeBody(PlanState* node)
         case T_VecAsofJoinState:
             ExecEarlyFreeVecAsofJoin((VecAsofJoinState*)node);
             break;
-            
+
         case T_HashJoinState:
             ExecEarlyFreeHashJoin((HashJoinState*)node);
             break;

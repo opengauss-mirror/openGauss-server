@@ -200,7 +200,7 @@ static int getRecvError(const sock_id fdId, int nodeIdx, struct mc_lqueue_item* 
     int error = RECV_NEED_RETRY;
     struct iovec* iov = iovItem->element.data;
     uint16 msgType = *(uint16*)iov->iov_base;
-    
+
     switch (msgType) {
         case LIBCOMM_PKG_TYPE_CONNECT:
             error = gs_accept_data_conntion(iov, fdId);
@@ -748,7 +748,7 @@ static int gs_internal_connect(libcommaddrinfo* libcomm_addrinfo)
 
     // for connect between cn and dn, channel is duplex
     fcmsgs.type = (IS_PGXC_COORDINATOR || IS_SPQ_COORDINATOR) ? CTRL_CONN_DUAL : CTRL_CONN_REQUEST;
-    fcmsgs.extra_info = (IS_PGXC_COORDINATOR && (u_sess != NULL)) ? 
+    fcmsgs.extra_info = (IS_PGXC_COORDINATOR && (u_sess != NULL)) ?
                         (unsigned long)(unsigned)u_sess->pgxc_cxt.NumDataNodes : 0;
 
     fcmsgs.node_idx = node_idx;
@@ -1220,7 +1220,7 @@ static int GsInternalSendRemote(LibcommSendInfo *sendInfo, struct p_mailbox* pma
             g_instance.comm_cxt.g_senders->sender_conn[nodeIdx].socket,
             errno,
             mc_strerror(errno));
-    
+
         errno = ECOMMTCPSND;
         ret = -1;
         return ret;
@@ -1849,4 +1849,3 @@ return_result:
 
     return ret;
 }  // gs_wait_poll
-

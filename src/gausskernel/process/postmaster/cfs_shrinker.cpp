@@ -146,7 +146,7 @@ CfsShrinkItem* CfsShrinkerShmemListPop()
     // pop item from the head location, FIFO.
     CfsShrinkItem *node = &ctx->nodes[ctx->head];
     ctx->head = (ctx->head + 1) % CFS_SHRINKER_ITEM_MAX_COUNT;
-    
+
     SpinLockRelease(&ctx->spinlck);
     return node;
 }
@@ -154,7 +154,7 @@ CfsShrinkItem* CfsShrinkerShmemListPop()
 /*
  * signal handle functions
  */
- 
+
 /* SIGHUP: set flag to re-read config file at next convenient time */
 static void CfsShrinkerSighupHandler(SIGNAL_ARGS)
 {

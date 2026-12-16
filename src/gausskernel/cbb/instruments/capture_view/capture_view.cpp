@@ -57,7 +57,7 @@ typedef struct {
 typedef struct {
     ViewJsonFileKey key;
     pthread_mutex_t mutex;
-    FILE* perfFile; 
+    FILE* perfFile;
 } ViewJsonFile;
 
 typedef struct {
@@ -160,7 +160,7 @@ static void output_json_file(ViewJsonFile* entry, const char *database_name, con
     PG_CATCH();
     {
         /*
-         * handle ereport error will reset InterruptHoldoffCount issue, if not handle, 
+         * handle ereport error will reset InterruptHoldoffCount issue, if not handle,
          * LWLockRelease will be failed on assert
          */
         t_thrd.int_cxt.InterruptHoldoffCount = saveInterruptHoldoffCount;
@@ -524,7 +524,7 @@ static char *jsonfile_getname(const char* database_name, const char* view_name)
      *   pg_perf-2020-03-23_072301.postgres-pg_proc.log
      */
     ret = snprintf_s(jsonfile_name + len, MAXPGPATH - len, MAXPGPATH - len - 1, "%s/%s",
-        path, PERF_FILE_PREFIX); 
+        path, PERF_FILE_PREFIX);
     pfree(path);
     securec_check_ss(ret,"\0","\0");
 
@@ -577,7 +577,7 @@ static List *get_database_list()
     heap_close(rel, AccessShareLock);
 
     return dblist;
-} 
+}
 
 static const char *get_view_filter(const char *view_name, bool need_double_quotes) {
     Size filter_count = sizeof(perf_view_filter) / sizeof(perf_view_filter[0]);

@@ -146,7 +146,7 @@ bool AggFusion::InitDynamicOidFunc(Aggref *aggref)
         } else if (IsA(res->expr, Const)) {
             agg_arg_type = ((Const*)(res->expr))->consttype;
         }
-    
+
         pfree_ext(function_name);
         if (agg_arg_type == INT2OID) {
             m_c_global->m_aggFunc = &AggFusion::agg_int2_sum_ext;

@@ -196,7 +196,7 @@ static TupleTableSlot *ExecProjectSet(PlanState *state)
     return NULL;
 }
 
-static inline Datum 
+static inline Datum
 execMakeExprResult(Node *arg, ExprContext *econtext, MemoryContext argContext,
                    bool *isnull, ExprDoneCond *isdone, bool *hassrf)
 {
@@ -211,7 +211,7 @@ execMakeExprResult(Node *arg, ExprContext *econtext, MemoryContext argContext,
         /* Non-SRF tlist expression, just evaluate normally. */
         result = ExecEvalExpr((ExprState *)arg, econtext, isnull);
         *isdone = ExprSingleResult;
-    }    
+    }
     return result;
 }
 

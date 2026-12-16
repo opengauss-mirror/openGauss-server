@@ -2696,7 +2696,7 @@ void ResetCurrentUniqueSQL(bool need_reset_cn_id)
     u_sess->unique_sql_cxt.unique_sql_text = NULL;
 #endif
     u_sess->unique_sql_cxt.skipUniqueSQLCount = 0;
- 
+
     /* used in open cursor case, open cursor will generate sub sqls,
      * but fetch's select SQL may not be the first child, so we
      * generate all sql's unique sql id

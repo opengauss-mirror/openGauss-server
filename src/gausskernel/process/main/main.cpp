@@ -180,7 +180,7 @@ int main(int argc, char* argv[])
         ALLOCSET_DEFAULT_INITSIZE,
         ALLOCSET_DEFAULT_MAXSIZE,
         SHARED_CONTEXT);
-        
+
     g_instance.comm_cxt.comm_global_mem_cxt = AllocSetContextCreate(g_instance.instance_context,
         "CommunnicatorGlobalMemoryContext",
         ALLOCSET_DEFAULT_MINSIZE,

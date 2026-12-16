@@ -73,7 +73,7 @@ static int cjson_replace(cJSON *cjson, ReplaceRule rules[], int rulecnt)
 static char *cjson_find(cJSON *cjson, const char *key)
 {
     char *result;
-    
+
     if (cjson == NULL) {
         return NULL;
     }
@@ -97,7 +97,7 @@ char *json_replace(const char *json, ReplaceRule rules[], int rulecnt)
     cJSON *cjson;
     int ret;
     char *result = NULL;
-    
+
     if (json == NULL) {
         return NULL;
     }

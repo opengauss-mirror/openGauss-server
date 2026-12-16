@@ -100,7 +100,7 @@ static void InitializeTableSpaceCache(void)
         /* Watch for invalidation events. */
         CacheRegisterSessionSyscacheCallback(TABLESPACEOID, InvalidateTableSpaceCacheCallback, (Datum)0);
     }
-    
+
 }
 
 /*

@@ -39,23 +39,23 @@
 
 
 /* exec sql begin declare section */
- 
 
-   
-   
-   
-   
 
-struct TBempl { 
+
+
+
+
+
+struct TBempl {
 #line 9 "binary.pgc"
  long idnum ;
- 
+
 #line 10 "binary.pgc"
  char name [ 21 ] ;
- 
+
 #line 11 "binary.pgc"
  short accs ;
- 
+
 #line 12 "binary.pgc"
  char byte [ 20 ] ;
  } ;/* exec sql end declare section */
@@ -66,16 +66,16 @@ int
 main (void)
 {
   /* exec sql begin declare section */
-    
-     
-     
-  
+
+
+
+
 #line 20 "binary.pgc"
  struct TBempl empl ;
- 
+
 #line 21 "binary.pgc"
  char * pointer = NULL ;
- 
+
 #line 22 "binary.pgc"
  char * data = "\\001\\155\\000\\212" ;
 /* exec sql end declare section */
@@ -113,8 +113,8 @@ main (void)
       exit (sqlca.sqlcode);
     }
 
-  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "insert into empl values ( 1 , 'first user' , 320 , $1  )", 
-	ECPGt_char,&(data),(long)0,(long)1,(1)*sizeof(char), 
+  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "insert into empl values ( 1 , 'first user' , 320 , $1  )",
+	ECPGt_char,&(data),(long)0,(long)1,(1)*sizeof(char),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EOIT, ECPGt_EORT);}
 #line 51 "binary.pgc"
 
@@ -128,17 +128,17 @@ main (void)
  /* declare C cursor for select name , accs , byte from empl where idnum = $1  */
 #line 58 "binary.pgc"
 
-  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "declare C cursor for select name , accs , byte from empl where idnum = $1 ", 
-	ECPGt_long,&(empl.idnum),(long)1,(long)1,sizeof(long), 
+  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "declare C cursor for select name , accs , byte from empl where idnum = $1 ",
+	ECPGt_long,&(empl.idnum),(long)1,(long)1,sizeof(long),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EOIT, ECPGt_EORT);}
 #line 59 "binary.pgc"
 
-  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "fetch C", ECPGt_EOIT, 
-	ECPGt_char,(empl.name),(long)21,(long)1,(21)*sizeof(char), 
-	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, 
-	ECPGt_short,&(empl.accs),(long)1,(long)1,sizeof(short), 
-	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, 
-	ECPGt_char,(empl.byte),(long)20,(long)1,(20)*sizeof(char), 
+  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "fetch C", ECPGt_EOIT,
+	ECPGt_char,(empl.name),(long)21,(long)1,(21)*sizeof(char),
+	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L,
+	ECPGt_short,&(empl.accs),(long)1,(long)1,sizeof(short),
+	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L,
+	ECPGt_char,(empl.byte),(long)20,(long)1,(20)*sizeof(char),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EORT);}
 #line 60 "binary.pgc"
 
@@ -155,17 +155,17 @@ main (void)
  /* declare B binary cursor for select name , accs , byte from empl where idnum = $1  */
 #line 70 "binary.pgc"
 
-  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "declare B binary cursor for select name , accs , byte from empl where idnum = $1 ", 
-	ECPGt_long,&(empl.idnum),(long)1,(long)1,sizeof(long), 
+  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "declare B binary cursor for select name , accs , byte from empl where idnum = $1 ",
+	ECPGt_long,&(empl.idnum),(long)1,(long)1,sizeof(long),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EOIT, ECPGt_EORT);}
 #line 71 "binary.pgc"
 
-  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "fetch B", ECPGt_EOIT, 
-	ECPGt_char,(empl.name),(long)21,(long)1,(21)*sizeof(char), 
-	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, 
-	ECPGt_short,&(empl.accs),(long)1,(long)1,sizeof(short), 
-	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, 
-	ECPGt_char,(empl.byte),(long)20,(long)1,(20)*sizeof(char), 
+  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "fetch B", ECPGt_EOIT,
+	ECPGt_char,(empl.name),(long)21,(long)1,(21)*sizeof(char),
+	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L,
+	ECPGt_short,&(empl.accs),(long)1,(long)1,sizeof(short),
+	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L,
+	ECPGt_char,(empl.byte),(long)20,(long)1,(20)*sizeof(char),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EORT);}
 #line 72 "binary.pgc"
 
@@ -189,13 +189,13 @@ main (void)
  /* declare A binary cursor for select byte from empl where idnum = $1  */
 #line 87 "binary.pgc"
 
-  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "declare A binary cursor for select byte from empl where idnum = $1 ", 
-	ECPGt_long,&(empl.idnum),(long)1,(long)1,sizeof(long), 
+  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "declare A binary cursor for select byte from empl where idnum = $1 ",
+	ECPGt_long,&(empl.idnum),(long)1,(long)1,sizeof(long),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EOIT, ECPGt_EORT);}
 #line 88 "binary.pgc"
 
-  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "fetch A", ECPGt_EOIT, 
-	ECPGt_char,&(pointer),(long)0,(long)1,(1)*sizeof(char), 
+  { ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "fetch A", ECPGt_EOIT,
+	ECPGt_char,&(pointer),(long)0,(long)1,(1)*sizeof(char),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EORT);}
 #line 89 "binary.pgc"
 

@@ -166,7 +166,7 @@ static char *ss_concat_path(const char *parent_dir, const char *dir)
 
 /* check dms url when gs_initdb */
 bool ss_check_nodedatainfo(bool enable_dss)
-{   
+{
     bool issharedstorage = false;
 
     if (!enable_dss) {
@@ -174,7 +174,7 @@ bool ss_check_nodedatainfo(bool enable_dss)
             fprintf(stderr, _("ss_nodeid is valid or nodedatainfo exist without enable-dss.\n"));
             exit(1);
         }
-        return issharedstorage;   
+        return issharedstorage;
     }
 
     if ((ss_nodeid == INVALID_INSTANCEID || ss_nodedatainfo == NULL)) {

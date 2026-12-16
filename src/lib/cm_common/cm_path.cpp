@@ -11,11 +11,11 @@
  */
 /**
  * @file cm_path.cpp
- * @brief 
+ * @brief
  * @author xxx
  * @version 1.0
  * @date 2020-08-06
- * 
+ *
  */
 
 #include <ctype.h>
@@ -36,8 +36,8 @@ void trim_directory(char* path);
  * @brief  Trim trailing directory from path, that is, remove any trailing slashes,
  *	the last pathname component, and the slash just ahead of it --- but never
  *	remove a leading slash.
- * 
- * @param  path             Check the path validity. 
+ *
+ * @param  path             Check the path validity.
  */
 void trim_directory(char* path)
 {

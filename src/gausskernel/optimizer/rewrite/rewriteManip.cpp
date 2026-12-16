@@ -1416,11 +1416,11 @@ Node* ReplaceVarsFromTargetList(Node* node, int target_varno, int sublevels_up, 
 void SpqIncrementVarSublevelsUpInTransformGroupedWindows(Node *node, int delta_sublevels_up, int min_sublevels_up)
 {
     IncrementVarSublevelsUp_context context;
- 
+
     context.delta_sublevels_up = delta_sublevels_up;
     context.min_sublevels_up = min_sublevels_up;
     context.ignore_min_sublevels_up = false;
- 
+
     /*
      * Must be prepared to start with a Query or a bare expression tree; if
      * it's a Query, we don't want to increment sublevels_up.

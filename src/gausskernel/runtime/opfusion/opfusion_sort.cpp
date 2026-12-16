@@ -140,7 +140,7 @@ bool SortFusion::execute(long max_rows, char *completionTag)
             HeapTuple tmptup = (HeapTuple)tableam_tops_form_tuple(tupDesc, &attrVal, &attrIsNull,
                                                                   tupDesc->td_tam_ops);
             (void)ExecStoreTuple(tmptup, reslot, InvalidBuffer, false);
-            
+
             (*m_local.m_receiver->receiveSlot)(reslot, m_local.m_receiver);
             tableam_tops_free_tuple(tmptup);
 

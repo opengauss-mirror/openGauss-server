@@ -171,7 +171,7 @@ Datum gs_read_block_from_remote_compress(PG_FUNCTION_ARGS)
     } else {
         (void)StandbyReadPageforPrimary(key, blockSize, lsn, &result, timeout, NULL);
     }
-    
+
     if (NULL != result) {
         PG_RETURN_BYTEA_P(result);
     } else {

@@ -1548,18 +1548,18 @@ void printtup(TupleTableSlot *slot, DestReceiver *self)
                                                     (void *)&thisState->convert_finfo);
                         continue;
                     }
-                    case F_BPCHAROUT: 
+                    case F_BPCHAROUT:
                         /* support dolphin customizing bpcharout */
                         if (u_sess->attr.attr_sql.dolphin) {
                             outputstr = OutputFunctionCall(&thisState->finfo, attr);
                             need_free = true;
                             break;
                         }
-                    case F_VARCHAROUT: 
+                    case F_VARCHAROUT:
                         outputstr = output_text_to_cstring((text*)DatumGetPointer(attr));
                         need_free = !check_need_free_varchar_output(outputstr, guc_cold);
                         break;
-                    case F_NUMERIC_OUT: 
+                    case F_NUMERIC_OUT:
                         outputstr = output_numeric_out(DatumGetNumeric(attr), true);
                         need_free = !check_need_free_numeric_output(outputstr, guc_cold);
                         break;
@@ -1575,7 +1575,7 @@ void printtup(TupleTableSlot *slot, DestReceiver *self)
                     case F_VECTOR_OUT:
                         outputstr = guc_cold->vectoroutput_buffer;
                         PrintOutVector(outputstr, attr);
-                        break; 
+                        break;
                     case F_TIMESTAMP_OUT: {
                         outputstr = guc_cold->timestamp_output_buffer;
                         Timestamp ts = DatumGetTimestamp(attr);

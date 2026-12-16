@@ -456,7 +456,7 @@ TupleTableSlot* ExecClearTuple(TupleTableSlot* slot) /* return: slot passed slot
     	tableam_tslot_clear(slot);
     }
 
-    /* 
+    /*
      * tts_tuple may still be valid if tts_shouldFree is false, Original caller doesn't want this slot to free the tuple.
      */
     slot->tts_tuple = NULL;
@@ -464,7 +464,7 @@ TupleTableSlot* ExecClearTuple(TupleTableSlot* slot) /* return: slot passed slot
     slot->tts_flags &= ~TTS_FLAG_SHOULDFREE;
     slot->tts_flags &= ~TTS_FLAG_SHOULDFREEMIN;
 
-#if defined(ENABLE_MULTIPLE_NODES) || defined(USE_SPQ) 
+#if defined(ENABLE_MULTIPLE_NODES) || defined(USE_SPQ)
     if (TTS_SHOULDFREE_ROW(slot)) {
         pfree_ext(slot->tts_dataRow);
     }

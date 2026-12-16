@@ -87,7 +87,7 @@ void *km_cxt_alloc_zero(MemoryContext cxt, size_t size)
 {
     void *buf;
     MemoryContext old;
-    
+
     old = MemoryContextSwitchTo(cxt);
     buf = km_alloc_zero(size);
     MemoryContextSwitchTo(old);

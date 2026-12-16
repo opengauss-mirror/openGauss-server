@@ -465,7 +465,7 @@ Datum window_delta(PG_FUNCTION_ARGS)
         pre = PointerGetDatum(PG_DETOAST_DATUM_COPY(pre));
     }
     cur = WinGetFuncArgInFrame(winobj, 0, 0, WINDOW_SEEK_CURRENT, true, &is_cur_null, NULL);
-    
+
     if (is_cur_null) {
         fcinfo->isnull = true;
         res = (Datum) 0;

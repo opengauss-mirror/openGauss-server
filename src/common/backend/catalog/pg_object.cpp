@@ -47,7 +47,7 @@
  * @in ctime - object create time.
  * @in mtime - object modify time.
  * @in createcsn - the commit sequence number when object create.
- * @in changecsn - the commit sequence number when the old version expires. 
+ * @in changecsn - the commit sequence number when the old version expires.
  * @returns - void
  */
 void CreatePgObject(Oid objectOid, PgObjectType objectType, Oid creator,
@@ -114,7 +114,7 @@ void CreatePgObject(Oid objectOid, PgObjectType objectType, Oid creator,
     } else {
         nulls[Anum_pg_object_options - 1] = true;
     }
-    
+
     rel = heap_open(PgObjectRelationId, RowExclusiveLock);
 
     oldtuple = SearchSysCache2(PGOBJECTID, ObjectIdGetDatum(objectOid), CharGetDatum(objectType));
@@ -183,7 +183,7 @@ static CommitSeqNo GetMaxChangecsn(Relation rel, List* indexIds, CommitSeqNo rel
     foreach(indexId, indexIds) {
         Oid indexOid = lfirst_oid(indexId);
         tup = SearchSysCache2(PGOBJECTID, ObjectIdGetDatum(indexOid), CharGetDatum(OBJECT_TYPE_INDEX));
-        if (!HeapTupleIsValid(tup)) { 
+        if (!HeapTupleIsValid(tup)) {
             changecsn = InvalidCommitSeqNo;
         } else {
             valueChangecsn = heap_getattr(tup, Anum_pg_object_changecsn, tupdesc, &changecsnIsnull);
@@ -219,17 +219,17 @@ void GetObjectCSN(Oid objectOid, Relation userRel, PgObjectType objectType, Obje
     Relation relation = NULL;
     Datum valueChangecsn;
     Datum valueCreatecsn;
-    /* 
-       The pg_object system table does not hold objects generated during the database init 
+    /*
+       The pg_object system table does not hold objects generated during the database init
        process,so the object's createcsn and changecsn is zero during the process.
     */
     if (IsInitdb || !(t_thrd.proc->workingVersionNum >= INPLACE_UPDATE_VERSION_NUM)) {
         return;
     }
-    /* 
-       The pg_object records mtime and changecsn when the DDL command occurs.However,unlike 
-       the normal table creation process, no user can directly operate on the system 
-       table after the initialization process. So we record createcsn and changecsn of the 
+    /*
+       The pg_object records mtime and changecsn when the DDL command occurs.However,unlike
+       the normal table creation process, no user can directly operate on the system
+       table after the initialization process. So we record createcsn and changecsn of the
        system table as zero.
     */
     if (objectOid < FirstNormalObjectId) {
@@ -238,7 +238,7 @@ void GetObjectCSN(Oid objectOid, Relation userRel, PgObjectType objectType, Obje
     relation = heap_open(PgObjectRelationId, RowExclusiveLock);
     tupdesc = RelationGetDescr(relation);
     tup = SearchSysCache2(PGOBJECTID, ObjectIdGetDatum(objectOid), CharGetDatum(objectType));
-    if (!HeapTupleIsValid(tup)) { 
+    if (!HeapTupleIsValid(tup)) {
         heap_close(relation, RowExclusiveLock);
         return;
     } else {
@@ -250,7 +250,7 @@ void GetObjectCSN(Oid objectOid, Relation userRel, PgObjectType objectType, Obje
         if (!createcsnIsnull) {
             csnInfo->createcsn = UInt64GetDatum(valueCreatecsn);
         }
-        /* 
+        /*
             When an  index is created or modified, the changecsn of table defining
             index should be updated to the maximum changecsn of the index and table.
         */
@@ -567,7 +567,7 @@ bool SetPgObjectValid(Oid oid, PgObjectType objectType, bool valid)
     bool isNull;
     bool oldValid;
     Datum oldValidDatum = SysCacheGetAttr(PGOBJECTID, tuple, Anum_pg_object_valid, &isNull);
-    
+
     if (isNull) {
         oldValid = false;
     } else {

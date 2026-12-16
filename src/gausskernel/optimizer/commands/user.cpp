@@ -2126,8 +2126,8 @@ Oid AlterRole(AlterRoleStmt* stmt)
                 return InvalidOid;
             } else {
                 ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("role \"%s\" does not exist", stmt->role)));
-            } 
-        }   
+            }
+        }
     }
     roleid = HeapTupleGetOid(tuple);
 
@@ -2241,7 +2241,7 @@ Oid AlterRole(AlterRoleStmt* stmt)
         grpid = get_pgxc_logic_groupoid(roleid);
 
         /* Don't allow grant sysadmin privilege to logic cluster user except cluster redistributing. */
-        if (OidIsValid(grpid) && (issystemadmin > 0 || ismonitoradmin > 0 || isoperatoradmin > 0) && 
+        if (OidIsValid(grpid) && (issystemadmin > 0 || ismonitoradmin > 0 || isoperatoradmin > 0) &&
             PgxcGroupGetInRedistributionGroup() == NULL) {
             str_reset(password);
             str_reset(replPasswd);
@@ -2353,7 +2353,7 @@ Oid AlterRole(AlterRoleStmt* stmt)
             ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), errmsg("Permission denied.")));
         }
     }
-    
+
     if (((Form_pg_authid)GETSTRUCT(tuple))->rolsuper || issuper >= 0) {
         if (!isRelSuperuser()) {
             str_reset(password);
@@ -4329,7 +4329,7 @@ static void CalculateTheNumberOfAllTypesOfCharacters(const char* ptr, int *kinds
 
         ptr++;
     }
-    
+
     return;
 }
 
@@ -4560,7 +4560,7 @@ static void AddAuthHistory(Oid roleID, const char* rolename, const char* passwd,
         ereport(WARNING, (errmsg("the relation pg_auth_history is invalid")));
         return;
     }
-    
+
     TupleDesc pg_auth_history_dsc = NULL;
     HeapTuple password_tuple = NULL;
     ScanKeyData key[1];
@@ -4649,7 +4649,7 @@ static void AddAuthHistory(Oid roleID, const char* rolename, const char* passwd,
                 changeTimes > u_sess->attr.attr_security.Password_reuse_max) {
                 isMaxSafe = true;
             }
-            
+
             if (u_sess->attr.attr_security.Password_reuse_time > 0 ||
                 u_sess->attr.attr_security.Password_reuse_max > 0) {
                 /* rolepassword is same and all the reuse conditions are not satisfied */
@@ -4939,7 +4939,7 @@ void UpdateFailCountToHashTable(Oid roleid, int4 extrafails, bool superlock)
         if (!AddInt32Overflow(account_entry->failcount, extrafails)) {
             account_entry->failcount += extrafails;
         }
-        if (u_sess->attr.attr_security.Failed_login_attempts > 0 && 
+        if (u_sess->attr.attr_security.Failed_login_attempts > 0 &&
             account_entry->failcount >= u_sess->attr.attr_security.Failed_login_attempts) {
             lockflag = true;
         }
@@ -4959,7 +4959,7 @@ void UpdateFailCountToHashTable(Oid roleid, int4 extrafails, bool superlock)
     ReportLockAccountMessage(lockflag, rolename);
 }
 
-void FillAccountRecord(AccountLockHashEntry *account_entry, TupleDesc pg_user_status_dsc, HeapTuple tuple, 
+void FillAccountRecord(AccountLockHashEntry *account_entry, TupleDesc pg_user_status_dsc, HeapTuple tuple,
                     Datum *user_status_record, bool *user_status_record_repl) {
     Datum userStatusDatum;
     bool userStatusIsNull = false;
@@ -4967,7 +4967,7 @@ void FillAccountRecord(AccountLockHashEntry *account_entry, TupleDesc pg_user_st
     const char* locktime_in_catalog = NULL;
     bool catalog_superlock = false;
     bool catalog_lock = false;
-    
+
     userStatusDatum = heap_getattr(tuple, Anum_pg_user_status_failcount, pg_user_status_dsc, &userStatusIsNull);
     if (!(userStatusIsNull || (void*)userStatusDatum == NULL)) {
         failcount_in_catalog += DatumGetInt32(userStatusDatum);
@@ -4998,7 +4998,7 @@ void FillAccountRecord(AccountLockHashEntry *account_entry, TupleDesc pg_user_st
                 user_status_record_repl[Anum_pg_user_status_locktime - 1] = true;
                 user_status_record[Anum_pg_user_status_rolstatus - 1] = Int16GetDatum(LOCK_STATUS);
                 user_status_record_repl[Anum_pg_user_status_rolstatus - 1] = true;
-            } else if (u_sess->attr.attr_security.Failed_login_attempts > 0 && 
+            } else if (u_sess->attr.attr_security.Failed_login_attempts > 0 &&
                 failcount_in_catalog >= u_sess->attr.attr_security.Failed_login_attempts) {
                 /* The sum of failcount in hash table and pg_user_status > Failed_login_attempts, update rolestatus*/
                 user_status_record[Anum_pg_user_status_rolstatus - 1] = Int16GetDatum(LOCK_STATUS);
@@ -5632,7 +5632,7 @@ PASSWORD_STATUS GetAccountPasswordExpired(Oid roleID)
             SysCacheGetAttr((int)USERSTATUSROLEID, tuple, Anum_pg_user_status_passwordexpired, &userStatusIsNull);
         if (!(userStatusIsNull || (void*)userStatusDatum == NULL)) {
             status = DatumGetInt16(userStatusDatum);
-        } 
+        }
         ReleaseSysCache(tuple);
     }
     return (PASSWORD_STATUS)status;
@@ -5654,14 +5654,14 @@ void SetAccountPasswordExpired(Oid roleID, bool expired)
     bool user_status_record_repl[Natts_pg_user_status] = {false};
 
     pg_user_status_rel = RelationIdGetRelation(UserStatusRelationId);
-    if (RelationIsValid(pg_user_status_rel)) { 
+    if (RelationIsValid(pg_user_status_rel)) {
         LockRelationOid(UserStatusRelationId, ShareUpdateExclusiveLock);
         pgstat_initstats(pg_user_status_rel);
         pg_user_status_dsc = RelationGetDescr(pg_user_status_rel);
         HeapTuple tuple = SearchSysCache1(USERSTATUSROLEID, PointerGetDatum(roleID));
         if (!HeapTupleIsValid(tuple)) {
             ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("The roleid of pg_user_status not found.")));
-        } else { 
+        } else {
             userStatusRecord[Anum_pg_user_status_passwordexpired - 1] =
                 Int16GetDatum(expired ? EXPIRED_STATUS : UNEXPIRED_STATUS);
             user_status_record_repl[Anum_pg_user_status_passwordexpired - 1] = true;
@@ -6086,7 +6086,7 @@ static Datum gs_calculate_encrypted_sm3_password(const char* password, const cha
  * @char* salt_string : the role oid need check.
  * @return : the encrypted password in Datum format.
  */
-Datum calculate_encrypted_password(bool is_encrypted, const char* password, const char* rolname, 
+Datum calculate_encrypted_password(bool is_encrypted, const char* password, const char* rolname,
                                    const char* salt_string)
 {
     if (password == NULL || password[0] == '\0') {
@@ -6186,15 +6186,15 @@ static bool is_weak_password(const char* password)
 
     TableScanDesc scan = tableam_scan_begin(gs_weak_rel, SnapshotNow, 0, NULL);
     while ((tup = (HeapTuple) tableam_scan_getnexttuple(scan, ForwardScanDirection)) != NULL) {
-        if (strcmp(DatumGetCString(heap_getattr(tup, Anum_gs_global_config_name, RelationGetDescr(gs_weak_rel), &is_null)), 
+        if (strcmp(DatumGetCString(heap_getattr(tup, Anum_gs_global_config_name, RelationGetDescr(gs_weak_rel), &is_null)),
             "weak_password") == 0) {
             datum = heap_getattr(tup, Anum_gs_global_config_value, RelationGetDescr(gs_weak_rel), &is_null);
             if (is_null) {
                 continue;
-            }	
+            }
             exist_pwd = TextDatumGetCString(datum);
             if (strcmp(password, exist_pwd) == 0) {
-                result = true; 
+                result = true;
                 break;
             }
         }
@@ -6210,7 +6210,7 @@ static void check_weak_password(char *Password)
     if (is_weak_password(Password)) {
         str_reset(Password);
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_PASSWORD), errmsg("Password should not be weak password.")));        
+            (errcode(ERRCODE_INVALID_PASSWORD), errmsg("Password should not be weak password.")));
     }
 }
 

@@ -433,14 +433,14 @@ static void AddTupleToSort(Relation index, ItemPointer tid, Datum *values, Ivffl
         } else {
             rbqVec = (RabitqVector *)palloc(rbqCodeSize(buildstate->dimensions, false));
         }
-        
+
         Vector *centroid = (Vector *)VectorArrayGet(buildstate->centroid, closestCenter);
         int funcType = GetFunctionType(buildstate->procinfo, buildstate->normprocinfo);
         ComputeVectorRBQCode(transValue->dim, transValue->x, rbqVec, centroid->x, funcType);
 
         rbqdata = (bytea *)palloc(rbqDataSize(transValue->dim, refineSQ8) + VARHDRSZ);
         SET_VARSIZE(rbqdata, rbqDataSize(transValue->dim, refineSQ8) + VARHDRSZ);
-        
+
         errno_t rc = memcpy_s(VARDATA(rbqdata), rbqDataSize(transValue->dim, refineSQ8),
             rbqVec->data, rbqDataSize(transValue->dim, refineSQ8));
         securec_check(rc, "\0", "\0");
@@ -583,7 +583,7 @@ static inline void GetNextTuple(Tuplesortstate *sortstate, TupleDesc tupdesc, Tu
         } else {
             *itup = index_form_tuple(tupdesc, &value, &isnull);
         }
-        
+
         (*itup)->t_tid = *((ItemPointer)DatumGetPointer(heap_slot_getattr(slot, 2, &isnull)));
     } else {
         *list = -1;
@@ -771,7 +771,7 @@ static void InitBuildState(IvfflatBuildState *buildstate, Relation heap, Relatio
     /* Require more than one dimension for spherical k-means */
     if (buildstate->kmeansnormprocinfo != NULL && buildstate->dimensions == 1)
         elog(ERROR, "dimensions must be greater than one for this opclass");
-    
+
     /* RabitQ info */
     buildstate->enableRabitQ = IvfGetEnableRabitQ(index);
     buildstate->rbqDelayBuildRows = 0;
@@ -938,7 +938,7 @@ static void FreeBuildState(IvfflatBuildState *buildstate, bool parallel)
         if (buildstate->centroid != NULL) {
             VectorArrayFree(buildstate->centroid);
         }
-        
+
         FreeTransformer(buildstate->rbqConfig->vtrans);
         if (buildstate->rbqConfig->sq != NULL) {
             FreeScalarQuantizer(buildstate->rbqConfig->sq);
@@ -1344,7 +1344,7 @@ static void ParallelAddTupleToSortOnNPU(IvfflatBuildState *buildstate)
 
     centersMatrix = (float *)palloc0_huge(CurrentMemoryContext, sizeof(float) * centers->length * dimensions);
     centersNorm = (float *)palloc0(sizeof(float) * centers->length);
-    
+
     for (int i = 0; i < centers->length; i++) {
         float *centerData = (float *)PointerGetDatum(VectorArrayGet(centers, i));
         for (int j = 0; j < dimensions; j++) {
@@ -1380,7 +1380,7 @@ static void ParallelAddTupleToSortOnNPU(IvfflatBuildState *buildstate)
 
     pfree(tupleMatrix);
     pfree(tCentersMatrix);
-    
+
     for (int k = 0; k < batchsize; k++) {
         Vector *tmp_tuple = (Vector *)linitial(buildstate->tupleslist);
         buildstate->tupleslist = list_delete_first(buildstate->tupleslist);
@@ -1573,7 +1573,7 @@ static double SingleTableAmIndexBuildOnNPU(IvfflatBuildState *buildstate)
             (void *)buildstate, NULL, startblock, realblocks);
         VectorArrayFree(buildstate->samples);
         startblock += numblocks;
-        
+
         pfree(buildstate->ivfclosestCentersIndexs);
         pfree(buildstate->ivfclosestCentersDistances);
         pfree(tupleMatrix);

@@ -423,7 +423,7 @@ static char *make_command_string(int argc, char *argv[])
     char *command = NULL;
     errno_t rc = 0;
     bool skipValue = false;
-    
+
     if (backup_subcmd == BACKUP_CMD ||
         backup_subcmd == RESTORE_CMD ||
         backup_subcmd == VALIDATE_CMD ||
@@ -487,7 +487,7 @@ static char *make_command_string(int argc, char *argv[])
 
         command[len] = '\0';
     }
-    
+
     return command;
 }
 
@@ -604,7 +604,7 @@ static void parse_instance_name()
 static void parse_cmdline_args(int argc, char *argv[], const char *command_name)
 {
     config_get_opt(argc, argv, cmd_options, instance_options);
-    
+
     if (password) {
         if (!prompt_password) {
             elog(ERROR, "You cannot specify --password and --no-password options together");
@@ -1060,15 +1060,15 @@ static void check_threads_num_option()
 #endif
 }
 
-void sync_file_with_permissions(char* filepath, mode_t original_permissions) 
+void sync_file_with_permissions(char* filepath, mode_t original_permissions)
 {
     (void)chmod(filepath, S_IRUSR | S_IWUSR);
-    
+
     if (fio_sync(filepath, FIO_BACKUP_HOST) != 0) {
         (void)chmod(filepath, original_permissions);
         elog(ERROR, "Cannot sync file \"%s\": %s", filepath, strerror(errno));
     }
-    
+
     (void)chmod(filepath, original_permissions);
 }
 
@@ -1141,7 +1141,7 @@ int main(int argc, char *argv[])
 
     /* Initialize logger */
     init_logger(backup_path, &instance_config.logger);
-    
+
     /* command was initialized for a few commands */
     if (command)
     {
@@ -1371,7 +1371,7 @@ static void dss_init(void)
 {
     if (IsDssMode()) {
         /* skip in some special backup modes */
-        if (backup_subcmd == DELETE_CMD || backup_subcmd == DELETE_INSTANCE_CMD || 
+        if (backup_subcmd == DELETE_CMD || backup_subcmd == DELETE_INSTANCE_CMD ||
             backup_subcmd == SHOW_CMD || backup_subcmd == MERGE_CMD) {
             return;
         }

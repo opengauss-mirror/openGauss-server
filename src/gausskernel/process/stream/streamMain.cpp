@@ -109,14 +109,14 @@ int StreamMain()
     }
 
     oldTryCounter = gstrace_tryblock_entry(&curTryCounter);
-    
+
     MemoryContext oldMemory = MemoryContextSwitchTo(
         THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_EXECUTOR));
 #ifdef ENABLE_LLVM_COMPILE
     CodeGenThreadInitialize();
 #endif
     (void)MemoryContextSwitchTo(oldMemory);
-    
+
     /* We can now handle ereport(ERROR) */
     t_thrd.log_cxt.PG_exception_stack = &local_sigjmp_buf;
 
@@ -150,7 +150,7 @@ int StreamMain()
         t_thrd.postgres_cxt.debug_query_string = NULL;
         t_thrd.postgres_cxt.cur_command_tag = T_Invalid;
 
-        /* 
+        /*
          * Note that parent thread will do commit or abort transaction.
          * Stream thread should not change clog file
          */
@@ -275,10 +275,10 @@ void ExtractProduerInfo()
         &u_sess->unique_sql_cxt.unique_sql_user_id, &u_sess->unique_sql_cxt.unique_sql_cn_id);
     u_sess->stream_cxt.producer_obj->getGlobalSessionId(&u_sess->globalSessionId);
     u_sess->stream_cxt.enter_sync_point = false;
-    
+
     WLMGeneralParam *g_wlm_params =  &u_sess->wlm_cxt->wlm_params;
-    errno_t ret = sprintf_s(u_sess->wlm_cxt->control_group, 
-                            sizeof(u_sess->wlm_cxt->control_group), "%s", g_wlm_params->cgroup); 
+    errno_t ret = sprintf_s(u_sess->wlm_cxt->control_group,
+                            sizeof(u_sess->wlm_cxt->control_group), "%s", g_wlm_params->cgroup);
     securec_check_ss(ret, "\0", "\0");
 
     /* Get the node group information */
@@ -348,10 +348,10 @@ static void HandleStreamSigjmp()
     t_thrd.log_cxt.error_context_stack = NULL;
 
     t_thrd.log_cxt.call_stack = NULL;
-    
+
     /* reset buffer strategy flag */
     t_thrd.storage_cxt.is_btree_split = false;
-    
+
     /* Prevent interrupts while cleaning up */
     HOLD_INTERRUPTS();
 

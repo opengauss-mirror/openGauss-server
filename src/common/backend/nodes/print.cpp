@@ -260,7 +260,7 @@ void format_debug_print_plan(char *force_line, int index, int length)
         char *decrypt = NULL;
         char *format_str = NULL;
         errno_t rc = EOK;
-        
+
         result = strstr(force_line, "sql_statement");
         if (result != NULL) {
             format_str = (char*)palloc0(length + 1);
@@ -309,7 +309,7 @@ void mask_position(char *cmp_line, int index, int length, const char* cmp_str)
     int scan_index = 0;
     int cmp_len = 0;
     errno_t rc = EOK;
-    
+
     scan_index = index;
     cmp_len = strlen(cmp_str);
     subchar = (char*)palloc0(cmp_len);

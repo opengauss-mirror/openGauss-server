@@ -870,9 +870,9 @@ Datum compress_ratio_info(PG_FUNCTION_ARGS)
 
     // get Oid by RelFileNode
     Oid relid = DatumGetObjectId(DirectFunctionCall2Coll(
-                                        pg_filenode_relation, 
-                                        InvalidOid, 
-                                        ObjectIdGetDatum(relfilenode.rnode.node.spcNode), 
+                                        pg_filenode_relation,
+                                        InvalidOid,
+                                        ObjectIdGetDatum(relfilenode.rnode.node.spcNode),
                                         ObjectIdGetDatum(relfilenode.rnode.node.relNode)));
     Relation relation = try_relation_open(relid, AccessShareLock);
     if (!RelationIsValid(relation)) {
@@ -895,8 +895,8 @@ Datum compress_ratio_info(PG_FUNCTION_ARGS)
         ListCell *cell;
         RelFileNode rnode = relfilenode.rnode.node;
         foreach (cell, partid_list) {
-            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode, 
-                                                                    InvalidOid, 
+            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode,
+                                                                    InvalidOid,
                                                                     ObjectIdGetDatum(lfirst_oid(cell))));
             if (!rnode.relNode) {
                 PG_RETURN_NULL();
@@ -910,8 +910,8 @@ Datum compress_ratio_info(PG_FUNCTION_ARGS)
         ListCell *cell;
         RelFileNode rnode = relfilenode.rnode.node;
         foreach (cell, subpartid_list) {
-            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode, 
-                                                                    InvalidOid, 
+            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode,
+                                                                    InvalidOid,
                                                                     ObjectIdGetDatum(lfirst_oid(cell))));
             if (!rnode.relNode) {
                 PG_RETURN_NULL();
@@ -1044,9 +1044,9 @@ Datum compress_statistic_info(PG_FUNCTION_ARGS)
     RelFileNodeForkNum relfilenode = relpath_to_filenode(path);
 
     // get Oid by RelFileNode
-    Oid relid = DatumGetObjectId(DirectFunctionCall2Coll(pg_filenode_relation, 
-                                                        InvalidOid, 
-                                                        ObjectIdGetDatum(relfilenode.rnode.node.spcNode), 
+    Oid relid = DatumGetObjectId(DirectFunctionCall2Coll(pg_filenode_relation,
+                                                        InvalidOid,
+                                                        ObjectIdGetDatum(relfilenode.rnode.node.spcNode),
                                                         ObjectIdGetDatum(relfilenode.rnode.node.relNode)));
     Relation relation = try_relation_open(relid, AccessShareLock);
     if (!RelationIsValid(relation)) {
@@ -1079,8 +1079,8 @@ Datum compress_statistic_info(PG_FUNCTION_ARGS)
         ListCell *cell;
         RelFileNode rnode = relfilenode.rnode.node;
         foreach (cell, partid_list) {
-            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode, 
-                                                                    InvalidOid, 
+            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode,
+                                                                    InvalidOid,
                                                                     ObjectIdGetDatum(lfirst_oid(cell))));
             if (!rnode.relNode) {
                 PG_RETURN_NULL();
@@ -1094,8 +1094,8 @@ Datum compress_statistic_info(PG_FUNCTION_ARGS)
         ListCell *cell;
         RelFileNode rnode = relfilenode.rnode.node;
         foreach (cell, subpartid_list) {
-            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode, 
-                                                                    InvalidOid, 
+            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode,
+                                                                    InvalidOid,
                                                                     ObjectIdGetDatum(lfirst_oid(cell))));
             if (!rnode.relNode) {
                 PG_RETURN_NULL();

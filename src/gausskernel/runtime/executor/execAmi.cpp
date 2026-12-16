@@ -171,15 +171,15 @@ void ExecReScanByType(PlanState* node)
                 ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("spqscan hook init_spqscan_hook uninited.")));
             }
             break;
- 
+
         case T_AssertOpState:
             ExecReScanAssertOp((AssertOpState *) node);
             break;
- 
+
         case T_ShareInputScanState:
             ExecReScanShareInputScan((ShareInputScanState *) node);
             break;
- 
+
         case T_SequenceState:
             ExecReScanSequence((SequenceState *) node);
             break;
@@ -367,7 +367,7 @@ void ExecReScan(PlanState* node)
             SubPlanState* sstate = (SubPlanState*)lfirst(l);
             PlanState* splan = sstate->planstate;
 
-            if (splan->plan->extParam != NULL) { 
+            if (splan->plan->extParam != NULL) {
                 /* don't care about child local Params */
                 UpdateChangedParamSet(splan, node->chgParam);
             }
@@ -444,7 +444,7 @@ void ExecMarkPos(PlanState* node)
         case T_IndexOnlyScanState:
             ExecIndexOnlyMarkPos((IndexOnlyScanState*)node);
             break;
-    
+
         case T_AnnIndexScanState:
             ExecAnnIndexMarkPos((AnnIndexScanState*)node);
             break;

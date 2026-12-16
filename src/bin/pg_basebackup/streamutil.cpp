@@ -153,7 +153,7 @@ static void CalculateArgCount(int *argcount)
 static void CheckConnectionHost(PGconn* tmpconn)
 {
     if (tmpconn == NULL || tmpconn->sock < 0) {
-        fprintf(stderr, "failed to connect %s:%s.\n", 
+        fprintf(stderr, "failed to connect %s:%s.\n",
             (dbhost == NULL) ? "Unknown" : dbhost,
             (dbport == NULL) ? "Unknown" : dbport);
         PQfinish(tmpconn);

@@ -2057,7 +2057,7 @@ static char** NormalizeSubWord(IspellDict* Conf, const char* word, int flag)
                         if (CheckAffix(newword, swrdlen, prefix->aff[j], flag, pnewword, &baselen)) {
                             /* prefix success */
                             char* ff = (prefix->aff[j]->flagflags & suffix->aff[i]->flagflags & FF_CROSSPRODUCT)
-                                ? VoidString 
+                                ? VoidString
                                 : prefix->aff[j]->flag;
 
                             if (FindWord(Conf, pnewword, ff, flag)) {

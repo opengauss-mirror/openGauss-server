@@ -1129,7 +1129,7 @@ IndexTuple UBTreePCRCheckKeys(IndexScanDesc scan, Page page, OffsetNumber offnum
     ScanKey key;
     bool showAnyTupleMode = u_sess->attr.attr_common.XactReadOnly &&
             u_sess->attr.attr_storage.enable_show_any_tuples;
-    
+
     *continuescan = true; /* default assumption */
 
     /*
@@ -1758,7 +1758,7 @@ choose_scan_mode:
     ereport(DEBUG5, (errmsg("pcr readpage relfilenode:%u, blkno:%u, snapshot:%u, scanMode:%d (0:PCR 1:PBRCR) ",
         scan->indexRelation->rd_node.relNode, BufferGetBlockNumber(so->currPos.buf),
         snapshot->satisfies, so->scanMode)));
-    
+
     if (ScanDirectionIsForward(dir)) {
         /* load items[] in ascending order */
         itemIndex = 0;
@@ -1831,7 +1831,7 @@ choose_scan_mode:
                     }
                 }
             }
-            
+
             if (!continuescan) {
                 /* there can't be any more matches, so stop */
                 so->currPos.moreLeft = false;
@@ -1846,7 +1846,7 @@ choose_scan_mode:
         so->currPos.lastItem = MaxIndexTuplesPerPage - 1;
         so->currPos.itemIndex = MaxIndexTuplesPerPage - 1;
     }
-    
+
     if (so->scanMode == PBRCR_SCAN_MODE) {
         if (ScanDirectionIsForward(dir)) {
             int itemIndex = 0;
@@ -1943,7 +1943,7 @@ static void GetItupTransInfo(IndexScanDesc scan, Page page, IndexTuple itup, Off
         transInfo->xmax = (deleted ? FrozenTransactionId : InvalidTransactionId);
         return;
     }
-    
+
     UBTreeTD td = UBTreePCRGetTD(page, tdid);
     if (UBTreePCRTDIsFrozen(td) || (IsUBTreePCRTDReused(iid) &&
         TransactionIdPrecedes(opaque->last_commit_xid, pg_atomic_read_u64(&g_instance.undo_cxt.globalRecycleXid)))) {
@@ -2624,7 +2624,7 @@ loop:
     }
 
     binaryheap_build(maxHeap);
-    
+
     UBTPCRPageOpaque opaque = (UBTPCRPageOpaque)PageGetSpecialPointer(crPage);
     IndexTuple firstTuple = UBTreePCRGetIndexTuple(crPage, P_FIRSTDATAKEY(opaque));
     Size itupsz = IndexTupleSize(firstTuple);

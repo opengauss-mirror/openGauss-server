@@ -179,11 +179,11 @@ void UpdateLastHeartbeatTime(const char *remoteHost, int remotePort, TimestampTz
 
     ReplConnInfo* replconninfo = NULL;
     SpinLockAcquire(&stat->mutex);
-    for (int i = 1; i < DOUBLE_MAX_REPLNODE_NUM; i++) {        
+    for (int i = 1; i < DOUBLE_MAX_REPLNODE_NUM; i++) {
         if (i >= MAX_REPLNODE_NUM)
             replconninfo = t_thrd.postmaster_cxt.CrossClusterReplConnArray[i - MAX_REPLNODE_NUM];
         else
-            replconninfo = t_thrd.postmaster_cxt.ReplConnArray[i]; 
+            replconninfo = t_thrd.postmaster_cxt.ReplConnArray[i];
         if (replconninfo == NULL) {
             continue;
         }

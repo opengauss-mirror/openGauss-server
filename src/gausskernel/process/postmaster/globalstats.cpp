@@ -285,7 +285,7 @@ NON_EXEC_STATIC void GlobalStatsTrackerMain()
         u_sess->stat_cxt.pgStatLocalContext =
             AllocSetContextCreate(g_instance.stat_cxt.tableStat->global_stats_cxt, "Global Statistics snapshot",
                 ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE, SHARED_CONTEXT);
-        
+
         pgstat_fetch_global();
 
         /* switch global_stats_map to point to the newly loaded statistics */
@@ -347,7 +347,7 @@ bool GetTableGstats(Oid dbid, Oid relid, Oid parentid, PgStat_StatTabEntry *tabl
         pg_atomic_sub_fetch_u64(&g_instance.stat_cxt.tableStat->readers, 1);
         return false;
     }
- 
+
     dbentry = (PgStat_StatDBEntry*)hash_search(g_instance.stat_cxt.tableStat->global_stats_map,
                                                (void*)&dbid, HASH_FIND, NULL);
     if (dbentry == NULL) {

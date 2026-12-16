@@ -572,4 +572,3 @@ void CreateSharedMemoryAndSemaphores(bool makePrivate, int port)
     if (t_thrd.storage_cxt.shmem_startup_hook)
         t_thrd.storage_cxt.shmem_startup_hook();
 }
-

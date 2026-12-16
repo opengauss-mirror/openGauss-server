@@ -57,24 +57,24 @@ main(void)
 {
 /* exec sql begin declare section */
 
-	 
-	   
-	  	 
+
+
+
 
 #line 21 "define.pgc"
  intarray amount ;
- 
+
 #line 22 "define.pgc"
  char name [ 6 ] [ 8 ] ;
- 
+
 #line 23 "define.pgc"
  char letter [ 6 ] [ 1 ] ;
- 
+
 #if 0
- 
+
 #line 25 "define.pgc"
  int not_used ;
- 
+
 #endif
 /* exec sql end declare section */
 #line 28 "define.pgc"
@@ -83,7 +83,7 @@ main(void)
 
 	ECPGdebug(1, stderr);
 
-	{ ECPGconnect(__LINE__, 0, "regress1" , NULL, NULL , NULL, 0); 
+	{ ECPGconnect(__LINE__, 0, "regress1" , NULL, NULL , NULL, 0);
 #line 33 "define.pgc"
 
 if (sqlca.sqlcode < 0) sqlprint();}
@@ -122,12 +122,12 @@ if (sqlca.sqlcode < 0) sqlprint();}
 #line 40 "define.pgc"
 
 
-	{ ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "select * from test", ECPGt_EOIT, 
-	ECPGt_char,(name),(long)8,(long)6,(8)*sizeof(char), 
-	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, 
-	ECPGt_int,(amount),(long)1,(long)6,sizeof(int), 
-	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, 
-	ECPGt_char,(letter),(long)1,(long)6,(1)*sizeof(char), 
+	{ ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_normal, "select * from test", ECPGt_EOIT,
+	ECPGt_char,(name),(long)8,(long)6,(8)*sizeof(char),
+	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L,
+	ECPGt_int,(amount),(long)1,(long)6,sizeof(int),
+	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L,
+	ECPGt_char,(letter),(long)1,(long)6,(1)*sizeof(char),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EORT);
 #line 42 "define.pgc"
 
@@ -138,12 +138,12 @@ if (sqlca.sqlcode < 0) sqlprint();}
 	for (i=0, j=sqlca.sqlerrd[2]; i<j; i++)
 	{
 		/* exec sql begin declare section */
-		    
-		   
-		
+
+
+
 #line 47 "define.pgc"
  char n [ 8 ] , l = letter [ i ] [ 0 ] ;
- 
+
 #line 48 "define.pgc"
  int a = amount [ i ] ;
 /* exec sql end declare section */

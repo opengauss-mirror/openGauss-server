@@ -59,9 +59,9 @@ bool ES_SELECTIVITY::ContainIndexCols(const es_candidate* es, const IndexOptInfo
 {
     for (int pos = 0; pos < index->ncolumns; pos++) {
         int indexAttNum = index->indexkeys[pos];
-        /* 
-         * Notice: indexAttNum can be negative. Some indexAttNums of junk column may be negative 
-         * since they are located before the first visible column. for example, the indexAttNum 
+        /*
+         * Notice: indexAttNum can be negative. Some indexAttNums of junk column may be negative
+         * since they are located before the first visible column. for example, the indexAttNum
          * of 'oid' column in system table 'pg_class' is -2.
          */
         if (indexAttNum >= 0 && !bms_is_member(indexAttNum, es->left_attnums))
@@ -76,7 +76,7 @@ bool ES_SELECTIVITY::MatchUniqueIndex(const es_candidate* es) const
     ListCell* lci = NULL;
     foreach (lci, es->left_rel->indexlist) {
         IndexOptInfo* indexToMatch = (IndexOptInfo*)lfirst(lci);
-        if (indexToMatch->relam == BTREE_AM_OID && indexToMatch->unique 
+        if (indexToMatch->relam == BTREE_AM_OID && indexToMatch->unique
             && ContainIndexCols(es, indexToMatch)) {
             return true;
         }
@@ -85,8 +85,8 @@ bool ES_SELECTIVITY::MatchUniqueIndex(const es_candidate* es) const
     return false;
 }
 
-/* 
- * check whether the equality constraints match an unique index. 
+/*
+ * check whether the equality constraints match an unique index.
  * We know the result only has one row if finding a matched unique index.
  */
 void ES_SELECTIVITY::CalSelWithUniqueIndex(Selectivity &result)
@@ -95,15 +95,15 @@ void ES_SELECTIVITY::CalSelWithUniqueIndex(Selectivity &result)
     ListCell* l = NULL;
     foreach(l, es_candidate_list) {
         es_candidate* temp = (es_candidate*)lfirst(l);
-        if (temp->tag == ES_EQSEL && MatchUniqueIndex(temp) && 
+        if (temp->tag == ES_EQSEL && MatchUniqueIndex(temp) &&
             temp->left_rel && temp->left_rel->tuples >= 1.0) {
             result *= 1.0 / temp->left_rel->tuples;
             es_candidate_used = lappend(es_candidate_used, temp);
         }
     }
 
-    /* 
-     * Finally, we need to delete es_candidates which have already used. The rests es_candidates 
+    /*
+     * Finally, we need to delete es_candidates which have already used. The rests es_candidates
      * will calculate with statistic info.
      */
     es_candidate_saved = es_candidate_list;
@@ -134,7 +134,7 @@ Selectivity ES_SELECTIVITY::calculate_selectivity(PlannerInfo* root_input, List*
     }
 
     /*
-     * Before reading statistic, We check whether the equality constraints match an 
+     * Before reading statistic, We check whether the equality constraints match an
      * unique index. We know the result only has one row if finding a matched unique index.
      */
     CalSelWithUniqueIndex(result);

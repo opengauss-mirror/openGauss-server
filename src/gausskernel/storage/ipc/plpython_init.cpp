@@ -51,4 +51,3 @@ extern void PlPyGilAcquire(void)
         elog(ERROR, "cant not hold pypython GIL");
     }
 }
-

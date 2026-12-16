@@ -19,7 +19,7 @@
  *
  * ---------------------------------------------------------------------------------------
  */
- 
+
 #include "c.h"
 #include "pgstat.h"
 #include "postgres.h"
@@ -270,7 +270,7 @@ static int CBGetTxnCSN(void *db_handle, dms_opengauss_xid_csn_t *csn_req, dms_op
 }
 
 static int CBGetSnapshotData(void *db_handle, dms_opengauss_txn_snapshot_t *txn_snapshot, uint8 inst_id)
-{   
+{
     /* SS_MAIN_STANDBY_NODE always is in recovery progress, but it can acquire snapshot*/
     if (RecoveryInProgress() && !(SS_NORMAL_PRIMARY && SS_DISASTER_MAIN_STANDBY_NODE)) {
         return DMS_ERROR;
@@ -1047,7 +1047,7 @@ static int CBInvalidatePage(void *db_handle, char pageid[DMS_PAGEID_SIZE], unsig
     if (ret == DMS_SUCCESS && buftag_equal) {
         Assert(buf_ctrl->lock_mode == DMS_LOCK_NULL);
     }
-    
+
     pgstat_report_dms_waitevent(WAIT_EVENT_END);
 
     return ret;
@@ -1088,7 +1088,7 @@ static void CBVerifyPage(dms_buf_ctrl_t *buf_ctrl, char *new_page)
     char *page = (char *)BufHdrGetBlock(buf_desc);
     XLogRecPtr lsn_past = PageGetLSN(page);
     XLogRecPtr lsn_now = PageGetLSN(new_page);
-  
+
     /* latest page must satisfy condition: page lsn_on_disk bigger than transfered page which is latest page */
     if ((lsn_now != InvalidXLogRecPtr) &&  XLByteLT(lsn_now, buf_ctrl->lsn_on_disk)) {
         if (SS_DISASTER_STANDBY_CLUSTER) {
@@ -1104,7 +1104,7 @@ static void CBVerifyPage(dms_buf_ctrl_t *buf_ctrl, char *new_page)
                 (unsigned long long)lsn_now, (unsigned long long)buf_ctrl->lsn_on_disk)));
         }
     }
-    
+
     /* we only verify segment-page version */
     if (!(buf_desc->extra->seg_fileno != EXTENT_INVALID || IsSegmentBufferID(buf_desc->buf_id))) {
         return;
@@ -1565,7 +1565,7 @@ static int32 SSBufRebuildOneDrcInternal(BufferDesc *buf_desc, unsigned char thre
     } else {
         SmgrNetPageCheckDiskLSN(buf_desc, RBM_NORMAL, NULL);
     }
-    
+
     Assert(buf_ctrl != NULL);
     Assert(buf_ctrl->is_edp != 1);
     Assert(XLogRecPtrIsValid(g_instance.dms_cxt.ckptRedo));
@@ -1610,7 +1610,7 @@ static int SSBufRebuildOneDrc(int index, unsigned char thread_index)
     buf_ctrl->seq = 0;
     LWLockRelease((LWLock*)buf_ctrl->ctrl_lock);
     if (is_owner) {
-        uint64 buf_state = pg_atomic_read_u64(&buf_desc->state); 
+        uint64 buf_state = pg_atomic_read_u64(&buf_desc->state);
         if (BUF_STATE_GET_REFCOUNT(buf_state) > 1) {
             need_rebuild = true;
         } else if (LWLockConditionalAcquire(buf_desc->content_lock, LW_SHARED)) {
@@ -1654,10 +1654,10 @@ static int32 CBBufRebuildDrcInternal(int begin, int len, unsigned char thread_in
     return GS_SUCCESS;
 }
 
-/* 
+/*
     * As you can see, thread_num represents the number of thread. thread_index reprsents the n-th thread, begin from 0.
-    * special case: 
-    *   when parallel disable, rebuild phase still call this function, 
+    * special case:
+    *   when parallel disable, rebuild phase still call this function,
     *   do you think thread_num is 1, and thread_index is 0 ?
     *   actually thread_num and thread_index are 255. It just a agreement in DMS
     */
@@ -1752,7 +1752,7 @@ static BufferDesc* SSGetBufferDesc(char *pageid)
                 buf_desc = NULL;
                 break;
             }
-            
+
             buf_desc = GetBufferDescriptor(buf_id);
             (void)SSPinBuffer(buf_desc);
             if (!BUFFERTAGS_PTR_EQUAL(&buf_desc->tag, tag)) {
@@ -1780,7 +1780,7 @@ static int CBConfirmConverting(void *db_handle, char *pageid, unsigned char smon
 {
     *lsn = 0; // lsn not used in dms, so need to waste time to PageGetLSN
     *edp_map = 0;
-    
+
     BufferDesc *buf_desc = SSGetBufferDesc(pageid);
     if (buf_desc == NULL) {
         *lock_mode = (uint8)DMS_LOCK_NULL;
@@ -1824,7 +1824,7 @@ static int CBRecoveryStandby(void *db_handle, int inst_id)
     ereport(LOG, (errmodule(MOD_DMS), errmsg("[SS reform] recovery: Recovery as standby start")));
 
     if (!SSRecoveryNodes()) {
-        /* 
+        /*
          * Because which can process failed condition is dms reform proc, so no errors can occurs here.
          * If setting error is accept, That database exits before dms-reform maybe happen.
          */
@@ -1843,7 +1843,7 @@ static int CBRecoveryPrimary(void *db_handle, int inst_id)
     Assert(g_instance.dms_cxt.SSReformerControl.primaryInstId == inst_id ||
         g_instance.dms_cxt.SSReformerControl.primaryInstId == -1);
     g_instance.dms_cxt.SSRecoveryInfo.in_flushcopy = false;
-    
+
     ereport(LOG, (errmodule(MOD_DMS), errmsg("%s recovery: Recovery as primary start, will replay xlog "
                   "from inst:%d", type_string, g_instance.dms_cxt.SSReformerControl.primaryInstId)));
 
@@ -1864,7 +1864,7 @@ static int CBRecoveryPrimary(void *db_handle, int inst_id)
 
 static int CBFlushCopy(void *db_handle, char *pageid, unsigned char thread_index)
 {
-    /* 
+    /*
      * only two occasions
      * 1) primary restart: SS_REFORM_REFORMER, dms_status not is DMS_STATUS_IN.
      * 2) failover need flush_copy
@@ -1911,7 +1911,7 @@ static int CBFlushCopy(void *db_handle, char *pageid, unsigned char thread_index
     }
     int threadIndex = (int)thread_index;
     g_instance.dms_cxt.reform_check_status[threadIndex] = buffer;
-    
+
     /*
      *  when remote DB instance reboot, this round reform fail
      *  primary node may fail to get page from remote node which reboot, this phase should return fail
@@ -1968,7 +1968,7 @@ static int CBFailoverPromote(void *db_handle)
 {
     SSClearSegCache();
     SSFailoverPromoteNotify();
-    
+
     ereport(LOG, (errmodule(MOD_DMS), errmsg("[SS reform][SS failover] wait startup thread start.")));
     long max_wait_time = 30000000L;
     long wait_time = 0;
@@ -1993,7 +1993,7 @@ static int CBGetDBPrimaryId(void *db_handle, unsigned int *primary_id)
     return GS_SUCCESS;
 }
 
-/* 
+/*
  * Currently only used in SS switchover. To prevent state machine misjudgement,
  * DSS status, dms_role, SSClusterState must be set atommically.
  * DSS recommends we retry dss_set_server_status if it failed.
@@ -2025,7 +2025,7 @@ static void ReformCleanBackends()
     if (!g_instance.dms_cxt.SSRecoveryInfo.startup_reform) {
         SendPostmasterSignal(PMSIGNAL_DMS_REFORM);
     }
-    
+
     long max_wait_time = 60000000L;
     long wait_time = 0;
     ereport(LOG, (errmodule(MOD_DMS), errmsg("[SS reform] wait backends to exit")));
@@ -2154,7 +2154,7 @@ static void ReformTypeToString(dms_reform_type_t reform_type, char* ret_str)
     default:
         strcpy_s(ret_str, reform_type_str_len, "unknown");
         break;
-    } 
+    }
     return;
 }
 
@@ -2238,7 +2238,7 @@ static void CBReformStartNotify(void *db_handle, dms_reform_start_context_t *rs_
     /*
      * During db is stoping by gs_ctl or cm_ctl stop, but next round of reform starts due to error judgement.
      * If db stop process is blocked or too slow, so next round of reform maybe trigger. In theory, this should
-     * not happened, so db have to exit by fore. 
+     * not happened, so db have to exit by fore.
      */
     if (g_instance.status >= FastShutdown) {
         ereport(WARNING,
@@ -2347,7 +2347,7 @@ static int CBReformDoneNotify(void *db_handle)
         }
         g_instance.shmem_cxt.UBMemAccessEnabled.store(true, std::memory_order_release);
     }
-   
+
     /* SSClusterState and in_reform must be set atomically */
     g_instance.dms_cxt.SSRecoveryInfo.startup_reform = false;
     g_instance.dms_cxt.SSRecoveryInfo.restart_failover_flag = false;
@@ -2359,7 +2359,7 @@ static int CBReformDoneNotify(void *db_handle)
     g_instance.dms_cxt.SSReformInfo.reform_end_time = GetCurrentTimestamp();
     g_instance.dms_cxt.SSReformInfo.reform_success = true;
 
-    /* 
+    /*
      * Only two kind of condition:
      * 1.Primary or standby restart in single node mode, other nodes in cluster is set PM_WAIT_REFORM.
      * 2.In failover, standby no promoting as priamey is set PM_WAIT_BACKENDS.
@@ -2432,7 +2432,7 @@ static int CBDBCheckLock(void *db_handle)
 
 static int CBCacheMsg(void *db_handle, char* msg)
 {
-    errno_t rc = memcpy_s(t_thrd.dms_cxt.msg_backup, sizeof(t_thrd.dms_cxt.msg_backup), msg, 
+    errno_t rc = memcpy_s(t_thrd.dms_cxt.msg_backup, sizeof(t_thrd.dms_cxt.msg_backup), msg,
                         sizeof(t_thrd.dms_cxt.msg_backup));
     securec_check(rc, "\0", "\0");
     return GS_SUCCESS;

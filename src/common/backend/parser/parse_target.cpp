@@ -473,7 +473,7 @@ Expr* transformAssignedExpr(ParseState* pstate, Expr* expr, ParseExprKind exprKi
     }
 
     if (IsA(expr, Param) && DISABLE_RECORD_TYPE_IN_DML && type_id == RECORDOID) {
-        ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR),
                            errmsg("The record type variable cannot be used as an insertion value.")));
     }
     ELOG_FIELD_NAME_START(colname);
@@ -562,7 +562,7 @@ Expr* transformAssignedExpr(ParseState* pstate, Expr* expr, ParseExprKind exprKi
             }
         }
         if (expr == NULL) {
-            bool invalid_encrypted_column = 
+            bool invalid_encrypted_column =
                 ((attrtype == BYTEAWITHOUTORDERWITHEQUALCOLOID || attrtype == BYTEAWITHOUTORDERCOLOID) &&
                 coerce_to_target_type(pstate, orig_expr, type_id, attrtypmod, -1, COERCION_ASSIGNMENT,
                     COERCE_IMPLICIT_CAST, NULL, NULL, -1));
@@ -1445,7 +1445,7 @@ static List* ExpandRowReference(ParseState* pstate, Node* expr, bool targetlist)
 
     if (unlikely(tupleDesc == NULL)) {
         ereport(ERROR,
-            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
                 errmsg("tupleDesc should not be null")));
     }
 
@@ -1510,9 +1510,9 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
 
     if (attnum == InvalidAttrNumber) {
         /* Whole-row reference to an RTE, so expand the known fields */
-        List *names = NIL; 
+        List *names = NIL;
         List *vars = NIL;
-        ListCell *lname = NULL; 
+        ListCell *lname = NULL;
         ListCell *lvar = NULL;
         int i;
 
@@ -1553,7 +1553,7 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
                 ereport(ERROR,
                     (errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
                         errmsg("subquery %s does not have attribute %d", rte->eref->aliasname, attnum)));
-            }    
+            }
             expr = (Node*)ste->expr;
             if (IsA(expr, Var)) {
                 /*
@@ -1606,7 +1606,7 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
                     ereport(ERROR,
                         (errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
                             errmsg("subquery %s does not have attribute %d", rte->eref->aliasname, attnum)));
-                }    
+                }
                 expr = (Node*)ste->expr;
                 if (IsA(expr, Var)) {
                     /*
@@ -1748,7 +1748,7 @@ static int FigureColnameInternal(Node* node, char** name)
             securec_check_ss(rc, "\0", "\0");
             *name = colname;
             return 1;
-        } break;    
+        } break;
         case T_TypeCast:
             strength = FigureColnameInternal(((TypeCast*)node)->arg, name);
             if (strength <= 1) {

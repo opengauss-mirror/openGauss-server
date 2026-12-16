@@ -155,7 +155,7 @@ void init_spq_handle(PGXCNodeHandle *pgxc_handle)
      */
     pgxc_handle->sock = NO_SOCKET;
     pgxc_handle->state = DN_CONNECTION_STATE_IDLE;
- 
+
     /* Initialise buffers */
     pgxc_handle->error = NULL;
     pgxc_handle->outSize = 16 * 1024;
@@ -169,19 +169,19 @@ void init_spq_handle(PGXCNodeHandle *pgxc_handle)
     pgxc_handle->inCursor = 0;
     pgxc_handle->outEnd = 0;
     pgxc_handle->outNum = 0;
- 
+
     /* for sctp connection */
     pgxc_handle->listenPort = -1;
     pgxc_handle->tcpCtlPort = -1;
- 
+
     pgxc_handle->remoteNodeName = NULL;
     pgxc_handle->nodeIdx = -1;
- 
+
     pgxc_handle->is_logic_conn = false;
     pgxc_handle->gsock = GS_INVALID_GSOCK;
- 
+
     pgxc_handle->pg_conn = NULL;
- 
+
     valid_pgxc_handle(pgxc_handle);
 }
 void pgxc_spqnode_init(PGXCNodeHandle *handle, int sock)
@@ -199,13 +199,13 @@ void pgxc_spqnode_init(PGXCNodeHandle *handle, int sock)
     handle->inStart = 0;
     handle->inEnd = 0;
     handle->inCursor = 0;
- 
+
     handle->is_logic_conn = false;
     handle->gsock = GS_INVALID_GSOCK;
- 
+
     handle->pg_conn = NULL;
 }
- 
+
 bool spq_node_receive(const int conn_count, PGXCNodeHandle **connections, struct timeval *timeout)
 {
     int i;
@@ -215,9 +215,9 @@ bool spq_node_receive(const int conn_count, PGXCNodeHandle **connections, struct
     int logic_conn_count = 0;
     int time_out = -1;
     PGXCNodeHandle *tmp_connect = NULL;
- 
+
     pgxc_palloc_net_ctl(conn_count);
- 
+
     /*
      * as the connection between CN and CN is still physical.
      * we need to seperate physical and logic connection and call different function
@@ -240,15 +240,15 @@ bool spq_node_receive(const int conn_count, PGXCNodeHandle **connections, struct
     } else {
         physic_conn_count = conn_count;
     }
- 
+
     if (physic_conn_count != 0) {
         physic_conn_ret = datanode_receive_from_physic_conn(physic_conn_count, connections, timeout);
     }
- 
+
     if (logic_conn_count != 0) {
         if (timeout != NULL)
             time_out = (int)timeout->tv_sec;
- 
+
         /*
          * as the physical conn has been put in the front
          * so the first logic conn is place in connections[physic_conn_count]
@@ -256,7 +256,7 @@ bool spq_node_receive(const int conn_count, PGXCNodeHandle **connections, struct
         logic_conn_ret =
             datanode_receive_from_logic_conn(logic_conn_count, &connections[physic_conn_count], NULL, time_out);
     }
- 
+
     /* anyone is ERROR_OCCURED, return ERROR_OCCURED. */
     return logic_conn_ret || physic_conn_ret;
 }
@@ -271,7 +271,7 @@ static bool IsExistMsgBuffered(const int connCount, PGXCNodeHandle **connections
     }
     return isMsgBuffered;
 }
- 
+
 static bool IsFinishedSend(int idx, PGXCNodeHandle **connections)
 {
     if (connections[idx]->state == DN_CONNECTION_STATE_IDLE || HAS_MESSAGE_BUFFERED(connections[idx])) {
@@ -279,44 +279,44 @@ static bool IsFinishedSend(int idx, PGXCNodeHandle **connections)
     }
     return false;
 }
-int spq_node_send_query(PGXCNodeHandle *handle, const char *query, bool isPush, bool isCreateSchemaPush, 
+int spq_node_send_query(PGXCNodeHandle *handle, const char *query, bool isPush, bool isCreateSchemaPush,
     bool trigger_ship, bool check_gtm_mode, const char *compressedPlan, int cLen)
 {
     int strLen;
     int msgLen;
     char *tmpQuery = (char *)query;
     errno_t ss_rc = 0;
- 
+
     /* Invalid connection state, return error */
     if (handle->state != DN_CONNECTION_STATE_IDLE)
         return EOF;
- 
+
     if (unlikely(query == NULL)) {
         ereport(ERROR,
                 (errmodule(MOD_EXECUTOR),
                  errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
                  errmsg("Input query should not be NULL when send.")));
     }
- 
+
     /* The message which includes compressed plan is typed "Z". */
     if ('Z' == tmpQuery[0]) {
         int nodeId = 1;
         int oLen = 0;
         int cLen_n32 = 0;
- 
+
         if (IS_PGXC_COORDINATOR)
             nodeId = PGXCNodeGetNodeId(handle->nodeoid, PGXC_NODE_DATANODE);  // start from 0
         else
             /* DWS DN sends ... to CN of the compute pool if run here. */
             nodeId = u_sess->pgxc_cxt.PGXCNodeId;
- 
+
         oLen = strlen(tmpQuery);
         // Four integer values(msgLen, nodeId, oLen, cLen) and the length of compressed plan.
         msgLen = (4 * sizeof(int)) + cLen;
- 
+
         // msgType + msgLen
         ensure_out_buffer_capacity(1 + msgLen, handle);
- 
+
         Assert(handle->outBuffer != NULL);
         handle->outBuffer[handle->outEnd++] = 'Z';
         msgLen = htonl(msgLen);
@@ -345,7 +345,7 @@ int spq_node_send_query(PGXCNodeHandle *handle, const char *query, bool isPush, 
      */
     else if ('h' == tmpQuery[0]) {
         int nodeId = 1;
- 
+
         if (IS_PGXC_COORDINATOR)
             nodeId = PGXCNodeGetNodeId(handle->nodeoid, PGXC_NODE_DATANODE);  // start from 0
         else
@@ -354,7 +354,7 @@ int spq_node_send_query(PGXCNodeHandle *handle, const char *query, bool isPush, 
         strLen = strlen(query) + 1;
         /* size + strlen */
         msgLen = 4 + strLen + 4;  // the extra 4 byte is for pgxc node id
- 
+
         /* msgType + msgLen */
         ensure_out_buffer_capacity(1 + msgLen, handle);
         Assert(handle->outBuffer != NULL);
@@ -379,7 +379,7 @@ int spq_node_send_query(PGXCNodeHandle *handle, const char *query, bool isPush, 
         strLen = strlen(query) + 1;
         /* size + strlen */
         msgLen = 4 + strLen;
- 
+
         /* msgType + msgLen, If trigger is being shipped to DN. */
         if (trigger_ship) {
             ensure_out_buffer_capacity(2 + msgLen, handle);
@@ -397,12 +397,12 @@ int spq_node_send_query(PGXCNodeHandle *handle, const char *query, bool isPush, 
         securec_check(ss_rc, "\0", "\0");
         handle->outEnd += strLen;
     }
- 
+
     if (isPush || isCreateSchemaPush)
         pgxc_node_send_popschema(handle, isPush);
- 
+
     handle->state = DN_CONNECTION_STATE_QUERY;
- 
+
     return pgxc_node_flush(handle);
 }
 /*
@@ -412,17 +412,17 @@ int spq_node_send_cmd_id(PGXCNodeHandle *handle, CommandId cid)
 {
     int msglen = CMD_ID_MSG_LEN;
     int i32;
- 
+
     /* No need to send command ID if its sending flag is not enabled.
      * Ignore sending flag if acceleration_with_compute_pool is enabled.
      */
     if (!IsSendCommandId() && !u_sess->attr.attr_sql.acceleration_with_compute_pool)
         return 0;
- 
+
     /* Invalid connection state, return error */
     if (handle->state != DN_CONNECTION_STATE_IDLE)
         return EOF;
- 
+
     errno_t ss_rc = 0;
     /* msgType + msgLen */
     ensure_out_buffer_capacity(1 + msglen, handle);
@@ -436,7 +436,7 @@ int spq_node_send_cmd_id(PGXCNodeHandle *handle, CommandId cid)
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &i32, 4);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += 4;
- 
+
     return 0;
 }
 #endif
@@ -728,7 +728,7 @@ LibcommStopQuery(NODE_CONNECTION * conn)
  * LibcommCancelOrStop: request query cancel or stop, build a new logic conn with backend
  * and send  request query cancel or stop by startup packet, then wait backend handle this message
  *
- * Returns TRUE if able to send the cancel or stop request and backend has handled this message, 
+ * Returns TRUE if able to send the cancel or stop request and backend has handled this message,
  * FALSE if not.
  *
  * On failure, an error message is stored in *errbuf, which must be of size
@@ -807,7 +807,7 @@ LibcommCancelOrStop(NODE_CONNECTION * conn, char * errbuf,int errbufsize,int tim
 	error = gs_send(&(tmp_sctp_addr.gs_sock), crp, pkg_size, timeout, TRUE);
 	if(error <= 0)
 	{
-		/* 
+		/*
 		 * remote thread exit after receive cancel request is expected.
 		 * so ECOMMTCPREMOETECLOSE in here is expected.
 		 */
@@ -942,7 +942,7 @@ LibcommSendSome(NODE_CONNECTION *conn, int len)
 	/* shift the remaining contents of the buffer if we have sent some bytes*/
 	if (remaining > 0 && sent != 0)
 	{
-		int rc = memmove_s(conn->outBuffer, remaining, ptr, remaining);	
+		int rc = memmove_s(conn->outBuffer, remaining, ptr, remaining);
 		securec_check(rc,"\0","\0");
 	}
 	conn->outCount = remaining;
@@ -1228,7 +1228,7 @@ LibcommReadData(NODE_CONNECTION *conn)
 		conn->inEnd += nread;
 		return 1;
 	}
-	
+
 	/*
 	 * error handle is the same with pqReadData, just close logic conn
 	 */
@@ -1284,7 +1284,7 @@ LibcommGetResult(NODE_CONNECTION *conn)
 		int			flushResult;
 		/*
 		 * If data remains unsent, send it.  Else we might be waiting for the
-		 * result of a command the backend hasn't even got yet. 
+		 * result of a command the backend hasn't even got yet.
 		 * Note LibcommFlush will wait for quota if consumer is busy.
 		 * so while 1 is fine.
 		 */
@@ -1428,9 +1428,9 @@ PGXCNodeSetQueryGetResult(NODE_CONNECTION *conn)
 {
 	PGresult	*result = NULL;
 	int ret = 0;
-	/* 
+	/*
 	* Consume results from SET commands.
-	* If the connection was lost, stop getting result and break the loop. 
+	* If the connection was lost, stop getting result and break the loop.
 	* Use comm_stat_mode just for 2pc checking, we ingore
 	* any failed on DN when we send 'execute direct on'
 	* query to DN.
@@ -1554,7 +1554,7 @@ PGXCNodeSendSetParallel(PoolAgent *agent, const char *set_command)
 		pgstat_report_waitstatus_comm(STATE_POOLER_WAIT_SETCMD, agent->coord_conn_oids[i]);
 
 		conn = agent->coord_connections[i]->conn;
-		
+
 		if (conn->is_logic_conn)
 			ret = LibcommSendQuery(conn, set_command);
 		else
@@ -1562,7 +1562,7 @@ PGXCNodeSendSetParallel(PoolAgent *agent, const char *set_command)
 
 		if (ret == 0)
 		{
-			ereport(LOG, (errmsg("Set command(%s) to node %u failed %s.", 
+			ereport(LOG, (errmsg("Set command(%s) to node %u failed %s.",
 				set_command,
 				agent->coord_conn_oids[i],
 				PQerrorMessage(conn))));
@@ -1582,7 +1582,7 @@ PGXCNodeSendSetParallel(PoolAgent *agent, const char *set_command)
 		pgstat_report_waitstatus_comm(STATE_POOLER_WAIT_SETCMD, agent->dn_conn_oids[i]);
 
 		conn = agent->dn_connections[i]->conn;
-		
+
 		if (conn->is_logic_conn)
 			ret = LibcommSendQuery(conn, set_command);
 		else
@@ -1590,7 +1590,7 @@ PGXCNodeSendSetParallel(PoolAgent *agent, const char *set_command)
 
 		if (ret == 0)
 		{
-			ereport(LOG, (errmsg("Set command(%s) to node %u failed %s.", 
+			ereport(LOG, (errmsg("Set command(%s) to node %u failed %s.",
 				set_command,
 				agent->dn_conn_oids[i],
 				PQerrorMessage(conn))));
@@ -1612,7 +1612,7 @@ PGXCNodeSendSetParallel(PoolAgent *agent, const char *set_command)
 
 		if (PGXCNodeSetQueryGetResult(conn) == -1)
 		{
-			ereport(LOG, (errmsg("Wait result for set commond(%s) from node %u failed %s.", 
+			ereport(LOG, (errmsg("Wait result for set commond(%s) from node %u failed %s.",
 				set_command,
 				agent->coord_conn_oids[i],
 				PQerrorMessage(conn))));
@@ -1634,7 +1634,7 @@ PGXCNodeSendSetParallel(PoolAgent *agent, const char *set_command)
 
 		if (PGXCNodeSetQueryGetResult(conn) == -1)
 		{
-			ereport(LOG, (errmsg("Wait result for set commond(%s) from node %u failed %s.", 
+			ereport(LOG, (errmsg("Wait result for set commond(%s) from node %u failed %s.",
 				set_command,
 				agent->dn_conn_oids[i],
 				PQerrorMessage(conn))));
@@ -2076,17 +2076,17 @@ pgxc_node_read_data_from_logic_conn(PGXCNodeHandle *conn, bool close_if_error)
 		return -1;
 
 	}
-	
+
 	if (nread == 0)
 	{
 		if (close_if_error)
 			elog(DEBUG1, "nread returned 0");
 		return EOF;
 	}
-	
+
 	conn->inEnd += nread;
 	return 1;
-	
+
 }
 
 /* receive only one connection, for light proxy */
@@ -2173,7 +2173,7 @@ void pgxc_palloc_net_ctl(int conn_num)
 {
 	if (conn_num <= t_thrd.pgxc_cxt.pgxc_net_ctl->conn_num)
 		return;
-	
+
 	/* Free all the existing information first when realloc*/
 	if (t_thrd.pgxc_cxt.pgxc_net_ctl->conn_num > 0)
 	{
@@ -2189,12 +2189,12 @@ void pgxc_palloc_net_ctl(int conn_num)
 	t_thrd.pgxc_cxt.pgxc_net_ctl->conn_num = 0;
 
 	MemoryContext oldcontext = MemoryContextSwitchTo(THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_COMMUNICATION));
-	
+
 	t_thrd.pgxc_cxt.pgxc_net_ctl->poll2conn = (int *)palloc((conn_num)  * sizeof(int));
 	t_thrd.pgxc_cxt.pgxc_net_ctl->datamarks = (int *)palloc((conn_num) * sizeof(int));
 	t_thrd.pgxc_cxt.pgxc_net_ctl->gs_sock = (gsocket *)palloc((conn_num)  * sizeof(gsocket));
 	t_thrd.pgxc_cxt.pgxc_net_ctl->ufds = (pollfd*)palloc((conn_num)	* sizeof(struct pollfd));
-	
+
 	MemoryContextSwitchTo(oldcontext);
 
 	t_thrd.pgxc_cxt.pgxc_net_ctl->conn_num = conn_num;
@@ -2449,7 +2449,7 @@ retry:
 		{
 			PGXCNodeHandle *conn = connections[poll2conn[i]];
 			ufds[i].revents = 0;
-			
+
 			int	read_status = pgxc_node_read_data(conn, true, false);
 
 			if (read_status == EOF || read_status < 0)
@@ -2476,7 +2476,7 @@ static bool datanode_read_data_from_logic_conn(
     int *datamarks = NULL;
     int *poll2conn = NULL;
     gsocket *gs_sock = NULL;
- 
+
     /*
      * for logic connection between cn and dn, we do not have StreamNetCtl
      * so null pointer in this case. we just use local variable list to save the
@@ -2492,7 +2492,7 @@ static bool datanode_read_data_from_logic_conn(
         poll2conn = t_thrd.pgxc_cxt.pgxc_net_ctl->poll2conn;
         gs_sock = t_thrd.pgxc_cxt.pgxc_net_ctl->gs_sock;
     }
- 
+
     /* for CN pgstat use nodeoid and for DN pgstat use nodeIdx. */
     WaitStatePhase oldPhase = pgstat_report_waitstatus_phase(PHASE_NONE, true);
     WaitState oldStatus = pgstat_report_waitstatus_comm(STATE_WAIT_NODE,
@@ -2500,15 +2500,15 @@ static bool datanode_read_data_from_logic_conn(
         nfds,
         waitNodeId,
         global_node_definition ? global_node_definition->num_nodes : -1);
- 
+
 retry:
- 
+
     NetWorkTimePollStart(t_thrd.pgxc_cxt.GlobalNetInstr);
- 
+
     retval = gs_wait_poll(gs_sock, nfds, datamarks, timeout, false);
- 
+
     NetWorkTimePollEnd(t_thrd.pgxc_cxt.GlobalNetInstr);
- 
+
     /* no data but wake up, check interrupts then retry */
     if (retval == 0) {
         goto retry;
@@ -2519,7 +2519,7 @@ retry:
                 break;
             }
         }
- 
+
         if (i < nfds) {
             PGXCNodeHandle *conn = connections[poll2conn[i]];
             error_code = getStreamSocketError(gs_comm_strerror());
@@ -2528,21 +2528,21 @@ retry:
                     errmsg("Failed to read response from node, remote:%s, detail:%s.",
                         conn->remoteNodeName,
                         gs_comm_strerror())));
- 
+
             conn->state = DN_CONNECTION_STATE_ERROR_FATAL;
             add_error_message(conn,
                 "Logic connecion closed by remote,remote %s[%u], detail:%s.",
                 conn->remoteNodeName,
                 conn->nodeoid,
                 gs_comm_strerror());
- 
+
             pgstat_reset_waitStatePhase(oldStatus, oldPhase);
             return ERROR_OCCURED;
         } else {
             error_code = getStreamSocketError(gs_comm_strerror());
             ereport(WARNING,
                 (errcode(error_code), errmsg("Failed to read response from Datanode, detail:%s", gs_comm_strerror())));
- 
+
             pgstat_reset_waitStatePhase(oldStatus, oldPhase);
             return ERROR_OCCURED;
         }
@@ -2551,11 +2551,11 @@ retry:
         error_code = getStreamSocketError(gs_comm_strerror());
         ereport(WARNING,
             (errcode(error_code), errmsg("Failed to read response from Datanodes, detail:%s", gs_comm_strerror())));
- 
+
         pgstat_reset_waitStatePhase(oldStatus, oldPhase);
         return ERROR_OCCURED;
     }
- 
+
     /* read data */
     for (i = 0; i < nfds; i++) {
         if (datamarks[i] > 0) {
@@ -2569,7 +2569,7 @@ retry:
                     conn->remoteNodeName,
                     conn->nodeoid,
                     gs_comm_strerror());
- 
+
                 /* Should we read from the other connections before returning? */
                 error_code = getStreamSocketError(gs_comm_strerror());
                 ereport(WARNING,
@@ -2577,17 +2577,17 @@ retry:
                         errmsg("Failed to read response from node, remote:%s, detail:%s.",
                             conn->remoteNodeName,
                             gs_comm_strerror())));
- 
+
                 pgstat_reset_waitStatePhase(oldStatus, oldPhase);
                 return ERROR_OCCURED;
             }
         }
     }
- 
+
     pgstat_reset_waitStatePhase(oldStatus, oldPhase);
     return NO_ERROR_OCCURED;
 }
- 
+
 bool datanode_receive_from_logic_conn(
     const int conn_count, PGXCNodeHandle **connections, StreamNetCtl *ctl, int timeout)
 {
@@ -2597,10 +2597,10 @@ bool datanode_receive_from_logic_conn(
     int *poll2conn = NULL;
     gsocket *gs_sock = NULL;
     int waitNodeId = -1;
- 
+
     if (conn_count == 0)
         return NO_ERROR_OCCURED;
- 
+
     /*
      * for logic connection between cn and dn, we do not have StreamNetCtl
      * so null pointer in this case. we just use local variable list to save the
@@ -2616,18 +2616,18 @@ bool datanode_receive_from_logic_conn(
         poll2conn = t_thrd.pgxc_cxt.pgxc_net_ctl->poll2conn;
         gs_sock = t_thrd.pgxc_cxt.pgxc_net_ctl->gs_sock;
     }
- 
+
     int target = 0;
- 
+
     is_msg_buffered = IsExistMsgBuffered(conn_count, connections);
- 
+
     nfds = 0;
     for (i = 0; i < conn_count; i++) {
         /* If connection finished sending do not wait input from it */
         if (IsFinishedSend(i, connections)) {
             continue;
         }
- 
+
         /* prepare select params */
         if (connections[i]->gsock.type != GSOCK_INVALID) {
             target = i;
@@ -2643,7 +2643,7 @@ bool datanode_receive_from_logic_conn(
                 connections[i]->remoteNodeName);
         }
     }
- 
+
     /*
      * Return if we do not have connections to receive input
      */
@@ -2652,11 +2652,11 @@ bool datanode_receive_from_logic_conn(
             return NO_ERROR_OCCURED;
         return ERROR_OCCURED;
     }
- 
+
     if (IS_PGXC_DATANODE && connections[target]->stream != NULL) {
         waitNodeId = connections[target]->stream->ss.ps.plan->plan_node_id;
     }
- 
+
     return datanode_read_data_from_logic_conn(connections, ctl, target, nfds, waitNodeId, timeout);
 }
 #else
@@ -2887,7 +2887,7 @@ release_handles(void)
 	if (HaveActiveDatanodeStatements())
 		return;
 
-	// Each byte identify a handle status and send the status string 
+	// Each byte identify a handle status and send the status string
 	// back to the pool agent when handle state abnormal.
 	char *status_array = (char *)palloc( sizeof(char) * (u_sess->pgxc_cxt.NumDataNodes + u_sess->pgxc_cxt.NumCoords + 1));
 
@@ -2961,13 +2961,13 @@ stop_query(void)
 // Make sure this transaction will be rolled back successfully.
 //
 // Warning: all the messages in this buffer current will be cleaned up and skipped.
-// 
+//
 void
 ResetHandleOutBuffer(PGXCNodeHandle *handle)
 {
 	if (handle != NULL && handle->outBuffer && (handle->outSize > (16 * 1024)))
 	{
-		/* 
+		/*
 		 * We need allocate outBuffer under t_thrd.top_mem_cxt as it is accessed
 		 * in function exec_init_poolhandles().
 		 */
@@ -3081,8 +3081,8 @@ cancel_query(void)
 	if (TEST_STUB(CN_CANCEL_SUBQUERY_FLUSH_FAILED, twophase_default_error_emit) ||
 		TEST_STUB(CN_COMMIT_BEFORE_GTM_FAILED_AND_CANCEL_FLUSH_FAILED, twophase_default_error_emit))
 	{
-		ereport(g_instance.distribute_test_param_instance->elevel, 
-		    (errmsg("SUBXACT_TEST  %s: CN flush read failed during cancel subquery.", 
+		ereport(g_instance.distribute_test_param_instance->elevel,
+		    (errmsg("SUBXACT_TEST  %s: CN flush read failed during cancel subquery.",
 		        g_instance.attr.attr_common.PGXCNodeName)));
 		flushOK = false;
 	}
@@ -3195,7 +3195,7 @@ clear_all_data(void)
 void
 ensure_in_buffer_capacity(size_t bytes_needed, PGXCNodeHandle *handle)
 {
-	enlargeBufferSize (bytes_needed, 
+	enlargeBufferSize (bytes_needed,
 			handle->inEnd, &handle->inSize, &handle->inBuffer);
 }
 
@@ -3283,13 +3283,13 @@ send_some(PGXCNodeHandle *handle, int len)
 		int			sent;
 
 		/*
-		 * After primary gtm is down, CN will cancel the process connected to the down gtm, 
-		 * it will make send_some to process interrupt immediately, and at 
+		 * After primary gtm is down, CN will cancel the process connected to the down gtm,
+		 * it will make send_some to process interrupt immediately, and at
 		 * abort transaction, it will cancel query without read. When dn is
-		 * receiving data(pgxc_node_receive or read command), it will 
+		 * receiving data(pgxc_node_receive or read command), it will
 		 * receive SIGINT to be interrupted.
-		 * 
-		 * Sending is ok but processing interrupt before return in gs_send,  
+		 *
+		 * Sending is ok but processing interrupt before return in gs_send,
 		 * may cause handle buffer's data to be resent and get unexpected mistakes.
 		 * Now, always process interrupt immediately, instead of processing interrupt in gs_send.
 		 */
@@ -3990,7 +3990,7 @@ pgxc_node_send_plan_with_params(PGXCNodeHandle *handle, const char *query,
 	ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, tmpQuery, strLen);
 	securec_check(ss_rc,"\0","\0");
 	handle->outEnd += strLen;
-	
+
 	/* parameter num */
 	*((short *)(handle->outBuffer + handle->outEnd)) = htons(num_params);
 	handle->outEnd += sizeof(num_params);
@@ -4176,12 +4176,12 @@ pgxc_node_send_unique_sql_id(PGXCNodeHandle *handle)
     if (handle == NULL) {
         return 1;
     }
- 
+
     uint64 unique_sql_id = u_sess->unique_sql_cxt.unique_sql_id;
     ereport(DEBUG1,
         (errmodule(MOD_INSTR),
             errmsg("[UniqueSQL] unique id: %lu, send unique sql ID to %s", unique_sql_id, handle->remoteNodeName)));
- 
+
     const int N32_BIT = 32;
     /*
      * whole msg content
@@ -4191,41 +4191,41 @@ pgxc_node_send_unique_sql_id(PGXCNodeHandle *handle)
     int msg_len = sizeof(uint32) + sizeof(char) + sizeof(uint64) + sizeof(uint32) + sizeof(uint32);
     if (t_thrd.proc->workingVersionNum >= SLOW_QUERY_VERSION)
         msg_len += (sizeof(Oid) + sizeof(uint64) + sizeof(int64));
- 
+
     int rc;
     int n32;
     uint64 n64 = 0;
- 
+
     WLMGeneralParam *g_wlm_params = &u_sess->wlm_cxt->wlm_params;
- 
+
     if (handle->state != DN_CONNECTION_STATE_IDLE)
         return EOF;
- 
+
     ensure_out_buffer_capacity(1 + msg_len, handle);
     Assert(handle->outBuffer != NULL);
     /* instrumentation */
     handle->outBuffer[handle->outEnd++] = 'i';
- 
+
     /* message length, not including 'i' */
     msg_len = htonl(msg_len);
     rc = memcpy_s(handle->outBuffer + handle->outEnd, sizeof(int), &msg_len, sizeof(uint32));
     securec_check(rc, "\0", "\0");
     handle->outEnd += sizeof(uint32);
- 
+
     handle->outBuffer[handle->outEnd++] = 'q';
- 
+
     /* cn id */
     n32 = htonl(u_sess->unique_sql_cxt.unique_sql_cn_id);
     rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n32, sizeof(Oid));
     securec_check(rc, "\0", "\0");
     handle->outEnd += sizeof(Oid);
- 
+
     /* user id */
     n32 = htonl(u_sess->unique_sql_cxt.unique_sql_user_id);
     rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n32, sizeof(Oid));
     securec_check(rc, "\0", "\0");
     handle->outEnd += sizeof(Oid);
- 
+
     /* unique sql id */
     /* high order half first */
     n32 = (uint32)(unique_sql_id >> N32_BIT);
@@ -4233,46 +4233,46 @@ pgxc_node_send_unique_sql_id(PGXCNodeHandle *handle)
     rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n32, sizeof(uint32));
     securec_check(rc, "\0", "\0");
     handle->outEnd += sizeof(uint32);
- 
+
     /* low order half */
     n32 = (uint32)unique_sql_id;
     n32 = htonl(n32);
     rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n32, sizeof(uint32));
     securec_check(rc, "\0", "\0");
     handle->outEnd += sizeof(uint32);
- 
+
     if (t_thrd.proc->workingVersionNum >= SLOW_QUERY_VERSION) {
         /* qid.procId */
         n32 = htonl(g_wlm_params->qid.procId);
         rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n32, sizeof(Oid));
         securec_check(rc, "\0", "\0");
         handle->outEnd += sizeof(Oid);
- 
+
         /* qid.queryId */
         n64 = htonl64(g_wlm_params->qid.queryId);
         rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n64, sizeof(uint64));
         securec_check(rc, "\0", "\0");
         handle->outEnd += sizeof(uint64);
- 
+
         /* qid.stamp */
         n64 = htonl64(g_wlm_params->qid.stamp);
         rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n64, sizeof(uint64));
         securec_check(rc, "\0", "\0");
         handle->outEnd += sizeof(uint64);
     }
- 
+
     if (unique_sql_id == START_TRX_UNIQUE_SQL_ID && t_thrd.postgres_cxt.debug_query_string != NULL) {
         char* mask_string = maskPassword(t_thrd.postgres_cxt.debug_query_string);
         if (mask_string == NULL)
             mask_string = (char*)t_thrd.postgres_cxt.debug_query_string;
         ereport(LOG, (errmodule(MOD_INSTR), errmsg("[UniqueSQL] send 'START TRANSACTION' to DN - (%s)", mask_string)));
- 
+
         if (mask_string != t_thrd.postgres_cxt.debug_query_string)
             pfree(mask_string);
     }
- 
+
     return 0;
- 
+
 #endif
 	Assert(false);
 	DISTRIBUTED_FEATURE_NOT_SUPPORTED();
@@ -4301,7 +4301,7 @@ pgxc_node_send_userpl(PGXCNodeHandle * handle, int64 userpl)
 	Assert(handle->outBuffer != NULL);
 
 	handle->outBuffer[handle->outEnd++] = 'A';
-	
+
 	msgLen = htonl(msgLen);
 	ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &msgLen, 4);
 	securec_check(ss_rc,"\0","\0");
@@ -4353,7 +4353,7 @@ pgxc_node_send_threadid(PGXCNodeHandle *handle, uint32 threadid)
 
 	ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &track_resource, 1);
 	securec_check(ss_rc,"\0","\0");
-	handle->outEnd += sizeof(bool);	
+	handle->outEnd += sizeof(bool);
 	return 0;
 }
 
@@ -4610,7 +4610,7 @@ pgxc_node_dywlm_send_params_for_jobs(PGXCNodeHandle *handle, int tag, const char
     int io_priority_value = g_wlm_params->io_priority;
     int iops_limit_value = g_wlm_params->iops_limits;
     char *cgroup = GSCGROUP_INVALID_GROUP;
- 
+
     /*
      * for autovacuum work threads
      * autovac_iops_limits = -1 means use default iops_limits
@@ -4618,40 +4618,40 @@ pgxc_node_dywlm_send_params_for_jobs(PGXCNodeHandle *handle, int tag, const char
      */
     if (IsAutoVacuumWorkerProcess() && 0 <= u_sess->attr.attr_resource.autovac_iops_limits)
         iops_limit_value = u_sess->attr.attr_resource.autovac_iops_limits;
- 
+
     if (!t_thrd.wlm_cxt.parctl_state.simple)
         cgroup = u_sess->wlm_cxt->control_group;
- 
+
     /* Invalid connection state, return error */
     if (handle->state != DN_CONNECTION_STATE_IDLE)
         return EOF;
- 
+
     ss_rc = memcpy_s(&flags[0], sizeof(char), &g_wlm_params->cpuctrl, sizeof(char));
     securec_check(ss_rc, "\0", "\0");
- 
+
     ss_rc = memcpy_s((char *)&flags[0] + sizeof(char), sizeof(char), &g_wlm_params->memtrack, sizeof(char));
     securec_check(ss_rc, "\0", "\0");
- 
+
     ss_rc = memcpy_s((char *)&flags[0] + 2 * sizeof(char), sizeof(char), &g_wlm_params->iostate, sizeof(char));
     securec_check(ss_rc, "\0", "\0");
- 
+
     ss_rc = memcpy_s((char *)&flags[0] + 3 * sizeof(char), sizeof(char), &g_wlm_params->iotrack, sizeof(char));
     securec_check(ss_rc, "\0", "\0");
- 
+
     ss_rc = memcpy_s(&flags[1], sizeof(char), &g_wlm_params->iocontrol, sizeof(char));
     securec_check(ss_rc, "\0", "\0");
- 
+
     ss_rc = memcpy_s((char *)&flags[1] + sizeof(char), sizeof(char), &t_thrd.wlm_cxt.parctl_state.simple, sizeof(char));
     securec_check(ss_rc, "\0", "\0");
- 
+
     /* msgType + msgLen */
     cg_len = strlen(cgroup) + 1;
     sr_len = strlen(g_wlm_params->rpdata.rpname) + 1;
     ng_len = strlen(g_wlm_params->ngroup) + 1;
- 
+
     /* size + strlen */
     msgLen = 4 + cg_len + sr_len + ng_len + 4 * 8 + 8;  // the extra 8 byte is for wlm qid
- 
+
     /* msgType + msgLen */
     ensure_out_buffer_capacity(1 + msgLen, handle);
     Assert(handle->outBuffer != NULL);
@@ -4660,7 +4660,7 @@ pgxc_node_dywlm_send_params_for_jobs(PGXCNodeHandle *handle, int tag, const char
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &msgLen, 4);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += 4;
- 
+
     procId = htonl(g_wlm_params->qid.procId);
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &procId, 4);
     securec_check(ss_rc, "\0", "\0");
@@ -4669,14 +4669,14 @@ pgxc_node_dywlm_send_params_for_jobs(PGXCNodeHandle *handle, int tag, const char
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &queryId, 8);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += 8;
- 
+
     for (int i = 0; i < (int)(sizeof(flags) / sizeof(int)); i++) {
         flags[i] = htonl(flags[i]);
         ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &flags[i], 4);
         securec_check(ss_rc, "\0", "\0");
         handle->outEnd += 4;
     }
- 
+
     dop = htonl(dop);
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &dop, 4);
     securec_check(ss_rc, "\0", "\0");
@@ -4689,7 +4689,7 @@ pgxc_node_dywlm_send_params_for_jobs(PGXCNodeHandle *handle, int tag, const char
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &iops_limit_value, 4);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += 4;
- 
+
     /* High order half first */
 #ifdef INT64_IS_BUSTED
     /* don't try a right shift of 32 on a 32-bit word */
@@ -4701,28 +4701,28 @@ pgxc_node_dywlm_send_params_for_jobs(PGXCNodeHandle *handle, int tag, const char
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n32, 4);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += 4;
- 
+
     /* Now the low order half */
     n32 = (uint32)stamp;
     n32 = htonl(n32);
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &n32, 4);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += 4;
- 
+
     ss_rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, cgroup, cg_len);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += cg_len;
- 
+
     ss_rc = memcpy_s(
         handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, g_wlm_params->rpdata.rpname, sr_len);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += sr_len;
- 
+
     ss_rc =
         memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, g_wlm_params->ngroup, ng_len);
     securec_check(ss_rc, "\0", "\0");
     handle->outEnd += ng_len;
- 
+
     return 0;
 #endif
 	Assert(false);
@@ -4925,7 +4925,7 @@ pgxc_node_send_snapshot(PGXCNodeHandle *handle, Snapshot snapshot, int max_push_
  * stmtsys_timestamp:  stmt sys timestamp
  */
 int
-pgxc_node_send_timestamp(PGXCNodeHandle *handle, 
+pgxc_node_send_timestamp(PGXCNodeHandle *handle,
 									TimestampTz gtmstart_timestamp,
 									TimestampTz stmtsys_timestamp)
 {
@@ -4996,8 +4996,8 @@ void add_error_message(PGXCNodeHandle *handle, const char *message, ...)
     int rc = vsnprintf_truncated_s(msgBuf, sizeof(msgBuf), message, args);
     securec_check_ss(rc,"\0","\0");
     va_end(args);
-    
-    msgBuf[sizeof(msgBuf) - 1] = '\0'; /* make real sure it's terminated */    
+
+    msgBuf[sizeof(msgBuf) - 1] = '\0'; /* make real sure it's terminated */
     elog(DEBUG5, "Connection error %s: %s", handle->remoteNodeName, msgBuf);
     handle->transaction_status = 'E';
     /*
@@ -5350,7 +5350,7 @@ PGXCNodeGetNodeId(Oid nodeoid, char node_type)
 				ereport(PANIC, (errmsg("replication type is invalid in PGXCNodeGetNodeId (nodeoid = %u, "
 				        "node_type = %c",nodeoid, node_type)));
 			}
-            
+
 			num_nodes = u_sess->pgxc_cxt.NumDataNodes;
 			handles = u_sess->pgxc_cxt.dn_handles;
 			break;
@@ -5506,7 +5506,7 @@ connect_server(const char *conn_str, PGXCNodeHandle **handle, const char *host, 
 
 	/* initialize the connection information */
 	init_pgxc_handle(*handle);
-	
+
 	(*handle)->sock = PQsocket(conn);
 
 	/* cut host address to NAMEDATALEN */
@@ -5567,7 +5567,7 @@ release_pgfdw_conn()
 				pfree_ext(pgxc_handle->datanode_handles);
 				pfree_ext(pgxc_handle);
 			}
-		
+
 			PQfinish(conn);
 			conn = NULL;
 		}

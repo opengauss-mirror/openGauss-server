@@ -267,7 +267,7 @@ Oid insertHashBucketEntry(oidvector *bucketlist, Oid bucketid)
     bucketlist = buildoidvector(bucketlist->values, bucketlist->dim1);
     (void) MemoryContextSwitchTo(oldcxt);
     BucketCacheInsert(newBucketOid, bucketlist, GetCurrentSubTransactionId());
-    
+
     /* must flag that we have rels created in this transaction */
     u_sess->cache_cxt.bucket_cache_need_eoxact_work = true;
 
@@ -302,18 +302,18 @@ oidvector *searchHashBucketByOid(Oid bucketOid)
                 errmsg("searchHashBucketByOid cache lookup failed for bucket %u", bucketOid)));
     }
 
-    bucketDatum = SysCacheGetAttr(BUCKETRELID, tuple, 
+    bucketDatum = SysCacheGetAttr(BUCKETRELID, tuple,
                                   Anum_pg_hashbucket_bucketvector, &isNull);
 
     /* if the raw value of bucket key is null, then report error*/
     if (isNull)
     {
         ereport(ERROR,
-               (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),  
+               (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                errmsg("null bucket for tuple %u", HeapTupleGetOid(tuple))));
     }
 
-    /* sanity check */    
+    /* sanity check */
     bucketVec = (oidvector *)PG_DETOAST_DATUM(bucketDatum);
     MemoryContext oldcxt = MemoryContextSwitchTo(u_sess->cache_mem_cxt);
     bucketList = buildoidvector(bucketVec->values, bucketVec->dim1);
@@ -340,14 +340,14 @@ int searchBucketMapSizeByOid(Oid bucketOid)
                 errmsg("searchBucketMapSizeByOid cache lookup failed for bucket %u", bucketOid)));
     }
 
-    bucketDatum = SysCacheGetAttr(BUCKETRELID, tuple, 
+    bucketDatum = SysCacheGetAttr(BUCKETRELID, tuple,
                                   Anum_pg_hashbucket_bucketmapsize, &isNull);
 
     /* if the raw value of bucket key is null, then report error*/
     if (isNull)
     {
         ereport(ERROR,
-               (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),  
+               (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                errmsg("null bucketmap size for tuple %u", HeapTupleGetOid(tuple))));
     }
     ReleaseSysCache(tuple);
@@ -401,8 +401,8 @@ Oid searchHashBucketByBucketid(oidvector *bucketlist, Oid bucketid)
     while (HeapTupleIsValid(tuple = systable_getnext(scan))) {
         Datum      bucketDatum;
         bool      isnull = false;
-        oidvector *bvec = NULL;    
-        
+        oidvector *bvec = NULL;
+
         bucketDatum = heap_getattr(tuple, Anum_pg_hashbucket_bucketvector,
                                    RelationGetDescr(pg_hashbucket),
                                    &isnull);
@@ -498,7 +498,7 @@ Partition bucketGetPartition(Partition part, int2 bucketid)
     if (!IsBootstrapProcessingMode()) {
         ResourceOwnerEnlargeFakepartRefs(t_thrd.utils_cxt.CurrentResourceOwner);
     }
-    oldcxt = MemoryContextSwitchTo(u_sess->cache_mem_cxt);    
+    oldcxt = MemoryContextSwitchTo(u_sess->cache_mem_cxt);
     bucket = (Partition)palloc0(sizeof(PartitionData));
 
     if (!IsBootstrapProcessingMode())
@@ -518,7 +518,7 @@ Partition bucketGetPartition(Partition part, int2 bucketid)
 
     /* just reuse partition's stat info */
     bucket->pd_pgstat_info = part->pd_pgstat_info;
-    
+
     bucket->pd_smgr = NULL;
     PartitionOpenSmgr(bucket); /* reopen each time, need to cache bucket smgr in relation */
 
@@ -574,7 +574,7 @@ bytea* merge_rel_bucket_reloption(Relation rel, int2 bucketid)
         rel_reloptions = SysCacheGetAttr(PARTRELID, rel_tuple, Anum_pg_partition_reloptions, &isnull);
     }
     if (!HeapTupleIsValid(rel_tuple))
-        ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), 
+        ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED),
         errmsg("cache lookup failed for relation %u", RelationGetRelid(rel))));
 
     /* datum ==> list */
@@ -692,8 +692,8 @@ Relation bucketGetRelation(Relation rel, Partition part, int2 bucketId)
     bucket->rd_bucketkey = NULL;
     bucket->rd_smgr = NULL;
     RelationOpenSmgr(bucket);
-    /* just reuse relatition or partition's stat info */    
-    bucket->pgstat_info = (part == NULL) ? rel->pgstat_info : part->pd_pgstat_info; 
+    /* just reuse relatition or partition's stat info */
+    bucket->pgstat_info = (part == NULL) ? rel->pgstat_info : part->pd_pgstat_info;
 
     if (OidIsValid(rel->rd_rel->relam)) {
         bucket->rd_indexcxt = AllocSetContextCreate(u_sess->cache_mem_cxt,
@@ -1020,7 +1020,7 @@ void HbktTransferModifyPgIndexNattsAndIndkey(DataTransferType transferType, Heap
     int2vector* indkey1 = GetIndexTupleIndkey(*t1, &nColumn);
     int2vector *indkey = NULL;
     int i = 0;
-    
+
     if (transferType == NORMAL_TO_HASHBUCKET || transferType == SEGMENT_TO_HASHBUCKET) {
         indkey = buildint2vector(NULL, nColumn + 1);
         for (int i = 0; i < nColumn; i++) {
@@ -1377,7 +1377,7 @@ static void update_relation_bucket(Oid relOid1, Oid bucketOid)
 
     /* Clean up.*/
     heap_freetuple(reltup1);
-    heap_freetuple(ntup);    
+    heap_freetuple(ntup);
     heap_close(relRelation, RowExclusiveLock);
 }
 
@@ -1571,7 +1571,7 @@ static void PartitionDropIndexBuckets(Oid partOid, List *bucket_list)
         /* Open index partition */
         Partition indexPart = partitionOpen(parentIndexRel, HeapTupleGetOid(partIndexTuple), AccessExclusiveLock);
         /* Get index partition's dummy relation */
-        Relation  partIndexRel = partitionGetRelation(parentIndexRel, indexPart); 
+        Relation  partIndexRel = partitionGetRelation(parentIndexRel, indexPart);
 
         /* Drop all bucktes in the drop list */
         dropBucketList(partIndexRel, bucket_list);

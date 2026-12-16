@@ -123,7 +123,7 @@ IndexTuple index_form_tuple(TupleDesc tuple_descriptor, Datum* values, const boo
     uint32 toastTarget = TOAST_INDEX_TARGET;
     if (tuple_descriptor->td_tam_ops == TableAmUstore) {
         toastTarget = UTOAST_INDEX_TARGET;
-    }   
+    }
     for (i = 0; i < attributeNum; i++) {
         Form_pg_attribute att = &tuple_descriptor->attrs[i];
 
@@ -624,4 +624,3 @@ IndexTuple UBTreeIndexTruncateTuple(TupleDesc tupleDescriptor, IndexTuple olditu
 
     return newitup;
 }
-

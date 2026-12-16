@@ -62,7 +62,7 @@ int ThreadPoolStream::StartUp(int idx, StreamProducer* producer, ThreadPoolGroup
     m_group = group;
     m_mutex = mutex;
     m_cond = cond;
-    
+
     m_tid = initialize_util_thread(THREADPOOL_STREAM, this);
     if (m_tid == 0) {
         m_threadStatus = THREAD_EXIT;

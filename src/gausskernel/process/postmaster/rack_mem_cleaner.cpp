@@ -206,7 +206,7 @@ void RackMemCleanerMain()
                 ereport(LOG, (errmsg("rack mem cleaner free queue is empty now.")));
             }
         }
-        
+
         if (pending) {
             AppendFreeeBlocks(pending, processed);
         }

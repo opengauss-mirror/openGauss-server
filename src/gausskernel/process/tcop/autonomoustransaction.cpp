@@ -53,7 +53,7 @@ pg_atomic_uint32 AutonomousSession::m_sessioncnt = 0;
 
 /*
  * AddSessionCount()
- * m_sessioncnt Number of sessions started by 
+ * m_sessioncnt Number of sessions started by
  * autonomous transactions on the current node
  */
 void AutonomousSession::AddSessionCount(bool isWait)
@@ -71,7 +71,7 @@ void AutonomousSession::AddSessionCount(bool isWait)
                     m_sessioncnt)));
                 break;
             }
-            
+
             CHECK_FOR_INTERRUPTS();
             if (step++ > autonomous_wait_count) {
                 LWLockRelease(m_autonomous_lock);
@@ -207,11 +207,11 @@ void AutonomousSession::ReSetDeadLockTimeOut(void)
 
 /*
  * ExecSimpleQuery
- * Entry for executing concatenation statements. 
- * If the execution is successful, the execution result is returned. 
+ * Entry for executing concatenation statements.
+ * If the execution is successful, the execution result is returned.
  * An error message is displayed.
  */
-ATResult AutonomousSession::ExecSimpleQuery(const char* query, TupleDesc resultTupleDesc, 
+ATResult AutonomousSession::ExecSimpleQuery(const char* query, TupleDesc resultTupleDesc,
                                             int64 currentXid, bool isLockWait, bool is_plpgsql_func_with_outparam)
 {
     if (unlikely(query == NULL)) {
@@ -234,8 +234,8 @@ ATResult AutonomousSession::ExecSimpleQuery(const char* query, TupleDesc resultT
 
 /*
  * GetConnStatus()
- * Obtain the link status. 
- * If the link status is normal, the value 1 is returned. 
+ * Obtain the link status.
+ * If the link status is normal, the value 1 is returned.
  * If the link status is faulty, the value 0 is returned.
  */
 bool AutonomousSession::GetConnStatus(void)
@@ -256,7 +256,7 @@ bool AutonomousSession::ReConnSession(void)
 
 /*
  * CreateAutonomousSession()
- * Creates a new autonomous transaction session. 
+ * Creates a new autonomous transaction session.
  * If the session exists, the session is not processed.
  */
 void CreateAutonomousSession(void)
@@ -272,7 +272,7 @@ void CreateAutonomousSession(void)
             pg_catalog.pg_current_sessid();", NULL, 0);
         u_sess->SPI_cxt.autonomous_session->current_attach_sessionid = res.ResTup;
     } else {
-        if (!u_sess->SPI_cxt.autonomous_session->GetConnStatus() 
+        if (!u_sess->SPI_cxt.autonomous_session->GetConnStatus()
             && !u_sess->SPI_cxt.autonomous_session->ReConnSession()) {
             ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR), errmsg("connection to server was lost !")));
         }
@@ -281,7 +281,7 @@ void CreateAutonomousSession(void)
 
 /*
  * DestoryAutonomousSession
- * You are the top-level procedure 
+ * You are the top-level procedure
  * and have completed the execution.
  */
 void DestoryAutonomousSession(bool force)
@@ -314,7 +314,7 @@ Datum HandleResInfo(PGconn *conn, const PGresult *result, TupleDesc resultTupleD
     Datum res;
     *resisnull = false;
     if ((nColumns > 1 || nRows > 1) && !is_plpgsql_func_with_outparam) {
-        ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR),
             errmsg("Invalid autonomous transaction return datatypes"),
             errdetail("nColumns = %d, nRows = %d", nColumns, nRows),
             errcause("PL/SQL uses unsupported feature."),
@@ -371,7 +371,7 @@ ATResult HandlePGResult(PGconn* conn, PGresult* pgresult, TupleDesc resultTupleD
     ATResult res;
     ExecStatusType status = PQresultStatus(pgresult);
     int errorCode = 0;
-    
+
     switch (status) {
         /* successful completion of a command returning no data */
         case PGRES_COMMAND_OK:
@@ -381,7 +381,7 @@ ATResult HandlePGResult(PGconn* conn, PGresult* pgresult, TupleDesc resultTupleD
             res.resisnull = true;
             break;
         /*
-         * contains a single result tuple from the current command. 
+         * contains a single result tuple from the current command.
          * this status occurs only when single-row mode has been selected for the query
          */
          /* We do not handle this type of return. */
@@ -410,8 +410,8 @@ ATResult HandlePGResult(PGconn* conn, PGresult* pgresult, TupleDesc resultTupleD
             if (hint == NULL) {  // this a error associated with connection in stead of query command
                 hint = PQerrorMessage(conn);
             }
-            errorCode = MAKE_SQLSTATE((unsigned char)conn->last_sqlstate[0], (unsigned char)conn->last_sqlstate[1], 
-                                      (unsigned char)conn->last_sqlstate[2], (unsigned char)conn->last_sqlstate[3], 
+            errorCode = MAKE_SQLSTATE((unsigned char)conn->last_sqlstate[0], (unsigned char)conn->last_sqlstate[1],
+                                      (unsigned char)conn->last_sqlstate[2], (unsigned char)conn->last_sqlstate[3],
                                       (unsigned char)conn->last_sqlstate[4]);
 
             ereport(ERROR, (errcode(errorCode), errmsg("%s", hint)));
@@ -441,7 +441,7 @@ ATResult HandlePGResult(PGconn* conn, PGresult* pgresult, TupleDesc resultTupleD
 /* ----------
  * IsAutonomousTransaction
  *
- * Check whether a new session needs to be started 
+ * Check whether a new session needs to be started
  *    for the current stored procedure.
  * ----------
  */
@@ -455,8 +455,8 @@ bool IsAutonomousTransaction(bool isAutonomous)
     if (u_sess->is_autonomous_session == false) {
         return true;
     }
-    /* The current stored procedure is transferred 
-     * through the Autonm interface of libpq and is a called function. 
+    /* The current stored procedure is transferred
+     * through the Autonm interface of libpq and is a called function.
      */
     if (u_sess->is_autonomous_session == true && u_sess->SPI_cxt._connected > 0) {
         return true;
@@ -486,7 +486,7 @@ static void ProcessorNotice(void* arg, const char* message)
     (void)arg; /* not used */
     StringInfoData ds;
     bool isPutline = true;
-    
+
     uint32 lineSize = strlen(message);
     if (lineSize > MAX_LINESIZE)
         ereport(ERROR,
@@ -522,7 +522,7 @@ int PQsendQueryAutonm(PGconn* conn, const char* query)
         } else {
             conn->client_logic->disable_once  = false;
         }
-    } else { 
+    } else {
         char *temp_query = del_blanks(const_cast<char*>(query), strlen(query));
         const char *global_setting_str = "createclientmasterkey";
         const char *column_setting_str = "createcolumnencryptionkey";
@@ -540,7 +540,7 @@ int PQsendQueryAutonm(PGconn* conn, const char* query)
             free(temp_query);
             temp_query = NULL;
         }
-    } 
+    }
 #endif
 
     Oid currentId = GetCurrentUserId();
@@ -648,7 +648,7 @@ static bool PQexecStart(PGconn* conn)
             } else {
                 /* In older protocols we have to punt */
                 printfPQExpBuffer(&conn->errorMessage,
-                    libpq_gettext("COPY OUT state must be terminated first, remote datanode %s, err: %s\n"), 
+                    libpq_gettext("COPY OUT state must be terminated first, remote datanode %s, err: %s\n"),
                     conn->remote_nodename, strerror(errno));
                 return false;
             }
@@ -712,7 +712,7 @@ static PGresult* PQexecAutonmFinish(PGconn* conn)
         }
         if (lastResult == NULL) {
             lastResult = result;
-        } 
+        }
         if (lastResult->resultStatus == PGRES_COPY_IN || lastResult->resultStatus == PGRES_COPY_OUT ||
             lastResult->resultStatus == PGRES_COPY_BOTH || conn->status == CONNECTION_BAD)
             break;

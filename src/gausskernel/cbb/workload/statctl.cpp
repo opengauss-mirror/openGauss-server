@@ -1067,7 +1067,7 @@ bool WLMAjustCGroupByCNSessid(WLMNodeGroupInfo* ng, uint64 sess_id, const char* 
             node = node->next;
         }
         gs_stat_free_stat_node_without_beentry(temp);
-        
+
         /* Attach these threads batch with the new group. */
         for (i = 0; i < j; ++i) {
             gscgroup_attach_task_batch(ng, u_sess->wlm_cxt->group_keyname, threads[i], &is_changed);
@@ -1990,7 +1990,7 @@ void WLMReadjustUserSpaceThroughAllDbs(const char* username)
             ereport(NOTICE, (errmsg("super user need not verify space")));
             return;
         }
-        
+
         if (!IS_PGXC_COORDINATOR) {
             if (allUser) {
                 if (g_instance.comm_cxt.cal_all_space_info_in_progress) {
@@ -3728,7 +3728,7 @@ void WLMInitTransaction(bool* backinit)
 {
     if (*backinit || (IS_PGXC_DATANODE && g_instance.wlm_cxt->stat_manager.infoinit &&
                          !g_instance.attr.attr_resource.enable_perm_space))
-        return;	
+        return;
     /*
      * Reset the transaction state, it's always TRANS_INPROGRESS
      * in this thread until the thread is finished.
@@ -5356,7 +5356,7 @@ int64 WLMGetTimestampDuration(TimestampTz start, TimestampTz end)
 bool WLMSetCNCollectInfoStatusPending(WLMGeneralParam* g_wlm_params)
 {
     t_thrd.wlm_cxt.collect_info->blockStartTime = GetCurrentTimestamp();
-    
+
     /* reserve new qid */
     ReserveQid(&g_wlm_params->qid);
 
@@ -5588,7 +5588,7 @@ bool WLMSetCNCollectInfoStatusRunning(WLMGeneralParam* g_wlm_params)
 bool WLMSetCNCollectInfoStatusFinish(WLMGeneralParam* g_wlm_params)
 {
     t_thrd.wlm_cxt.collect_info->execEndTime = GetCurrentTimestamp();
-    
+
     pgstat_report_statement_wlm_status();
 
     dywlm_client_set_respool_memory(-g_wlm_params->memsize, WLM_STATUS_RELEASE);
@@ -6887,18 +6887,18 @@ void WLMFillGeneralDataSingleNode(WLMGeneralData* gendata, WLMDNodeInfo* nodeInf
         uint32 bucketId = GetIoStatBucket(&nodeInfo->qid);
         int lockId = GetIoStatLockId(bucketId);
         (void)LWLockAcquire(GetMainLWLockByIndex(lockId), LW_SHARED);
-    
+
         /* get history peak read/write Bps/iops and current total bytes/times of read/write from hash table */
         WLMDNodeIOInfo* ioinfo = (WLMDNodeIOInfo*)hash_search(
             G_WLM_IOSTAT_HASH(bucketId), &nodeInfo->qid, HASH_FIND, NULL);
-    
+
         if (ioinfo != NULL) {
             peak_iops = ioinfo->io_geninfo.peak_iops;
             curr_iops = ioinfo->io_geninfo.curr_iops;
         }
         LWLockRelease(GetMainLWLockByIndex(lockId));
     }
-    
+
     WLMInitMinValue4SessionInfo(gendata);
     gendata->spillNodeCount = 1;
     gendata->nodeCount = 1;

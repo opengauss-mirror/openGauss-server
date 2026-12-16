@@ -1136,7 +1136,7 @@ int pg_encoding_mbcliplen(int encoding, const char* mbstr, int len, int limit)
  * @param mbstr mbstr
  * @param len length of mbstr
  * @param limit limit of mbstr
- * @return the length of mbstr  
+ * @return the length of mbstr
  */
 template<bool calCharLength> int MbCharClipLen(const char* mbstr, int len, int limit)
 {

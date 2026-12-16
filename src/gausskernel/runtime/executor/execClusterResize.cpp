@@ -152,7 +152,7 @@ void RecordDeletedTuple(Oid relid, int2 bucketid, const ItemPointer tupleid, con
         nulls[i] = false;
         values[i] = (Datum)0;
     }
-    values[Anum_pg_delete_delta_xcnodeid_and_dntableoid - 1] = 
+    values[Anum_pg_delete_delta_xcnodeid_and_dntableoid - 1] =
         UInt64GetDatum(((uint64)u_sess->pgxc_cxt.PGXCNodeIdentifier << 32) | relid);
     values[Anum_pg_delete_delta_tablebucketid_and_ctid - 1] =
         UInt64GetDatum(((uint64)ItemPointerGetBlockNumber(tupleid) << 16) | ItemPointerGetOffsetNumber(tupleid));
@@ -379,10 +379,10 @@ static inline void RelationGetDeleteDeltaTableName(Relation rel, char* delete_de
             securec_check_ss(rc, "\0", "\0");
         } else {
             elog(LOG, "rel %s doesn't exist in redistributing", RelationGetRelationName(rel));
-            rc = snprintf_s(delete_delta_name, 
-                            NAMEDATALEN, 
-                            NAMEDATALEN - 1, 
-                            REDIS_DELETE_DELTA_TABLE_PREFIX "%s", 
+            rc = snprintf_s(delete_delta_name,
+                            NAMEDATALEN,
+                            NAMEDATALEN - 1,
+                            REDIS_DELETE_DELTA_TABLE_PREFIX "%s",
                             RelationGetRelationName(rel));
             securec_check_ss(rc, "\0", "\0");
         }
@@ -1246,4 +1246,3 @@ bool RelationInClusterResizingWriteErrorMode(const Relation rel)
     return RelationInClusterResizingReadOnly(rel) ||
         (RelationInClusterResizingEndCatchup(rel) && !pg_try_advisory_lock_for_redis(rel));
 }
-

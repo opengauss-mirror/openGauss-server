@@ -54,7 +54,7 @@ bool col_keys_are_same(const ICachedColumns *cached_columns, const ExprPartsList
         if (invalid_field) {
             Assert(false);
             return false;
-        } 
+        }
         const ICachedColumn *cached_columnl(NULL);
         const ICachedColumn *cached_columnr(NULL);
         bool find_left = false;
@@ -109,7 +109,7 @@ bool WhereClauseProcessor::process(const ICachedColumns *cached_columns, const E
     CachedColumns v_res(false);
 
     RawValuesList raw_values_list;
-    if (!RawValues::get_raw_values_from_consts_vec(where_expr_vec, statement_data, 0, &raw_values_list)) { 
+    if (!RawValues::get_raw_values_from_consts_vec(where_expr_vec, statement_data, 0, &raw_values_list)) {
         fprintf(stderr, "failed to get raw values\n");
         return false;
     }
@@ -122,14 +122,14 @@ bool WhereClauseProcessor::process(const ICachedColumns *cached_columns, const E
                 return false;
             }
             ColumnRefData column_ref_data;
-            if (!exprProcessor::expand_column_ref(where_expr_vec->at(i)->column_ref, column_ref_data)) { 
+            if (!exprProcessor::expand_column_ref(where_expr_vec->at(i)->column_ref, column_ref_data)) {
                 Assert(false);
                 return false;
             }
             size_t cached_columns_size = cached_columns->size();
             for (size_t i = 0; i < cached_columns_size; ++i) {
                 const ICachedColumn* cached_column = cached_columns->at(i);
-                const char* colname_inquery = 
+                const char* colname_inquery =
                     (target_list && target_list->Size() > 0) ? target_list->find(column_ref_data.m_alias_fqdn) : NULL;
                 if (column_ref_data.compare_with_cachecolumn(cached_column, colname_inquery)) {
                     /* found that column is encryped */
@@ -155,7 +155,7 @@ bool WhereClauseProcessor::process(const ICachedColumns *cached_columns, const E
         }
     }
 
-    if (!is_any_columns) { 
+    if (!is_any_columns) {
         return true;
     }
 

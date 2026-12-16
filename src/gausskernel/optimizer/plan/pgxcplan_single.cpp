@@ -506,4 +506,3 @@ RangeTblEntry* make_dummy_remote_rte(char* relname, Alias* alias)
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();
     return NULL;
 }
-

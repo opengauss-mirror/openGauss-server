@@ -259,4 +259,3 @@ void ThreadPoolScheduler::ReduceWorkerIfNecessary(int groupIdx)
         m_freeTestCount[groupIdx] = 0;
     }
 }
-

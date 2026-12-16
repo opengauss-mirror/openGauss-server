@@ -1344,7 +1344,7 @@ IndexTuple _bt_checkkeys(IndexScanDesc scan, Page page, OffsetNumber offnum,
          */
         if (((key->sk_flags & SK_BT_REQFWD) && ScanDirectionIsForward(dir)) ||
              ((key->sk_flags & SK_BT_REQBKWD) && ScanDirectionIsBackward(dir))) {
-            requiredSameDir = true;    
+            requiredSameDir = true;
         } else if (((key->sk_flags & SK_BT_REQFWD) && ScanDirectionIsBackward(dir)) ||
              ((key->sk_flags & SK_BT_REQBKWD) && ScanDirectionIsForward(dir))) {
             requiredOppositeDir = true;
@@ -1458,7 +1458,7 @@ IndexTuple _bt_checkkeys(IndexScanDesc scan, Page page, OffsetNumber offnum,
              */
             return NULL;
         }
-        
+
         /*
          * Apply the key-checking function.  When the key is required for the
          * opposite direction scan, it must be already satisfied as soon as
@@ -1506,7 +1506,7 @@ IndexTuple _bt_checkkeys(IndexScanDesc scan, Page page, OffsetNumber offnum,
                 case F_DATE_EQ:
                     test = (int32)datum == (int32)key->sk_argument;
                     break;
-            
+
                 default:
                     test = DatumGetBool(FunctionCall2Coll(&key->sk_func, key->sk_collation, datum, key->sk_argument));
             }

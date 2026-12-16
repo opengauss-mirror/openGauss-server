@@ -30,13 +30,13 @@ extern ArrayType *construct_empty_md_array(uint32_t const num_components, uint32
 static void pca_gradients(GradientsConfig *cfg)
 {
     Assert(cfg->features->rows > 0);
-    
+
     auto cfg_pca = reinterpret_cast<GradientsConfigPCA *>(cfg);
     Matrix const *data = cfg->features;
     Matrix *eigenvectors = cfg->weights;
     Matrix *gradients = cfg->gradients;
     Matrix *dot_products = cfg_pca->dot_products;
-    
+
     /*
      * eigenvectors is a matrix of (d x (k + 2))
      * d: dimension of the features
@@ -50,7 +50,7 @@ static void pca_gradients(GradientsConfig *cfg)
     int32_t const dimension = eigenvectors->rows;
     int32_t const num_eigenvectors = eigenvectors->columns - 2;
     int32_t const batch_size = data->rows;
-    
+
     // this is the sum of all eigenvectors
     double total_std_dev = 0.;
     double total_std_dev_correction = 0.;
@@ -58,7 +58,7 @@ static void pca_gradients(GradientsConfig *cfg)
     double proportion = 0.;
     // this helps us update the running statistics of each eigenvalue
     IncrementalStatistics running_stats;
-    
+
     /*
      * the gradient of the loss function w.r.t. the current approximation matrix W
      * (row vectors approximating the leading eigenvectors) is M * W, where M is an stochastic approximation to the
@@ -68,7 +68,7 @@ static void pca_gradients(GradientsConfig *cfg)
      * observe that we do not produce the whole (empirical) covariance matrix, but rather we compute it
      * progressively (in a matrix-free manner using only vector-vector and scalar-vector operations)
      */
-    
+
     /*
      * these are only stubs to represent every eigenvector, the gradient it moves in,
      * its proportion, and its standard deviation, each as a matrix (d x 1)
@@ -80,21 +80,21 @@ static void pca_gradients(GradientsConfig *cfg)
     Matrix eigenvector_std_dev;
     eigenvector.transposed = eigenvector_gradient.transposed =
     eigenvector_proportion.transposed = eigenvector_std_dev.transposed = false;
-    
+
     eigenvector.rows = eigenvector_gradient.rows = eigenvector_proportion.rows =
     eigenvector_std_dev.rows = dimension;
-    
+
     eigenvector.columns = eigenvector_gradient.columns =
     eigenvector_proportion.columns = eigenvector_std_dev.columns = 1;
-    
+
     eigenvector.allocated = eigenvector_gradient.allocated =
     eigenvector_proportion.allocated = eigenvector_std_dev.allocated = dimension;
-    
+
     // the proportion vector is the second-to-last column vector of the eigenvectors matrix
     eigenvector_proportion.data = eigenvectors->data + (num_eigenvectors * dimension);
     // the standard deviation vector is the very last column vector of the weights matrix
     eigenvector_std_dev.data = eigenvector_proportion.data + dimension;
-    
+
     /*
      * this is also a stub for every dot product (n x 1) of the dot_products matrix
      */
@@ -103,7 +103,7 @@ static void pca_gradients(GradientsConfig *cfg)
     dot_xr_w.rows = batch_size;
     dot_xr_w.columns = 1;
     dot_xr_w.allocated = batch_size;
-    
+
     /*
      * a (column) stub for every data vector (row vector of) from the data matrix (of dimensions n x d)
      */
@@ -112,7 +112,7 @@ static void pca_gradients(GradientsConfig *cfg)
     x_r.rows = dimension;
     x_r.columns = 1;
     x_r.allocated = dimension;
-    
+
     /*
      * the empirical covariance matrix M = X^t * X is not produced explicitly. thus, in order to produce the product
      * M * W = ((X^t * X) * W), we do it as M * W = (X^t * (X * W)) to first produce a matrix of dimensions (n x k)
@@ -132,7 +132,7 @@ static void pca_gradients(GradientsConfig *cfg)
          * where x_i is the i-th data (row) vector of the batch and e_j is the j-th (column) eigenvector
          */
         matrix_mult_vector(data, &eigenvector, &dot_xr_w);
-        
+
         // this is eigenvalue * batch_size
         eigenvector_proportion.data[e] = matrix_dot(&dot_xr_w, &dot_xr_w);
         // we aggregate all eigenvalues (in a robust manner) to be able to compute each proportion
@@ -141,11 +141,11 @@ static void pca_gradients(GradientsConfig *cfg)
         total_std_dev_correction += local_error;
     }
     total_std_dev += total_std_dev_correction;
-    
+
     /*
      * at this point we have produced matrix W' = (X * W) of dimensions n x k which is stored in dot_products
      */
-    
+
     /*
      * let us now factor in the current changes to the empirical covariance matrix w.r.t. the current batch
      * we assume that the gradients (d x k) matrix has been reset
@@ -173,11 +173,11 @@ static void pca_gradients(GradientsConfig *cfg)
         twoDiv(eigenvector_proportion.data[e], total_std_dev, &proportion, &local_error);
         // truncation
         eigenvector_proportion.data[e] = proportion + local_error;
-        
+
         // we update the current running statistics of the proportion of each eigenvalue
         running_stats.setTotal(eigenvector_proportion.data[e]);
         cfg_pca->eigenvalues_stats[e] += running_stats;
-        
+
         // this is the current standard deviation of the proportion of each eigenvalue
         eigenvector_std_dev.data[e] = cfg_pca->eigenvalues_stats[e].getEmpiricalStdDev();
         // we aggregate the standard deviations to produce the error of the batch
@@ -192,7 +192,7 @@ force_inline static double pca_test(const GradientDescentState* gd_state, const 
                                     const Matrix *dep_var, const Matrix *weights, Scores *scores)
 {
     Assert(features->rows > 0);
-    
+
     const TrainModel *gd_node = gd_state->tms.config;
 
     // DB4AI_API
@@ -221,7 +221,7 @@ static Datum pca_predict(const Matrix *features, const Matrix *weights,
     int32_t lbs[1] = {1};
     int32_t coordinate_offset = 0;
     auto projected_coordinates = reinterpret_cast<ArrayType *>(palloc0(total_bytes));
-    
+
     SET_VARSIZE(projected_coordinates, total_bytes);
     projected_coordinates->ndim = 1;
     projected_coordinates->dataoffset = 0;
@@ -230,14 +230,14 @@ static Datum pca_predict(const Matrix *features, const Matrix *weights,
     securec_check(errorno, "\0", "\0");
     errorno = memcpy_s(ARR_LBOUND(projected_coordinates), sizeof(int32_t), lbs, sizeof(int32_t));
     securec_check(errorno, "\0", "\0");
-    
+
     auto projected_coordinates_array = reinterpret_cast<float8 *>(ARR_DATA_PTR(projected_coordinates));
-    
+
     Matrix eigenvector;
     eigenvector.columns = 1;
     eigenvector.rows = eigenvector.allocated = dimension;
     eigenvector.transposed = false;
-    
+
     // this loop computes the inner product between the input point and the
     // generating vectors
     for (int32_t e = 0; e < num_eigenvectors; ++e) {
@@ -245,7 +245,7 @@ static Datum pca_predict(const Matrix *features, const Matrix *weights,
         projected_coordinates_array[e] = matrix_dot(features, &eigenvector);
         coordinate_offset += dimension;
     }
-    
+
     *categorize = false;
     return PointerGetDatum(projected_coordinates);
 }
@@ -278,11 +278,11 @@ static const HyperparameterDefinition *gd_get_hyperparameters_pca(AlgorithmAPI *
 List *pca_explain(AlgorithmAPI *self, SerializedModel const *model, Oid const return_type)
 {
     List *model_info = nullptr;
-    
+
     // extract serialized model
     SerializedModelGD gds;
     gd_deserialize((GradientDescent *)self, model, return_type, &gds);
-    
+
     /*
      * weights is a matrix of dimensions n x k (n rows, k columns)
      */
@@ -290,7 +290,7 @@ List *pca_explain(AlgorithmAPI *self, SerializedModel const *model, Oid const re
     // remember that the last two columns of the matrix contain statistics about the eigenvectors
     // and thus we handle them in a different manner (not as the coordinates of eigenvectors)
     int32_t const num_eigenvectors = gds.weights.columns - 2;
-    
+
     // output array of coordinates
     ArrayType *eigenvector_coordinates_array = nullptr;
     float8 *eigenvector_coordinates_array_data = nullptr;
@@ -312,43 +312,43 @@ List *pca_explain(AlgorithmAPI *self, SerializedModel const *model, Oid const re
         eigenvector_open_group->open_group = true;
         TrainingInfo *eigenvector_close_group = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
         eigenvector_close_group->close_group = true;
-        
+
         // the properties of an eigenvector
         TrainingInfo *eigenvector_id = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
         TrainingInfo *eigenvector_coordinates = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
         TrainingInfo *eigenvector_proportion = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
         TrainingInfo *eigenvector_standard_deviation = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
-        
+
         // opening and closing a group must have exactly the same name (otherwise fire!)
         eigenvector_open_group->name = "Principal Component";
         eigenvector_close_group->name = "Principal Component";
-        
+
         // the name of each property
         eigenvector_id->name = "ID";
         eigenvector_coordinates->name = "Coordinates";
         eigenvector_proportion->name = "Relative proportion";
         eigenvector_standard_deviation->name = "Standard deviation of proportion";
-        
+
         // the type of each property
         eigenvector_id->type = INT4OID;
         eigenvector_coordinates->type = FLOAT8ARRAYOID;
         eigenvector_proportion->type = FLOAT8OID;
         eigenvector_standard_deviation->type = FLOAT8OID;
-        
+
         // the coordinates of the component
         eigenvector_coordinates_array = construct_empty_md_array(1, dimension);
         eigenvector_coordinates_array_data = reinterpret_cast<double *>(ARR_DATA_PTR(eigenvector_coordinates_array));
-        
+
         // filling in the data
         eigenvector_id->value = Int32GetDatum(e + 1);
         eigenvector_coordinates->value = PointerGetDatum(eigenvector_coordinates_array);
         eigenvector_proportion->value = Float8GetDatumFast(proportions[e]);
         eigenvector_standard_deviation->value = Float8GetDatumFast(std_devs[e]);
-        
+
         // filling in the coordinates
         errorno = memcpy_s(eigenvector_coordinates_array_data, size_component_bytes, pw, size_component_bytes);
         securec_check(errorno, "\0", "\0");
-        
+
         /*
          * appending the properties to the list of properties
          * OBSERVE that open and close elements must be well positioned! (at the beginning and end of the information)
@@ -359,10 +359,10 @@ List *pca_explain(AlgorithmAPI *self, SerializedModel const *model, Oid const re
         model_info = lappend(model_info, eigenvector_proportion);
         model_info = lappend(model_info, eigenvector_standard_deviation);
         model_info = lappend(model_info, eigenvector_close_group);
-        
+
         pw += dimension;
     }
-    
+
     return model_info;
 }
 

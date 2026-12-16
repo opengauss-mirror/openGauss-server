@@ -181,7 +181,7 @@ void copy_file_internal(char* fromfile, char* tofile, bool trunc_file)
         buf_size += ALIGNOF_BUFFER;
     }
     unalign_buffer = (char*)palloc0(buf_size);
- 
+
     if (ENABLE_DSS) {
         buffer = (char*)BUFFERALIGN(unalign_buffer);
     } else {
@@ -497,7 +497,7 @@ static int fsync_parent_path(const char* fname, int elevel)
     if (is_dss_file(fname)) {
         return 0;
     }
-    
+
     retcode = strncpy_s(parentpath, MAXPGPATH, fname, strlen(fname));
     securec_check(retcode, "\0", "\0");
     get_parent_directory(parentpath);

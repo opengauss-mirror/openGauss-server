@@ -296,4 +296,3 @@ static void UBTreeChecksplitloc(FindSplitData* state, OffsetNumber firstoldonrig
         }
     }
 }
-

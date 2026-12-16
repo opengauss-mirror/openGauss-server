@@ -54,7 +54,7 @@ typedef struct {
     int supported_symm[MODULE_ALGO_MAX]; // 不支持算法填入0或者支持算法填入1
     int supported_digest[MODULE_DIGEST_MAX]; // 不支持算法填入0或者支持算法填入1
 } SupportedFeature;
- 
+
 
 typedef int (*crypto_module_init_type)(char *load_info, SupportedFeature *supported_feature);
 typedef int (*crypto_module_sess_init_type)(char *key_info, void **sess);

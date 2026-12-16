@@ -470,7 +470,7 @@ PruningResult* singlePartitionPruningForRestrictInfo(Oid partitionOid, Relation 
                 break;
             }
         }
-    } else { /* shouldn't happen */   
+    } else { /* shouldn't happen */
         pfree_ext(pruningRes);
         ereport(ERROR, (errmodule(MOD_OPT),
                 errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("unsupport partition type")));
@@ -641,7 +641,7 @@ static PruningResult* PrunePartitionLevel(PlannerInfo* root, RangeTblEntry* rte,
     } else {
         result = makeNode(PruningResult);
         result->state = PRUNING_RESULT_FULL;
-        result->isPbeSinlePartition = false;      
+        result->isPbeSinlePartition = false;
     }
 
     if (result->exprPart != NULL || result->paramArg != NULL) {
@@ -839,7 +839,7 @@ static PruningResult* partitionPruningFromBoolExpr(const BoolExpr* expr, Pruning
     return result;
 }
 
-static PruningResult* partitionPruningFromBoolExpr(PartitionType partType, const BoolExpr* expr, 
+static PruningResult* partitionPruningFromBoolExpr(PartitionType partType, const BoolExpr* expr,
                                                            PruningContext* context)
 {
     Expr* arg = NULL;
@@ -1419,7 +1419,7 @@ static PruningResult* partitionPruningFromScalarArrayOpExpr
     }
 }
 
-static PruningResult* partitionPruningFromScalarArrayOpExpr(PartitionType partType, const ScalarArrayOpExpr* arrayExpr, 
+static PruningResult* partitionPruningFromScalarArrayOpExpr(PartitionType partType, const ScalarArrayOpExpr* arrayExpr,
                                                                       PruningContext* pruningCtx)
 {
     OpExpr* expr = NULL;
@@ -1562,7 +1562,7 @@ static Node* EvalExprValueWhenPruning(PruningContext* context, Node* node)
         default:
             Assert(false);
     }
-    
+
     return result;
 }
 
@@ -1703,7 +1703,7 @@ static PruningResult* recordBoundaryFromOpExpr(const OpExpr* expr, PruningContex
         result->state = PRUNING_RESULT_FULL;
         return result;
     }
- 
+
     /* At execution an operand still depending on a row cannot restrict this partition map.
      * Leave other conjuncts available for pruning with the bound parameters. */
     if (context->estate != NULL && constArg == NULL) {
@@ -2135,7 +2135,7 @@ void partitionPruningFromBoundary(PruningContext *context, PruningResult* prunin
             cleanPruningTop(context, u_sess->opt_cxt.top_seq, topValue[0]);
         }
     }
-    
+
     rangeEnd = getRangeEnd(context);
 
     if (!PartitionLogicalExist(u_sess->opt_cxt.bottom_seq) && !PartitionLogicalExist(u_sess->opt_cxt.top_seq)) {
@@ -2195,7 +2195,7 @@ static void partitionFilter(PruningContext* context, PruningResult* pruningResul
             return;
         }
     }
-    
+
 
     if (bms_is_empty(pruningResult->bm_rangeSelectedPartitions)) {
         return;
@@ -3210,7 +3210,7 @@ static void PartitionPseudoPredicateAppend(PlannerInfo* root, RelOptInfo* rel, R
 List* PartitionPseudoPredicate(PlannerInfo* root, RelOptInfo *rel, RangeTblEntry* rte)
 {
     List* pseudoPredList = NIL;
-    
+
     Relation relation = heap_open(rte->relid, NoLock);
 
     /* construct predicate condition for level-1 partition */

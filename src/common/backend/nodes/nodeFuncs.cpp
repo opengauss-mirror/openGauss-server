@@ -659,7 +659,7 @@ static bool expression_returns_set_walker(Node* node, void* context)
     if (node == NULL) {
         return false;
     }
-    
+
     if (IsA(node, FuncExpr)) {
         FuncExpr* expr = (FuncExpr*)node;
 
@@ -1035,7 +1035,7 @@ Oid exprCollation(const Node* expr)
             coll = ((const Const*)(((SetVariableExpr*)expr)->value))->constcollid;
             break;
         case T_UserSetElem:
-            coll = userSetElemTypeCollInfo(expr, exprCollation); 
+            coll = userSetElemTypeCollInfo(expr, exprCollation);
             break;
 #ifdef USE_SPQ
         case T_DMLActionExpr:
@@ -1049,7 +1049,7 @@ Oid exprCollation(const Node* expr)
         case T_CursorExpression:
             coll = InvalidOid;
             break;
-            
+
         default:
             ereport(
                 ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("unrecognized node type: %d", (int)nodeTag(expr))));
@@ -1248,7 +1248,7 @@ void exprSetCollation(Node* expr, Oid collation)
             ((MinMaxExpr*)expr)->minmaxcollid = collation;
             break;
         case T_XmlExpr:
-            Assert((((XmlExpr*)expr)->op == IS_XMLSERIALIZE) ? (collation == DEFAULT_COLLATION_OID) 
+            Assert((((XmlExpr*)expr)->op == IS_XMLSERIALIZE) ? (collation == DEFAULT_COLLATION_OID)
                 : (collation == InvalidOid));
             break;
         case T_NullTest:
@@ -3080,7 +3080,7 @@ Node* expression_tree_mutator(Node* node, Node* (*mutator)(Node*, void*), void* 
             MUTATE(newnode->param, cursor_expression->param, List*);
             return (Node*)newnode;
         } break;
-        
+
         case T_TypeCast: {
             TypeCast *tc = (TypeCast*)node;
             TypeCast *newnode = NULL;
@@ -3091,7 +3091,7 @@ Node* expression_tree_mutator(Node* node, Node* (*mutator)(Node*, void*), void* 
             MUTATE(newnode->default_expr, tc->default_expr, Node*);
             return (Node*)newnode;
         } break;
-        
+
         default:
             ereport(ERROR,
                 (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), errmsg("unrecognized node type: %d", (int)nodeTag(node))));
@@ -3995,4 +3995,3 @@ static bool planstate_walk_members(PlanState **planstates, int nplans,
 
     return false;
 }
-

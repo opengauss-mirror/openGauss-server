@@ -319,4 +319,3 @@ int node_sock::get_nl(int flag, int* id) const { // get without lock
     }
     return val;
 }
-

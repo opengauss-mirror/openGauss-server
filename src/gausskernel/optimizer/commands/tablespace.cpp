@@ -529,7 +529,7 @@ static void CheckAbsoluteLocationDataPath(const char *location)
     char realLocationPath[PATH_MAX + 1] = {'\0'};
     if (realpath(location, realLocationPath) == NULL) {
         ereport(ERROR, (errmodule(MOD_TBLSPC), errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
-            errmsg("fail to get tablespace absolute location data path")));    
+            errmsg("fail to get tablespace absolute location data path")));
     }
     check_backend_env(realLocationPath);
     CheckLocationDataPath(realLocationPath);
@@ -569,7 +569,7 @@ Oid CreateTableSpace(CreateTableSpaceStmt* stmt)
             (errmodule(MOD_TBLSPC),
                 errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
                 errmsg("Create tablespace with absolute location can't be allowed")));
-    
+
     if (!relative && ENABLE_DSS) {
         ereport(ERROR,
             (errmodule(MOD_TBLSPC),
@@ -716,7 +716,7 @@ Oid CreateTableSpace(CreateTableSpaceStmt* stmt)
     rel = heap_open(TableSpaceRelationId, RowExclusiveLock);
 
     check_create_dir(location);
-    
+
     /* Tablespace can't be created under reserved directory:data, gausshome, gausslog, pghost. Check the real path. */
     if (!relative) {
         CheckAbsoluteLocationDataPath(location);
@@ -857,13 +857,13 @@ Oid CreateTableSpace(CreateTableSpaceStmt* stmt)
         (errmodule(MOD_TBLSPC),
             errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("tablespaces are not supported on this platform")));
-#endif /* HAVE_SYMLINK */   
+#endif /* HAVE_SYMLINK */
 #else /* ENABLE_FINANCE_MODE */
     ereport(ERROR,
         (errmodule(MOD_TBLSPC),
             errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("create tablespaces is incorrect, not work on finance mode")));
-#endif /* ENABLE_FINANCE_MODE */ 
+#endif /* ENABLE_FINANCE_MODE */
 }
 
 /*
@@ -1774,7 +1774,7 @@ void remove_tablespace_symlink(const char* linkloc)
  */
 ObjectAddress RenameTableSpace(const char* oldname, const char* newname)
 {
-    Oid      tspId;    
+    Oid      tspId;
     Relation rel;
     ScanKeyData entry[1];
     TableScanDesc scan;
@@ -1832,7 +1832,7 @@ ObjectAddress RenameTableSpace(const char* oldname, const char* newname)
 
     simple_heap_update(rel, &newtuple->t_self, newtuple);
     CatalogUpdateIndexes(rel, newtuple);
-    
+
     ObjectAddressSet(address, TableSpaceRelationId, tspId);
     heap_close(rel, NoLock);
     return address;
@@ -2567,7 +2567,7 @@ bool IsPathContainsSymlink(char* path)
             *ptr = '/';
         }
     }
-    
+
     return false;
 }
 
@@ -2714,7 +2714,7 @@ void tblspc_redo(XLogReaderState* record)
         xl_tblspc_drop_rec* xlrec = (xl_tblspc_drop_rec*)XLogRecGetData(record);
         xlog_drop_tblspc(xlrec->ts_id);
     } else {
-        ereport(PANIC, 
+        ereport(PANIC,
             (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("tblspc_redo: unknown op code %u", (uint)info)));
     }
 
@@ -2927,11 +2927,11 @@ void TableSpaceUsageManager::IsExceedMaxsize(Oid tableSpaceOid, uint64 requestSi
     /*
      * Segment-page storage calls IsExceedMaxsize is often caused by 'smgrextend', which does physical file
      * extension. However, smgrextend may be invoked in ReadBuffer_common_ReadBlock that after invoking
-     * StartBufferIO. TableSpaceUsageManager::IsLimited may also invoke StartBufferIO because it has to 
+     * StartBufferIO. TableSpaceUsageManager::IsLimited may also invoke StartBufferIO because it has to
      * scan the pg_tablespace system table. It forbids invoking 'StartBufferIO' twice in one call stack.
      *
-     * Thus, we try to read tablespace's limit before entering any BufferIO, and store the limit info in 
-     * thread local variables. 
+     * Thus, we try to read tablespace's limit before entering any BufferIO, and store the limit info in
+     * thread local variables.
      * requestSize == 0 means probing MaxSize info.
      * requestSize != 0 means real ExceedMaxSize test.
     */
@@ -3018,15 +3018,15 @@ void TableSpaceUsageManager::IsExceedMaxsize(Oid tableSpaceOid, uint64 requestSi
             return;
         }
 
-        /* 
+        /*
          * just refresh currentSize if it is within limit;
          * The empty directory size in DSS file system is zero.
          */
         if (ENABLE_DSS || unlikely(currentSize) || (segment && requestSize != 0)) {
             if (unlikely(TableSpaceUsageManager::IsFull(maxSize, currentSize, requestSize)) &&
                 !u_sess->attr.attr_common.IsInplaceUpgrade) {
-                /* 
-                 * if space is not enough, purge some objs in RB and retry. 
+                /*
+                 * if space is not enough, purge some objs in RB and retry.
                  * We can not do DML when segment is on, because we can not read any buffer now.
                  */
                 if (!segment && RbCltPurgeSpaceDML(tableSpaceOid)) {

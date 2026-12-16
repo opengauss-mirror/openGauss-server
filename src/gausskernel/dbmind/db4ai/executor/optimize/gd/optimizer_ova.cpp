@@ -48,7 +48,7 @@ static void opt_gd_ova_update_batch(OptimizerGD *optimizer, const Matrix *featur
 
     Matrix dep_var_ova;
     matrix_init(&dep_var_ova, n_rows);
-    
+
     float8 *pw = optimizer->weights.data;
     for (int c = 0; c < n_classes; c++) {
         gd_multiclass_target(opt->algorithm, c, dep_var_ova.data, dep_var->data, n_rows);
@@ -97,4 +97,3 @@ OptimizerGD *gd_init_optimizer_ova(const GradientDescentState *gd_state, Hyperpa
     matrix_init(&opt->opt.gradients, 1); // this is not used
     return &opt->opt;
 }
-

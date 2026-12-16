@@ -1556,7 +1556,7 @@ static bool check_ssl_ciphers(char** newval, void** extra, GucSource)
         "ECDHE-ECDSA-AES128-GCM-SHA256",
         "ECDHE-ECDSA-AES256-GCM-SHA384",
         "DHE-RSA-AES128-GCM-SHA256",
-       
+
 #ifndef USE_TASSL
         "DHE-RSA-AES256-GCM-SHA384"
 #else

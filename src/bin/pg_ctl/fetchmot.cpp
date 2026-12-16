@@ -60,7 +60,7 @@ static void* ProgressReportMot(void* arg)
     return nullptr;
 }
 
-static char* GenerateChpktHeader(const char* chkptName) 
+static char* GenerateChpktHeader(const char* chkptName)
 {
     char* copybuf = (char*)xmalloc0(TAR_BLOCK_SIZE);
     int chkptDirLen = strlen(chkptName);

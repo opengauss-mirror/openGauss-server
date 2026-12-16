@@ -204,7 +204,7 @@ ForeignScanState* ExecInitForeignScan(ForeignScan* node, EState* estate, int efl
                 fdw = GetForeignDataWrapperByName(DIST_FDW, false);
             }
             fdwroutine = GetFdwRoutine(fdw->fdwhandler);
-    
+
             /* Save the data for later reuse in LocalMyDBCacheMemCxt */
             FdwRoutine* cfdwroutine = (FdwRoutine*)MemoryContextAlloc(LocalMyDBCacheMemCxt(), sizeof(FdwRoutine));
             rc = memcpy_s(cfdwroutine, sizeof(FdwRoutine), fdwroutine, sizeof(FdwRoutine));

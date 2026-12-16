@@ -321,4 +321,3 @@ void reset_span(Span *span)
 {
     span->span_id = 0;
 }
-

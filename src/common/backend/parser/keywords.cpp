@@ -38,4 +38,3 @@ const uint8 ScanKeywordCategories[SCANKEYWORDS_NUM_KEYWORDS] = {
 };
 
 #undef PG_KEYWORD
-

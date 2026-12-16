@@ -10,7 +10,7 @@
  * See the Mulan PSL v2 for more details.
  *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * scanEreport.cpp
  *     Defines the entry point for the console application.
  *     compile raise to scanEreport.exe and run the program under make stage.
@@ -303,7 +303,7 @@ int main(int argc, char* argv[])
     if (NULL == parent) {
         return outputLog(NULL, false, "call resolved_path:%s get resolved_name error.\n", argv[1]);
     }
-    
+
     char tmp_str[MAXPATH];
     rc = sprintf_s(tmp_str, sizeof(tmp_str), "%s/%s", argv[1], argv[2]);
     securec_check_ss_c(rc, "\0", "\0");
@@ -642,7 +642,7 @@ static bool copyPath(FileInfo *file_info, char *path, char *file_name)
 }
 
 static bool isValidFileName(char *line, const size_t max_len)
-{   
+{
     size_t str_len = strlen(line);
     if (str_len >= max_len) {
         return false;
@@ -957,7 +957,7 @@ int fileprocess(char* dir, char* szFileName, int check_flag)
         }
 
         /* parse error msg in ereport or elog */
-        int checkFlag = parseEpPara(acTmpBuf, &stErPara, funcflag, check_flag); 
+        int checkFlag = parseEpPara(acTmpBuf, &stErPara, funcflag, check_flag);
         if (checkFlag != -1) {
             /* save new scan errmsg */
             (void)saveErrMsg((char*)&stErPara, dir, szFileName, lineno);
@@ -1180,7 +1180,7 @@ int parseEreport(char* szLine, ERPARA_INFO_T* pstOutErPara, int check_flag)
 
     if (check_flag) {
         if(IS_ERROR_MESSAGE(pstOutErPara->EpLevel)) {
-            res = checkErrMsgItem(errmodule_tmp, pstOutErPara); 
+            res = checkErrMsgItem(errmodule_tmp, pstOutErPara);
         } else {
             res = checkDebugMsgItem(errmodule_tmp);
         }
@@ -1222,7 +1222,7 @@ int checkDebugMsgItem(const char* errmodule)
     if (IS_EMPTY_STRING(errmodule) || strcmp(errmodule, "MOD_ALL") == 0) {
         g_Check_ErrMsgStandard = 1;
         res |= MSG_NO_ERRMODULE;
-    }   
+    }
     return res;
 }
 
@@ -1620,7 +1620,7 @@ int readErrmsgFile()
         if ((bIsScanFlag[1] == 1) && (bIsScanFlag[2] == 1) && bIsScanFlag[3] == 1 && actionLineFlag == 1) {
             if (bIsScanFlag[4] == 0) {
                 fclose(errcodesOldFile);
-                return outputLog(logfile, false, "The errmsg : %s has no action\n", pstErrMsgItem->stErrmsg.msg); 
+                return outputLog(logfile, false, "The errmsg : %s has no action\n", pstErrMsgItem->stErrmsg.msg);
             }
             actionLineFlag = 0;
         }

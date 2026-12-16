@@ -346,7 +346,7 @@ lreplace:
 
         m_local.m_scan->UpdateCurrentRel(&rel);
         if (m_global->m_is_bucket_rel) {
-            Assert(((HeapTuple)tup)->t_bucketId == 
+            Assert(((HeapTuple)tup)->t_bucketId ==
                 computeTupleBucketId(result_rel_info->ri_RelationDesc, (HeapTuple)tup));
             bucketid = ((HeapTuple)tup)->t_bucketId;
             bucket_rel = InitBucketRelation(bucketid, rel, part);
@@ -705,7 +705,7 @@ bool UpdateFusion::execute(long max_rows, char *completionTag)
  * insert into t values (1, 'a');
  * insert into t values (2, 'b');
  * only need to replace the planstmt
- */ 
+ */
 bool UpdateFusion::ResetReuseFusion(MemoryContext context, CachedPlanSource* psrc, List* plantree_list, ParamListInfo params)
 {
     PlannedStmt *curr_plan = (PlannedStmt *)linitial(plantree_list);

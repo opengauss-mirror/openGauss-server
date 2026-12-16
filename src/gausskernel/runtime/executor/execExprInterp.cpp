@@ -357,14 +357,14 @@ bool IsTableOfFunc(Oid funcOid)
         funcOid == array_indexby_delete_oid;
 }
 
-static Datum 
+static Datum
 ExecMakeFunctionResultNoSets(ExprState *state, ExprEvalStep *op,ExprContext *econtext)
 {
 	FunctionCallInfo fcinfo = op->d.func.fcinfo_data;
     PgStat_FunctionCallUsage fcusage;
 	int i;
 	ListCell* lc = NULL;
-	
+
     bool savedIsSTP = u_sess->SPI_cxt.is_stp;
     bool savedProConfigIsSet = u_sess->SPI_cxt.is_proconfig_set;
     bool is_have_huge_clob = false;
@@ -413,7 +413,7 @@ ExecMakeFunctionResultNoSets(ExprState *state, ExprEvalStep *op,ExprContext *eco
 		Expr *arg = (Expr *)lfirst(lc);
         Oid argType = exprType((Node *)arg);
 
-        if ((op->d.func.flag & FUNC_EXPR_FLAG_HAS_REFCURSOR) && 
+        if ((op->d.func.flag & FUNC_EXPR_FLAG_HAS_REFCURSOR) &&
                         argType == REFCURSOROID) {
             econtext->is_cursor = true;
 		}
@@ -445,7 +445,7 @@ ExecMakeFunctionResultNoSets(ExprState *state, ExprEvalStep *op,ExprContext *eco
             u_sess->SPI_cxt.cur_tableof_index->tableOfGetNestLayer = -1;
         }
 
-        if ((op->d.func.flag & FUNC_EXPR_FLAG_HAS_REFCURSOR) && 
+        if ((op->d.func.flag & FUNC_EXPR_FLAG_HAS_REFCURSOR) &&
 			econtext->is_cursor) {
             op->d.func.var_dno[i] = econtext->dno;
             CopyCursorInfoData(&fcinfo->extra->refcursor_data.argCursor[i], &econtext->cursor_data);
@@ -513,7 +513,7 @@ ExecMakeFunctionResultNoSets(ExprState *state, ExprEvalStep *op,ExprContext *eco
     }
 	*op->resnull = fcinfo->isnull;
 
-    if ((op->d.func.flag & FUNC_EXPR_FLAG_HAS_REFCURSOR) && 
+    if ((op->d.func.flag & FUNC_EXPR_FLAG_HAS_REFCURSOR) &&
 		econtext->plpgsql_estate != NULL) {
         PLpgSQL_execstate* estate = econtext->plpgsql_estate;
         for (i = 0; i < fcinfo->nargs; i++) {
@@ -811,7 +811,7 @@ ExecInterpExpr(ExprState *state, ExprContext *econtext, bool *isnull, ExprDoneCo
 
 			EEO_NEXT();
 		}
-		
+
 		EEO_CASE(EEOP_SCAN_VAR)
 		{
 			int			attnum = op->d.var.attnum;
@@ -988,7 +988,7 @@ ExecInterpExpr(ExprState *state, ExprContext *econtext, bool *isnull, ExprDoneCo
 			*op->resvalue = op->d.constval.value;
 
 			/* if a const cursor, copy cursor option data to econtext */
-    		if ((econtext->is_cursor || op->d.constval.is_cursor) && op->d.constval.con && 
+    		if ((econtext->is_cursor || op->d.constval.is_cursor) && op->d.constval.con &&
 				op->d.constval.con->consttype == REFCURSOROID) {
     		    CopyCursorInfoData(&econtext->cursor_data, &op->d.constval.con->cursor_data);
     		    econtext->dno = op->d.constval.con->cursor_data.cur_dno;
@@ -2198,7 +2198,7 @@ ExecInterpExpr(ExprState *state, ExprContext *econtext, bool *isnull, ExprDoneCo
 
             EEO_NEXT();
         }
-        
+
 
         /* see comments above EEOP_AGG_PLAIN_TRANS_INIT_STRICT_BYVAL */
         EEO_CASE(EEOP_AGG_PLAIN_TRANS_STRICT_BYREF)
@@ -2458,7 +2458,7 @@ ExecInterpExpr(ExprState *state, ExprContext *econtext, bool *isnull, ExprDoneCo
 		EEO_CASE(EEOP_NANTEST_ISNAN)
 		{
 			ExecEvalNan(state, op, econtext);
- 
+
 			EEO_NEXT();
 		}
 
@@ -2704,7 +2704,7 @@ ExecJustConst(ExprState *state, ExprContext *econtext, bool *isnull, ExprDoneCon
 	*isnull = op->d.constval.isnull;
 
 	/* if a const cursor, copy cursor option data to econtext */
-    if ((econtext->is_cursor || op->d.constval.is_cursor) && op->d.constval.con && 
+    if ((econtext->is_cursor || op->d.constval.is_cursor) && op->d.constval.con &&
 		op->d.constval.con->consttype == REFCURSOROID) {
         CopyCursorInfoData(&econtext->cursor_data, &op->d.constval.con->cursor_data);
         econtext->dno = op->d.constval.con->cursor_data.cur_dno;
@@ -2927,7 +2927,7 @@ ExecEvalParamExtern(ExprState *state, ExprEvalStep *op, ExprContext *econtext)
 								format_type_be(op->d.param.paramtype))));
 			*op->resvalue = prm->value;
 			*op->resnull = prm->isnull;
-			
+
 			/* copy cursor option from param to econtext */
             if ((econtext->is_cursor || op->d.param.is_cursor) && prm->ptype == REFCURSOROID) {
                 CopyCursorInfoData(&econtext->cursor_data, &prm->cursor_data);
@@ -3151,18 +3151,18 @@ ExecEvalRowNullInt(ExprState *state, ExprEvalStep *op,
 }
 
 /* Common code for IS [NOT] NAN on value */
-static void ExecEvalNanInt(ExprState *state, ExprEvalStep *op, 
+static void ExecEvalNanInt(ExprState *state, ExprEvalStep *op,
 						   ExprContext *econtext, bool checkisnan)
 {
 	Datum		value = *op->d.decspecexpr.value;
 	bool		isnull = *op->d.decspecexpr.isnull;
-	Expr		*expr = op->d.decspecexpr.expr;	
+	Expr		*expr = op->d.decspecexpr.expr;
 	bool        resnan;
 	float8		val;
 	Oid 		inputtype;
 
-	/* 
-     * Evaluate value IS [NOT] NAN. 
+	/*
+     * Evaluate value IS [NOT] NAN.
      * if number value is NAN and without NOT, return true, else false; if with NOT, the result is reversed;
      * if charater string is 'NAN'、'INF'(ignore case) or others which can't cast to float8, throw errors;
      * Especially for NULL, no matter IS_NAN or IS_NOT_NAN all return NULL.
@@ -3182,7 +3182,7 @@ static void ExecEvalNanInt(ExprState *state, ExprEvalStep *op,
                 errmsg("invalid input for IS [NOT] NAN")));
     }
 
-	/* 
+	/*
 	 * resnan = true, checkisnan = true -> true;
 	 * resnan = true, checkisnan = false -> false;
 	 * resnan = false, checkisnan = true -> false;
@@ -3192,25 +3192,25 @@ static void ExecEvalNanInt(ExprState *state, ExprEvalStep *op,
 }
 
 /* Common code for IS [NOT] INFINITE on value */
-static void ExecEvalInfiniteInt(ExprState *state, ExprEvalStep *op, 
+static void ExecEvalInfiniteInt(ExprState *state, ExprEvalStep *op,
 							    ExprContext *econtext, bool checkisinf)
 {
 	Datum		value = *op->d.decspecexpr.value;
 	bool		isnull = *op->d.decspecexpr.isnull;
-	Expr		*expr = op->d.decspecexpr.expr;		
+	Expr		*expr = op->d.decspecexpr.expr;
 	bool        resinf;
 	float8		val;
 	Oid 		inputtype;
 
-    /* 
-     * Evaluate value IS [NOT] INFINITE. 
+    /*
+     * Evaluate value IS [NOT] INFINITE.
      * if number value is INFINITE and without NOT, return true, else false; if with NOT, the result is reversed;
      * if charater string is 'INF'、'NAN' (ignore case) or others which can't cast to float8, thrown errors;
      * Especially for NULL, no matter IS_INFINITE or IS_NOT_INFINITE all return NULL.
      */
 
 	*op->resnull = isnull;
-    if (isnull) return; 
+    if (isnull) return;
 
 	val = DatumGetFloat8(value);
 	resinf = isinf(DatumGetFloat8(value));
@@ -3690,7 +3690,7 @@ ExecEvalFieldStoreDeForm(ExprState *state, ExprEvalStep *op, ExprContext *econte
         tableam_tops_deform_tuple(&tmptup, tupDesc, op->d.fieldstore.values, op->d.fieldstore.nulls);
     } else {
         /* Convert null input tuple into an all-nulls row */
-        rc = memset_s(op->d.fieldstore.nulls, op->d.fieldstore.ncolumns * sizeof(bool), 
+        rc = memset_s(op->d.fieldstore.nulls, op->d.fieldstore.ncolumns * sizeof(bool),
 			true, op->d.fieldstore.ncolumns * sizeof(bool));
         securec_check(rc, "\0", "\0");
     }
@@ -3706,9 +3706,9 @@ ExecEvalFieldStoreForm(ExprState *state, ExprEvalStep *op, ExprContext *econtext
 	HeapTuple	tuple;
 
 	/* argdesc should already be valid from the DeForm step */
-	tuple = (HeapTuple)tableam_tops_form_tuple(*op->d.fieldstore.argdesc, 
+	tuple = (HeapTuple)tableam_tops_form_tuple(*op->d.fieldstore.argdesc,
 		op->d.fieldstore.values, op->d.fieldstore.nulls);
-	
+
 	*op->resvalue = HeapTupleGetDatum(tuple);
 	*op->resnull = false;
 }
@@ -3805,7 +3805,7 @@ ExecEvalArrayRefSubscript(ExprState *state, ExprEvalStep *op, ExprContext *econt
         } else {
 			arefstate->lowerindex[off] = DatumGetInt32(arefstate->subscriptvalue);
         }
-		
+
 		/* If any index expr yields NULL, result is NULL or error */
 		if (arefstate->subscriptnull)
 		{
@@ -3833,9 +3833,9 @@ ExecEvalArrayRefFetch(ExprState *state, ExprEvalStep *op)
 	ArrayType* array_source = (ArrayType*)DatumGetPointer(*op->resvalue);
 	/* Should not get here if source array (or any subscript) is null */
 	Assert(!(*op->resnull));
-	
+
 	/* for nested table, if get inner table's elem, need cover elem type */
-    if (arefstate->refupperindexpr_count > arefstate->plpgsql_index && 
+    if (arefstate->refupperindexpr_count > arefstate->plpgsql_index &&
 		arefstate->plpgsql_index > 0 && plpgsql_estate) {
         if (plpgsql_estate->curr_nested_table_type != arefstate->typOid) {
             plpgsql_estate->curr_nested_table_type = ARR_ELEMTYPE(array_source);
@@ -4757,7 +4757,7 @@ ExecEvalHashFilter(ExprState *state, ExprEvalStep *op, ExprContext *econtext)
     foreach(vartypes, op->d.hash_filter.typeOids)
     {
         Oid vartype = (Oid)lfirst_oid(vartypes);
-			
+
 		value = op->d.hash_filter.argvalue[offset];
 
         int null_value_dn_index = (op->d.hash_filter.nodelist != NULL) ? op->d.hash_filter.nodelist[0]
@@ -4818,7 +4818,7 @@ ExecEvalWholeRowVar(ExprState *state, ExprEvalStep *op, ExprContext *econtext)
 	HeapTupleHeader dtuple;
 	HeapTuple tuple;
 	errno_t rc = EOK;
-	
+
 	/* This was checked by ExecInitExpr */
 	Assert(variable->varattno == InvalidAttrNumber);
 
@@ -4979,7 +4979,7 @@ ExecEvalWholeRowVar(ExprState *state, ExprEvalStep *op, ExprContext *econtext)
 								   i + 1)));
 		}
 	}
-	
+
 	/*
 	 * Copy the slot tuple and make sure any toasted fields get detoasted.
 	 *

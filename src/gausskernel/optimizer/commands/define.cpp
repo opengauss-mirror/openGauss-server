@@ -402,8 +402,7 @@ List* defSetOption(List* options, const char* name, Node* value)
 #else
     if (lc == NULL)
         options = lappend(options, makeDefElem(strdup(name), value));
-#endif 
+#endif
 
     return options;
 }
-

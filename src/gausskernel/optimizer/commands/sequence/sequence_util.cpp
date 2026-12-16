@@ -769,7 +769,7 @@ SeqTable GetGlobalSeqElm(Oid relid, GlobalSeqInfoHashBucket* bucket)
 
     if (elem == NULL) {
         return NULL;
-    } 
+    }
 
     return currseq;
 }

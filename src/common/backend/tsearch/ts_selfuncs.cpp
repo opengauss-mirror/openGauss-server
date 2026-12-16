@@ -417,4 +417,3 @@ static int compare_lexeme_textfreq(const void* e1, const void* e2)
     /* Fall back on byte-for-byte comparison */
     return strncmp(key->lexeme, VARDATA_ANY(t->element), len1);
 }
-

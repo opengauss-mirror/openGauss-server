@@ -117,7 +117,7 @@ typedef struct TablespaceCreatedListCell
     char    linked_dir[MAXPGPATH];
 } TablespaceCreatedListCell;
 
-/*is not used now 
+/*is not used now
 typedef struct TablespaceCreatedList
 {
     TablespaceCreatedListCell *head;
@@ -676,7 +676,7 @@ dir_check_file(pgFile *file, bool backup_logs, bool backup_replslots)
                 return CHECK_EXCLUDE_FALSE;
             }
         } else {
-            /* 
+            /*
              * Check file that under pg_replslot and judge whether it
              * belonged to logical replication slots for subscriptions.
              */

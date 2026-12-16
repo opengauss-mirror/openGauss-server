@@ -362,7 +362,7 @@ static bool viewSecurityPassDown(Node* node, void* context)
         }
         /* allow rangetable entry continue */
         return false;
-    } 
+    }
     /*
      * Do NOT recurse into Query nodes, because fireRIRrules already processed
      * subselects of subselects for us.
@@ -1080,7 +1080,7 @@ static List* rewriteTargetListMutilUpdate(Query* parsetree, List* rtable, List* 
             applyDefault = RelationIsValid(targetRelation) &&
                            (newTle != NULL && newTle->expr != NULL &&
                             IsA(newTle->expr, SetToDefault));
-            generateCol = RelationIsValid(targetRelation) && 
+            generateCol = RelationIsValid(targetRelation) &&
                           ISGENERATEDCOL(targetRelation->rd_att, attrno - 1);
             attidentity = RelationIsValid(targetRelation) ?
                           IDENTITYCOL(targetRelation->rd_att, attrno - 1) :
@@ -1092,8 +1092,8 @@ static List* rewriteTargetListMutilUpdate(Query* parsetree, List* rtable, List* 
             attlen = typeLen(typTuple);
             ReleaseSysCache(typTuple);
 
-             /* We can (and must) ignore deleted attributes */ 
-             if (get_rte_attribute_is_dropped(rt_entry, attrno)) 
+             /* We can (and must) ignore deleted attributes */
+             if (get_rte_attribute_is_dropped(rt_entry, attrno))
                  continue;
 
             if ((attidentity == ATTRIBUTE_IDENTITY_ALWAYS ||
@@ -1406,7 +1406,7 @@ Node* build_column_default(Relation rel, int attrno, bool isInsertCmd, bool need
                  * then doing convert adbin_on_update to expression.
                  * if adbin is not null character string, then doing convert adbin to expression.
                  */
-                
+
                 if (needOnUpdate && (!isInsertCmd) && defval[ndef].adbin_on_update != nullptr &&
                     pg_strcasecmp(defval[ndef].adbin_on_update, "") != 0) {
                     expr = (Node*)stringToNode_skip_extern_fields(defval[ndef].adbin_on_update);
@@ -1896,7 +1896,7 @@ static void rewriteTargetListUD(Query* parsetree, RangeTblEntry* target_rte, Rel
         var = makeVar(rtindex, SelfItemPointerAttributeNumber, TIDOID, -1, InvalidOid, 0);
 
         attrname = "ctid";
-    } else if (target_relation->rd_rel->relkind == RELKIND_FOREIGN_TABLE 
+    } else if (target_relation->rd_rel->relkind == RELKIND_FOREIGN_TABLE
                || target_relation->rd_rel->relkind == RELKIND_STREAM) {
         /*
          * Let the foreign table's FDW add whatever junk TLEs it wants.
@@ -2249,14 +2249,14 @@ static Query* ApplyRetrieveRule(Query* parsetree, RewriteRule* rule, int rt_inde
     rule_action->is_flt_frame = is_flt_frame;
 
     /*
-     * in B format database ,deal with security options 
-     * cause checkAsUser shoule be seted as definers' oid 
+     * in B format database ,deal with security options
+     * cause checkAsUser shoule be seted as definers' oid
      * we should do some check here ,after expand views' query definition
      */
 
     /* get from here, before Recursive call this function, transform outside view first */
     rte = rt_fetch(rt_index, parsetree->rtable);
-    
+
     if (DB_IS_CMPT(B_FORMAT) && rte->relkind == RELKIND_VIEW) {
         if (RelationHasViewSecurityDefinerOption(relation)) {
             checkAsUser = RelationGetOwner(relation);
@@ -3473,7 +3473,7 @@ static const char* view_cols_are_auto_updatable(Query *viewquery, Bitmapset *req
     context.nonUpdatableCol = nonUpdatableCol;
     context.targetList = viewquery->targetList;
     context.colUpdateDetail = NULL;
-    
+
     if (expression_tree_walker((Node*)viewquery->jointree->fromlist,
                                (bool(*)())check_view_cols_auto_updatable_walker,
                                (void*)(&context))) {
@@ -3638,7 +3638,7 @@ int relation_is_updatable(Oid reloid, bool include_triggers, Bitmapset* include_
             }
             events |= auto_events;
         }
-       
+
     }
 
     /* If we reach here, the relation may support some update commands */
@@ -3814,7 +3814,7 @@ static void GetNewRte(NewRteForRewriteTargetViewContext* context, RangeTblRef* r
         * We will not do so if basic relation of view is already exist in rtables,
         * cause multiple-relation modifying include views is allowed.
         */
-    
+
         SetNewRteIfExistContext setContext;
         setContext.parsetree = parsetree;
         setContext.baseRelid = base_rte->relid;
@@ -3984,7 +3984,7 @@ static bool FindTargetTableWalker(Node* node, FindTargetTableContext* context)
     if (context == NULL) {
         return true;
     }
-    
+
     int rRtIndex = context->rRtIndex;
     int lRtIndex = context->lRtIndex;
     List* rtable = context->rtable;
@@ -4175,7 +4175,7 @@ static int ProcessJoinExprForNewRel(JoinExpr* j, List* rtable)
             if (j->quals == NULL) {
                 newRtIndex = -1;
             }
-            
+
             int rRtIndex = GetNewResultRelation(j->rarg, rtable);
             int lRtIndex = GetNewResultRelation(j->larg, rtable);
             if (rRtIndex < 0 || lRtIndex < 0) {
@@ -5450,7 +5450,7 @@ List* RewriteQuery(Query* parsetree, List* rewrite_events)
     if (parsetree->isReplace) {
         foreach (lc1, rewritten) {
             Query* q = (Query*)lfirst(lc1);
- 
+
             q->isReplace = parsetree->isReplace;
         }
     }
@@ -5705,7 +5705,7 @@ char* GetCreateTableStmt(Query* parsetree, CreateTableAsStmt* stmt)
         ColumnDef* coldef = NULL;
         ClientLogicColumnRef *coldef_enc = NULL;
         TypeName* tpname = NULL;
-    
+
         if (IsA(tle->expr, Var)) {
             Var* ColTypProperty = (Var*)(tle->expr);
             /*
@@ -5739,7 +5739,7 @@ char* GetCreateTableStmt(Query* parsetree, CreateTableAsStmt* stmt)
             lc = lnext(lc);
         } else
             coldef->colname = pstrdup(tle->resname);
-    
+
         coldef->inhcount = 0;
         coldef->is_local = true;
         coldef->is_not_null = false;
@@ -5762,7 +5762,7 @@ char* GetCreateTableStmt(Query* parsetree, CreateTableAsStmt* stmt)
         tpname->typemod = exprTypmod((Node*)tle->expr);
         tpname->charset = exprCharset((Node*)tle->expr);
 
-        /* 
+        /*
          * If the column of source relation is encrypted
          * instead of copying its typeOid directly
          * we should get its original defination from the catalog
@@ -5852,15 +5852,15 @@ char* GetCreateTableStmt(Query* parsetree, CreateTableAsStmt* stmt)
                 }
         }
         coldef->typname = tpname;
-    
+
         tableElts = lappend(tableElts, coldef);
     }
-    
+
     if (lc != NULL)
         ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR),
                 errmsg("%s specifies too many column names",
                        stmt->relkind == OBJECT_MATVIEW ? "CREATE MATERIALIZED VIEW" : "CREATE TABLE AS")));
-    
+
     /*
      * Set column information and the distribution mechanism (which will be
      * NULL for SELECT INTO and the default mechanism will be picked)
@@ -5882,7 +5882,7 @@ char* GetCreateTableStmt(Query* parsetree, CreateTableAsStmt* stmt)
      * Check consistency of arguments
      */
     if (create_stmt->oncommit != ONCOMMIT_NOOP &&
-        create_stmt->relation->relpersistence != RELPERSISTENCE_TEMP && 
+        create_stmt->relation->relpersistence != RELPERSISTENCE_TEMP &&
         create_stmt->relation->relpersistence != RELPERSISTENCE_GLOBAL_TEMP) {
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_TABLE_DEFINITION), errmsg("ON COMMIT can only be used on temporary tables")));
@@ -6311,8 +6311,8 @@ List *query_rewrite_set_stmt(Query *query)
         }
         list_free(stmt->args);
         stmt->args = resultlist;
-    } 
-    
+    }
+
     querytree_list = list_make1(query);
     return querytree_list;
 }
@@ -6413,7 +6413,7 @@ List *QueryRewriteRefresh(Query *parse_tree)
     if (hintState != NULL && hintState->multi_node_hint) {
         appendStringInfo(cquery, " /*+ multinode */ ");
     }
-    
+
     if (hintState != NULL && hintState->sql_ignore_hint) {
         appendStringInfo(cquery, " /*+ ignore_error */ ");
     }

@@ -102,7 +102,7 @@ static void SetupSignalHandlers()
     (void)gspqsignal(SIGWINCH, SIG_IGN);
     (void)gspqsignal(SIGURG, print_stack);
     (void)gspqsignal(SIGALRM, SIG_IGN);
-    
+
     gs_signal_setmask(&t_thrd.libpq_cxt.UnBlockSig, NULL);
     (void)gs_signal_unblock_sigusr2();
 }

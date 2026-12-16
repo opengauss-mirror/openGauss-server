@@ -226,7 +226,7 @@ static TupleTableSlot* ExecSort(PlanState* state)
                 tuplesort_puttupleslot(tuple_sortstate, slot);
             }
         }
-        
+
         pgstat_report_waitstatus(STATE_EXEC_SORT);
 
         sort_count(tuple_sortstate);

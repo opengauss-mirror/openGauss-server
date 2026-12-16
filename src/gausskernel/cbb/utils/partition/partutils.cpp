@@ -148,6 +148,6 @@ bool ConstEqual(Const *c1, Const *c2)
 {
     int compare = -1;
     constCompare(c1, c2, c2->constcollid, compare);
- 
+
     return (bool)(compare == 0);
 }

@@ -533,7 +533,7 @@ void RecordBlockCheck(void *rec, XLogRecPtr curPageLsn, uint32 blockId, bool rep
 
         if (curPageLsn == InvalidXLogRecPtr && (rmid == RM_HEAP2_ID || rmid == RM_HEAP_ID || rmid == RM_HEAP3_ID)) {
             uint32 shiftSize = 32;
-            ereport(LOG, (errmsg("pass checked, record lsn:%X/%X, type: %u %u", 
+            ereport(LOG, (errmsg("pass checked, record lsn:%X/%X, type: %u %u",
                 static_cast<uint32>(record->EndRecPtr >> shiftSize), static_cast<uint32>(record->EndRecPtr),
                 record->decoded_record->xl_rmid, record->decoded_record->xl_info)));
         } else if (!(rmid == RM_HEAP2_ID && info == XLOG_HEAP2_VISIBLE) &&
@@ -1190,7 +1190,7 @@ void RedoPageManagerDoDataTypeAction(XLogRecParseState *parsestate, HTAB *hashMa
 {
     XLogBlockDdlParse *ddlrecparse = NULL;
     XLogBlockParseGetDdlParse(parsestate, ddlrecparse);
-    
+
     if (ddlrecparse->blockddltype == BLOCK_DDL_DROP_RELNODE ||
         ddlrecparse->blockddltype == BLOCK_DDL_TRUNCATE_RELNODE) {
         XLogRecParseState *newState = XLogParseBufferCopy(parsestate);
@@ -1443,7 +1443,7 @@ static void WaitNextBarrier(XLogRecParseState *parseState)
     if (needWait) {
         pg_atomic_write_u32(&g_redoWorker->fullSyncFlag, 1);
     }
-     
+
     XLogBlockParseStateRelease(parseState);
     uint32 val = pg_atomic_read_u32(&g_redoWorker->fullSyncFlag);
     while (val != 0) {
@@ -2324,7 +2324,7 @@ bool ReleaseHashMapLockIfAny(BufferDesc* bufHdr, ForkNumber forkNum, BlockNumber
 }
 
 /**
- * Check the block if need to redo and try hashmap lock. 
+ * Check the block if need to redo and try hashmap lock.
  * There are three kinds of result as follow:
  * 1. ONDEMAND_HASHMAP_ENTRY_REDO_DONE: the recordes of this buffer redo done.
  * 2. ONDEMAND_HASHMAP_ENTRY_REDOING: the reordes of this buffer is redoing by other process.
@@ -2501,7 +2501,7 @@ bool checkBlockRedoDoneFromHashMapAndLock(LWLock **lock, RedoItemTag redoItemTag
     // switch to exclusive lock in replay
     LWLockRelease(*lock);
     (void)LWLockAcquire(*lock, LW_EXCLUSIVE);
-    
+
     // check again
     if (entry->redoItemNum == 0 || entry->redoDone) {
         if (!holdLock) {
@@ -2644,7 +2644,7 @@ void RedoPageWorkerMain()
                     GetRedoStartTime(g_redoWorker->timeCostList[TIME_COST_STEP_3]);
                     // reload from disk, because RedoPageManager already release refrecord in on-demand build stage
                     reloadBlockState = OndemandRedoReloadXLogRecord(redoblockstate);
-                    notfound = XLogBlockRedoForExtremeRTO(reloadBlockState, &bufferinfo, notfound, 
+                    notfound = XLogBlockRedoForExtremeRTO(reloadBlockState, &bufferinfo, notfound,
                         g_redoWorker->timeCostList[TIME_COST_STEP_4], g_redoWorker->timeCostList[TIME_COST_STEP_5]);
                     OndemandRedoReleaseXLogRecord(reloadBlockState);
                     DereferenceRecParseState(redoblockstate);
@@ -3088,8 +3088,8 @@ void XLogForceFinish(XLogReaderState *xlogreader, TermFileData *term_file)
         "lastRplReadLsn:%08X/%08X, lastRplEndLsn:%08X/%08X, receivedUpto:%08X/%08X, ReadRecPtr:%08X/%08X, "
         "EndRecPtr:%08X/%08X, readOff:%u, latestValidRecord:%08X/%08X",
         (uint32)(lastRplReadLsn >> 32), (uint32)lastRplReadLsn,(uint32)(lastRplEndLsn >> 32), (uint32)lastRplEndLsn,
-        (uint32)(receivedUpto >> 32), (uint32)receivedUpto,(uint32)(xlogreader->ReadRecPtr >> 32), 
-        (uint32)xlogreader->ReadRecPtr, (uint32)(xlogreader->EndRecPtr >> 32), (uint32)xlogreader->EndRecPtr, 
+        (uint32)(receivedUpto >> 32), (uint32)receivedUpto,(uint32)(xlogreader->ReadRecPtr >> 32),
+        (uint32)xlogreader->ReadRecPtr, (uint32)(xlogreader->EndRecPtr >> 32), (uint32)xlogreader->EndRecPtr,
         xlogreader->readOff, (uint32)(latestValidRecord >> 32), (uint32)latestValidRecord)));
     DumpExtremeRtoReadBuf();
     xlogreader->readOff = INVALID_READ_OFF;
@@ -3117,7 +3117,7 @@ static void DoCleanUpReadPageWorkerQueue(SPSCBlockingQueue *queue)
 {
     while (!SPSCBlockingQueueIsEmpty(queue)) {
         XLogReaderState *xlogreader = reinterpret_cast<XLogReaderState *>(SPSCBlockingQueueTake(queue));
-        if (xlogreader == reinterpret_cast<XLogReaderState *>(&(g_redoEndMark.record)) || 
+        if (xlogreader == reinterpret_cast<XLogReaderState *>(&(g_redoEndMark.record)) ||
             xlogreader == reinterpret_cast<XLogReaderState *>(&(g_GlobalLsnForwarder.record)) ||
             xlogreader == reinterpret_cast<XLogReaderState *>(&(g_cleanupMark.record))) {
             if (xlogreader == reinterpret_cast<XLogReaderState *>(&(g_GlobalLsnForwarder.record))) {
@@ -3125,7 +3125,7 @@ static void DoCleanUpReadPageWorkerQueue(SPSCBlockingQueue *queue)
             }
             continue;
         }
-    
+
         RedoItem *item = GetRedoItemPtr(xlogreader);
         FreeRedoItem(item);
     }
@@ -3446,7 +3446,7 @@ void StartRequestXLogFromStream()
 {
     volatile WalRcvData *walrcv = t_thrd.walreceiverfuncs_cxt.WalRcv;
     XLogRecPtr expectLsn = pg_atomic_read_u64(&g_dispatcher->rtoXlogBufState.expectLsn);
-    if (walrcv->receivedUpto == InvalidXLogRecPtr || 
+    if (walrcv->receivedUpto == InvalidXLogRecPtr ||
         (expectLsn != InvalidXLogRecPtr && XLByteLE(walrcv->receivedUpto, expectLsn))) {
         uint32 readWorkerstate = pg_atomic_read_u32(&(g_recordbuffer->readWorkerState));
         if (readWorkerstate == WORKER_STATE_RUN) {
@@ -3460,14 +3460,14 @@ void StartRequestXLogFromStream()
 
         uint32 shiftSize = 32;
         if (IS_OBS_DISASTER_RECOVER_MODE && !IsRoachRestore()) {
-            ereport(LOG, (errmsg("request xlog stream from obs at %X/%X.", (uint32)(targetRecPtr >> shiftSize), 
+            ereport(LOG, (errmsg("request xlog stream from obs at %X/%X.", (uint32)(targetRecPtr >> shiftSize),
                                  (uint32)targetRecPtr)));
             RequestXLogStreaming(&targetRecPtr, 0, REPCONNTARGET_OBS, 0);
         } else if (IS_SHARED_STORAGE_STANBY_MODE && !IS_SHARED_STORAGE_MAIN_STANDBY_MODE) {
 #ifndef ENABLE_MULTIPLE_NODES
             rename_recovery_conf_for_roach();
 #endif
-            ereport(LOG, (errmsg("request xlog stream from shared storage at %X/%X.", 
+            ereport(LOG, (errmsg("request xlog stream from shared storage at %X/%X.",
                                 (uint32)(targetRecPtr >> shiftSize),
                                 (uint32)targetRecPtr)));
             RequestXLogStreaming(&targetRecPtr, 0, REPCONNTARGET_SHARED_STORAGE, 0);
@@ -3707,7 +3707,7 @@ void XLogReadManagerMain()
             uint32 readSource = pg_atomic_read_u32(&g_dispatcher->rtoXlogBufState.readSource);
             uint32 failSource = pg_atomic_read_u32(&g_dispatcher->rtoXlogBufState.failSource);
             if (readSource & XLOG_FROM_STREAM) {
-                uint32 disableConnectionNode = 
+                uint32 disableConnectionNode =
                     pg_atomic_read_u32(&g_instance.comm_cxt.localinfo_cxt.need_disable_connection_node);
                 bool retryConnect = ((!disableConnectionNode) || (IS_SHARED_STORAGE_MODE && disableConnectionNode &&
                     !knl_g_get_redo_finish_status() &&
@@ -3728,7 +3728,7 @@ void XLogReadManagerMain()
                             pg_atomic_write_u32(&g_instance.comm_cxt.localinfo_cxt.need_disable_connection_node, false);
                             pg_usleep(sleepLongTime);
                         }
-                        
+
                     }
                 }
             }
@@ -3923,7 +3923,7 @@ void ParallelRedoThreadMain()
     on_shmem_exit(LastMarkReachedBeforePageRedoExit, 0);
     SetupSignalHandlers();
     InitGlobals();
-    
+
     ResourceManagerStartup();
     InitRecoveryLockHash();
     WaitStateNormal();

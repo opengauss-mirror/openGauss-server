@@ -772,7 +772,7 @@ pgut_execute_parallel(PGconn* conn,
         return NULL;
     }
 
-    
+
     if (async)
     {
         res = pgut_async_query(conn, query, nParams, params, text_result);
@@ -789,7 +789,7 @@ pgut_execute_parallel(PGconn* conn,
                                                 */
                                                 (text_result) ? 0 : 1);
     }
-    
+
 
     switch (PQresultStatus(res))
     {
@@ -1055,7 +1055,7 @@ on_before_exec(PGconn *conn, PGcancel *thread_cancel_conn)
 
     if (thread_cancel_conn)
     {
-        
+
         old = thread_cancel_conn;
 
         /* be sure handle_interrupt doesn't use pointer while freeing */
@@ -1104,7 +1104,7 @@ on_after_exec(PGcancel *thread_cancel_conn)
 
     if (thread_cancel_conn)
     {
-        
+
         old = thread_cancel_conn;
 
         /* be sure handle_interrupt doesn't use pointer while freeing */

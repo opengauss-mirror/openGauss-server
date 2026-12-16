@@ -376,7 +376,7 @@ typedef struct AuditData {
 #define SHA_LOG_MAX_TIMELEN 128 /* sha date length */
 
 struct AuditEventInfo {
-    AuditEventInfo() : userid{0}, 
+    AuditEventInfo() : userid{0},
                        username(NULL),
                        dbname(NULL),
                        appname(NULL),
@@ -442,7 +442,7 @@ static void pgaudit_indextbl_init_new(void);
 static void pgaudit_reset_indexfile();
 static const char* pgaudit_string_field(AuditData* adata, int num);
 static void deserialization_to_tuple(Datum (&values)[PGAUDIT_QUERY_COLS_NEW],
-                                     AuditData *adata, 
+                                     AuditData *adata,
                                      const AuditMsgHdr &header,
                                      bool nulls[PGAUDIT_QUERY_COLS_NEW],
                                      bool newVersion);
@@ -914,7 +914,7 @@ void pgaudit_send_data_to_elastic()
 {
     if (IS_PGXC_COORDINATOR && g_instance.attr.attr_security.use_elastic_search) {
         pgaudit_query_file_for_elastic();
-    } 
+    }
 }
 
 /*
@@ -1201,7 +1201,7 @@ static void pgaudit_write_file(char* buffer, int count)
     securec_check(errorno, "\0", "\0");
 
     errno = 0;
-     
+
     /* if record time is earlier than current file's create time,
      * create a new audit file to avoid the confusion caused by system clock change */
     FILE* fh = NULL;
@@ -1319,7 +1319,7 @@ static void check_audit_directory(char* path)
 
         // Truncate the path to point to the parent directory.
         *ptr = '\0';
-        
+
         // Skip empty path (first slash after root directory).
         if (strlen(pathCopy) == 0) {
             strcpy_s(pathCopy, strlen("/") + 1, "/");
@@ -2065,7 +2065,7 @@ static bool audit_get_clientinfo(AuditType type, const char* object_name, AuditE
     } else {
         *username = u_sess->proc_cxt.MyProcPort->user_name;
     }
-    
+
     /*
      * append user id information, get user id from table as invalid in session
      * not safe when access table when run logout process as not in normal transaction
@@ -2156,7 +2156,7 @@ static bool audit_get_clientinfo(AuditType type, const char* object_name, AuditE
  *      1. verify type and process to decide whehter to report audit or not
  *      2. get all audit info from connection
  *      3. append audit info to string buffer
- *      4. last, write audit file or send to auditor process to deal with 
+ *      4. last, write audit file or send to auditor process to deal with
  * the fileds are arraged as below sequence, Note it's not liable to modify them as to keep compatibility of version
  * header|userid|username|dbname|client_info|object_name|detail_info|nodename|threadid|localport|remoteport
  */
@@ -2179,7 +2179,7 @@ void audit_report(AuditType type, AuditResult result, const char *object_name, c
     AuditData adata;
     AuditEventInfo event_info;
     if (!audit_get_clientinfo(type, object_name, event_info)) {
-        return; 
+        return;
     }
     /* judge if the remote_host  info in the blacklist */
     if (audit_check_client_blacklist(event_info.client_info)) {
@@ -3006,7 +3006,7 @@ static void pgaudit_query_file_for_elastic()
                  * --data-binary @audit_bulk.json curl -XPOST -k https://ip:9200/audit/events/_bulk?pretty -H
                  * 'Content-type: application/json' --data-binary @audit_bulk.json
                  */
-                std::string url = ((std::string) g_instance.attr.attr_security.elastic_search_ip_addr) + 
+                std::string url = ((std::string) g_instance.attr.attr_security.elastic_search_ip_addr) +
                                   ((std::string) ":9200/audit/events/_bulk?pretty");
                 m_curlUtils.http_post_file_request(url, "audit_bulk.json");
             }
@@ -3154,7 +3154,7 @@ static void pgaudit_query_file(Tuplestorestate *state, TupleDesc tdesc, uint32 f
         bool nulls[PGAUDIT_QUERY_COLS_NEW] = {0};
 
         errno_t errorno = EOK;
-        /* 
+        /*
          * two scenarios tell that the audit file corrupt
          * 1. fail to parse the header length
          * 2. header encoding is not valid
@@ -3502,7 +3502,7 @@ Datum pg_delete_audit(PG_FUNCTION_ARGS)
         ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), errmsg("permission denied to delete audit")));
     }
 
-    /* 
+    /*
      * load the index audit table from global index audit table instance
      * then use the local thread one when iterate all audit files
      */
@@ -3548,8 +3548,8 @@ Datum pg_delete_audit(PG_FUNCTION_ARGS)
     PG_RETURN_VOID();
 }
 
-/* 
- * if use_elastic_search is set on, user should make sure connection is ok, 
+/*
+ * if use_elastic_search is set on, user should make sure connection is ok,
  * or process will not start successfully
  */
 static void elasic_search_connection_test()
@@ -3557,12 +3557,12 @@ static void elasic_search_connection_test()
     if (!g_instance.attr.attr_security.use_elastic_search) {
         return;
     }
-    std::string url = ((std::string) g_instance.attr.attr_security.elastic_search_ip_addr) + 
+    std::string url = ((std::string) g_instance.attr.attr_security.elastic_search_ip_addr) +
                       ((std::string) ":9200/audit/events/_bulk?pretty");
     (void)m_curlUtils.http_post_file_request(url, "", true);
 }
 
-/* 
+/*
  * check and reinit the audit files
  * 1. whether the audit file is exist
  * 2. recognize the corrupt file
@@ -3681,7 +3681,7 @@ static void pgaudit_mark_corrupt_info(uint32 fnum)
     }
 
     ereport(WARNING, (errmsg("audit file num %d is corrupted.", fnum)));
-    
+
     /*
      * if any other thread have updated the audit_fnum or fnum is older one, do nothing but break here
      */

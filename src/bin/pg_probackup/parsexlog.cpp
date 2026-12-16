@@ -1112,7 +1112,7 @@ static int switch_next_wal_segment(XLogReaderData *reader_data, bool *isreturn)
         *isreturn = true;
         return -1;
     }
-    
+
     return 0;
 }
 
@@ -1990,4 +1990,3 @@ bool XLogRecGetBlockTag(XLogReaderState* record, uint8 block_id, RelFileNode* rn
     }
     return true;
 }
-

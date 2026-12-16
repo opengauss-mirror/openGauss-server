@@ -1161,13 +1161,13 @@ static void parse_psql_options(int argc, char* const argv[], struct adhoc_opts* 
                 check_memset_s(rc);
                 break;
             }
-            case 'D': 
+            case 'D':
                 decrypt_type = pg_strdup(optarg);
                 break;
             case 'u':
                 module_params = pg_strdup(optarg);
                 break;
-            case 1: 
+            case 1:
                 decrypt_salt = pg_strdup(optarg);
                 break;
             case 'L':

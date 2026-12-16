@@ -162,7 +162,7 @@ int BBOX_StringSwitchInt(struct BBOX_READ_FILE_IO* pstIO, size_t* pAddress)
 }
 
 /*
- * when read file /proc/self/maps, ignore unusefull information and skip to the end of line 
+ * when read file /proc/self/maps, ignore unusefull information and skip to the end of line
  * after we have geting all necessary information.
  * return  : count of character store into buffer - success
  *           RET_ERR - failed

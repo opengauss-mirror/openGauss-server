@@ -311,4 +311,3 @@ int ParseVariableInt(const char* val)
     }
     return int_result;
 }
-

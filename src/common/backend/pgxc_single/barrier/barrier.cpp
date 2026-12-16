@@ -387,11 +387,11 @@ void DisasterRecoveryRequestBarrier(const char* id, bool isSwitchoverBarrier)
     errno_t rc = 0;
     ereport(LOG, (errmsg("DISASTER RECOVERY CREATE BARRIER <%s> request received", id)));
     /*
-     * Ensure that we are a DataNode 
+     * Ensure that we are a DataNode
      */
     if (!IS_PGXC_DATANODE)
         ereport(ERROR,
-            (errcode(ERRCODE_OPERATE_NOT_SUPPORTED), 
+            (errcode(ERRCODE_OPERATE_NOT_SUPPORTED),
                 errmsg("DISASTER RECOVERY CREATE BARRIER command must be sent to a DataNode")));
 
     ereport(DEBUG1, (errmsg("DISASTER RECOVERY CREATE BARRIER <%s>", id)));
@@ -433,11 +433,11 @@ void CreateHadrSwitchoverBarrier()
     ereport(LOG, (errmsg("DISASTER RECOVERY CREATE SWITCHOVER BARRIER <%s>", barrier_id)));
 
     /*
-     * Ensure that we are a DataNode 
+     * Ensure that we are a DataNode
      */
     if (!IS_PGXC_DATANODE)
         ereport(ERROR,
-            (errcode(ERRCODE_OPERATE_NOT_SUPPORTED), 
+            (errcode(ERRCODE_OPERATE_NOT_SUPPORTED),
                 errmsg("DISASTER RECOVERY CREATE BARRIER command must be sent to a DataNode")));
 
     ShutdownForDRSwitchover();
@@ -478,7 +478,7 @@ void barrier_redo(XLogReaderState* record)
     if (BARRIER_LE(barrierId, (char *)walrcv->lastRecoveredBarrierId)) {
         ereport(WARNING, (errmodule(MOD_REDO), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("The new redo barrier is smaller than the last one.")));
-    } 
+    }
     SpinLockRelease(&walrcv->mutex);
 
     if ((strncmp((barrierId + BARRIER_ID_WITHOUT_TIMESTAMP_LEN),
@@ -488,7 +488,7 @@ void barrier_redo(XLogReaderState* record)
         ereport(LOG, (errmsg("GET SWITCHOVER BARRIER <%s>, LSN <%X/%X>", barrierId,
                 (uint32)(walrcv->lastSwitchoverBarrierLSN >> 32),
                 (uint32)(walrcv->lastSwitchoverBarrierLSN))));
-    } 
+    }
 
     SpinLockAcquire(&walrcv->mutex);
     walrcv->lastRecoveredBarrierLSN = barrierLSN;
@@ -571,14 +571,14 @@ static void SaveAllNodeBarrierLsnInfo(const char* id, const PGXCNodeAllHandles* 
             handle = connHandles->coord_handles[conn];
         else
             handle = connHandles->datanode_handles[conn - connHandles->co_conn_count];
-        
+
         if (handle == NULL || handle->inBuffer == NULL) {
             ereport(WARNING, (errmsg("SaveAllNodeBarrierLsnInfo get handle is NULL, conn: %d", conn)));
             g_instance.archive_obs_cxt.barrier_lsn_info[conn].barrierLsn = 0;
             g_instance.archive_obs_cxt.barrier_lsn_info[conn].nodeoid = 0;
             break;
         }
-        
+
         char* lsn = handle->inBuffer + 5 + strlen(id) + 1;
         g_instance.archive_obs_cxt.barrier_lsn_info[conn].barrierLsn = atolsn(lsn);
         g_instance.archive_obs_cxt.barrier_lsn_info[conn].nodeoid = handle->nodeoid;
@@ -607,7 +607,7 @@ static void SendBarrierRequestToCns(PGXCNodeAllHandles* coord_handles, const cha
                     errmsg("Failed to send %s request"
                         "get all cn_conn: %d", cmd,
                         coord_handles->co_conn_count)));
-    }    
+    }
 
     for (conn = 0; conn < coord_handles->co_conn_count; conn++) {
         PGXCNodeHandle* handle = coord_handles->coord_handles[conn];
@@ -1037,7 +1037,7 @@ static void barrier_redo_pause(char* barrierId)
             } else if (IS_MULTI_DISASTER_RECOVER_MODE) {
                 RequestXLogStreamForBarrier();
             }
-            ereport(DEBUG4, ((errmodule(MOD_REDO), errcode(ERRCODE_LOG), 
+            ereport(DEBUG4, ((errmodule(MOD_REDO), errcode(ERRCODE_LOG),
                     errmsg("Sleeping to get a new target global barrier %s;"
                             "lastRecoveredBarrierId is %s; lastRecoveredBarrierLSN is %X/%X;"
                             "local minRecoveryPoint %X/%X; recoveryStopBarrierId is %s;"

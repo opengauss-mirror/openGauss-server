@@ -601,7 +601,7 @@ Datum regexp_replace(PG_FUNCTION_ARGS)
 
     if (pattern == NULL)
         PG_RETURN_TEXT_P(src);
-    
+
     FUNC_CHECK_HUGE_POINTER(false, src, "to_txvector()");
 
     re = RE_compile_and_cache(pattern, re_flags.cflags, PG_GET_COLLATION());

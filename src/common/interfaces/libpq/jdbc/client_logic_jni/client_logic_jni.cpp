@@ -135,7 +135,7 @@ bool ClientLogicJNI::link_client_logic(JNIEnv *env, jobject jdbc_cl_impl, const 
     m_stub_conn->client_logic->enable_client_encryption = true;
     m_stub_conn->std_strings = true; // To make unescape bytea work
     // The minimum server version we have this feature in, could not be less than it anyway
-    m_stub_conn->sversion = 90204; 
+    m_stub_conn->sversion = 90204;
     m_stub_conn->client_logic->m_cached_column_manager->load_cache(m_stub_conn); // Load the cache
     return true;
 }
@@ -154,7 +154,7 @@ bool ClientLogicJNI::set_kms_info(const char *key, const char *value)
         return false;
     }
 #endif
-    
+
     return true;
 }
 
@@ -447,11 +447,11 @@ bool ClientLogicJNI::replace_message(const char *original_message, char **new_me
 {
     // Nothing need to be done
     if (original_message == NULL || strlen(original_message) == 0 || new_message == NULL || status == NULL) {
-        return true; 
+        return true;
     }
 
     // The converted message shall be shorter than the original message
-    *new_message = (char *)malloc(strlen(original_message) * sizeof(char)); 
+    *new_message = (char *)malloc(strlen(original_message) * sizeof(char));
     if (*new_message == NULL) {
         JNI_LOG_ERROR("Could not create new message string in replace_message");
         status->set_error(JNI_SYSTEM_ERROR_CODES::UNEXPECTED_ERROR);

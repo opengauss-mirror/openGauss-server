@@ -86,7 +86,7 @@ JNIEnv *DataFetcherManager::get_java_env() const
 /* *
  *
  * @return
- */ 
+ */
 jobject DataFetcherManager::get_jdbc_cl_impl() const
 {
     return m_jdbc_cl_impl;
