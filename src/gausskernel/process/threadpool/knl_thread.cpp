@@ -1325,7 +1325,10 @@ static void KnlTUstoreInit(knl_u_ustore_context *ustoreCxt)
     ustoreCxt->tdSlotWaitFinishTime = 0;
     ustoreCxt->tdSlotWaitActive = false;
 
-    if (unlikely(IsInitdb || !(t_thrd.role == THREADPOOL_WORKER || t_thrd.role == WORKER))) {
+    /* Only workers that collect undo state from stream producers need the zone array. */
+    ustoreCxt->used_smp = false;
+    if (unlikely(IsInitdb || !(t_thrd.role == THREADPOOL_WORKER || t_thrd.role == WORKER)) ||
+        !g_instance.attr.attr_storage.enable_ustore) {
         ustoreCxt->m_undozone_array = NULL;
         return;
     }
@@ -1335,7 +1338,6 @@ static void KnlTUstoreInit(knl_u_ustore_context *ustoreCxt)
     ustoreCxt->smp_mem_cxt = CurrentMemoryContext;
 
     ustoreCxt->m_undozone_array = (void**)m_undozone_array;
-    ustoreCxt->used_smp = false;
 }
 
 static void KnlTRollbackRequestsInit(knl_t_rollback_requests_context* context)

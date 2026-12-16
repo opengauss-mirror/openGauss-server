@@ -4471,13 +4471,16 @@ void CommitTransactionCommand(bool STP_commit)
             /* Stream thread just run in top transaction state even in sub xact */
             Assert(!StreamThreadAmI());
             do {
-                for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-                    if (IS_VALID_UNDO_REC_PTR(s->latest_urp[i])) {
-                        s->parent->latest_urp[i] = s->latest_urp[i];
-                        s->parent->latest_urp_xact[i] = s->latest_urp[i];
+                /* The parent needs the child's undo range if the outer transaction later rolls back. */
+                if (g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery) {
+                    for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+                        if (IS_VALID_UNDO_REC_PTR(s->latest_urp[i])) {
+                            s->parent->latest_urp[i] = s->latest_urp[i];
+                            s->parent->latest_urp_xact[i] = s->latest_urp[i];
+                        }
+                        if (!IS_VALID_UNDO_REC_PTR(s->parent->first_urp[i]))
+                            s->parent->first_urp[i] = s->first_urp[i];
                     }
-                    if (!IS_VALID_UNDO_REC_PTR(s->parent->first_urp[i]))
-                        s->parent->first_urp[i] = s->first_urp[i];
                 }
                 CommitSubTransaction(STP_commit);
                 s = CurrentTransactionState; /* changed by pop */
@@ -5661,15 +5664,17 @@ void ReleaseSavepoint(const char* name, bool inSTP)
      * CommitTransactionCommand.
      */
     TransactionState xact = CurrentTransactionState;
-    errno_t rc;
+    /* Always mark the savepoints for release, even when there are no undo pointers to propagate. */
+    const bool trackUndo = g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery;
     UndoRecPtr latestUrecPtr[UNDO_PERSISTENCE_LEVELS];
     UndoRecPtr startUrecPtr[UNDO_PERSISTENCE_LEVELS];
 
-    rc = memcpy_s(latestUrecPtr, sizeof(latestUrecPtr), xact->latest_urp, sizeof(latestUrecPtr));
-    securec_check(rc, "\0", "\0");
-    rc = memcpy_s(startUrecPtr, sizeof(startUrecPtr), xact->first_urp, sizeof(startUrecPtr));
-
-    securec_check(rc, "\0", "\0");
+    if (trackUndo) {
+        errno_t rc = memcpy_s(latestUrecPtr, sizeof(latestUrecPtr), xact->latest_urp, sizeof(latestUrecPtr));
+        securec_check(rc, "\0", "\0");
+        rc = memcpy_s(startUrecPtr, sizeof(startUrecPtr), xact->first_urp, sizeof(startUrecPtr));
+        securec_check(rc, "\0", "\0");
+    }
     for (;;) {
         Assert(xact->blockState == TBLOCK_SUBINPROGRESS);
         xact->blockState = TBLOCK_SUBRELEASE;
@@ -5691,28 +5696,32 @@ void ReleaseSavepoint(const char* name, bool inSTP)
         }
         xact = xact->parent;
 
-        /* Propogate start and end undo address to parent transaction */
-        for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-            if (!IS_VALID_UNDO_REC_PTR(latestUrecPtr[i])) {
-                latestUrecPtr[i] = xact->latest_urp[i];
-            }
+        /* Propagate start and end undo addresses to the parent transaction. */
+        if (trackUndo) {
+            for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+                if (!IS_VALID_UNDO_REC_PTR(latestUrecPtr[i])) {
+                    latestUrecPtr[i] = xact->latest_urp[i];
+                }
 
-            if (IS_VALID_UNDO_REC_PTR(xact->first_urp[i])) {
-                startUrecPtr[i] = xact->first_urp[i];
+                if (IS_VALID_UNDO_REC_PTR(xact->first_urp[i])) {
+                    startUrecPtr[i] = xact->first_urp[i];
+                }
             }
         }
 
         Assert(PointerIsValid(xact));
     }
 
-    for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-        if (IS_VALID_UNDO_REC_PTR(latestUrecPtr[i])) {
-            xact->parent->latest_urp[i] = latestUrecPtr[i];
-            xact->parent->latest_urp_xact[i] = latestUrecPtr[i];
-        }
+    if (trackUndo) {
+        for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+            if (IS_VALID_UNDO_REC_PTR(latestUrecPtr[i])) {
+                xact->parent->latest_urp[i] = latestUrecPtr[i];
+                xact->parent->latest_urp_xact[i] = latestUrecPtr[i];
+            }
 
-        if (!IS_VALID_UNDO_REC_PTR(xact->parent->first_urp[i])) {
-            xact->parent->first_urp[i] = startUrecPtr[i];
+            if (!IS_VALID_UNDO_REC_PTR(xact->parent->first_urp[i])) {
+                xact->parent->first_urp[i] = startUrecPtr[i];
+            }
         }
     }
 }
@@ -5893,14 +5902,16 @@ void ReleaseCurrentSubTransaction(bool inSTP)
     Assert(s->state == TRANS_INPROGRESS);
     (void)MemoryContextSwitchTo(t_thrd.mem_cxt.cur_transaction_mem_cxt);
 
-    for (i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-        if (IS_VALID_UNDO_REC_PTR(s->latest_urp[i])) {
-            s->parent->latest_urp[i] = s->latest_urp[i];
-            s->parent->latest_urp_xact[i] = s->latest_urp[i];
-        }
+    if (g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery) {
+        for (i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+            if (IS_VALID_UNDO_REC_PTR(s->latest_urp[i])) {
+                s->parent->latest_urp[i] = s->latest_urp[i];
+                s->parent->latest_urp_xact[i] = s->latest_urp[i];
+            }
 
-        if (!IS_VALID_UNDO_REC_PTR(s->parent->first_urp[i]))
-            s->parent->first_urp[i] = s->first_urp[i];
+            if (!IS_VALID_UNDO_REC_PTR(s->parent->first_urp[i]))
+                s->parent->first_urp[i] = s->first_urp[i];
+        }
     }
 
     CommitSubTransaction(inSTP);
@@ -6424,10 +6435,13 @@ static void StartSubTransaction(void)
         s->txnKey = s->parent->txnKey;
     }
 
-    for (i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-        s->first_urp[i] = INVALID_UNDO_REC_PTR;
-        s->latest_urp[i] = INVALID_UNDO_REC_PTR;
-        s->latest_urp_xact[i] = s->parent->latest_urp_xact[i];
+    /* The zeroed pointers from PushTransaction suffice unless the child inherits an undo chain. */
+    if (g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery) {
+        for (i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+            s->first_urp[i] = INVALID_UNDO_REC_PTR;
+            s->latest_urp[i] = INVALID_UNDO_REC_PTR;
+            s->latest_urp_xact[i] = s->parent->latest_urp_xact[i];
+        }
     }
     s->subXactLock = false;
 
@@ -6905,8 +6919,11 @@ static void PushTransaction(void)
     s->blockState = TBLOCK_SUBBEGIN;
     GetUserIdAndSecContext(&s->prevUser, &s->prevSecContext);
     s->prevXactReadOnly = u_sess->attr.attr_common.XactReadOnly;
-    (void)pg_atomic_fetch_add_u64(&t_thrd.undo_cxt.curSequence, 1);
-    s->curSequence = pg_atomic_read_u64(&t_thrd.undo_cxt.curSequence);
+    /* The sequence number tells rollback where this subtransaction begins in the undo chain. */
+    if (g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery) {
+        (void)pg_atomic_fetch_add_u64(&t_thrd.undo_cxt.curSequence, 1);
+        s->curSequence = pg_atomic_read_u64(&t_thrd.undo_cxt.curSequence);
+    }
     s->assigned = false;
 
     CurrentTransactionState = s;
@@ -8578,7 +8595,8 @@ void TryExecuteUndoActions(TransactionState s, UndoPersistence pLevel, bool stpR
 
 void ApplyUndoActions(bool stpRollback)
 {
-    if (StreamThreadAmI()) {
+    /* Outside recovery, transactions cannot acquire undo slots when Ustore is disabled. */
+    if (StreamThreadAmI() || (!g_instance.attr.attr_storage.enable_ustore && !t_thrd.xlog_cxt.InRecovery)) {
         return;
     }
 
@@ -8779,7 +8797,11 @@ extern void SetUndoActionsInfo(void)
 
 extern void ResetUndoActionsInfo(void)
 {
+    /* Always clear the rollback flag, even when there is no undo state to reset. */
     CurrentTransactionState->perform_undo = false;
+    if (!g_instance.attr.attr_storage.enable_ustore && !t_thrd.xlog_cxt.InRecovery) {
+        return;
+    }
 
     for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
         CurrentTransactionState->first_urp[i] = INVALID_UNDO_REC_PTR;
