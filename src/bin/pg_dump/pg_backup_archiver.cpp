@@ -163,7 +163,7 @@ static ArchiveHandle* _allocAH(const char* FileSpec, const ArchiveFormat fmt, co
 static void _getObjectDescription(PQExpBuffer buf, TocEntry* te, ArchiveHandle* AH);
 static void _printTocEntry(ArchiveHandle* AH, TocEntry* te, RestoreOptions* ropt, bool isData, bool acl_pass);
 static char* replace_line_endings(const char* str);
-static void _doSetFixedOutputState(ArchiveHandle* AH);
+static void _doSetFixedOutputState(ArchiveHandle* AH, bool isParallelWorker = false);
 static void _doSetSessionAuth(ArchiveHandle* AH, const char* user, RestoreOptions *ropt);
 static void _doResetSessionAuth(ArchiveHandle* AH);
 static void _doSetWithOids(ArchiveHandle* AH, const bool withOids);
@@ -349,8 +349,8 @@ static void out_drop_stmt(ArchiveHandle* AH, const TocEntry* te)
         dropStmtOrig = dropStmt;
         if (strstr(te->dropStmt, "IF EXISTS") != NULL ||
             strncmp(te->dropStmt, "--", 2) == 0) {
-            /* if it's just a comment (as happends for the public schema) or  
-             * already contains if-exists clause, then just use the original 
+            /* if it's just a comment (as happends for the public schema) or
+             * already contains if-exists clause, then just use the original
              */
             ahprintf(AH, "%s", dropStmt);
         }
@@ -377,7 +377,7 @@ static void out_drop_stmt(ArchiveHandle* AH, const TocEntry* te)
                 appendPQExpBufferStr(ftStmt, dropStmt);
             }
             /**
-             * For other object types, extract the first part of the DROP 
+             * For other object types, extract the first part of the DROP
              * which includes the object type.  Most of the time this matches
              * te->desc, so search for that; however for the different kinds of CONSTRAINTs,
              * search for hardcoded "DROP CONSTRAINT" instead.
@@ -721,7 +721,7 @@ void RestoreArchive(Archive* AHX)
         pthread_join(progressThread, NULL);
         write_msg(NULL, "end restore operation ...\n");
     }
-    
+
     /*
      * Scan TOC again to output ownership commands and ACLs
      */
@@ -779,7 +779,7 @@ void RestoreArchive(Archive* AHX)
  */
 static void take_down_nsname_in_drop_stmt(const char *stmt, char *result, int len)
 {
-    char *first = strdup(stmt);	
+    char *first = strdup(stmt);
     char *p = NULL;
     char *last = NULL;
     int ret = 0;
@@ -2466,7 +2466,7 @@ void WriteDataChunksForTocEntry(ArchiveHandle *AH, TocEntry *te)
 
     /*
      * The user-provided DataDumper routine needs to call AH->WriteData
-     */ 
+     */
     te->dataDumper((Archive *) AH, te->dataDumperArg);
 
     if (endPtr != NULL)
@@ -2919,7 +2919,7 @@ static void _emitSetSqlMode(ArchiveHandle* AH, const char* val)
         size_t param2Len = strlen(param2);
         char* param2WithComma = (char*)pg_malloc(param2Len + 2);
         char* param2LeadingComma = (char*)pg_malloc(param2Len + 2);
-        
+
         rc = sprintf_s(param2WithComma, param2Len + 2, "%s,", param2);
         securec_check(rc, "\0", "\0");
         rc = sprintf_s(param2LeadingComma, param2Len + 2, ",%s", param2);
@@ -2987,7 +2987,7 @@ static void _emitSetGucFromShow(ArchiveHandle* AH, const char* guc_name, bool ha
  * Issue SET commands for parameters that we want to have set the same way
  * at all times during execution of a restore script.
  */
-static void _doSetFixedOutputState(ArchiveHandle* AH)
+static void _doSetFixedOutputState(ArchiveHandle* AH, bool isParallelWorker)
 {
     errno_t rc;
     /* Disable statement_timeout in archive for pg_restore/psql  */
@@ -3031,8 +3031,12 @@ static void _doSetFixedOutputState(ArchiveHandle* AH)
     if (!AH->publicArc.std_strings)
         (void)ahprintf(AH, "SET escape_string_warning = off;\n");
 
-    if (findDBCompatibility(&AH->publicArc, PQdb(GetConnection(&AH->publicArc))) &&
-        hasSpecificExtension(&AH->publicArc, "dolphin")) {
+    bool isBFormat = findDBCompatibility(&AH->publicArc, PQdb(GetConnection(&AH->publicArc)));
+    /* gs_restore needs the target format for fmtBUserHostId(). Workers inherit it from the parent. */
+    if (RestoringToDB(AH) && !isParallelWorker) {
+        gdatcompatibility = isBFormat ? B_FORMAT : NULL;
+    }
+    if (isBFormat && hasSpecificExtension(&AH->publicArc, "dolphin")) {
         _emitSetGucFromShow(AH, "dolphin.sql_mode", true);
         _emitSetGucFromShow(AH, "dolphin.lower_case_table_names", false);
         _emitSetGucFromShow(AH, "dolphin.use_const_value_as_colname", false);
@@ -3404,12 +3408,12 @@ static void _getObjectDescription(PQExpBuffer buf, TocEntry* te, ArchiveHandle* 
      *
      * Now function option not support "ALTER FUNCTION XX IF EXISTS" grammer
      */
-    if (strcmp(type, "AGGREGATE") == 0 
-            || strcmp(type, "FUNCTION") == 0 
-            || strcmp(type, "PROCEDURE") == 0 
-            || strcmp(type, "OPERATOR") == 0 
-            || strcmp(type, "OPERATOR CLASS") == 0 
-            || strcmp(type, "OPERATOR FAMILY") == 0) {
+    if (strcmp(type, "AGGREGATE") == 0 ||
+        strcmp(type, "FUNCTION") == 0 ||
+        strcmp(type, "PROCEDURE") == 0 ||
+        strcmp(type, "OPERATOR") == 0 ||
+        strcmp(type, "OPERATOR CLASS") == 0 ||
+        strcmp(type, "OPERATOR FAMILY") == 0) {
         /* Chop "DROP " off the front and make a modifiable copy */
         int len = (int)strlen("DROP ");
         char* first = NULL;
@@ -3621,34 +3625,34 @@ static void _printTocEntry(ArchiveHandle* AH, TocEntry* te, RestoreOptions* ropt
      * with DROP commands must appear in one list or the other.
      */
     if (!ropt->noOwner && !ropt->use_setsessauth && strlen(te->owner) > 0 && strlen(te->dropStmt) > 0) {
-        if (strcmp(te->desc, "AGGREGATE") == 0 
-                || strcmp(te->desc, "BLOB") == 0 
-                || strcmp(te->desc, "COLLATION") == 0 
-                || strcmp(te->desc, "CONVERSION") == 0 
-                || strcmp(te->desc, "DATABASE") == 0 
-                || strcmp(te->desc, "DOMAIN") == 0 
-                || strcmp(te->desc, "FOREIGN TABLE") == 0 
-                || strcmp(te->desc, "FUNCTION") == 0 
-                || strcmp(te->desc, "PROCEDURE") == 0 
-                || strcmp(te->desc, "DIRECTORY") == 0 
-                || strcmp(te->desc, "OPERATOR") == 0 
-                || strcmp(te->desc, "OPERATOR CLASS") == 0 
-                || strcmp(te->desc, "OPERATOR FAMILY") == 0 
-                || strcmp(te->desc, "PROCEDURAL LANGUAGE") == 0 
-                || strcmp(te->desc, "SCHEMA") == 0 
-                || strcmp(te->desc, "TABLE") == 0 
-                || strcmp(te->desc, "SYNONYM") == 0 
-                || strcmp(te->desc, "TYPE") == 0 
-                || strcmp(te->desc, "VIEW") == 0 
-                || strcmp(te->desc, "MATERIALIZED VIEW") == 0
-                || strcmp(te->desc, "SEQUENCE") == 0 
-                || strcmp(te->desc, "LARGE SEQUENCE") == 0
-                || strcmp(te->desc, "TEXT SEARCH DICTIONARY") == 0 
-                || strcmp(te->desc, "TEXT SEARCH CONFIGURATION") == 0 
-                || strcmp(te->desc, "FOREIGN DATA WRAPPER") == 0 
-                || strcmp(te->desc, "SERVER") == 0 ||
-                strcmp(te->desc, "PUBLICATION") == 0 ||
-                strcmp(te->desc, "SUBSCRIPTION") == 0) {
+        if (strcmp(te->desc, "AGGREGATE") == 0 ||
+            strcmp(te->desc, "BLOB") == 0 ||
+            strcmp(te->desc, "COLLATION") == 0 ||
+            strcmp(te->desc, "CONVERSION") == 0 ||
+            strcmp(te->desc, "DATABASE") == 0 ||
+            strcmp(te->desc, "DOMAIN") == 0 ||
+            strcmp(te->desc, "FOREIGN TABLE") == 0 ||
+            strcmp(te->desc, "FUNCTION") == 0 ||
+            strcmp(te->desc, "PROCEDURE") == 0 ||
+            strcmp(te->desc, "DIRECTORY") == 0 ||
+            strcmp(te->desc, "OPERATOR") == 0 ||
+            strcmp(te->desc, "OPERATOR CLASS") == 0 ||
+            strcmp(te->desc, "OPERATOR FAMILY") == 0 ||
+            strcmp(te->desc, "PROCEDURAL LANGUAGE") == 0 ||
+            strcmp(te->desc, "SCHEMA") == 0 ||
+            strcmp(te->desc, "TABLE") == 0 ||
+            strcmp(te->desc, "SYNONYM") == 0 ||
+            strcmp(te->desc, "TYPE") == 0 ||
+            strcmp(te->desc, "VIEW") == 0 ||
+            strcmp(te->desc, "MATERIALIZED VIEW") == 0 ||
+            strcmp(te->desc, "SEQUENCE") == 0 ||
+            strcmp(te->desc, "LARGE SEQUENCE") == 0 ||
+            strcmp(te->desc, "TEXT SEARCH DICTIONARY") == 0 ||
+            strcmp(te->desc, "TEXT SEARCH CONFIGURATION") == 0 ||
+            strcmp(te->desc, "FOREIGN DATA WRAPPER") == 0 ||
+            strcmp(te->desc, "SERVER") == 0 ||
+            strcmp(te->desc, "PUBLICATION") == 0 ||
+            strcmp(te->desc, "SUBSCRIPTION") == 0) {
             PQExpBuffer temp = createPQExpBuffer();
             (void)appendPQExpBuffer(temp, "ALTER ");
             _getObjectDescription(temp, te, AH);
@@ -4502,7 +4506,7 @@ static parallel_restore_result parallel_restore(RestoreArgs* args)
      */
     (void)ConnectDatabase((Archive*)AH, ropt->dbname, ropt->pghost, ropt->pgport, ropt->username, ropt->promptPassword);
 
-    _doSetFixedOutputState(AH);
+    _doSetFixedOutputState(AH, true);
 
     /* Restore the TOC item */
     retval = restore_toc_entry(AH, te, ropt, true);
@@ -5464,7 +5468,7 @@ bool CheckIfStandby(struct Archive *fout)
 
     isStandby = strstr(PQgetvalue(res, 0, 0), "Standby") != NULL;
     PQclear(res);
-    
+
     return isStandby;
 }
 
@@ -5523,7 +5527,7 @@ bool findDBCompatibility(Archive* fout, const char* databasename, const char* db
     resetPQExpBuffer(query);
     appendPQExpBuffer(query, "SELECT datcompatibility from pg_catalog.pg_database where datname = ");
     appendStringLiteralAH(query, databasename, fout);
-    
+
     res = ExecuteSqlQuery(fout, query->data, PGRES_TUPLES_OK);
     ntups = PQntuples(res);
     if (ntups == 0) {
