@@ -15,9 +15,11 @@
  */
 #include "postgres.h"
 #include "knl/knl_variable.h"
+#include "btree_gist.h"
 
 #include "btree_gist.h"
 #include "btree_utils_num.h"
+#include "common/int.h"
 #include "utils/cash.h"
 
 typedef struct {
@@ -26,9 +28,20 @@ typedef struct {
 } cashKEY;
 
 /*
-** Cash ops
-*/
+ ** Cash ops
+ */
+extern "C" Datum gbt_cash_compress(PG_FUNCTION_ARGS);
+extern "C" Datum gbt_cash_fetch(PG_FUNCTION_ARGS);
+extern "C" Datum gbt_cash_union(PG_FUNCTION_ARGS);
+extern "C" Datum gbt_cash_picksplit(PG_FUNCTION_ARGS);
+extern "C" Datum gbt_cash_consistent(PG_FUNCTION_ARGS);
+extern "C" Datum gbt_cash_distance(PG_FUNCTION_ARGS);
+extern "C" Datum gbt_cash_penalty(PG_FUNCTION_ARGS);
+extern "C" Datum gbt_cash_same(PG_FUNCTION_ARGS);
+extern "C" Datum cash_dist(PG_FUNCTION_ARGS);
+
 PG_FUNCTION_INFO_V1(gbt_cash_compress);
+PG_FUNCTION_INFO_V1(gbt_cash_fetch);
 PG_FUNCTION_INFO_V1(gbt_cash_union);
 PG_FUNCTION_INFO_V1(gbt_cash_picksplit);
 PG_FUNCTION_INFO_V1(gbt_cash_consistent);
@@ -36,40 +49,31 @@ PG_FUNCTION_INFO_V1(gbt_cash_distance);
 PG_FUNCTION_INFO_V1(gbt_cash_penalty);
 PG_FUNCTION_INFO_V1(gbt_cash_same);
 
-extern "C" Datum gbt_cash_compress(PG_FUNCTION_ARGS);
-extern "C" Datum gbt_cash_union(PG_FUNCTION_ARGS);
-extern "C" Datum gbt_cash_picksplit(PG_FUNCTION_ARGS);
-extern "C" Datum gbt_cash_consistent(PG_FUNCTION_ARGS);
-extern "C" Datum gbt_cash_distance(PG_FUNCTION_ARGS);
-extern "C" Datum gbt_cash_penalty(PG_FUNCTION_ARGS);
-extern "C" Datum gbt_cash_same(PG_FUNCTION_ARGS);
-
-static bool gbt_cashgt(const void* a, const void* b)
+static bool gbt_cashgt(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return (*((const Cash*)a) > *((const Cash*)b));
 }
-static bool gbt_cashge(const void* a, const void* b)
+static bool gbt_cashge(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return (*((const Cash*)a) >= *((const Cash*)b));
 }
-static bool gbt_casheq(const void* a, const void* b)
+static bool gbt_casheq(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return (*((const Cash*)a) == *((const Cash*)b));
 }
-static bool gbt_cashle(const void* a, const void* b)
+static bool gbt_cashle(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return (*((const Cash*)a) <= *((const Cash*)b));
 }
-static bool gbt_cashlt(const void* a, const void* b)
+static bool gbt_cashlt(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
     return (*((const Cash*)a) < *((const Cash*)b));
 }
 
-static int gbt_cashkey_cmp(const void* a, const void* b)
+static int gbt_cashkey_cmp(const Nsrt* a, const Nsrt* b, FmgrInfo* flinfo)
 {
     cashKEY* ia = (cashKEY*)(((const Nsrt*)a)->t);
     cashKEY* ib = (cashKEY*)(((const Nsrt*)b)->t);
-
     if (ia->lower == ib->lower) {
         if (ia->upper == ib->upper)
             return 0;
@@ -80,23 +84,16 @@ static int gbt_cashkey_cmp(const void* a, const void* b)
     return (ia->lower > ib->lower) ? 1 : -1;
 }
 
-static float8 gbt_cash_dist(const void* a, const void* b)
+static float8 gbt_cash_dist(const GBT_NUMKEY* a, const GBT_NUMKEY* b, FmgrInfo* flinfo)
 {
-    return GET_FLOAT_DISTANCE(Cash, a, b);
+    return FloatDistance<Cash>(a, b);
 }
 
-static const gbtree_ninfo tinfo = {gbt_t_cash,
-    sizeof(Cash),
-    gbt_cashgt,
-    gbt_cashge,
-    gbt_casheq,
-    gbt_cashle,
-    gbt_cashlt,
-    gbt_cashkey_cmp,
-    gbt_cash_dist};
+static const gbtree_ninfo TINFO = {gbt_t_cash, sizeof(Cash),    16, /* sizeof(gbtreekey16) */
+                                   gbt_cashgt, gbt_cashge,      gbt_casheq,   gbt_cashle,
+                                   gbt_cashlt, gbt_cashkey_cmp, gbt_cash_dist};
 
 PG_FUNCTION_INFO_V1(cash_dist);
-extern "C" Datum cash_dist(PG_FUNCTION_ARGS);
 Datum cash_dist(PG_FUNCTION_ARGS)
 {
     Cash a = PG_GETARG_CASH(0);
@@ -104,12 +101,11 @@ Datum cash_dist(PG_FUNCTION_ARGS)
     Cash r;
     Cash ra;
 
-    r = a - b;
-    ra = Abs(r);
-
-    /* Overflow check. */
-    if (ra < 0 || (!SAMESIGN(a, b) && !SAMESIGN(r, a)))
+    if (pg_sub_s64_overflow(a, b, &r) || r == PG_INT64_MIN) {
         ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("money out of range")));
+    }
+
+    ra = Abs(r);
 
     PG_RETURN_CASH(ra);
 }
@@ -121,9 +117,15 @@ Datum cash_dist(PG_FUNCTION_ARGS)
 Datum gbt_cash_compress(PG_FUNCTION_ARGS)
 {
     GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
-    GISTENTRY* retval = NULL;
 
-    PG_RETURN_POINTER(gbt_num_compress(retval, entry, &tinfo));
+    PG_RETURN_POINTER(gbt_num_compress(entry, &TINFO));
+}
+
+Datum gbt_cash_fetch(PG_FUNCTION_ARGS)
+{
+    GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
+
+    PG_RETURN_POINTER(gbt_num_fetch(entry, &TINFO));
 }
 
 Datum gbt_cash_consistent(PG_FUNCTION_ARGS)
@@ -142,7 +144,8 @@ Datum gbt_cash_consistent(PG_FUNCTION_ARGS)
     key.lower = (GBT_NUMKEY*)&kkk->lower;
     key.upper = (GBT_NUMKEY*)&kkk->upper;
 
-    PG_RETURN_BOOL(gbt_num_consistent(&key, (void*)&query, &strategy, GIST_LEAF(entry), &tinfo));
+    PG_RETURN_BOOL(
+        gbt_num_consistent(&key, (const GBT_NUMKEY*)&query, &strategy, GIST_LEAF(entry), &TINFO, fcinfo->flinfo));
 }
 
 Datum gbt_cash_distance(PG_FUNCTION_ARGS)
@@ -156,7 +159,7 @@ Datum gbt_cash_distance(PG_FUNCTION_ARGS)
     key.lower = (GBT_NUMKEY*)&kkk->lower;
     key.upper = (GBT_NUMKEY*)&kkk->upper;
 
-    PG_RETURN_FLOAT8(gbt_num_distance(&key, (void*)&query, GIST_LEAF(entry), &tinfo));
+    PG_RETURN_FLOAT8(gbt_num_distance(&key, (const GBT_NUMKEY*)&query, GIST_LEAF(entry), &TINFO, fcinfo->flinfo));
 }
 
 Datum gbt_cash_union(PG_FUNCTION_ARGS)
@@ -165,7 +168,7 @@ Datum gbt_cash_union(PG_FUNCTION_ARGS)
     void* out = palloc(sizeof(cashKEY));
 
     *(int*)PG_GETARG_POINTER(1) = sizeof(cashKEY);
-    PG_RETURN_POINTER(gbt_num_union((GBT_NUMKEY*)out, entryvec, &tinfo));
+    PG_RETURN_POINTER(gbt_num_union((GBT_NUMKEY*)out, entryvec, &TINFO, fcinfo->flinfo));
 }
 
 Datum gbt_cash_penalty(PG_FUNCTION_ARGS)
@@ -181,8 +184,8 @@ Datum gbt_cash_penalty(PG_FUNCTION_ARGS)
 
 Datum gbt_cash_picksplit(PG_FUNCTION_ARGS)
 {
-    PG_RETURN_POINTER(
-        gbt_num_picksplit((GistEntryVector*)PG_GETARG_POINTER(0), (GIST_SPLITVEC*)PG_GETARG_POINTER(1), &tinfo));
+    PG_RETURN_POINTER(gbt_num_picksplit((GistEntryVector*)PG_GETARG_POINTER(0), (GIST_SPLITVEC*)PG_GETARG_POINTER(1),
+                                        &TINFO, fcinfo->flinfo));
 }
 
 Datum gbt_cash_same(PG_FUNCTION_ARGS)
@@ -191,6 +194,6 @@ Datum gbt_cash_same(PG_FUNCTION_ARGS)
     cashKEY* b2 = (cashKEY*)PG_GETARG_POINTER(1);
     bool* result = (bool*)PG_GETARG_POINTER(2);
 
-    *result = gbt_num_same((GBT_NUMKEY*)b1, (GBT_NUMKEY*)b2, &tinfo);
+    *result = gbt_num_same((const GBT_NUMKEY*)b1, (const GBT_NUMKEY*)b2, &TINFO, fcinfo->flinfo);
     PG_RETURN_POINTER(result);
 }

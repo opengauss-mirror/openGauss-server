@@ -15,23 +15,15 @@
  */
 #include "postgres.h"
 #include "knl/knl_variable.h"
+#include "btree_gist.h"
 
 #include "btree_gist.h"
 #include "btree_utils_var.h"
 #include "utils/builtins.h"
 
 /*
-** Text ops
-*/
-PG_FUNCTION_INFO_V1(gbt_text_compress);
-PG_FUNCTION_INFO_V1(gbt_bpchar_compress);
-PG_FUNCTION_INFO_V1(gbt_text_union);
-PG_FUNCTION_INFO_V1(gbt_text_picksplit);
-PG_FUNCTION_INFO_V1(gbt_text_consistent);
-PG_FUNCTION_INFO_V1(gbt_bpchar_consistent);
-PG_FUNCTION_INFO_V1(gbt_text_penalty);
-PG_FUNCTION_INFO_V1(gbt_text_same);
-
+ ** Text ops
+ */
 extern "C" Datum gbt_text_compress(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_bpchar_compress(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_text_union(PG_FUNCTION_ARGS);
@@ -41,40 +33,85 @@ extern "C" Datum gbt_bpchar_consistent(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_text_penalty(PG_FUNCTION_ARGS);
 extern "C" Datum gbt_text_same(PG_FUNCTION_ARGS);
 
+PG_FUNCTION_INFO_V1(gbt_text_compress);
+PG_FUNCTION_INFO_V1(gbt_bpchar_compress);
+PG_FUNCTION_INFO_V1(gbt_text_union);
+PG_FUNCTION_INFO_V1(gbt_text_picksplit);
+PG_FUNCTION_INFO_V1(gbt_text_consistent);
+PG_FUNCTION_INFO_V1(gbt_bpchar_consistent);
+PG_FUNCTION_INFO_V1(gbt_text_penalty);
+PG_FUNCTION_INFO_V1(gbt_text_same);
+
+
 /* define for comparison */
 
-static bool gbt_textgt(const void* a, const void* b, Oid collation)
+static bool gbt_textgt(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2Coll(text_gt, collation, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static bool gbt_textge(const void* a, const void* b, Oid collation)
+static bool gbt_textge(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2Coll(text_ge, collation, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static bool gbt_texteq(const void* a, const void* b, Oid collation)
+static bool gbt_texteq(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2Coll(texteq, collation, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static bool gbt_textle(const void* a, const void* b, Oid collation)
+static bool gbt_textle(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2Coll(text_le, collation, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static bool gbt_textlt(const void* a, const void* b, Oid collation)
+static bool gbt_textlt(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
 {
     return DatumGetBool(DirectFunctionCall2Coll(text_lt, collation, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static int32 gbt_textcmp(const void* a, const void* b, Oid collation)
+static int32 gbt_textcmp(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
 {
     return DatumGetInt32(DirectFunctionCall2Coll(bttextcmp, collation, PointerGetDatum(a), PointerGetDatum(b)));
 }
 
-static gbtree_vinfo tinfo = {
-    gbt_t_text, 0, FALSE, gbt_textgt, gbt_textge, gbt_texteq, gbt_textle, gbt_textlt, gbt_textcmp, NULL};
+static gbtree_vinfo g_tinfo = {gbt_t_text, 0,          false,      gbt_textgt,  gbt_textge,
+                               gbt_texteq, gbt_textle, gbt_textlt, gbt_textcmp, NULL};
+
+/* bpchar needs its own comparison rules */
+
+static bool gbt_bpchargt(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
+{
+    return DatumGetBool(DirectFunctionCall2Coll(bpchargt, collation, PointerGetDatum(a), PointerGetDatum(b)));
+}
+
+static bool gbt_bpcharge(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
+{
+    return DatumGetBool(DirectFunctionCall2Coll(bpcharge, collation, PointerGetDatum(a), PointerGetDatum(b)));
+}
+
+static bool gbt_bpchareq(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
+{
+    return DatumGetBool(DirectFunctionCall2Coll(bpchareq, collation, PointerGetDatum(a), PointerGetDatum(b)));
+}
+
+static bool gbt_bpcharle(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
+{
+    return DatumGetBool(DirectFunctionCall2Coll(bpcharle, collation, PointerGetDatum(a), PointerGetDatum(b)));
+}
+
+static bool gbt_bpcharlt(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
+{
+    return DatumGetBool(DirectFunctionCall2Coll(bpcharlt, collation, PointerGetDatum(a), PointerGetDatum(b)));
+}
+
+static int32 gbt_bpcharcmp(const GBT_VARKEY* a, const GBT_VARKEY* b, Oid collation, FmgrInfo* flinfo)
+{
+    return DatumGetInt32(DirectFunctionCall2Coll(bpcharcmp, collation, PointerGetDatum(a), PointerGetDatum(b)));
+}
+
+static gbtree_vinfo g_bptinfo = {
+    gbt_t_bpchar, 0, false, gbt_bpchargt, gbt_bpcharge, gbt_bpchareq, gbt_bpcharle, gbt_bpcharlt, gbt_bpcharcmp, NULL};
 
 /**************************************************
  * Text ops
@@ -83,56 +120,38 @@ static gbtree_vinfo tinfo = {
 Datum gbt_text_compress(PG_FUNCTION_ARGS)
 {
     GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
-
-    if (tinfo.eml == 0) {
-        tinfo.eml = pg_database_encoding_max_length();
+    if (g_tinfo.eml == 0) {
+        g_tinfo.eml = pg_database_encoding_max_length();
     }
 
-    PG_RETURN_POINTER(gbt_var_compress(entry, &tinfo));
+    PG_RETURN_POINTER(gbt_var_compress(entry, &g_tinfo));
 }
 
 Datum gbt_bpchar_compress(PG_FUNCTION_ARGS)
 {
-
-    GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
-    GISTENTRY* retval = NULL;
-
-    if (tinfo.eml == 0) {
-        tinfo.eml = pg_database_encoding_max_length();
-    }
-
-    if (entry->leafkey) {
-
-        Datum d = DirectFunctionCall1(rtrim1, entry->key);
-        GISTENTRY trim;
-
-        gistentryinit(trim, d, entry->rel, entry->page, entry->offset, TRUE);
-        retval = gbt_var_compress(&trim, &tinfo);
-    } else
-        retval = entry;
-
-    PG_RETURN_POINTER(retval);
+    /* This should never have been distinct from gbt_text_compress */
+    return gbt_text_compress(fcinfo);
 }
 
 Datum gbt_text_consistent(PG_FUNCTION_ARGS)
 {
     GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
-    void* query = (void*)DatumGetTextP(PG_GETARG_DATUM(1));
+    GBT_VARKEY* query = (GBT_VARKEY*)DatumGetTextP(PG_GETARG_DATUM(1));
     StrategyNumber strategy = (StrategyNumber)PG_GETARG_UINT16(2);
 
     bool* recheck = (bool*)PG_GETARG_POINTER(4);
-    bool retval = false;
+    bool retval;
     GBT_VARKEY* key = (GBT_VARKEY*)DatumGetPointer(entry->key);
-    GBT_VARKEY_R r = gbt_var_key_readable(key);
+    GBT_VARKEY_R r = GbtVarKeyReadable(key);
 
     /* All cases served by this function are exact */
     *recheck = false;
 
-    if (tinfo.eml == 0) {
-        tinfo.eml = pg_database_encoding_max_length();
+    if (g_tinfo.eml == 0) {
+        g_tinfo.eml = pg_database_encoding_max_length();
     }
 
-    retval = gbt_var_consistent(&r, query, strategy, PG_GET_COLLATION(), GIST_LEAF(entry), &tinfo);
+    retval = gbt_var_consistent(&r, query, strategy, PG_GET_COLLATION(), GIST_LEAF(entry), &g_tinfo, fcinfo->flinfo);
 
     PG_RETURN_BOOL(retval);
 }
@@ -140,23 +159,22 @@ Datum gbt_text_consistent(PG_FUNCTION_ARGS)
 Datum gbt_bpchar_consistent(PG_FUNCTION_ARGS)
 {
     GISTENTRY* entry = (GISTENTRY*)PG_GETARG_POINTER(0);
-    void* query = (void*)DatumGetPointer(PG_DETOAST_DATUM(PG_GETARG_DATUM(1)));
+    GBT_VARKEY* query = (GBT_VARKEY*)DatumGetTextP(PG_GETARG_DATUM(1));
     StrategyNumber strategy = (StrategyNumber)PG_GETARG_UINT16(2);
 
     bool* recheck = (bool*)PG_GETARG_POINTER(4);
-    bool retval = false;
+    bool retval;
     GBT_VARKEY* key = (GBT_VARKEY*)DatumGetPointer(entry->key);
-    GBT_VARKEY_R r = gbt_var_key_readable(key);
-    void* trim = (void*)DatumGetPointer(DirectFunctionCall1(rtrim1, PointerGetDatum(query)));
+    GBT_VARKEY_R r = GbtVarKeyReadable(key);
 
     /* All cases served by this function are exact */
     *recheck = false;
 
-    if (tinfo.eml == 0) {
-        tinfo.eml = pg_database_encoding_max_length();
+    if (g_bptinfo.eml == 0) {
+        g_bptinfo.eml = pg_database_encoding_max_length();
     }
 
-    retval = gbt_var_consistent(&r, trim, strategy, PG_GET_COLLATION(), GIST_LEAF(entry), &tinfo);
+    retval = gbt_var_consistent(&r, query, strategy, PG_GET_COLLATION(), GIST_LEAF(entry), &g_bptinfo, fcinfo->flinfo);
     PG_RETURN_BOOL(retval);
 }
 
@@ -165,7 +183,7 @@ Datum gbt_text_union(PG_FUNCTION_ARGS)
     GistEntryVector* entryvec = (GistEntryVector*)PG_GETARG_POINTER(0);
     int32* size = (int*)PG_GETARG_POINTER(1);
 
-    PG_RETURN_POINTER(gbt_var_union(entryvec, size, PG_GET_COLLATION(), &tinfo));
+    PG_RETURN_POINTER(gbt_var_union(entryvec, size, PG_GET_COLLATION(), &g_tinfo, fcinfo->flinfo));
 }
 
 Datum gbt_text_picksplit(PG_FUNCTION_ARGS)
@@ -173,7 +191,7 @@ Datum gbt_text_picksplit(PG_FUNCTION_ARGS)
     GistEntryVector* entryvec = (GistEntryVector*)PG_GETARG_POINTER(0);
     GIST_SPLITVEC* v = (GIST_SPLITVEC*)PG_GETARG_POINTER(1);
 
-    gbt_var_picksplit(entryvec, v, PG_GET_COLLATION(), &tinfo);
+    gbt_var_picksplit(entryvec, v, PG_GET_COLLATION(), &g_tinfo, fcinfo->flinfo);
     PG_RETURN_POINTER(v);
 }
 
@@ -183,7 +201,7 @@ Datum gbt_text_same(PG_FUNCTION_ARGS)
     Datum d2 = PG_GETARG_DATUM(1);
     bool* result = (bool*)PG_GETARG_POINTER(2);
 
-    *result = gbt_var_same(d1, d2, PG_GET_COLLATION(), &tinfo);
+    *result = gbt_var_same(d1, d2, PG_GET_COLLATION(), &g_tinfo, fcinfo->flinfo);
     PG_RETURN_POINTER(result);
 }
 
@@ -193,5 +211,5 @@ Datum gbt_text_penalty(PG_FUNCTION_ARGS)
     GISTENTRY* n = (GISTENTRY*)PG_GETARG_POINTER(1);
     float* result = (float*)PG_GETARG_POINTER(2);
 
-    PG_RETURN_POINTER(gbt_var_penalty(result, o, n, PG_GET_COLLATION(), &tinfo));
+    PG_RETURN_POINTER(gbt_var_penalty(result, o, n, PG_GET_COLLATION(), &g_tinfo, fcinfo->flinfo));
 }
