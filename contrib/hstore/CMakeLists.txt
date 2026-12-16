@@ -1,5 +1,5 @@
 #This is the main CMAKE for build all components.
-# hstore.so
+# hstore.so (including private PG17 seeded-hash implementation)
 AUX_SOURCE_DIRECTORY(${PROJECT_OPENGS_DIR}/contrib/hstore TGT_hstore_SRC)
 
 set(hstore_DEF_OPTIONS ${MACRO_OPTIONS})
@@ -8,20 +8,8 @@ set(hstore_LINK_OPTIONS ${LIB_LINK_OPTIONS})
 add_shared_libtarget(hstore TGT_hstore_SRC "" "${hstore_DEF_OPTIONS}" "${hstore_COMPILE_OPTIONS}" "${hstore_LINK_OPTIONS}")
 set_target_properties(hstore PROPERTIES PREFIX "")
 
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/hstore--unpackaged--1.0.sql
-    DESTINATION share/postgresql/extension/
-)
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/hstore--unpackaged--1.0.sql
-    DESTINATION share/postgresql/extension/
-)
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/hstore.control
-    DESTINATION share/postgresql/extension/
-)
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/hstore--1.1.sql
-    DESTINATION share/postgresql/extension/
-)
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/hstore--1.0--1.1.sql
-    DESTINATION share/postgresql/extension/
-)
+install(FILES hstore.control hstore--1.1.sql hstore--1.8.sql
+    hstore--1.1--1.8.sql hstore--1.8--1.1.sql
+    hstore--unpackaged--1.0.sql hstore--1.0--1.1.sql
+    DESTINATION share/postgresql/extension/)
 install(TARGETS hstore LIBRARY DESTINATION lib/postgresql)
-

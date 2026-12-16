@@ -89,6 +89,9 @@
 ./share/postgresql/extension/dist_fdw.control
 ./share/postgresql/extension/dist_fdw--1.0.sql
 ./share/postgresql/extension/hstore--1.1.sql
+./share/postgresql/extension/hstore--1.8.sql
+./share/postgresql/extension/hstore--1.1--1.8.sql
+./share/postgresql/extension/hstore--1.8--1.1.sql
 ./share/postgresql/extension/plpgsql--unpackaged--1.0.sql
 ./share/postgresql/extension/file_fdw.control
 ./share/postgresql/extension/hstore--unpackaged--1.0.sql
