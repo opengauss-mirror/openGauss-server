@@ -1021,3 +1021,914 @@ static bool EnterKeyAlreadyCovered(TrgmState* state, TrgmStateKey* key)
 
     return false;
 }
+
+static void ExpandEnterKeyArc(TrgmNFA* trgmNFA, TrgmStateKey* key, RegexArcT* arc, TrgmStateKey& destKey)
+{
+    if (trgm_reg_colorisbegin(trgmNFA->regex, arc->co)) {
+        /*
+         * Start of line/string (^).  Trigram extraction treats start of
+         * line same as start of word: double space prefix is added.
+         * Hence, make an enter key showing we can reach the arc
+         * destination with all-blank prefix.
+         */
+        destKey.prefix.colors[0] = COLOR_BLANK;
+        destKey.prefix.colors[1] = COLOR_BLANK;
+        destKey.nstate = arc->to;
+
+        /* Add enter key to this state */
+        AddKeyToQueue(trgmNFA, &destKey);
+    } else if (trgm_reg_colorisend(trgmNFA->regex, arc->co)) {
+        /*
+         * End of line/string ($).  We must consider this arc as a
+         * transition that doesn't read anything.  The reason for adding
+         * this enter key to the state is that if the arc leads to the
+         * NFA's final state, we must mark this expanded state as final.
+         */
+        destKey.prefix.colors[0] = COLOR_UNKNOWN;
+        destKey.prefix.colors[1] = COLOR_UNKNOWN;
+        destKey.nstate = arc->to;
+
+        /* Add enter key to this state */
+        AddKeyToQueue(trgmNFA, &destKey);
+    } else if (arc->co >= 0) {
+        /* Regular color (including WHITE) */
+        TrgmColorInfo* colorInfo = &trgmNFA->colorInfo[arc->co];
+
+        if (colorInfo->expandable) {
+            if (colorInfo->containsNonWord && !ValidArcLabel(key, COLOR_BLANK)) {
+                /*
+                 * We can reach the arc destination after reading a
+                 * non-word character, but the prefix is not something
+                 * that addArc will accept with COLOR_BLANK, so no trigram
+                 * arc can get made for this transition.  We must make an
+                 * enter key to show that the arc destination is
+                 * reachable.  Set it up with an all-blank prefix, since
+                 * that corresponds to what the trigram extraction code
+                 * will do at a word starting boundary.
+                 */
+                destKey.prefix.colors[0] = COLOR_BLANK;
+                destKey.prefix.colors[1] = COLOR_BLANK;
+                destKey.nstate = arc->to;
+                AddKeyToQueue(trgmNFA, &destKey);
+            }
+
+            if (colorInfo->wordCharsCount > 0 && !ValidArcLabel(key, arc->co)) {
+                /*
+                 * We can reach the arc destination after reading a word
+                 * character, but the prefix is not something that addArc
+                 * will accept, so no trigram arc can get made for this
+                 * transition.  We must make an enter key to show that the
+                 * arc destination is reachable.  The prefix for the enter
+                 * key should reflect the info we have for this arc.
+                 */
+                destKey.prefix.colors[0] = key->prefix.colors[1];
+                destKey.prefix.colors[1] = arc->co;
+                destKey.nstate = arc->to;
+                AddKeyToQueue(trgmNFA, &destKey);
+            }
+        } else {
+            /*
+             * Unexpandable color.  Add enter key with ambiguous prefix,
+             * showing we can reach the destination from this state, but
+             * the preceding colors will be uncertain.  (We do not set the
+             * first prefix color to key->prefix.colors[1], because a
+             * prefix of known followed by unknown is invalid.)
+             */
+            destKey.prefix.colors[0] = COLOR_UNKNOWN;
+            destKey.prefix.colors[1] = COLOR_UNKNOWN;
+            destKey.nstate = arc->to;
+            AddKeyToQueue(trgmNFA, &destKey);
+        }
+    } else {
+        /* RAINBOW: treat as unexpandable color */
+        destKey.prefix.colors[0] = COLOR_UNKNOWN;
+        destKey.prefix.colors[1] = COLOR_UNKNOWN;
+        destKey.nstate = arc->to;
+        AddKeyToQueue(trgmNFA, &destKey);
+    }
+}
+
+static void AddKey(TrgmNFA* trgmNFA, TrgmState* state, TrgmStateKey* key)
+{
+    RegexArcT* arcs;
+    TrgmStateKey destKey;
+    int i;
+    int arcsCount;
+
+    /*
+     * Ensure any pad bytes in destKey are zero, since it may get used as a
+     * hashtable key by getState.
+     */
+    MemSet(&destKey, 0, sizeof(destKey));
+
+    /*
+     * Compare key to each existing enter key of the state to check for
+     * redundancy.  We can drop either old key(s) or the new key if we find
+     * redundancy.
+     */
+    if (EnterKeyAlreadyCovered(state, key)) {
+        return;
+    }
+
+    /* No redundancy, so add this key to the state's list */
+    state->enterKeys = lappend(state->enterKeys, key);
+
+    /* If state is now known final, mark it and we're done */
+    if (key->nstate == trgm_reg_getfinalstate(trgmNFA->regex)) {
+        state->flags |= TSTATE_FIN;
+        return;
+    }
+
+    /*
+     * Loop through all outgoing arcs of the corresponding state in the
+     * original NFA.
+     */
+    arcsCount = trgm_reg_getnumoutarcs(trgmNFA->regex, key->nstate);
+    arcs = (RegexArcT*)palloc(sizeof(RegexArcT) * arcsCount);
+    trgm_reg_getoutarcs(trgmNFA->regex, key->nstate, arcs, arcsCount);
+
+    for (i = 0; i < arcsCount; i++) {
+        RegexArcT* arc = &arcs[i];
+
+        ExpandEnterKeyArc(trgmNFA, key, arc, destKey);
+    }
+
+    pfree(arcs);
+}
+
+/*
+ * Add copy of given key to keysQueue for later processing.
+ */
+static void AddKeyToQueue(TrgmNFA* trgmNFA, TrgmStateKey* key)
+{
+    TrgmStateKey* keyCopy = (TrgmStateKey*)palloc(sizeof(TrgmStateKey));
+
+    TrgmCopyMemory(keyCopy, key, sizeof(TrgmStateKey));
+    trgmNFA->keysQueue = lappend(trgmNFA->keysQueue, keyCopy);
+}
+
+/*
+ * Add outgoing arcs from given state, whose enter keys are all now known.
+ */
+static void AddArcs(TrgmNFA* trgmNFA, TrgmState* state)
+{
+    TrgmStateKey destKey;
+    ListCell* cell;
+    RegexArcT* arcs;
+    int arcsCount;
+    int i;
+
+    /*
+     * Ensure any pad bytes in destKey are zero, since it may get used as a
+     * hashtable key by getState.
+     */
+    MemSet(&destKey, 0, sizeof(destKey));
+
+    /*
+     * Iterate over enter keys associated with this expanded-graph state. This
+     * includes both the state's own stateKey, and any enter keys we added to
+     * it during addKey (which represent expanded-graph states that are not
+     * distinguishable from this one by means of trigrams).  For each such
+     * enter key, examine all the out-arcs of the key's underlying NFA state,
+     * and try to make a trigram arc leading to where the out-arc leads.
+     * (addArc will deal with whether the arc is valid or not.)
+     */
+    foreach (cell, state->enterKeys) {
+        TrgmStateKey* key = (TrgmStateKey*)lfirst(cell);
+
+        arcsCount = trgm_reg_getnumoutarcs(trgmNFA->regex, key->nstate);
+        arcs = (RegexArcT*)palloc(sizeof(RegexArcT) * arcsCount);
+        trgm_reg_getoutarcs(trgmNFA->regex, key->nstate, arcs, arcsCount);
+
+        for (i = 0; i < arcsCount; i++) {
+            RegexArcT* arc = &arcs[i];
+            TrgmColorInfo* colorInfo;
+
+            /*
+             * Ignore non-expandable colors; addKey already handled the case.
+             *
+             * We need no special check for WHITE or begin/end pseudocolors
+             * here.  We don't need to do any processing for them, and they
+             * will be marked non-expandable since the regex engine will have
+             * reported them that way.  We do have to watch out for RAINBOW,
+             * which has a negative color number.
+             */
+            if (arc->co < 0) {
+                continue;
+            }
+            Assert(arc->co < trgmNFA->ncolors);
+
+            colorInfo = &trgmNFA->colorInfo[arc->co];
+            if (!colorInfo->expandable) {
+                continue;
+            }
+
+            if (colorInfo->containsNonWord) {
+                /*
+                 * Color includes non-word character(s).
+                 *
+                 * Generate an arc, treating this transition as occurring on
+                 * BLANK.  This allows word-ending trigrams to be manufactured
+                 * if possible.
+                 */
+                destKey.prefix.colors[0] = key->prefix.colors[1];
+                destKey.prefix.colors[1] = COLOR_BLANK;
+                destKey.nstate = arc->to;
+
+                AddArc(trgmNFA, state, key, COLOR_BLANK, &destKey);
+            }
+
+            if (colorInfo->wordCharsCount > 0) {
+                /*
+                 * Color includes word character(s).
+                 *
+                 * Generate an arc.  Color is pushed into prefix of target
+                 * state.
+                 */
+                destKey.prefix.colors[0] = key->prefix.colors[1];
+                destKey.prefix.colors[1] = arc->co;
+                destKey.nstate = arc->to;
+
+                AddArc(trgmNFA, state, key, arc->co, &destKey);
+            }
+        }
+
+        pfree(arcs);
+    }
+}
+
+/*
+ * Generate an out-arc of the expanded graph, if it's valid and not redundant.
+ *
+ * state: expanded-graph state we want to add an out-arc to
+ * key: provides prefix colors (key->nstate is not used)
+ * co: transition color
+ * destKey: identifier for destination state of expanded graph
+ */
+static void AddArc(TrgmNFA* trgmNFA, TrgmState* state, TrgmStateKey* key, int co, TrgmStateKey* destKey)
+{
+    TrgmArc* arc;
+    ListCell* cell;
+
+    /* Do nothing if this wouldn't be a valid arc label trigram */
+    if (!ValidArcLabel(key, co)) {
+        return;
+    }
+
+    /*
+     * Check if we are going to reach key which is covered by a key which is
+     * already listed in this state.  If so arc is useless: the NFA can bypass
+     * it through a path that doesn't require any predictable trigram, so
+     * whether the arc's trigram is present or not doesn't really matter.
+     */
+    foreach (cell, state->enterKeys) {
+        TrgmStateKey* existingKey = (TrgmStateKey*)lfirst(cell);
+        if (existingKey->nstate == destKey->nstate && PrefixContains(&existingKey->prefix, &destKey->prefix)) {
+            return;
+        }
+    }
+
+    /* Checks were successful, add new arc */
+    arc = (TrgmArc*)palloc(sizeof(TrgmArc));
+    arc->target = GetState(trgmNFA, destKey);
+    arc->ctrgm.colors[0] = key->prefix.colors[0];
+    arc->ctrgm.colors[1] = key->prefix.colors[1];
+    arc->ctrgm.colors[LAST_TRIGRAM_CHARACTER] = co;
+
+    state->arcs = lappend(state->arcs, arc);
+    trgmNFA->arcsCount++;
+}
+
+/*
+ * Can we make a valid trigram arc label from the given prefix and arc color?
+ *
+ * This is split out so that tests in addKey and addArc will stay in sync.
+ */
+static bool ValidArcLabel(TrgmStateKey* key, int co)
+{
+    /*
+     * We have to know full trigram in order to add outgoing arc.  So we can't
+     * do it if prefix is ambiguous.
+     */
+    if (key->prefix.colors[0] == COLOR_UNKNOWN) {
+        return false;
+    }
+
+    /* If key->prefix.colors[0] isn't unknown, its second color isn't either */
+    Assert(key->prefix.colors[1] != COLOR_UNKNOWN);
+    /* And we should not be called with an unknown arc color anytime */
+    Assert(co != COLOR_UNKNOWN);
+
+    /*
+     * We don't bother with making arcs representing three non-word
+     * characters, since that's useless for trigram extraction.
+     */
+    if (key->prefix.colors[0] == COLOR_BLANK && key->prefix.colors[1] == COLOR_BLANK && co == COLOR_BLANK) {
+        return false;
+    }
+
+    /*
+     * We also reject nonblank-blank-anything.  The nonblank-blank-nonblank
+     * case doesn't correspond to any trigram the trigram extraction code
+     * would make.  The nonblank-blank-blank case is also not possible with
+     * RPADDING = 1.  (Note that in many cases we'd fail to generate such a
+     * trigram even if it were valid, for example processing "foo bar" will
+     * not result in considering the trigram "o  ".  So if you want to support
+     * RPADDING = 2, there's more to do than just twiddle this test.)
+     */
+    if (key->prefix.colors[0] != COLOR_BLANK && key->prefix.colors[1] == COLOR_BLANK) {
+        return false;
+    }
+
+    /*
+     * Other combinations involving blank are valid, in particular we assume
+     * blank-blank-nonblank is valid, which presumes that LPADDING is 2.
+     *
+     * Note: Using again the example "foo bar", we will not consider the
+     * trigram "  b", though this trigram would be found by the trigram
+     * extraction code.  Since we will find " ba", it doesn't seem worth
+     * trying to hack the algorithm to generate the additional trigram.
+     */
+
+    /* arc label is valid */
+    return true;
+}
+
+/*
+ * Get state of expanded graph for given state key,
+ * and queue the state for processing if it didn't already exist.
+ */
+static TrgmState* GetState(TrgmNFA* trgmNFA, TrgmStateKey* key)
+{
+    TrgmState* state;
+    bool found;
+
+    state = (TrgmState*)hash_search(trgmNFA->states, key, HASH_ENTER, &found);
+    if (!found) {
+        /* New state: initialize and queue it */
+        state->arcs = NIL;
+        state->enterKeys = NIL;
+        state->flags = 0;
+        /* states are initially given negative numbers */
+        state->snumber = -(++trgmNFA->nstates);
+        state->parent = NULL;
+        state->tentFlags = 0;
+        state->tentParent = NULL;
+
+        trgmNFA->queue = lappend(trgmNFA->queue, state);
+    }
+    return state;
+}
+
+/*
+ * Check if prefix1 "contains" prefix2.
+ *
+ * "contains" means that any exact prefix (with no ambiguity) that satisfies
+ * prefix2 also satisfies prefix1.
+ */
+static bool PrefixContains(TrgmPrefix* prefix1, TrgmPrefix* prefix2)
+{
+    if (prefix1->colors[1] == COLOR_UNKNOWN) {
+        /* Fully ambiguous prefix contains everything */
+        return true;
+    } else if (prefix1->colors[0] == COLOR_UNKNOWN) {
+        /*
+         * Prefix with only first unknown color contains every prefix with
+         * same second color.
+         */
+        if (prefix1->colors[1] == prefix2->colors[1]) {
+            return true;
+        } else {
+            return false;
+        }
+    } else {
+        /* Exact prefix contains only the exact same prefix */
+        if (prefix1->colors[0] == prefix2->colors[0] && prefix1->colors[1] == prefix2->colors[1]) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+}
+
+/*---------------------
+ * Subroutines for expanding color trigrams into regular trigrams (stage 3).
+ *---------------------
+ */
+
+/*
+ * Get vector of all color trigrams in graph and select which of them
+ * to expand into simple trigrams.
+ *
+ * Returns true if OK, false if exhausted resource limits.
+ */
+static ColorTrgmInfo* CollectColorTrigrams(TrgmNFA* trgmNFA)
+{
+    HASH_SEQ_STATUS scan_status;
+    int arcsCount = trgmNFA->arcsCount;
+    int i;
+    TrgmState* state;
+    ColorTrgmInfo* colorTrgms;
+    /* Collect color trigrams from all arcs */
+    colorTrgms = (ColorTrgmInfo*)palloc0(sizeof(ColorTrgmInfo) * arcsCount);
+    trgmNFA->colorTrgms = colorTrgms;
+
+    i = 0;
+    hash_seq_init(&scan_status, trgmNFA->states);
+    while ((state = (TrgmState*)hash_seq_search(&scan_status)) != NULL) {
+        ListCell* cell;
+
+        foreach (cell, state->arcs) {
+            TrgmArc* arc = (TrgmArc*)lfirst(cell);
+            TrgmArcInfo* arcInfo = (TrgmArcInfo*)palloc(sizeof(TrgmArcInfo));
+            ColorTrgmInfo* trgmInfo = &colorTrgms[i];
+
+            arcInfo->source = state;
+            arcInfo->target = arc->target;
+            trgmInfo->ctrgm = arc->ctrgm;
+            trgmInfo->cnumber = -1;
+            /* count and penalty will be set below */
+            trgmInfo->expanded = true;
+            trgmInfo->arcs = list_make1(arcInfo);
+            i++;
+        }
+    }
+    Assert(i == arcsCount);
+
+    /* Remove duplicates, merging their arcs lists */
+    if (arcsCount >= MINIMUM_MERGE_ARCS) {
+        ColorTrgmInfo* p1;
+        ColorTrgmInfo* p2;
+
+        /* Sort trigrams to ease duplicate detection */
+        qsort(colorTrgms, arcsCount, sizeof(ColorTrgmInfo), ColorTrgmInfoCmp);
+
+        /* p1 is probe point, p2 is last known non-duplicate. */
+        p2 = colorTrgms;
+        for (p1 = colorTrgms + 1; p1 < colorTrgms + arcsCount; p1++) {
+            if (ColorTrgmInfoCmp(p1, p2) > 0) {
+                p2++;
+                *p2 = *p1;
+            } else {
+                p2->arcs = list_concat(p2->arcs, p1->arcs);
+            }
+        }
+        trgmNFA->colorTrgmsCount = (p2 - colorTrgms) + 1;
+    } else {
+        trgmNFA->colorTrgmsCount = arcsCount;
+    }
+
+    return colorTrgms;
+}
+
+static void ScoreColorTrigrams(TrgmNFA* trgmNFA, ColorTrgmInfo* colorTrgms, int64& totalTrgmCount,
+                               float4& totalTrgmPenalty)
+{
+    int i;
+    totalTrgmCount = 0;
+    totalTrgmPenalty = 0.0f;
+    for (i = 0; i < trgmNFA->colorTrgmsCount; i++) {
+        ColorTrgmInfo* trgmInfo = &colorTrgms[i];
+        int j;
+        int count = 1;
+        int typeIndex = 0;
+
+        for (j = 0; j < TRIGRAM_CHARACTER_COUNT; j++) {
+            int c = trgmInfo->ctrgm.colors[j];
+
+            typeIndex *= WHITESPACE_ENCODING_RADIX;
+            if (c == COLOR_BLANK) {
+                typeIndex++;
+            } else {
+                count *= trgmNFA->colorInfo[c].wordCharsCount;
+            }
+        }
+        trgmInfo->count = count;
+        totalTrgmCount += count;
+        trgmInfo->penalty = penalties[typeIndex] * (float4)count;
+        totalTrgmPenalty += trgmInfo->penalty;
+    }
+}
+
+static bool CanRemoveColorTrigram(ColorTrgmInfo* trgmInfo)
+{
+    bool canRemove = true;
+    ListCell* cell;
+    foreach (cell, trgmInfo->arcs) {
+        TrgmArcInfo* arcInfo = (TrgmArcInfo*)lfirst(cell);
+        TrgmState *source = arcInfo->source, *target = arcInfo->target;
+        int source_flags, target_flags;
+
+#ifdef TRGM_REGEXP_DEBUG
+        if (fprintf(stderr, "examining arc to s%d (%x) from s%d (%x)\n", -target->snumber, target->flags,
+                    -source->snumber, source->flags) < 0) {
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not write regular expression debug output: %m")));
+        }
+#endif
+
+        /* examine parent states, if any merging has already happened */
+        while (source->parent) {
+            source = source->parent;
+        }
+        while (target->parent) {
+            target = target->parent;
+        }
+
+#ifdef TRGM_REGEXP_DEBUG
+        if (fprintf(stderr, " ... after completed merges: to s%d (%x) from s%d (%x)\n", -target->snumber, target->flags,
+                    -source->snumber, source->flags) < 0) {
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not write regular expression debug output: %m")));
+        }
+#endif
+
+        /* we must also consider merges we are planning right now */
+        source_flags = source->flags | source->tentFlags;
+        while (source->tentParent) {
+            source = source->tentParent;
+            source_flags |= source->flags | source->tentFlags;
+        }
+        target_flags = target->flags | target->tentFlags;
+        while (target->tentParent) {
+            target = target->tentParent;
+            target_flags |= target->flags | target->tentFlags;
+        }
+
+#ifdef TRGM_REGEXP_DEBUG
+        if (fprintf(stderr, " ... after tentative merges: to s%d (%x) from s%d (%x)\n", -target->snumber, target_flags,
+                    -source->snumber, source_flags) < 0) {
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not write regular expression debug output: %m")));
+        }
+#endif
+
+        /* would fully-merged state have both INIT and FIN set? */
+        if (((source_flags | target_flags) & (TSTATE_INIT | TSTATE_FIN)) == (TSTATE_INIT | TSTATE_FIN)) {
+            canRemove = false;
+            break;
+        }
+
+        /* ok so far, so remember planned merge */
+        if (source != target) {
+#ifdef TRGM_REGEXP_DEBUG
+            if (fprintf(stderr, " ... tentatively merging s%d into s%d\n", -target->snumber, -source->snumber) < 0) {
+                ereport(ERROR,
+                        (errcode_for_file_access(), errmsg("could not write regular expression debug output: %m")));
+            }
+#endif
+            target->tentParent = source;
+            source->tentFlags |= target_flags;
+        }
+    }
+
+    return canRemove;
+}
+
+static void ResetColorTrigramMerges(ColorTrgmInfo* trgmInfo)
+{
+    ListCell* cell;
+    foreach (cell, trgmInfo->arcs) {
+        TrgmArcInfo* arcInfo = (TrgmArcInfo*)lfirst(cell);
+        TrgmState *source = arcInfo->source, *target = arcInfo->target;
+        TrgmState* ttarget;
+
+        /* no need to touch previously-merged states */
+        while (source->parent) {
+            source = source->parent;
+        }
+        while (target->parent) {
+            target = target->parent;
+        }
+
+        while (source) {
+            source->tentFlags = 0;
+            source = source->tentParent;
+        }
+
+        while ((ttarget = target->tentParent) != NULL) {
+            target->tentParent = NULL;
+            target->tentFlags = 0; /* in case it was also a source */
+            target = ttarget;
+        }
+    }
+}
+
+static void CommitColorTrigramMerges(ColorTrgmInfo* trgmInfo)
+{
+    ListCell* cell;
+    foreach (cell, trgmInfo->arcs) {
+        TrgmArcInfo* arcInfo = (TrgmArcInfo*)lfirst(cell);
+        TrgmState *source = arcInfo->source, *target = arcInfo->target;
+
+        while (source->parent) {
+            source = source->parent;
+        }
+        while (target->parent) {
+            target = target->parent;
+        }
+        if (source != target) {
+#ifdef TRGM_REGEXP_DEBUG
+            if (fprintf(stderr, "merging s%d into s%d\n", -target->snumber, -source->snumber) < 0) {
+                ereport(ERROR,
+                        (errcode_for_file_access(), errmsg("could not write regular expression debug output: %m")));
+            }
+#endif
+            MergeStates(source, target);
+            /* Assert we didn't merge initial and final states */
+            Assert((source->flags & (TSTATE_INIT | TSTATE_FIN)) != (TSTATE_INIT | TSTATE_FIN));
+        }
+    }
+}
+
+static bool SelectColorTrigrams(TrgmNFA* trgmNFA)
+{
+    int i;
+    ColorTrgmInfo* colorTrgms;
+    int64 totalTrgmCount;
+    float4 totalTrgmPenalty;
+    int cnumber;
+
+    colorTrgms = CollectColorTrigrams(trgmNFA);
+
+    /*
+     * Count number of simple trigrams generated by each color trigram, and
+     * also compute a penalty value, which is the number of simple trigrams
+     * times a multiplier that depends on its whitespace content.
+     *
+     * Note: per-color-trigram counts cannot overflow an int so long as
+     * COLOR_COUNT_LIMIT is not more than the cube root of INT_MAX, ie about
+     * 1290.  However, the grand total totalTrgmCount might conceivably
+     * overflow an int, so we use int64 for that within this routine.  Also,
+     * penalties are calculated in float4 arithmetic to avoid any overflow
+     * worries.
+     */
+    ScoreColorTrigrams(trgmNFA, colorTrgms, totalTrgmCount, totalTrgmPenalty);
+
+    /* Sort color trigrams in descending order of their penalties */
+    qsort(colorTrgms, trgmNFA->colorTrgmsCount, sizeof(ColorTrgmInfo), ColorTrgmInfoPenaltyCmp);
+
+    /*
+     * Remove color trigrams from the graph so long as total penalty of color
+     * trigrams exceeds WISH_TRGM_PENALTY.  (If we fail to get down to
+     * WISH_TRGM_PENALTY, it's OK so long as total count is no more than
+     * MAX_TRGM_COUNT.)  We prefer to remove color trigrams with higher
+     * penalty, since those are the most promising for reducing the total
+     * penalty.  When removing a color trigram we have to merge states
+     * connected by arcs labeled with that trigram.  It's necessary to not
+     * merge initial and final states, because our graph becomes useless if
+     * that happens; so we cannot always remove the trigram we'd prefer to.
+     */
+    for (i = 0; i < trgmNFA->colorTrgmsCount; i++) {
+        ColorTrgmInfo* trgmInfo = &colorTrgms[i];
+        bool canRemove = true;
+
+        /* Done if we've reached the target */
+        if (totalTrgmPenalty <= WISH_TRGM_PENALTY) {
+            break;
+        }
+
+#ifdef TRGM_REGEXP_DEBUG
+        if (fprintf(stderr, "considering ctrgm %d %d %d, penalty %f, %d arcs\n", trgmInfo->ctrgm.colors[0],
+                    trgmInfo->ctrgm.colors[1], trgmInfo->ctrgm.colors[LAST_TRIGRAM_CHARACTER], trgmInfo->penalty,
+                    list_length(trgmInfo->arcs)) < 0) {
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not write regular expression debug output: %m")));
+        }
+#endif
+
+        /*
+         * Does any arc of this color trigram connect initial and final
+         * states?	If so we can't remove it.
+         */
+        canRemove = CanRemoveColorTrigram(trgmInfo);
+
+        /*
+         * We must reset all the tentFlags/tentParent fields before
+         * continuing.  tentFlags could only have become set in states that
+         * are the source or parent or tentative parent of one of the current
+         * arcs; likewise tentParent could only have become set in states that
+         * are the target or parent or tentative parent of one of the current
+         * arcs.  There might be some overlap between those sets, but if we
+         * clear tentFlags in target states as well as source states, we
+         * should be okay even if we visit a state as target before visiting
+         * it as a source.
+         */
+        ResetColorTrigramMerges(trgmInfo);
+
+        /* Now, move on if we can't drop this trigram */
+        if (!canRemove) {
+#ifdef TRGM_REGEXP_DEBUG
+            if (fprintf(stderr, " ... not ok to merge\n") < 0) {
+                ereport(ERROR,
+                        (errcode_for_file_access(), errmsg("could not write regular expression debug output: %m")));
+            }
+#endif
+            continue;
+        }
+
+        /* OK, merge states linked by each arc labeled by the trigram */
+        CommitColorTrigramMerges(trgmInfo);
+
+        /* Mark trigram unexpanded, and update totals */
+        trgmInfo->expanded = false;
+        totalTrgmCount -= trgmInfo->count;
+        totalTrgmPenalty -= trgmInfo->penalty;
+    }
+
+    /* Did we succeed in fitting into MAX_TRGM_COUNT? */
+    if (totalTrgmCount > MAX_TRGM_COUNT) {
+        return false;
+    }
+
+    trgmNFA->totalTrgmCount = (int)totalTrgmCount;
+
+    /*
+     * Sort color trigrams by colors (will be useful for bsearch in packGraph)
+     * and enumerate the color trigrams that are expanded.
+     */
+    cnumber = 0;
+    qsort(colorTrgms, trgmNFA->colorTrgmsCount, sizeof(ColorTrgmInfo), ColorTrgmInfoCmp);
+    for (i = 0; i < trgmNFA->colorTrgmsCount; i++) {
+        if (colorTrgms[i].expanded) {
+            colorTrgms[i].cnumber = cnumber;
+            cnumber++;
+        }
+    }
+
+    return true;
+}
+
+/*
+ * Expand selected color trigrams into regular trigrams.
+ *
+ * Returns the TRGM array to be passed to the index machinery.
+ * The array must be allocated in rcontext.
+ */
+static void ExpandColorCharacters(TrgmColorInfo* colors[TRIGRAM_CHARACTER_COUNT], trgm*& output)
+{
+    TrgmMbChar s[TRIGRAM_CHARACTER_COUNT];
+    int i1;
+    int i2;
+    int i3;
+    /* Iterate over all possible combinations of colors' characters */
+    for (i1 = 0; i1 < colors[0]->wordCharsCount; i1++) {
+        s[0] = colors[0]->wordChars[i1];
+        for (i2 = 0; i2 < colors[1]->wordCharsCount; i2++) {
+            s[1] = colors[1]->wordChars[i2];
+            for (i3 = 0; i3 < colors[LAST_TRIGRAM_CHARACTER]->wordCharsCount; i3++) {
+                s[LAST_TRIGRAM_CHARACTER] = colors[LAST_TRIGRAM_CHARACTER]->wordChars[i3];
+                FillTrgm(output, s);
+                output++;
+            }
+        }
+    }
+}
+
+static TRGM* expandColorTrigrams(TrgmNFA* trgmNFA, MemoryContext rcontext)
+{
+    TRGM* trg;
+    trgm* p;
+    int i;
+    TrgmColorInfo blankColor;
+    TrgmMbChar blankChar;
+
+    /* Set up "blank" color structure containing a single zero character */
+    TrgmSetMemory(blankChar.bytes, 0, sizeof(blankChar.bytes));
+    blankColor.wordCharsCount = 1;
+    blankColor.wordChars = &blankChar;
+
+    /* Construct the trgm array */
+    trg = (TRGM*)MemoryContextAllocZero(rcontext, TRGMHDRSIZE + trgmNFA->totalTrgmCount * sizeof(trgm));
+    trg->flag = ARRKEY;
+    SET_VARSIZE(trg, CALCGTSIZE(ARRKEY, trgmNFA->totalTrgmCount));
+    p = GETARR(trg);
+    for (i = 0; i < trgmNFA->colorTrgmsCount; i++) {
+        ColorTrgmInfo* colorTrgm = &trgmNFA->colorTrgms[i];
+        TrgmColorInfo* c[3];
+        int j;
+
+        /* Ignore any unexpanded trigrams ... */
+        if (!colorTrgm->expanded) {
+            continue;
+        }
+
+        /* Get colors, substituting the dummy struct for COLOR_BLANK */
+        for (j = 0; j < TRIGRAM_CHARACTER_COUNT; j++) {
+            if (colorTrgm->ctrgm.colors[j] != COLOR_BLANK) {
+                c[j] = &trgmNFA->colorInfo[colorTrgm->ctrgm.colors[j]];
+            } else {
+                c[j] = &blankColor;
+            }
+        }
+
+        ExpandColorCharacters(c, p);
+    }
+
+    return trg;
+}
+
+/*
+ * Convert trigram into trgm datatype.
+ */
+static void FillTrgm(trgm* ptrgm, TrgmMbChar s[3])
+{
+    char str[3 * MAX_MULTIBYTE_CHAR_LEN];
+    char* p;
+    int i;
+    int j;
+
+    /* Write multibyte string into "str" (we don't need null termination) */
+    p = str;
+
+    for (i = 0; i < TRIGRAM_CHARACTER_COUNT; i++) {
+        if (s[i].bytes[0] != 0) {
+            for (j = 0; j < MAX_MULTIBYTE_CHAR_LEN && s[i].bytes[j]; j++) {
+                *p++ = s[i].bytes[j];
+            }
+        } else {
+            /* Emit a space in place of COLOR_BLANK */
+            *p++ = ' ';
+        }
+    }
+
+    /* Convert "str" to a standard trigram (possibly hashing it) */
+    CompactTrigram(ptrgm, str, p - str);
+}
+
+/*
+ * Merge two states of graph.
+ */
+static void MergeStates(TrgmState* state1, TrgmState* state2)
+{
+    Assert(state1 != state2);
+    Assert(!state1->parent);
+    Assert(!state2->parent);
+
+    /* state1 absorbs state2's flags */
+    state1->flags |= state2->flags;
+
+    /* state2, and indirectly all its children, become children of state1 */
+    state2->parent = state1;
+}
+
+/*
+ * Compare function for sorting of color trigrams by their colors.
+ */
+static int ColorTrgmInfoCmp(const void* p1, const void* p2)
+{
+    const ColorTrgmInfo* c1 = (const ColorTrgmInfo*)p1;
+    const ColorTrgmInfo* c2 = (const ColorTrgmInfo*)p2;
+
+    return memcmp(&c1->ctrgm, &c2->ctrgm, sizeof(ColorTrgm));
+}
+
+/*
+ * Compare function for sorting color trigrams in descending order of
+ * their penalty fields.
+ */
+static int ColorTrgmInfoPenaltyCmp(const void* p1, const void* p2)
+{
+    float4 penalty1 = ((const ColorTrgmInfo*)p1)->penalty;
+    float4 penalty2 = ((const ColorTrgmInfo*)p2)->penalty;
+    if (penalty1 < penalty2) {
+        return 1;
+    } else if (penalty1 == penalty2) {
+        return 0;
+    } else {
+        return -1;
+    }
+}
+
+/*---------------------
+ * Subroutines for packing the graph into final representation (stage 4).
+ *---------------------
+ */
+
+/*
+ * Pack expanded graph into final representation.
+ *
+ * The result data must be allocated in rcontext.
+ */
+static int EnumerateTrigramStates(TrgmNFA* trgmNFA)
+{
+    int snumber = 2;
+    HASH_SEQ_STATUS scan_status;
+    TrgmState* state;
+    /* Enumerate surviving states, giving init and fin reserved numbers */
+    hash_seq_init(&scan_status, trgmNFA->states);
+    while ((state = (TrgmState*)hash_seq_search(&scan_status)) != NULL) {
+        while (state->parent) {
+            state = state->parent;
+        }
+
+        if (state->snumber < 0) {
+            if (state->flags & TSTATE_INIT) {
+                state->snumber = 0;
+            } else if (state->flags & TSTATE_FIN) {
+                state->snumber = 1;
+            } else {
+                state->snumber = snumber;
+                snumber++;
+            }
+        }
+    }
+
+    return snumber;
+}
