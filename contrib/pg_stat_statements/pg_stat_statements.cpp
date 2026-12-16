@@ -738,10 +738,12 @@ fail:
  */
 static void pgss_shmem_shutdown(int code, Datum arg)
 {
-    FILE* file = NULL;
+    FILE* file;
+    char* qbuffer = NULL;
+    Size qbuffer_size = 0;
     HASH_SEQ_STATUS hash_seq;
-    int32 num_entries;
-    pgssEntry* entry = NULL;
+    int32 numEntries;
+    pgssEntry* entry;
 
     /* Don't try to dump during a crash. */
     if (code)
@@ -761,17 +763,45 @@ static void pgss_shmem_shutdown(int code, Datum arg)
 
     if (fwrite(&PGSS_FILE_HEADER, sizeof(uint32), 1, file) != 1)
         goto error;
-    num_entries = hash_get_num_entries(pgss_hash);
-    if (fwrite(&num_entries, sizeof(int32), 1, file) != 1)
+    if (fwrite(&PGSS_PG_MAJOR_VERSION, sizeof(uint32), 1, file) != 1) {
         goto error;
+    }
+    numEntries = hash_get_num_entries(pgss_hash);
+    if (fwrite(&numEntries, sizeof(int32), 1, file) != 1) {
+        goto error;
+    }
 
+    qbuffer = qtext_load_file(&qbuffer_size);
+    if (qbuffer == NULL) {
+        goto error;
+    }
+
+    /*
+     * When serializing to disk, we store query texts immediately after their
+     * entry data.  Any orphaned query texts are thereby excluded.
+     */
     hash_seq_init(&hash_seq, pgss_hash);
     while ((entry = (pgssEntry*)hash_seq_search(&hash_seq)) != NULL) {
-        int len = entry->query_len;
+        int len = entry->queryLen;
+        char* qstr = qtext_fetch(entry->queryOffset, len, qbuffer, qbuffer_size);
+        if (qstr == NULL) {
+            continue;
+        } /* Ignore any entries with bogus texts */
 
-        if (fwrite(entry, offsetof(pgssEntry, mutex), 1, file) != 1 || fwrite(entry->query, 1, len, file) != len)
+        if (fwrite(entry, sizeof(pgssEntry), 1, file) != 1 || fwrite(qstr, 1, len + 1, file) != len + 1) {
+            /* note: we assume hash_seq_term won't change errno */
+            hash_seq_term(&hash_seq);
             goto error;
+        }
     }
+
+    /* Dump global statistics for pg_stat_statements */
+    if (fwrite(&pgss->stats, sizeof(pgssGlobalStats), 1, file) != 1) {
+        goto error;
+    }
+
+    free(qbuffer);
+    qbuffer = NULL;
 
     if (FreeFile(file)) {
         file = NULL;
@@ -779,347 +809,79 @@ static void pgss_shmem_shutdown(int code, Datum arg)
     }
 
     /*
-     * Rename file into place, so we atomically replace the old one.
+     * Rename file into place, so we atomically replace any old one.
      */
-    (void)durable_rename(PGSS_DUMP_FILE ".tmp", PGSS_DUMP_FILE, LOG);
+    (void)rename(PGSS_DUMP_FILE ".tmp", PGSS_DUMP_FILE);
+
+    /* Unlink query-texts file; it's not needed while shutdown */
+    unlink(PGSS_TEXT_FILE);
+
     return;
 
 error:
-    ereport(LOG,
-        (errcode_for_file_access(),
-            errmsg("could not write pg_stat_statement file \"%s\": %m", PGSS_DUMP_FILE ".tmp")));
+    ereport(LOG, (errcode_for_file_access(), errmsg("could not write file \"%s\": %m", PGSS_DUMP_FILE ".tmp")));
+    free(qbuffer);
     if (file)
         FreeFile(file);
     unlink(PGSS_DUMP_FILE ".tmp");
+    unlink(PGSS_TEXT_FILE);
 }
 
-/*
- * Post-parse-analysis hook: mark query with a queryId
- */
-static void pgss_post_parse_analyze(ParseState* pstate, Query* query)
-{
-    pgssJumbleState jstate;
-
-    /* Assert we didn't do this already */
-    Assert(query->queryId == 0);
-
-    /* Safety check... */
-    if (!pgss || !pgss_hash)
-        return;
-
-    /*
-     * Utility statements get queryId zero.  We do this even in cases where
-     * the statement contains an optimizable statement for which a queryId
-     * could be derived (such as EXPLAIN or DECLARE CURSOR).  For such cases,
-     * runtime control will first go through ProcessUtility and then the
-     * executor, and we don't want the executor hooks to do anything, since we
-     * are already measuring the statement's costs at the utility level.
-     */
-    if (query->utilityStmt) {
-        query->queryId = 0;
-        return;
-    }
-
-    /* Set up workspace for query jumbling */
-    jstate.jumble = (unsigned char*)palloc(JUMBLE_SIZE);
-    jstate.jumble_len = 0;
-    jstate.clocations_buf_size = 32;
-    jstate.clocations = (pgssLocationLen*)palloc(jstate.clocations_buf_size * sizeof(pgssLocationLen));
-    jstate.clocations_count = 0;
-
-    /* Compute query ID and mark the Query node with it */
-    JumbleQuery(&jstate, query);
-    query->queryId = hash_any(jstate.jumble, jstate.jumble_len);
-
-    /*
-     * If we are unlucky enough to get a hash of zero, use 1 instead, to
-     * prevent confusion with the utility-statement case.
-     */
-    if (query->queryId == 0)
-        query->queryId = 1;
-
-    /*
-     * If we were able to identify any ignorable constants, we immediately
-     * create a hash table entry for the query, so that we can record the
-     * normalized form of the query string.  If there were no such constants,
-     * the normalized string would be the same as the query text anyway, so
-     * there's no need for an early entry.
-     */
-    if (jstate.clocations_count > 0)
-        pgss_store(pstate->p_sourcetext, query->queryId, 0, 0, NULL, &jstate);
-}
-
-/*
- * ExecutorStart hook: start up tracking if needed
- */
-static void pgss_ExecutorStart(QueryDesc* queryDesc, int eflags)
-{
-    if (prev_ExecutorStart)
-        prev_ExecutorStart(queryDesc, eflags);
-    else
-        standard_ExecutorStart(queryDesc, eflags);
-
-    /*
-     * If query has queryId zero, don't track it.  This prevents double
-     * counting of optimizable statements that are directly contained in
-     * utility statements.
-     */
-    if (pgss_enabled() && queryDesc->plannedstmt->queryId != 0) {
-        /*
-         * Set up to track total elapsed time in ExecutorRun.  Make sure the
-         * space is allocated in the per-query context so it will go away at
-         * ExecutorEnd.
-         */
-        if (queryDesc->totaltime == NULL) {
-            MemoryContext oldcxt;
-
-            oldcxt = MemoryContextSwitchTo(queryDesc->estate->es_query_cxt);
-            queryDesc->totaltime = InstrAlloc(1, INSTRUMENT_ALL);
-            MemoryContextSwitchTo(oldcxt);
-        }
-    }
-}
-
-/*
- * ExecutorRun hook: all we need do is track nesting depth
- */
-static void pgss_ExecutorRun(QueryDesc* queryDesc, ScanDirection direction, long count)
-{
-    nested_level++;
-    PG_TRY();
-    {
-        if (prev_ExecutorRun)
-            prev_ExecutorRun(queryDesc, direction, count);
-        else
-            standard_ExecutorRun(queryDesc, direction, count);
-        nested_level--;
-    }
-    PG_CATCH();
-    {
-        nested_level--;
-        PG_RE_THROW();
-    }
-    PG_END_TRY();
-}
-
-/*
- * ExecutorFinish hook: all we need do is track nesting depth
- */
-static void pgss_ExecutorFinish(QueryDesc* queryDesc)
-{
-    nested_level++;
-    PG_TRY();
-    {
-        if (prev_ExecutorFinish)
-            prev_ExecutorFinish(queryDesc);
-        else
-            standard_ExecutorFinish(queryDesc);
-        nested_level--;
-    }
-    PG_CATCH();
-    {
-        nested_level--;
-        PG_RE_THROW();
-    }
-    PG_END_TRY();
-}
-
-/*
- * ExecutorEnd hook: store results if needed
- */
-static void pgss_ExecutorEnd(QueryDesc* queryDesc)
-{
-    uint32 queryId = queryDesc->plannedstmt->queryId;
-
-    if (queryId != 0 && queryDesc->totaltime && pgss_enabled()) {
-        /*
-         * Make sure stats accumulation is done.  (Note: it's okay if several
-         * levels of hook all do this.)
-         */
-        InstrEndLoop(queryDesc->totaltime);
-
-        pgss_store(queryDesc->sourceText,
-            queryId,
-            queryDesc->totaltime->total * 1000.0, /* convert to msec */
-            queryDesc->estate->es_processed,
-            &queryDesc->totaltime->bufusage,
-            NULL);
-    }
-
-    if (prev_ExecutorEnd)
-        prev_ExecutorEnd(queryDesc);
-    else
-        standard_ExecutorEnd(queryDesc);
-}
-
-/*
- * ProcessUtility hook
- */
-static void pgss_ProcessUtility(processutility_context* processutility_cxt,
-    DestReceiver* dest,
-#ifdef PGXC
-    bool sentToRemote,
-#endif /* PGXC */
-    char* completionTag,
-    ProcessUtilityContext context,
-    bool isCTAS)
-{
-    Node* parsetree = processutility_cxt->parse_tree;
-    const char* queryString = processutility_cxt->query_string;
-    /*
-     * If it's an EXECUTE statement, we don't track it and don't increment the
-     * nesting level.  This allows the cycles to be charged to the underlying
-     * PREPARE instead (by the Executor hooks), which is much more useful.
-     *
-     * We also don't track execution of PREPARE.  If we did, we would get one
-     * hash table entry for the PREPARE (with hash calculated from the query
-     * string), and then a different one with the same query string (but hash
-     * calculated from the query tree) would be used to accumulate costs of
-     * ensuing EXECUTEs.  This would be confusing, and inconsistent with other
-     * cases where planning time is not included at all.
-     */
-    if (pgss_track_utility && pgss_enabled() && !IsA(parsetree, ExecuteStmt) && !IsA(parsetree, PrepareStmt)) {
-        instr_time start;
-        instr_time duration;
-        uint64 rows = 0;
-        BufferUsage bufusage_start, bufusage;
-        uint32 queryId;
-
-        bufusage_start = u_sess->instr_cxt.pg_buffer_usage->INSTR_TIME_SET_CURRENT(start);
-
-        nested_level++;
-        PG_TRY();
-        {
-            if (prev_ProcessUtility)
-                prev_ProcessUtility(processutility_cxt,
-                    dest,
-#ifdef PGXC
-                    sentToRemote,
-#endif /* PGXC */
-                    completionTag,
-                    context,
-                    isCTAS);
-            else
-                standard_ProcessUtility(processutility_cxt,
-                    dest,
-#ifdef PGXC
-                    sentToRemote,
-#endif /* PGXC */
-                    completionTag,
-                    context,
-                    isCTAS);
-            nested_level--;
-        }
-        PG_CATCH();
-        {
-            nested_level--;
-            PG_RE_THROW();
-        }
-        PG_END_TRY();
-
-        INSTR_TIME_SET_CURRENT(duration);
-        INSTR_TIME_SUBTRACT(duration, start);
-
-        /* parse command tag to retrieve the number of affected rows. */
-        if (completionTag && sscanf(completionTag, "COPY " UINT64_FORMAT, &rows) != 1)
-            rows = 0;
-
-        /* calc differences of buffer counters. */
-        bufusage.shared_blks_hit = u_sess->instr_cxt.pg_buffer_usage->shared_blks_hit - bufusage_start.shared_blks_hit;
-        bufusage.shared_blks_read =
-            u_sess->instr_cxt.pg_buffer_usage->shared_blks_read - bufusage_start.shared_blks_read;
-        bufusage.shared_blks_dirtied =
-            u_sess->instr_cxt.pg_buffer_usage->shared_blks_dirtied - bufusage_start.shared_blks_dirtied;
-        bufusage.shared_blks_written =
-            u_sess->instr_cxt.pg_buffer_usage->shared_blks_written - bufusage_start.shared_blks_written;
-        bufusage.local_blks_hit = u_sess->instr_cxt.pg_buffer_usage->local_blks_hit - bufusage_start.local_blks_hit;
-        bufusage.local_blks_read = u_sess->instr_cxt.pg_buffer_usage->local_blks_read - bufusage_start.local_blks_read;
-        bufusage.local_blks_dirtied =
-            u_sess->instr_cxt.pg_buffer_usage->local_blks_dirtied - bufusage_start.local_blks_dirtied;
-        bufusage.local_blks_written =
-            u_sess->instr_cxt.pg_buffer_usage->local_blks_written - bufusage_start.local_blks_written;
-        bufusage.temp_blks_read = u_sess->instr_cxt.pg_buffer_usage->temp_blks_read - bufusage_start.temp_blks_read;
-        bufusage.temp_blks_written =
-            u_sess->instr_cxt.pg_buffer_usage->temp_blks_written - bufusage_start.temp_blks_written;
-        bufusage.blk_read_time = u_sess->instr_cxt.pg_buffer_usage->blk_read_time;
-        INSTR_TIME_SUBTRACT(bufusage.blk_read_time, bufusage_start.blk_read_time);
-        bufusage.blk_write_time = u_sess->instr_cxt.pg_buffer_usage->blk_write_time;
-        INSTR_TIME_SUBTRACT(bufusage.blk_write_time, bufusage_start.blk_write_time);
-
-        /* For utility statements, we just hash the query string directly */
-        queryId = pgss_hash_string(queryString);
-
-        pgss_store(queryString, queryId, INSTR_TIME_GET_MILLISEC(duration), rows, &bufusage, NULL);
-    } else {
-        if (prev_ProcessUtility)
-            prev_ProcessUtility(processutility_cxt,
-                dest,
-#ifdef PGXC
-                sentToRemote,
-#endif /* PGXC */
-                completionTag,
-                context,
-                isCTAS);
-        else
-            standard_ProcessUtility(processutility_cxt,
-                dest,
-#ifdef PGXC
-                sentToRemote,
-#endif /* PGXC */
-                completionTag,
-                context,
-                isCTAS);
-    }
-}
-
-/*
- * Calculate hash value for a key
- */
-static uint32 pgss_hash_fn(const void* key, Size keysize)
-{
-    const pgssHashKey* k = (const pgssHashKey*)key;
-
-    /* we don't bother to include encoding in the hash */
-    return hash_uint32((uint32)k->userid) ^ hash_uint32((uint32)k->dbid) ^ hash_uint32((uint32)k->queryid);
-}
-
-/*
- * Compare two keys - zero means match
- */
-static int pgss_match_fn(const void* key1, const void* key2, Size keysize)
-{
-    const pgssHashKey* k1 = (const pgssHashKey*)key1;
-    const pgssHashKey* k2 = (const pgssHashKey*)key2;
-
-    if (k1->userid == k2->userid && k1->dbid == k2->dbid && k1->encoding == k2->encoding && k1->queryid == k2->queryid)
-        return 0;
-    else
-        return 1;
-}
-
-/*
- * Given an arbitrarily long query string, produce a hash for the purposes of
- * identifying the query, without normalizing constants.  Used when hashing
- * utility statements.
- */
-static uint32 pgss_hash_string(const char* str)
-{
-    return hash_any((const unsigned char*)str, strlen(str));
-}
+#include "pgss_opengauss_impl.h"
 
 /*
  * Store some statistics for a statement.
  *
  * If jstate is not NULL then we're trying to create an entry for which
  * we have no statistics as yet; we just want to record the normalized
- * query string.  total_time, rows, bufusage are ignored in this case.
+ * query string.  total_time, rows, bufusage and walusage are ignored in this
+ * case.
+ *
+ * If kind is PGSS_PLAN or PGSS_EXEC, its value is used as the array position
+ * for the arrays in the Counters field.
  */
-static void pgss_store(const char* query, uint32 queryId, double total_time, uint64 rows, const BufferUsage* bufusage,
-    pgssJumbleState* jstate)
+static void PgssUpdateTimings(Counters& counters, PgssStoreKind kind, double totalTime)
+{
+    if (counters.calls[kind] == 1) {
+        counters.minTime[kind] = totalTime;
+        counters.maxTime[kind] = totalTime;
+        counters.meanTime[kind] = totalTime;
+    } else {
+        /*
+         * Welford's method for accurately computing variance. See
+         * <http://www.johndcook.com/blog/standard_deviation/>
+         */
+        double oldMean = counters.meanTime[kind];
+
+        counters.meanTime[kind] += (totalTime - oldMean) / counters.calls[kind];
+        counters.sumVarTime[kind] += (totalTime - oldMean) * (totalTime - counters.meanTime[kind]);
+
+        /*
+         * Calculate min and max time. min = 0 and max = 0 means that the
+         * min/max statistics were reset
+         */
+        if (counters.minTime[kind] == 0 && counters.maxTime[kind] == 0) {
+            counters.minTime[kind] = totalTime;
+            counters.maxTime[kind] = totalTime;
+        } else {
+            if (counters.minTime[kind] > totalTime) {
+                counters.minTime[kind] = totalTime;
+            }
+            if (counters.maxTime[kind] < totalTime) {
+                counters.maxTime[kind] = totalTime;
+            }
+        }
+    }
+}
+
+static void pgss_store(const char* query, uint64 queryId, int queryLocation, int queryLen, PgssStoreKind kind,
+                       double totalTime, uint64 rows, const PgssBufferUsage* bufusage, const WalUsage* walusage,
+                       const struct JitInstrumentation* jitusage, JumbleState* jstate)
 {
     pgssHashKey key;
-    pgssEntry* entry = NULL;
-    char* norm_query = NULL;
+    pgssEntry* entry;
+    char* normQuery = NULL;
+    int encoding = GetDatabaseEncoding();
 
     Assert(query != NULL);
 
@@ -1127,49 +889,91 @@ static void pgss_store(const char* query, uint32 queryId, double total_time, uin
     if (!pgss || !pgss_hash)
         return;
 
+    /*
+     * Nothing to do if compute_query_id isn't enabled and no other module
+     * computed a query identifier.
+     */
+    if (queryId == UINT64CONST(0)) {
+        return;
+    }
+
+    /*
+     * Confine our attention to the relevant part of the string, if the query
+     * is a portion of a multi-statement source string, and update query
+     * location and length if needed.
+     */
+    query = CleanQuerytext(query, &queryLocation, &queryLen);
+
     /* Set up key for hashtable search */
+
+    /* clear padding */
+    PgssSetMemory(&key, 0, sizeof(pgssHashKey));
+
     key.userid = GetUserId();
     key.dbid = u_sess->proc_cxt.MyDatabaseId;
-    key.encoding = GetDatabaseEncoding();
     key.queryid = queryId;
+    key.toplevel = (nesting_level == 0);
 
     /* Lookup the hash table entry with shared lock. */
     LWLockAcquire(pgss->lock, LW_SHARED);
 
     entry = (pgssEntry*)hash_search(pgss_hash, &key, HASH_FIND, NULL);
-
     /* Create new entry, if not present */
     if (!entry) {
-        int query_len;
+        Size query_offset;
+        int gcCount;
+        bool stored;
+        bool doGc;
 
         /*
-         * We'll need exclusive lock to make a new entry.  There is no point
-         * in holding shared lock while we normalize the string, though.
+         * Create a new, normalized query string if caller asked.  We don't
+         * need to hold the lock while doing this work.  (Note: in any case,
+         * it's possible that someone else creates a duplicate hashtable entry
+         * in the interval where we don't hold the lock below.  That case is
+         * handled by entry_alloc.)
          */
-        LWLockRelease(pgss->lock);
-
-        query_len = strlen(query);
-
         if (jstate) {
-            /* Normalize the string if enabled */
-            norm_query = generate_normalized_query(jstate, query, &query_len, key.encoding);
+            LWLockRelease(pgss->lock);
+            normQuery = GenerateNormalizedQuery(jstate, query, queryLocation, &queryLen);
+            LWLockAcquire(pgss->lock, LW_SHARED);
+        }
 
-            /* Acquire exclusive lock as required by entry_alloc() */
-            LWLockAcquire(pgss->lock, LW_EXCLUSIVE);
+        /* Append new query text to file with only shared lock held */
+        stored = qtext_store(normQuery ? normQuery : query, queryLen, &query_offset, &gcCount);
 
-            entry = entry_alloc(&key, norm_query, query_len, true);
-        } else {
-            /*
-             * We're just going to store the query string as-is; but we have
-             * to truncate it if over-length.
-             */
-            if (query_len >= pgss->query_size)
-                query_len = pg_encoding_mbcliplen(key.encoding, query, query_len, pgss->query_size - 1);
+        /*
+         * Determine whether we need to garbage collect external query texts
+         * while the shared lock is still held.  This micro-optimization
+         * avoids taking the time to decide this while holding exclusive lock.
+         */
+        doGc = NeedGcQtexts();
 
-            /* Acquire exclusive lock as required by entry_alloc() */
-            LWLockAcquire(pgss->lock, LW_EXCLUSIVE);
+        /* Need exclusive lock to make a new hashtable entry - promote */
+        LWLockRelease(pgss->lock);
+        LWLockAcquire(pgss->lock, LW_EXCLUSIVE);
 
-            entry = entry_alloc(&key, query, query_len, false);
+        /*
+         * A garbage collection may have occurred while we weren't holding the
+         * lock.  In the unlikely event that this happens, the query text we
+         * stored above will have been garbage collected, so write it again.
+         * This should be infrequent enough that doing it while holding
+         * exclusive lock isn't a performance problem.
+         */
+        if (!stored || pgss->gcCount != gcCount) {
+            stored = qtext_store(normQuery ? normQuery : query, queryLen, &query_offset, NULL);
+        }
+
+        /* If we failed to write to the text file, give up */
+        if (!stored) {
+            goto done;
+        }
+
+        /* OK to create a new hashtable entry */
+        entry = entry_alloc(&key, query_offset, queryLen, encoding, jstate != NULL);
+
+        /* If needed, perform garbage collection while exclusive lock held */
+        if (doGc) {
+            GcQtexts();
         }
     }
 
@@ -1179,178 +983,564 @@ static void pgss_store(const char* query, uint32 queryId, double total_time, uin
          * Grab the spinlock while updating the counters (see comment about
          * locking rules at the head of the file)
          */
-        volatile pgssEntry* e = (volatile pgssEntry*)entry;
+        pgssEntry* e = entry;
+
+        Assert(kind == PGSS_PLAN || kind == PGSS_EXEC);
 
         SpinLockAcquire(&e->mutex);
 
         /* "Unstick" entry if it was previously sticky */
-        if (e->counters.calls == 0)
+        if (IsSticky(e->counters)) {
             e->counters.usage = USAGE_INIT;
+        }
 
-        e->counters.calls += 1;
-        e->counters.total_time += total_time;
+        e->counters.calls[kind] += 1;
+        e->counters.totalTime[kind] += totalTime;
+
+        PgssUpdateTimings(e->counters, kind, totalTime);
         e->counters.rows += rows;
-        e->counters.shared_blks_hit += bufusage->shared_blks_hit;
-        e->counters.shared_blks_read += bufusage->shared_blks_read;
-        e->counters.shared_blks_dirtied += bufusage->shared_blks_dirtied;
-        e->counters.shared_blks_written += bufusage->shared_blks_written;
-        e->counters.local_blks_hit += bufusage->local_blks_hit;
-        e->counters.local_blks_read += bufusage->local_blks_read;
-        e->counters.local_blks_dirtied += bufusage->local_blks_dirtied;
-        e->counters.local_blks_written += bufusage->local_blks_written;
-        e->counters.temp_blks_read += bufusage->temp_blks_read;
-        e->counters.temp_blks_written += bufusage->temp_blks_written;
-        e->counters.blk_read_time += INSTR_TIME_GET_MILLISEC(bufusage->blk_read_time);
-        e->counters.blk_write_time += INSTR_TIME_GET_MILLISEC(bufusage->blk_write_time);
-        e->counters.usage += USAGE_EXEC(total_time);
+        e->counters.sharedBlksHit += bufusage->shared_blks_hit;
+        e->counters.sharedBlksRead += bufusage->shared_blks_read;
+        e->counters.sharedBlksDirtied += bufusage->shared_blks_dirtied;
+        e->counters.sharedBlksWritten += bufusage->shared_blks_written;
+        e->counters.localBlksHit += bufusage->local_blks_hit;
+        e->counters.localBlksRead += bufusage->local_blks_read;
+        e->counters.localBlksDirtied += bufusage->local_blks_dirtied;
+        e->counters.localBlksWritten += bufusage->local_blks_written;
+        e->counters.tempBlksRead += bufusage->temp_blks_read;
+        e->counters.tempBlksWritten += bufusage->temp_blks_written;
+        e->counters.sharedBlkReadTime += INSTR_TIME_GET_MILLISEC(bufusage->sharedBlkReadTime);
+        e->counters.sharedBlkWriteTime += INSTR_TIME_GET_MILLISEC(bufusage->sharedBlkWriteTime);
+        e->counters.localBlkReadTime += INSTR_TIME_GET_MILLISEC(bufusage->localBlkReadTime);
+        e->counters.localBlkWriteTime += INSTR_TIME_GET_MILLISEC(bufusage->localBlkWriteTime);
+        e->counters.tempBlkReadTime += INSTR_TIME_GET_MILLISEC(bufusage->tempBlkReadTime);
+        e->counters.tempBlkWriteTime += INSTR_TIME_GET_MILLISEC(bufusage->tempBlkWriteTime);
+        e->counters.usage += USAGE_EXEC(totalTime);
+        e->counters.walRecords += walusage->walRecords;
+        e->counters.walFpi += walusage->walFpi;
+        e->counters.walBytes += walusage->walBytes;
 
         SpinLockRelease(&e->mutex);
     }
 
+done:
     LWLockRelease(pgss->lock);
 
-    /* We postpone this pfree until we're out of the lock */
-    if (norm_query)
-        pfree(norm_query);
+    /* We postpone this clean-up until we're out of the lock */
+    if (normQuery) {
+        pfree(normQuery);
+    }
 }
 
 /*
- * Reset all statement statistics.
+ * Reset statement statistics corresponding to userid, dbid, and queryid.
  */
-Datum pg_stat_statements_reset(PG_FUNCTION_ARGS)
+Datum pg_stat_statements_reset_1_7(PG_FUNCTION_ARGS)
 {
-    if (!pgss || !pgss_hash)
-        ereport(ERROR,
-            (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                errmsg("pg_stat_statements must be loaded via shared_preload_libraries")));
-    entry_reset();
+    Oid userid;
+    Oid dbid;
+    uint64 queryid;
+
+    userid = PG_GETARG_OID(0);
+    dbid = PG_GETARG_OID(1);
+    queryid = (uint64)PG_GETARG_INT64(PGSS_RESET_QUERYID_ARGUMENT);
+
+    entry_reset(userid, dbid, queryid, false);
+
     PG_RETURN_VOID();
 }
 
+Datum pg_stat_statements_reset_1_11(PG_FUNCTION_ARGS)
+{
+    Oid userid;
+    Oid dbid;
+    uint64 queryid;
+    bool minmaxOnly;
+
+    userid = PG_GETARG_OID(0);
+    dbid = PG_GETARG_OID(1);
+    queryid = (uint64)PG_GETARG_INT64(PGSS_RESET_QUERYID_ARGUMENT);
+    minmaxOnly = PG_GETARG_BOOL(PGSS_RESET_MINMAX_ARGUMENT);
+
+    PG_RETURN_TIMESTAMPTZ(entry_reset(userid, dbid, queryid, minmaxOnly));
+}
+
+/*
+ * Reset statement statistics.
+ */
+Datum pg_stat_statements_reset(PG_FUNCTION_ARGS)
+{
+    entry_reset(0, 0, 0, false);
+
+    PG_RETURN_VOID();
+}
+
+/* Number of output arguments (columns) for various API versions */
 #define PG_STAT_STATEMENTS_COLS_V1_0 14
-#define PG_STAT_STATEMENTS_COLS 18
+#define PG_STAT_STATEMENTS_COLS_V1_1 18
+#define PG_STAT_STATEMENTS_COLS_V1_2 19
+#define PG_STAT_STATEMENTS_COLS_V1_3 23
+#define PG_STAT_STATEMENTS_COLS_V1_8 32
+#define PG_STAT_STATEMENTS_COLS_V1_9 33
+#define PG_STAT_STATEMENTS_COLS_V1_10 43
+#define PG_STAT_STATEMENTS_COLS_V1_11 49
+#define PG_STAT_STATEMENTS_COLS 49 /* maximum of above */
 
 /*
  * Retrieve statement statistics.
+ *
+ * The SQL API of this function has changed multiple times, and will likely
+ * do so again in future.  To support the case where a newer version of this
+ * loadable module is being used with an old SQL declaration of the function,
+ * we continue to support the older API versions.  For 1.2 and later, the
+ * expected API version is identified by embedding it in the C name of the
+ * function.  Unfortunately we weren't bright enough to do that for 1.1.
+ */
+Datum pg_stat_statements_1_11(PG_FUNCTION_ARGS)
+{
+    bool showtext = PG_GETARG_BOOL(0);
+
+    pg_stat_statements_internal(fcinfo, PGSS_V1_11, showtext);
+
+    return (Datum)0;
+}
+
+Datum pg_stat_statements_1_10(PG_FUNCTION_ARGS)
+{
+    bool showtext = PG_GETARG_BOOL(0);
+
+    pg_stat_statements_internal(fcinfo, PGSS_V1_10, showtext);
+
+    return (Datum)0;
+}
+
+Datum pg_stat_statements_1_9(PG_FUNCTION_ARGS)
+{
+    bool showtext = PG_GETARG_BOOL(0);
+
+    pg_stat_statements_internal(fcinfo, PGSS_V1_9, showtext);
+
+    return (Datum)0;
+}
+
+Datum pg_stat_statements_1_8(PG_FUNCTION_ARGS)
+{
+    bool showtext = PG_GETARG_BOOL(0);
+
+    pg_stat_statements_internal(fcinfo, PGSS_V1_8, showtext);
+
+    return (Datum)0;
+}
+
+Datum pg_stat_statements_1_3(PG_FUNCTION_ARGS)
+{
+    bool showtext = PG_GETARG_BOOL(0);
+
+    pg_stat_statements_internal(fcinfo, PGSS_V1_3, showtext);
+
+    return (Datum)0;
+}
+
+Datum pg_stat_statements_1_2(PG_FUNCTION_ARGS)
+{
+    bool showtext = PG_GETARG_BOOL(0);
+
+    pg_stat_statements_internal(fcinfo, PGSS_V1_2, showtext);
+
+    return (Datum)0;
+}
+
+/*
+ * Legacy entry point for pg_stat_statements() API versions 1.0 and 1.1.
+ * This can be removed someday, perhaps.
  */
 Datum pg_stat_statements(PG_FUNCTION_ARGS)
 {
+    /* If it's really API 1.1, we'll figure that out below */
+    pg_stat_statements_internal(fcinfo, PGSS_V1_0, true);
+
+    return (Datum)0;
+}
+
+/* Common code for all versions of pg_stat_statements() */
+static PgssVersion PgssOutputApiVersion(int columns, PgssVersion apiVersion)
+{
+    switch (columns) {
+        case PG_STAT_STATEMENTS_COLS_V1_0:
+            if (apiVersion != PGSS_V1_0) {
+                elog(ERROR, "incorrect number of output arguments");
+            }
+            break;
+        case PG_STAT_STATEMENTS_COLS_V1_1:
+            /* pg_stat_statements() should have told us 1.0 */
+            if (apiVersion != PGSS_V1_0) {
+                elog(ERROR, "incorrect number of output arguments");
+            }
+            apiVersion = PGSS_V1_1;
+            break;
+        case PG_STAT_STATEMENTS_COLS_V1_2:
+            if (apiVersion != PGSS_V1_2) {
+                elog(ERROR, "incorrect number of output arguments");
+            }
+            break;
+        case PG_STAT_STATEMENTS_COLS_V1_3:
+            if (apiVersion != PGSS_V1_3) {
+                elog(ERROR, "incorrect number of output arguments");
+            }
+            break;
+        case PG_STAT_STATEMENTS_COLS_V1_8:
+            if (apiVersion != PGSS_V1_8) {
+                elog(ERROR, "incorrect number of output arguments");
+            }
+            break;
+        case PG_STAT_STATEMENTS_COLS_V1_9:
+            if (apiVersion != PGSS_V1_9) {
+                elog(ERROR, "incorrect number of output arguments");
+            }
+            break;
+        case PG_STAT_STATEMENTS_COLS_V1_10:
+            if (apiVersion != PGSS_V1_10) {
+                elog(ERROR, "incorrect number of output arguments");
+            }
+            break;
+        case PG_STAT_STATEMENTS_COLS_V1_11:
+            if (apiVersion != PGSS_V1_11) {
+                elog(ERROR, "incorrect number of output arguments");
+            }
+            break;
+        default:
+            elog(ERROR, "incorrect number of output arguments");
+    }
+    return apiVersion;
+}
+
+static void PgssOutputQuery(pgssEntry* entry, PgssVersion apiVersion, bool showtext, bool isAllowedRole, Oid userid,
+                            char* qbuffer, Size qbufferSize, Datum* values, bool* nulls, int& i)
+{
+    if (isAllowedRole || entry->key.userid == userid) {
+        if (apiVersion >= PGSS_V1_2) {
+            values[i++] = Int64GetDatumFast((int64)entry->key.queryid);
+        }
+
+        if (showtext) {
+            char* qstr = qtext_fetch(entry->queryOffset, entry->queryLen, qbuffer, qbufferSize);
+            if (qstr) {
+                char* enc;
+
+                enc = pg_any_to_server(qstr, entry->queryLen, entry->encoding);
+
+                values[i++] = CStringGetTextDatum(enc);
+                if (enc != qstr) {
+                    pfree(enc);
+                }
+            } else {
+                /* Just return a null if we fail to find the text */
+                nulls[i++] = true;
+            }
+        } else {
+            /* Query text not requested */
+            nulls[i++] = true;
+        }
+    } else {
+        /* Don't show queryid */
+        if (apiVersion >= PGSS_V1_2) {
+            nulls[i++] = true;
+        }
+
+        /*
+         * Don't show query text, but hint as to the reason for not doing
+         * so if it was requested
+         */
+        if (showtext) {
+            values[i++] = CStringGetTextDatum("<insufficient privilege>");
+        } else {
+            nulls[i++] = true;
+        }
+    }
+}
+
+static void PgssOutputTimings(const Counters& tmp, PgssVersion apiVersion, Datum* values, int& i)
+{
+    double stddev;
+    /* Note that we rely on PGSS_PLAN being 0 and PGSS_EXEC being 1. */
+    for (int kind = 0; kind < PGSS_NUMKIND; kind++) {
+        if (kind == PGSS_EXEC || apiVersion >= PGSS_V1_8) {
+            values[i++] = Int64GetDatumFast(tmp.calls[kind]);
+            values[i++] = Float8GetDatumFast(tmp.totalTime[kind]);
+        }
+
+        if ((kind == PGSS_EXEC && apiVersion >= PGSS_V1_3) || apiVersion >= PGSS_V1_8) {
+            values[i++] = Float8GetDatumFast(tmp.minTime[kind]);
+            values[i++] = Float8GetDatumFast(tmp.maxTime[kind]);
+            values[i++] = Float8GetDatumFast(tmp.meanTime[kind]);
+
+            /*
+             * Note we are calculating the population variance here, not
+             * the sample variance, as we have data for the whole
+             * population, so Bessel's correction is not used, and we
+             * don't divide by tmp.calls - 1.
+             */
+            if (tmp.calls[kind] > 1) {
+                stddev = sqrt(tmp.sumVarTime[kind] / tmp.calls[kind]);
+            } else {
+                stddev = 0.0;
+            }
+            values[i++] = Float8GetDatumFast(stddev);
+        }
+    }
+}
+
+static void PgssOutputBuffers(const Counters& tmp, PgssVersion apiVersion, Datum* values, int& i)
+{
+    values[i++] = Int64GetDatumFast(tmp.rows);
+    values[i++] = Int64GetDatumFast(tmp.sharedBlksHit);
+    values[i++] = Int64GetDatumFast(tmp.sharedBlksRead);
+    if (apiVersion >= PGSS_V1_1) {
+        values[i++] = Int64GetDatumFast(tmp.sharedBlksDirtied);
+    }
+    values[i++] = Int64GetDatumFast(tmp.sharedBlksWritten);
+    values[i++] = Int64GetDatumFast(tmp.localBlksHit);
+    values[i++] = Int64GetDatumFast(tmp.localBlksRead);
+    if (apiVersion >= PGSS_V1_1) {
+        values[i++] = Int64GetDatumFast(tmp.localBlksDirtied);
+    }
+    values[i++] = Int64GetDatumFast(tmp.localBlksWritten);
+    values[i++] = Int64GetDatumFast(tmp.tempBlksRead);
+    values[i++] = Int64GetDatumFast(tmp.tempBlksWritten);
+    if (apiVersion >= PGSS_V1_1) {
+        /* Before 1.11 these fields combine shared and local I/O. */
+        values[i++] = Float8GetDatumFast(tmp.sharedBlkReadTime + (apiVersion < PGSS_V1_11 ? tmp.localBlkReadTime : 0));
+        values[i++] =
+            Float8GetDatumFast(tmp.sharedBlkWriteTime + (apiVersion < PGSS_V1_11 ? tmp.localBlkWriteTime : 0));
+    }
+    if (apiVersion >= PGSS_V1_11) {
+        values[i++] = Float8GetDatumFast(tmp.localBlkReadTime);
+        values[i++] = Float8GetDatumFast(tmp.localBlkWriteTime);
+    }
+    if (apiVersion >= PGSS_V1_10) {
+        values[i++] = Float8GetDatumFast(tmp.tempBlkReadTime);
+        values[i++] = Float8GetDatumFast(tmp.tempBlkWriteTime);
+    }
+}
+
+static void PgssOutputAdditionalCounters(const Counters& tmp, PgssVersion apiVersion, TimestampTz statsSince,
+                                         TimestampTz minmaxStatsSince, Datum* values, bool* nulls, int& i)
+{
+    if (apiVersion >= PGSS_V1_8) {
+        char buf[256];
+        Datum wal_bytes;
+
+        values[i++] = Int64GetDatumFast(tmp.walRecords);
+        values[i++] = Int64GetDatumFast(tmp.walFpi);
+
+        int walPrintRc = snprintf_s(buf, sizeof buf, sizeof buf - 1, UINT64_FORMAT, tmp.walBytes);
+        securec_check_ss(walPrintRc, "", "");
+
+        /* Convert to numeric. */
+        wal_bytes = DirectFunctionCall3(numeric_in, CStringGetDatum(buf), ObjectIdGetDatum(0), Int32GetDatum(-1));
+        values[i++] = wal_bytes;
+    }
+    /* PostgreSQL's expression/deform JIT pipeline is not present in
+     * openGauss. NULL means unsupported, not measured zero. */
+    if (apiVersion >= PGSS_V1_10) {
+        for (int j = 0; j < PGSS_JIT_FIELDS_BEFORE_V11; j++) {
+            nulls[i++] = true;
+        }
+    }
+    if (apiVersion >= PGSS_V1_11) {
+        nulls[i++] = true;
+        nulls[i++] = true;
+        values[i++] = TimestampTzGetDatum(statsSince);
+        values[i++] = TimestampTzGetDatum(minmaxStatsSince);
+    }
+}
+
+static void PgssOutputEntry(pgssEntry* entry, ReturnSetInfo* rsinfo, PgssVersion apiVersion, bool showtext,
+                            bool isAllowedRole, Oid userid, char* qbuffer, Size qbufferSize)
+{
+    Datum values[PG_STAT_STATEMENTS_COLS];
+    bool nulls[PG_STAT_STATEMENTS_COLS];
+    int i = 0;
+    Counters tmp;
+    TimestampTz stats_since;
+    TimestampTz minmax_stats_since;
+
+    PgssSetMemory(values, 0, sizeof(values));
+    PgssSetMemory(nulls, 0, sizeof(nulls));
+
+    values[i++] = ObjectIdGetDatum(entry->key.userid);
+    values[i++] = ObjectIdGetDatum(entry->key.dbid);
+    if (apiVersion >= PGSS_V1_9) {
+        values[i++] = BoolGetDatum(entry->key.toplevel);
+    }
+
+    PgssOutputQuery(entry, apiVersion, showtext, isAllowedRole, userid, qbuffer, qbufferSize, values, nulls, i);
+
+    /* copy counters to a local variable to keep locking time short */
+    {
+        pgssEntry* e = entry;
+
+        SpinLockAcquire(&e->mutex);
+        tmp = e->counters;
+        stats_since = e->statsSince;
+        minmax_stats_since = e->minmaxStatsSince;
+        SpinLockRelease(&e->mutex);
+    }
+
+    /* Skip entry if unexecuted (ie, it's a pending "sticky" entry) */
+    if (IsSticky(tmp)) {
+        return;
+    }
+
+    PgssOutputTimings(tmp, apiVersion, values, i);
+
+    PgssOutputBuffers(tmp, apiVersion, values, i);
+
+    PgssOutputAdditionalCounters(tmp, apiVersion, stats_since, minmax_stats_since, values, nulls, i);
+
+    Assert(i == rsinfo->setDesc->natts);
+
+    tuplestore_putvalues(rsinfo->setResult, rsinfo->setDesc, values, nulls);
+}
+
+static void pg_stat_statements_internal(FunctionCallInfo fcinfo, PgssVersion apiVersion, bool showtext)
+{
     ReturnSetInfo* rsinfo = (ReturnSetInfo*)fcinfo->resultinfo;
-    TupleDesc tupdesc;
-    Tuplestorestate* tupstore = NULL;
-    MemoryContext per_query_ctx;
-    MemoryContext oldcontext;
     Oid userid = GetUserId();
-    bool is_superuser = superuser();
+    bool isAllowedRole = false;
+    char* qbuffer = NULL;
+    Size qbuffer_size = 0;
+    Size extent = 0;
+    int gcCount = 0;
     HASH_SEQ_STATUS hash_seq;
-    pgssEntry* entry = NULL;
-    bool sql_supports_v1_1_counters = true;
+    pgssEntry* entry;
 
-    if (!pgss || !pgss_hash)
-        ereport(ERROR,
-            (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                errmsg("pg_stat_statements must be loaded via shared_preload_libraries")));
+    /*
+     * Superusers or roles with the privileges of pg_read_all_stats members
+     * are allowed
+     */
+    isAllowedRole = (superuser() || isMonitoradmin(userid));
 
-    /* check to see if caller supports us returning a tuplestore */
-    if (rsinfo == NULL || !IsA(rsinfo, ReturnSetInfo))
-        ereport(ERROR,
-            (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmsg("set-valued function called in context that cannot accept a set")));
-    if (!(rsinfo->allowedModes & SFRM_Materialize))
-        ereport(ERROR,
-            (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmsg("materialize mode required, but it is not "
-                       "allowed in this context")));
+    /* hash table must exist already */
+    if (!pgss || !pgss_hash) {
+        ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                        errmsg("pg_stat_statements must be loaded via \"shared_preload_libraries\"")));
+    }
 
-    /* Build a tuple descriptor for our result type */
-    if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)
-        elog(ERROR, "return type must be a row type");
-    if (tupdesc->natts == PG_STAT_STATEMENTS_COLS_V1_0)
-        sql_supports_v1_1_counters = false;
+    InitMaterializedSRF(fcinfo, 0);
 
-    per_query_ctx = rsinfo->econtext->ecxt_per_query_memory;
-    oldcontext = MemoryContextSwitchTo(per_query_ctx);
+    /*
+     * Check we have the expected number of output arguments.  Aside from
+     * being a good safety check, we need a kluge here to detect API version
+     * 1.1, which was wedged into the code in an ill-considered way.
+     */
+    apiVersion = PgssOutputApiVersion(rsinfo->setDesc->natts, apiVersion);
 
-    tupstore = tuplestore_begin_heap(true, false, u_sess->attr.attr_memory.work_mem);
-    rsinfo->returnMode = SFRM_Materialize;
-    rsinfo->setResult = tupstore;
-    rsinfo->setDesc = tupdesc;
+    /*
+     * We'd like to load the query text file (if needed) while not holding any
+     * lock on pgss->lock.  In the worst case we'll have to do this again
+     * after we have the lock, but it's unlikely enough to make this a win
+     * despite occasional duplicated work.  We need to reload if anybody
+     * writes to the file (either a retail qtext_store(), or a garbage
+     * collection) between this point and where we've gotten shared lock.  If
+     * a qtext_store is actually in progress when we look, we might as well
+     * skip the speculative load entirely.
+     */
+    if (showtext) {
+        int nWriters;
 
-    MemoryContextSwitchTo(oldcontext);
+        /* Take the mutex so we can examine variables */
+        {
+            pgssSharedState* s = pgss;
 
+            SpinLockAcquire(&s->mutex);
+            extent = s->extent;
+            nWriters = s->nWriters;
+            gcCount = s->gcCount;
+            SpinLockRelease(&s->mutex);
+        }
+
+        /* No point in loading file now if there are active writers */
+        if (nWriters == 0) {
+            qbuffer = qtext_load_file(&qbuffer_size);
+        }
+    }
+
+    /*
+     * Get shared lock, load or reload the query text file if we must, and
+     * iterate over the hashtable entries.
+     *
+     * With a large hash table, we might be holding the lock rather longer
+     * than one could wish.  However, this only blocks creation of new hash
+     * table entries, and the larger the hash table the less likely that is to
+     * be needed.  So we can hope this is okay.  Perhaps someday we'll decide
+     * we need to partition the hash table to limit the time spent holding any
+     * one lock.
+     */
     LWLockAcquire(pgss->lock, LW_SHARED);
+    if (showtext) {
+        /*
+         * Here it is safe to examine extent and gc_count without taking the
+         * mutex.  Note that although other processes might change
+         * pgss->extent just after we look at it, the strings they then write
+         * into the file cannot yet be referenced in the hashtable, so we
+         * don't care whether we see them or not.
+         *
+         * If qtext_load_file fails, we just press on; we'll return NULL for
+         * every query text.
+         */
+        if (qbuffer == NULL || pgss->extent != extent || pgss->gcCount != gcCount) {
+            free(qbuffer);
+            qbuffer = qtext_load_file(&qbuffer_size);
+        }
+    }
 
     hash_seq_init(&hash_seq, pgss_hash);
     while ((entry = (pgssEntry*)hash_seq_search(&hash_seq)) != NULL) {
-        Datum values[PG_STAT_STATEMENTS_COLS];
-        bool nulls[PG_STAT_STATEMENTS_COLS];
-        int i = 0;
-        Counters tmp;
-
-        errno_t rc;
-        rc = memset_s(values, sizeof(values), 0, sizeof(values));
-        securec_check(rc, "\0", "\0");
-        rc = memset_s(nulls, sizeof(nulls), 0, sizeof(nulls));
-        securec_check(rc, "\0", "\0");
-
-        values[i++] = ObjectIdGetDatum(entry->key.userid);
-        values[i++] = ObjectIdGetDatum(entry->key.dbid);
-
-        if (is_superuser || entry->key.userid == userid) {
-            char* qstr = NULL;
-
-            qstr = (char*)pg_do_encoding_conversion(
-                (unsigned char*)entry->query, entry->query_len, entry->key.encoding, GetDatabaseEncoding());
-            values[i++] = CStringGetTextDatum(qstr);
-            if (qstr != entry->query)
-                pfree(qstr);
-        } else
-            values[i++] = CStringGetTextDatum("<insufficient privilege>");
-
-        /* copy counters to a local variable to keep locking time short */
-        {
-            pgssEntry* e = (pgssEntry*)entry;
-
-            SpinLockAcquire(&e->mutex);
-            tmp = e->counters;
-            SpinLockRelease(&e->mutex);
-        }
-
-        /* Skip entry if unexecuted (ie, it's a pending "sticky" entry) */
-        if (tmp.calls == 0)
-            continue;
-
-        values[i++] = Int64GetDatumFast(tmp.calls);
-        values[i++] = Float8GetDatumFast(tmp.total_time);
-        values[i++] = Int64GetDatumFast(tmp.rows);
-        values[i++] = Int64GetDatumFast(tmp.shared_blks_hit);
-        values[i++] = Int64GetDatumFast(tmp.shared_blks_read);
-        if (sql_supports_v1_1_counters)
-            values[i++] = Int64GetDatumFast(tmp.shared_blks_dirtied);
-        values[i++] = Int64GetDatumFast(tmp.shared_blks_written);
-        values[i++] = Int64GetDatumFast(tmp.local_blks_hit);
-        values[i++] = Int64GetDatumFast(tmp.local_blks_read);
-        if (sql_supports_v1_1_counters)
-            values[i++] = Int64GetDatumFast(tmp.local_blks_dirtied);
-        values[i++] = Int64GetDatumFast(tmp.local_blks_written);
-        values[i++] = Int64GetDatumFast(tmp.temp_blks_read);
-        values[i++] = Int64GetDatumFast(tmp.temp_blks_written);
-        if (sql_supports_v1_1_counters) {
-            values[i++] = Float8GetDatumFast(tmp.blk_read_time);
-            values[i++] = Float8GetDatumFast(tmp.blk_write_time);
-        }
-
-        Assert(i == (sql_supports_v1_1_counters ? PG_STAT_STATEMENTS_COLS : PG_STAT_STATEMENTS_COLS_V1_0));
-
-        tuplestore_putvalues(tupstore, tupdesc, values, nulls);
+        PgssOutputEntry(entry, rsinfo, apiVersion, showtext, isAllowedRole, userid, qbuffer, qbuffer_size);
     }
 
     LWLockRelease(pgss->lock);
 
-    /* clean up and return the tuplestore */
-    tuplestore_donestoring(tupstore);
+    free(qbuffer);
+}
 
-    return (Datum)0;
+/* Number of output arguments (columns) for pg_stat_statements_info */
+#define PG_STAT_STATEMENTS_INFO_COLS 2
+
+/*
+ * Return statistics of pg_stat_statements.
+ */
+Datum pg_stat_statements_info(PG_FUNCTION_ARGS)
+{
+    pgssGlobalStats stats;
+    TupleDesc tupdesc;
+    Datum values[PG_STAT_STATEMENTS_INFO_COLS] = {0};
+    bool nulls[PG_STAT_STATEMENTS_INFO_COLS] = {0};
+
+    if (!pgss || !pgss_hash) {
+        ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                        errmsg("pg_stat_statements must be loaded via \"shared_preload_libraries\"")));
+    }
+
+    /* Build a tuple descriptor for our result type */
+    if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE) {
+        elog(ERROR, "return type must be a row type");
+    }
+
+    /* Read global statistics for pg_stat_statements */
+    {
+        pgssSharedState* s = pgss;
+
+        SpinLockAcquire(&s->mutex);
+        stats = s->stats;
+        SpinLockRelease(&s->mutex);
+    }
+
+    values[0] = Int64GetDatum(stats.dealloc);
+    values[1] = TimestampTzGetDatum(stats.statsReset);
+
+    PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, values, nulls)));
 }
 
 /*
@@ -1359,11 +1549,9 @@ Datum pg_stat_statements(PG_FUNCTION_ARGS)
 static Size pgss_memsize(void)
 {
     Size size;
-    Size entrysize;
 
     size = MAXALIGN(sizeof(pgssSharedState));
-    entrysize = offsetof(pgssEntry, query) + g_instance.attr.attr_common.pgstat_track_activity_query_size;
-    size = add_size(size, hash_estimate_size(pgss_max, entrysize));
+    size = add_size(size, hash_estimate_size(pgss_max, sizeof(pgssEntry)));
 
     return size;
 }
@@ -1381,36 +1569,37 @@ static Size pgss_memsize(void)
  * would be difficult to demonstrate this even under artificial conditions.)
  *
  * Note: despite needing exclusive lock, it's not an error for the target
- * entry to already exist.	This is because pgss_store releases and
+ * entry to already exist.  This is because pgss_store releases and
  * reacquires lock after failing to find a match; so someone else could
  * have made the entry while we waited to get exclusive lock.
  */
-static pgssEntry* entry_alloc(pgssHashKey* key, const char* query, int query_len, bool sticky)
+static pgssEntry* entry_alloc(pgssHashKey* key, Size query_offset, int queryLen, int encoding, bool sticky)
 {
-    pgssEntry* entry = NULL;
-    bool found = false;
+    pgssEntry* entry;
+    bool found;
 
     /* Make space if needed */
     while (hash_get_num_entries(pgss_hash) >= pgss_max)
-        entry_dealloc();
+        EntryDealloc();
 
     /* Find or create an entry with desired hash code */
     entry = (pgssEntry*)hash_search(pgss_hash, key, HASH_ENTER, &found);
-
     if (!found) {
         /* New entry, initialize it */
 
         /* reset the statistics */
         memset(&entry->counters, 0, sizeof(Counters));
         /* set the appropriate initial usage count */
-        entry->counters.usage = sticky ? pgss->cur_median_usage : USAGE_INIT;
+        entry->counters.usage = sticky ? pgss->curMedianUsage : USAGE_INIT;
         /* re-initialize the mutex each time ... we assume no one using it */
         SpinLockInit(&entry->mutex);
-        /* ... and don't forget the query text */
-        Assert(query_len >= 0 && query_len < pgss->query_size);
-        entry->query_len = query_len;
-        memcpy(entry->query, query, query_len);
-        entry->query[query_len] = '\0';
+        /* ... and don't forget the query text metadata */
+        Assert(queryLen >= 0);
+        entry->queryOffset = query_offset;
+        entry->queryLen = queryLen;
+        entry->encoding = encoding;
+        entry->statsSince = GetCurrentTimestamp();
+        entry->minmaxStatsSince = entry->statsSince;
     }
 
     return entry;
