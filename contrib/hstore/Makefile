@@ -1,13 +1,16 @@
 # contrib/hstore/Makefile
 
 MODULE_big = hstore
-OBJS = hstore_io.o hstore_op.o hstore_gist.o hstore_gin.o hstore_compat.o \
+OBJS = hstore_io.o hstore_op.o hstore_gist.o hstore_gin.o hstore_compat.o hstore_json.o hstore_hash.o \
 	crc32.o
 
 EXTENSION = hstore
 DATA = hstore--1.1.sql hstore--1.0--1.1.sql hstore--unpackaged--1.0.sql
 
 REGRESS = hstore
+
+# Basic coverage for the openGauss extension upgrade.
+REGRESS += opengauss_upgrade
 
 ifdef USE_PGXS
 PG_CONFIG = pg_config

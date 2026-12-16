@@ -196,6 +196,7 @@ extern size_t hstoreCheckValLen(size_t len);
 
 extern int hstoreFindKey(HStore* hs, int* lowbound, const char* key, uint32 keylen);
 extern Pairs* hstoreArrayToPairs(ArrayType* a, int* npairs);
+extern uint64 hstoreHashBytesExtended(const unsigned char* k, int keylen, uint64 seed);
 
 #define HStoreContainsStrategyNumber 7
 #define HStoreExistsStrategyNumber 9

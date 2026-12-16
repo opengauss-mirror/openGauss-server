@@ -24,6 +24,8 @@
 
 #include "hstore.h"
 
+static const int HSTORE_PAIR_ENTRY_COUNT = 2;
+
 /* old names for C functions */
 HSTORE_POLLUTE(hstore_fetchval, fetchval);
 HSTORE_POLLUTE(hstore_exists, exists);
@@ -57,12 +59,10 @@ int hstoreFindKey(HStore* hs, int* lowbound, const char* key, uint32 keylen)
         int difference;
 
         stopMiddle = stopLow + (stopHigh - stopLow) / 2;
-
         if (HS_KEYLEN(entries, stopMiddle) == keylen)
             difference = memcmp(HS_KEY(entries, base, stopMiddle), key, keylen);
         else
             difference = (HS_KEYLEN(entries, stopMiddle) > keylen) ? 1 : -1;
-
         if (difference == 0) {
             if (lowbound != NULL)
                 *lowbound = stopMiddle + 1;
@@ -88,7 +88,6 @@ Pairs* hstoreArrayToPairs(ArrayType* a, int* npairs)
     int i, j;
 
     deconstruct_array(a, TEXTOID, -1, false, 'i', &key_datums, &key_nulls, &key_count);
-
     if (key_count == 0) {
         *npairs = 0;
         return NULL;
@@ -136,7 +135,6 @@ Datum hstore_fetchval(PG_FUNCTION_ARGS)
     HEntry* entries = ARRPTR(hs);
     text* out = NULL;
     int idx = hstoreFindKey(hs, NULL, VARDATA_ANY(key), VARSIZE_ANY_EXHDR(key));
-
     if (idx < 0 || HS_VALISNULL(entries, idx))
         PG_RETURN_NULL();
 
@@ -176,7 +174,6 @@ Datum hstore_exists_any(PG_FUNCTION_ARGS)
      */
     for (i = 0; i < nkeys; i++) {
         int idx = hstoreFindKey(hs, &lowbound, key_pairs[i].key, key_pairs[i].keylen);
-
         if (idx >= 0) {
             res = true;
             break;
@@ -206,7 +203,6 @@ Datum hstore_exists_all(PG_FUNCTION_ARGS)
      */
     for (i = 0; i < nkeys; i++) {
         int idx = hstoreFindKey(hs, &lowbound, key_pairs[i].key, key_pairs[i].keylen);
-
         if (idx < 0) {
             res = false;
             break;
@@ -257,7 +253,6 @@ Datum hstore_delete(PG_FUNCTION_ARGS)
     for (i = 0; i < count; ++i) {
         int len = HS_KEYLEN(es, i);
         char* ptrs = HS_KEY(es, bufs, i);
-
         if (!(len == keylen && memcmp(ptrs, keyptr, keylen) == 0)) {
             int vallen = HS_VALLEN(es, i);
 
@@ -294,7 +289,6 @@ Datum hstore_delete_array(PG_FUNCTION_ARGS)
     es = ARRPTR(hs);
     bufd = pd = STRPTR(out);
     ed = ARRPTR(out);
-
     if (nkeys == 0) {
         /* return a copy of the input, unchanged */
         errno_t rc = memcpy_s(out, VARSIZE(hs), hs, VARSIZE(hs));
@@ -316,7 +310,6 @@ Datum hstore_delete_array(PG_FUNCTION_ARGS)
             difference = -1;
         else {
             uint32 skeylen = HS_KEYLEN(es, i);
-
             if (skeylen == key_pairs[j].keylen)
                 difference = memcmp(HS_KEY(es, ps, i), key_pairs[j].key, key_pairs[j].keylen);
             else
@@ -364,7 +357,6 @@ Datum hstore_delete_hstore(PG_FUNCTION_ARGS)
     es2 = ARRPTR(hs2);
     bufd = pd = STRPTR(out);
     ed = ARRPTR(out);
-
     if (hs2_count == 0) {
         /* return a copy of the input, unchanged */
         errno_t rc = memcpy_s(out, VARSIZE(hs), hs, VARSIZE(hs));
@@ -388,7 +380,6 @@ Datum hstore_delete_hstore(PG_FUNCTION_ARGS)
         else {
             int skeylen = HS_KEYLEN(es, i);
             int s2keylen = HS_KEYLEN(es2, j);
-
             if (skeylen == s2keylen)
                 difference = memcmp(HS_KEY(es, ps, i), HS_KEY(es2, ps2, j), skeylen);
             else
@@ -400,7 +391,6 @@ Datum hstore_delete_hstore(PG_FUNCTION_ARGS)
         else if (difference == 0) {
             uint32 svallen = HS_VALLEN(es, i);
             int snullval = HS_VALISNULL(es, i);
-
             if (snullval != HS_VALISNULL(es2, j) ||
                 (!snullval &&
                     (svallen != HS_VALLEN(es2, j) || memcmp(HS_VAL(es, ps, i), HS_VAL(es2, ps2, j), svallen) != 0))) {
@@ -426,7 +416,6 @@ Datum hstore_concat(PG_FUNCTION_ARGS)
 {
     HStore* s1 = PG_GETARG_HS(0);
     HStore* s2 = PG_GETARG_HS(1);
-
     if (NULL == s1 && NULL == s2) {
         PG_RETURN_NULL();
     }
@@ -451,7 +440,6 @@ Datum hstore_concat(PG_FUNCTION_ARGS)
 
     SET_VARSIZE(out, VARSIZE(s1) + VARSIZE(s2) - HSHRDSIZE);
     HS_SETCOUNT(out, s1count + s2count);
-
     if (s1count == 0) {
         /* return a copy of the input, unchanged */
         rc = memcpy_s(out, VARSIZE(out), s2, VARSIZE(s2));    
@@ -492,7 +480,6 @@ Datum hstore_concat(PG_FUNCTION_ARGS)
         else {
             int s1keylen = HS_KEYLEN(es1, s1idx);
             int s2keylen = HS_KEYLEN(es2, s2idx);
-
             if (s1keylen == s2keylen)
                 difference = memcmp(HS_KEY(es1, ps1, s1idx), HS_KEY(es2, ps2, s2idx), s1keylen);
             else
@@ -547,7 +534,6 @@ Datum hstore_slice_to_array(PG_FUNCTION_ARGS)
     int i;
 
     deconstruct_array(key_array, TEXTOID, -1, false, 'i', &key_datums, &key_nulls, &key_count);
-
     if (key_count == 0) {
         aout = construct_empty_array(TEXTOID);
         PG_RETURN_POINTER(aout);
@@ -564,7 +550,6 @@ Datum hstore_slice_to_array(PG_FUNCTION_ARGS)
             idx = -1;
         else
             idx = hstoreFindKey(hs, NULL, VARDATA(key), VARSIZE(key) - VARHDRSZ);
-
         if (idx < 0 || HS_VALISNULL(entries, idx)) {
             out_nulls[i] = true;
             out_datums[i] = (Datum)0;
@@ -624,7 +609,6 @@ Datum hstore_slice_to_hstore(PG_FUNCTION_ARGS)
 
     for (i = 0; i < nkeys; ++i) {
         int idx = hstoreFindKey(hs, &lastidx, key_pairs[i].key, key_pairs[i].keylen);
-
         if (idx >= 0) {
             out_pairs[out_count].key = key_pairs[i].key;
             bufsiz += (out_pairs[out_count].keylen = key_pairs[i].keylen);
@@ -730,7 +714,6 @@ static ArrayType* hstore_to_array_internal(HStore* hs, int ndims)
     int i;
 
     Assert(ndims < 3);
-
     if (count == 0 || ndims == 0)
         return construct_empty_array(TEXTOID);
 
@@ -799,14 +782,12 @@ static void setup_firstcall(FuncCallContext* funcctx, HStore* hs, FunctionCallIn
     securec_check(rc, "", "");
 
     funcctx->user_fctx = (void*)st;
-
     if (fcinfo != NULL) {
         TupleDesc tupdesc;
 
         /* Build a tuple descriptor for our result type */
         if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)
             elog(ERROR, "return type must be a row type");
-
         if (tupdesc != NULL) {
             funcctx->tuple_desc = BlessTupleDesc(tupdesc);
         }
@@ -865,7 +846,6 @@ Datum hstore_svals(PG_FUNCTION_ARGS)
 
     if (i < HS_COUNT(hs)) {
         HEntry* entries = ARRPTR(hs);
-
         if (HS_VALISNULL(entries, i)) {
             ReturnSetInfo* rsi = NULL;
 
@@ -912,11 +892,9 @@ Datum hstore_contains(PG_FUNCTION_ARGS)
 
     for (i = 0; res && i < tcount; ++i) {
         int idx = hstoreFindKey(val, &lastidx, HS_KEY(te, tstr, i), HS_KEYLEN(te, i));
-
         if (idx >= 0) {
             bool nullval = HS_VALISNULL(te, i);
             uint32 vallen = HS_VALLEN(te, i);
-
             if (nullval != HS_VALISNULL(ve, idx) ||
                 (!nullval &&
                     (vallen != HS_VALLEN(ve, idx) || memcmp(HS_VAL(te, tstr, i), HS_VAL(ve, vstr, idx), vallen))))
@@ -963,7 +941,6 @@ Datum hstore_each(PG_FUNCTION_ARGS)
 
         item = cstring_to_text_with_len(HS_KEY(entries, ptr, i), HS_KEYLEN(entries, i));
         dvalues[0] = PointerGetDatum(item);
-
         if (HS_VALISNULL(entries, i)) {
             dvalues[1] = (Datum)0;
             nulls[1] = true;
@@ -1018,7 +995,6 @@ Datum hstore_cmp(PG_FUNCTION_ARGS)
         size_t len2 = HSE_ENDPOS(ent2[2 * hcount2 - 1]);
 
         res = memcmp(str1, str2, Min(len1, len2));
-
         if (res == 0) {
             if (len1 > len2)
                 res = 1;
@@ -1128,7 +1104,29 @@ Datum hstore_hash(PG_FUNCTION_ARGS)
      * be maintained by all the other code, but we make it explicit here.
      */
     Assert(VARSIZE(hs) ==
-           ((HS_COUNT(hs) != 0) ? CALCDATASIZE(HS_COUNT(hs), HSE_ENDPOS(ARRPTR(hs)[2 * HS_COUNT(hs) - 1])) : HSHRDSIZE));
+           ((HS_COUNT(hs) != 0)
+                ? CALCDATASIZE(HS_COUNT(hs), HSE_ENDPOS(ARRPTR(hs)[HSTORE_PAIR_ENTRY_COUNT * HS_COUNT(hs) - 1]))
+                : HSHRDSIZE));
+
+    PG_FREE_IF_COPY(hs, 0);
+    PG_RETURN_DATUM(hval);
+}
+
+extern "C" Datum hstore_hash_extended(PG_FUNCTION_ARGS);
+PG_FUNCTION_INFO_V1(hstore_hash_extended);
+Datum hstore_hash_extended(PG_FUNCTION_ARGS)
+{
+    HStore* hs = PG_GETARG_HS(0);
+    uint64 seed = PG_GETARG_INT64(1);
+    Datum hval;
+
+    hval = UInt64GetDatum(hstoreHashBytesExtended((unsigned char*)VARDATA(hs), VARSIZE(hs) - VARHDRSZ, seed));
+
+    /* See comment in hstore_hash */
+    Assert(VARSIZE(hs) ==
+           (HS_COUNT(hs) != 0
+                ? CALCDATASIZE(HS_COUNT(hs), HSE_ENDPOS(ARRPTR(hs)[HSTORE_PAIR_ENTRY_COUNT * HS_COUNT(hs) - 1]))
+                : HSHRDSIZE));
 
     PG_FREE_IF_COPY(hs, 0);
     PG_RETURN_DATUM(hval);
