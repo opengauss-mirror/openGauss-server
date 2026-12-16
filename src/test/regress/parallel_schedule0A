@@ -54,6 +54,7 @@ test: drop_column_view_trigger
 test: functional_dependency record_slow_sql_in_proc
 test: record_sql_trace
 test: get_statement_history
+test: statistic_history
 test: pg_proc_test test_row_type_in_proc exec_result_test
 
 # test fdw
