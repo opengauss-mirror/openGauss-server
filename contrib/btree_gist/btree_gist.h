@@ -16,10 +16,41 @@
 #ifndef __BTREE_GIST_H__
 #define __BTREE_GIST_H__
 
-#include "fmgr.h"
 #include "access/nbtree.h"
+#include "fmgr.h"
+
+/* Bounded byte operations retain zero-length no-op semantics. */
+template <typename Destination, typename Source>
+static inline void BtreeGistCopyMemory(Destination* destination, const Source* source, Size bytes)
+{
+    if (bytes == 0) {
+        return;
+    }
+    errno_t rc = memcpy_s(destination, bytes, source, bytes);
+    securec_check(rc, "", "");
+}
+
+static const int COMPARISON_ARGUMENT_COUNT = 2;
+static const int GIST_RECHECK_ARGUMENT = 4;
 
 #define BtreeGistNotEqualStrategyNumber 6
+
+/* Compatibility helpers kept private to this extension. */
+
+static inline Datum btreeGistCallerFInfoCall2(PGFunction func, FmgrInfo* flinfo, Oid collation, Datum arg1, Datum arg2)
+{
+    LOCAL_FCINFO(info, COMPARISON_ARGUMENT_COUNT);
+    InitFunctionCallInfoData(*info, flinfo, COMPARISON_ARGUMENT_COUNT, collation, NULL, NULL);
+    info->args[0].value = arg1;
+    info->args[0].isnull = false;
+    info->args[1].value = arg2;
+    info->args[1].isnull = false;
+    Datum result = (*func)(info);
+    if (info->isnull) {
+        elog(ERROR, "btree_gist comparison returned NULL");
+    }
+    return result;
+}
 
 /* indexed types */
 
@@ -38,19 +69,15 @@ enum gbtree_type {
     gbt_t_date,
     gbt_t_intv,
     gbt_t_macad,
+    GBT_T_MACAD8,
     gbt_t_text,
     gbt_t_bpchar,
     gbt_t_bytea,
     gbt_t_bit,
-    gbt_t_inet
+    GBT_T_BOOL,
+    GBT_T_INET,
+    GBT_T_UUID,
+    GBT_T_ENUM,
 };
-
-/*
- * Generic btree functions
- */
-
-extern "C" Datum gbtreekey_in(PG_FUNCTION_ARGS);
-
-extern "C" Datum gbtreekey_out(PG_FUNCTION_ARGS);
 
 #endif
