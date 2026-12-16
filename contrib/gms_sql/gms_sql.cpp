@@ -10,6 +10,8 @@
  * See the Mulan PSL v2 for more details.
  */
 
+#include <new>
+
 #include "postgres.h"
 #include "fmgr.h"
 #include "funcapi.h"
@@ -1105,20 +1107,14 @@ execute_query(CursorData *cursor)
 
     /* clean space with saved result */
     if (!cursor->cursor_xact_cxt) {
-        MemoryContextCallback *mcb;
-        MemoryContext oldcxt;
-
-        cursor->cursor_xact_cxt = AllocSetContextCreate(u_sess->top_transaction_mem_cxt,
-                                                   "gms_sql transaction context",
-                                                   ALLOCSET_DEFAULT_SIZES);
-
-        oldcxt = MemoryContextSwitchTo(cursor->cursor_xact_cxt);
-        mcb = (MemoryContextCallback*)palloc0(sizeof(MemoryContextCallback));
-        mcb->func = cursor_xact_cxt_deletion_callback;
-        mcb->arg = std::shared_ptr<void>(cursor);
-        MemoryContextRegisterResetCallback(cursor->cursor_xact_cxt, mcb);
-
-        MemoryContextSwitchTo(oldcxt);
+        MemoryContext xact_cxt = AllocSetContextCreate(u_sess->top_transaction_mem_cxt,
+                                                      "gms_sql transaction context",
+                                                      ALLOCSET_DEFAULT_SIZES);
+        void *storage = MemoryContextAlloc(xact_cxt, sizeof(MemoryContextCallback));
+        MemoryContextCallback *mcb = new (storage) MemoryContextCallback{
+            cursor_xact_cxt_deletion_callback, std::shared_ptr<void>(std::shared_ptr<void>(), cursor), NULL};
+        MemoryContextRegisterResetCallback(xact_cxt, mcb);
+        cursor->cursor_xact_cxt = xact_cxt;
     } else {
         MemoryContext    save_cxt = cursor->cursor_xact_cxt;
         /* free allocated memory in cursor_xact_cxt */
