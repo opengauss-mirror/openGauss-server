@@ -47,6 +47,7 @@ env:
   GITCODE_ACTIONS_RUN_ID: ${{ atomgit.run_id }}
   GITCODE_PR_IID: ${{ (atomgit.event_name != 'pull_request_comment' && atomgit.event_name != 'pr_comment') && (atomgit.event.pull_request.number || atomgit.event.pull_request.iid || atomgit.event.merge_request.iid || atomgit.event.merge_request.number) || '' }}
   GITCODE_TARGET_BRANCH: ${{ (atomgit.event_name != 'pull_request_comment' && atomgit.event_name != 'pr_comment') && (atomgit.base_ref || atomgit.event.pull_request.base.ref || atomgit.event.pull_request.target_branch || atomgit.event.merge_request.target_branch) || '' }}
+  ATOMGIT_BASE_REF: ${{ atomgit.event.pull_request.base.ref || atomgit.base_ref || '' }}
 
 stages:
   create_label:
@@ -152,7 +153,7 @@ stages:
               fetch-depth: 0
           - name: Run pre-commit
             id: precommit
-            uses: openlibing/pre-commit-action@v1.0.0
+            uses: openlibing/pre-commit-action@v1.1.0
           # 检查失败时本步骤不执行，outputs.result 为空；成功时写入 0
           - name: record result
             id: record
