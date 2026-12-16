@@ -120,6 +120,24 @@ select * from test1 where var1!=0;
 select var1-1 as var from test1 where var1>'0x123';
 select var1-1.2 as var from test1 where var1>1.2;
 
+-- Capture the reverse cast made by switch_arg_items during selectivity estimation.
+BEGIN;
+CREATE TEMP TABLE varbinary_cast_args (val text, typmod int, is_explicit boolean);
+CREATE FUNCTION record_varbinary_cast(text, int, boolean) RETURNS sys.varbinary AS $$
+BEGIN
+    INSERT INTO varbinary_cast_args VALUES ($1, $2, $3);
+    RETURN sys.varcharvarbinary($1::varchar, $2, $3);
+END;
+$$ LANGUAGE plpgsql;
+CREATE CAST (text AS sys.varbinary) WITH FUNCTION record_varbinary_cast(text, int, boolean) AS IMPLICIT;
+CREATE CAST (sys.varbinary AS text) WITH FUNCTION sys.varbinaryvarchar(sys.varbinary, int, boolean) AS IMPLICIT;
+\pset format unaligned
+EXPLAIN (COSTS OFF) SELECT id FROM test1 WHERE var1 <> 'abc'::text;
+-- VARBINARY(10) has typmod 14. The planner may repeat the same cast.
+SELECT DISTINCT val, typmod, is_explicit FROM varbinary_cast_args;
+\pset format aligned
+ROLLBACK;
+
 -- test cast grammar
 INSERT INTO t3 VALUES (12, CAST('123456789012345678922220' AS varbinary));
 SELECT id, a FROM t3 WHERE id = 12;
