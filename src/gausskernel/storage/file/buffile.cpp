@@ -514,8 +514,18 @@ static void BufFileLoadBuffer(BufFile* file)
     /*
      * Read whatever we can get, up to a full bufferload.
      */
+    instr_time pgss_start;
+    bool pgssTiming = u_sess->instr_cxt.pgssUsage && u_sess->attr.attr_common.track_io_timing;
+    if (pgssTiming) {
+        INSTR_TIME_SET_CURRENT(pgss_start);
+    }
     file->nbytes = FilePRead(thisfile, file->buffer, BLCKSZ, file->curOffset, WAIT_EVENT_BUFFILE_READ,
                              file->isInterXact);
+    if (pgssTiming) {
+        instr_time end;
+        INSTR_TIME_SET_CURRENT(end);
+        INSTR_TIME_ACCUM_DIFF(u_sess->instr_cxt.pgssUsage->tempBlkReadTime, end, pgss_start);
+    }
 
 #ifdef MEMORY_CONTEXT_CHECKING
 #ifndef ENABLE_MEMORY_CHECK
@@ -579,9 +589,19 @@ static void BufFileDumpBuffer(BufFile* file)
         if (file->curOffset != file->offsets[file->curFile]) {
             file->offsets[file->curFile] = file->curOffset;
         }
+        instr_time pgss_start;
+        bool pgssTiming = u_sess->instr_cxt.pgssUsage && u_sess->attr.attr_common.track_io_timing;
+        if (pgssTiming) {
+            INSTR_TIME_SET_CURRENT(pgss_start);
+        }
         bytestowrite =
             FilePWrite(thisfile, file->buffer + wpos, bytestowrite, file->curOffset,
                        (uint32)WAIT_EVENT_BUFFILE_WRITE, 0, file->isInterXact);
+        if (pgssTiming) {
+            instr_time end;
+            INSTR_TIME_SET_CURRENT(end);
+            INSTR_TIME_ACCUM_DIFF(u_sess->instr_cxt.pgssUsage->tempBlkWriteTime, end, pgss_start);
+        }
         if (bytestowrite <= 0) {
             return; /* failed to write */
         }

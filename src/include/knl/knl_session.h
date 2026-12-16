@@ -306,6 +306,9 @@ typedef struct knl_u_instrument_context {
 
     struct BufferUsage* pg_buffer_usage;
 
+    /* Allocated only by a preloaded pg_stat_statements module. */
+    struct PgssUsage* pgssUsage;
+
     int    plan_size;
 } knl_u_instrument_context;
 

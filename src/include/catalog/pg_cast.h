@@ -886,10 +886,16 @@ DATA(insert OID = 8291 (8305 1231 8221 i f _null_));
 DATA(insert OID = 8290 (8305 1009 8222 i f _null_));
 DATA(insert OID = 8289 (8305 1015 8223 i f _null_));
 
-/* sparsevec <-> int[] float4[] float8[] numeric[] vector */
+/* sparsevec <-> arrays, vector and halfvec */
 DATA(insert OID = 8285 (8307 8307 8228 i f _null_));
 DATA(insert OID = 8284 (8305 8307 8229 i f _null_));
 DATA(insert OID = 8283 (8307 8305 8230 a f _null_));
+DATA(insert OID = 8280 (1007 8307 8245 a f _null_));
+DATA(insert OID = 8281 (1021 8307 8246 a f _null_));
+DATA(insert OID = 8282 (1022 8307 8247 a f _null_));
+DATA(insert OID = 8286 (1231 8307 8248 a f _null_));
+DATA(insert OID = 8287 (8306 8307 8249 i f _null_));
+DATA(insert OID = 8288 (8307 8306 8250 a f _null_));
 
 /* halfvec <-> int[] float4[] float8[] numeric[] vector */
 DATA(insert OID = 8507 (8306 8306 8510 i f _null_));

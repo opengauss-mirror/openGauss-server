@@ -1194,7 +1194,7 @@ static void FlushPages(HnswBuildState *buildstate)
     elog(INFO, "memory: %zu MB", buildstate->graph->memoryUsed / (1024 * 1024));
 #endif
     BlockNumber numPages = RelationGetNumberOfBlocksInFork(buildstate->index, buildstate->forkNum);
-    /* 
+    /*
      * When numPages != 0, it means there was no data in the table when hnsw rabitq
      * called "create index", so a Metapage is created to record basic information.
      * After inserting sufficient data, the index is built in a delayed manner here,
@@ -1295,7 +1295,16 @@ static void UpdateNeighborsInMemory(HnswBuildState *buildstate, HnswElement elem
 
     for (int lc = element->level; lc >= 0; lc--) {
         int lm = HnswGetLayerM(m, lc);
-        HnswNeighborArray *neighbors = HnswGetNeighbors(base, element, lc);
+        Size neighborsSize = HNSW_NEIGHBOR_ARRAY_SIZE(lm);
+        HnswNeighborArray* neighbors = (HnswNeighborArray*)palloc(neighborsSize);
+
+        /* Other builders can replace neighbors once the element is reachable. */
+        LWLockAcquire(&element->lock, LW_SHARED);
+        errno_t rc = memcpy_s(neighbors, neighborsSize, HnswGetNeighbors(base, element, lc), neighborsSize);
+        if (rc != EOK) {
+            securec_check(rc, "\0", "\0");
+        }
+        LWLockRelease(&element->lock);
 
         for (int i = 0; i < neighbors->length; i++) {
             HnswCandidate *hc = &neighbors->items[i];
@@ -1305,12 +1314,12 @@ static void UpdateNeighborsInMemory(HnswBuildState *buildstate, HnswElement elem
                 continue;
             }
 
-            /* Use element for lock instead of hc since hc can be replaced */
             LWLockAcquire(&neighborElement->lock, LW_EXCLUSIVE);
             HnswUpdateConnection(base, element, hc, lm, lc, NULL, NULL, procinfo, collation,
                                  buildstate->enableRabitQ, NULL, buildstate->enableLsg);
             LWLockRelease(&neighborElement->lock);
         }
+        pfree(neighbors);
     }
 }
 

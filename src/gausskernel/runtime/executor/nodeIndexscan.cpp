@@ -885,7 +885,7 @@ void ExecInitIndexRelation(IndexScanState* node, EState* estate, int eflags)
     IndexScan *index_scan = (IndexScan *)node->ss.ps.plan;
     int dop = index_scan->scan.plan.dop;
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(index_state->iss_RelationDesc, &index_scan->scan, &index_state->ss);
@@ -1155,8 +1155,12 @@ IndexScanState* ExecInitIndexScan(IndexScan* node, EState* estate, int eflags)
             Oid opfamily;
             int16 strategy;
 
-            PrepareSortSupportFromOrderingOp(node->indexorderbyops[i],
-                                             &index_state->iss_SortSupport[i]);
+            /* Comparison shims (for example money/interval KNN) allocate here. */
+            SortSupport orderbySort = &index_state->iss_SortSupport[i];
+            orderbySort->ssup_cxt = CurrentMemoryContext;
+            orderbySort->ssup_collation = exprCollation((Node*)list_nth(node->indexorderbyorig, i));
+            orderbySort->ssup_nulls_first = false;
+            PrepareSortSupportFromOrderingOp(node->indexorderbyops[i], orderbySort);
 
             if (!get_ordering_op_properties(node->indexorderbyops[i],
                                             &opfamily, &orderbyType, &strategy)) {
@@ -1529,7 +1533,7 @@ void ExecIndexBuildScanKeys(PlanState* plan_state, Relation index, List* quals, 
                 ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
                         errmsg("n_sub_key can not be zero")));
             }
-            
+
             /* Mark the last subsidiary scankey correctly */
             first_sub_key[n_sub_key - 1].sk_flags |= SK_ROW_END;
             /*
@@ -1852,15 +1856,15 @@ void ExecInitPartitionForIndexScan(IndexScanState* index_state, EState* estate)
         lock = (relis_target ? RowExclusiveLock : AccessShareLock);
         index_state->ss.lockMode = lock;
         index_state->lockMode = lock;
-        
+
         PruningResult* resultPlan = NULL;
-        
+
         if (plan->scan.pruningInfo->expr != NULL) {
             resultPlan = GetPartitionInfo(plan->scan.pruningInfo, estate, current_relation);
         } else {
             resultPlan = plan->scan.pruningInfo;
         }
-        
+
         if (resultPlan->ls_rangeSelectedPartitions != NULL) {
             index_state->ss.part_id = resultPlan->ls_rangeSelectedPartitions->length;
         } else {

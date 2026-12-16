@@ -85,15 +85,16 @@ static BlockNumber GetInsertPage(Relation index)
 /*
  * Check for a free offset
  */
-static bool HnswFreeOffset(Relation index, Buffer buf, Page page, HnswElement element, Size ntupSize, Buffer *nbuf,
-                           Page *npage, OffsetNumber *freeOffno, OffsetNumber *freeNeighborOffno,
-                           BlockNumber *newInsertPage, uint8 *tupleVersion)
+static bool HnswFreeOffset(Relation index, Buffer buf, Page page, HnswElement element, Size etupSize, Size ntupSize,
+                           Buffer* nbuf, Page* npage, OffsetNumber* freeOffno, OffsetNumber* freeNeighborOffno,
+                           BlockNumber* newInsertPage, uint8* tupleVersion)
 {
     OffsetNumber offno;
     OffsetNumber maxoffno = PageGetMaxOffsetNumber(page);
 
     for (offno = FirstOffsetNumber; offno <= maxoffno; offno = OffsetNumberNext(offno)) {
-        HnswElementTuple etup = (HnswElementTuple)PageGetItem(page, PageGetItemId(page, offno));
+        ItemId eitemid = PageGetItemId(page, offno);
+        HnswElementTuple etup = (HnswElementTuple)PageGetItem(page, eitemid);
         /* Skip neighbor tuples */
         if (!HnswIsElementTuple(etup))
             continue;
@@ -107,7 +108,9 @@ static bool HnswFreeOffset(Relation index, Buffer buf, Page page, HnswElement el
             BlockNumber elementPage = BufferGetBlockNumber(buf);
             BlockNumber neighborPage = ItemPointerGetBlockNumber(&etup->neighbortid);
             OffsetNumber neighborOffno = ItemPointerGetOffsetNumber(&etup->neighbortid);
-            ItemId itemid;
+            ItemId nitemid;
+            Size pageFree;
+            Size npageFree;
 
             if (!BlockNumberIsValid(*newInsertPage))
                 *newInsertPage = elementPage;
@@ -123,9 +126,21 @@ static bool HnswFreeOffset(Relation index, Buffer buf, Page page, HnswElement el
                 *npage = BufferGetPage(*nbuf);
             }
 
-            itemid = PageGetItemId(*npage, neighborOffno);
-            /* Check for space on neighbor tuple page */
-            if (PageGetFreeSpace(*npage) + ItemIdGetLength(itemid) - sizeof(ItemIdData) >= ntupSize) {
+            nitemid = PageGetItemId(*npage, neighborOffno);
+
+            Assert(etupSize == MAXALIGN(etupSize));
+            Assert(ntupSize == MAXALIGN(ntupSize));
+
+            /* The two tuples are overwritten separately, with the element first. */
+            pageFree = ItemIdGetLength(eitemid) + PageGetExactFreeSpace(page);
+            npageFree = ItemIdGetLength(nitemid);
+            if (neighborPage != elementPage) {
+                npageFree += PageGetExactFreeSpace(*npage);
+            } else if (pageFree >= etupSize) {
+                npageFree += pageFree - etupSize;
+            }
+
+            if (pageFree >= etupSize && npageFree >= ntupSize) {
                 *freeOffno = offno;
                 *freeNeighborOffno = neighborOffno;
                 *tupleVersion = etup->version;
@@ -332,7 +347,7 @@ static void AddElementOnDisk(Relation index, HnswElement e, int m, BlockNumber i
         }
 
         /* Next, try space from a deleted element */
-        if (HnswFreeOffset(index, buf, page, e, ntupSize, &nbuf, &npage, &freeOffno, &freeNeighborOffno,
+        if (HnswFreeOffset(index, buf, page, e, etupSize, ntupSize, &nbuf, &npage, &freeOffno, &freeNeighborOffno,
                            &newInsertPage, &tupleVersion)) {
             if (nbuf != buf) {
                 if (building) {

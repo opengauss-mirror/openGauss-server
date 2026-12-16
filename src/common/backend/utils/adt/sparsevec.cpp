@@ -30,6 +30,8 @@
 #include "utils/shortest_dec.h"
 #include "access/datavec/sparsevec.h"
 #include "utils/array.h"
+#include "utils/lsyscache.h"
+#include "utils/numeric.h"
 #include "utils/builtins.h"
 #include "access/datavec/vector.h"
 
@@ -621,6 +623,129 @@ Datum halfvec_to_sparsevec(PG_FUNCTION_ARGS)
         }
     }
 
+    PG_RETURN_POINTER(result);
+}
+
+/*
+ * Convert array to sparse vector
+ */
+static float ReadSparseInt32(Datum value)
+{
+    return static_cast<float>(DatumGetInt32(value));
+}
+
+static float ReadSparseFloat8(Datum value)
+{
+    return static_cast<float>(DatumGetFloat8(value));
+}
+
+static float ReadSparseFloat4(Datum value)
+{
+    return DatumGetFloat4(value);
+}
+
+static float ReadSparseNumeric(Datum value)
+{
+    return DatumGetFloat4(DirectFunctionCall1(numeric_float4, value));
+}
+
+template <float (*ReadValue)(Datum)>
+static int CountNonzeroArrayElements(const Datum* elements, int count)
+{
+    int nonzero = 0;
+    for (int i = 0; i < count; i++) {
+        nonzero += ReadValue(elements[i]) != 0.0f;
+    }
+    return nonzero;
+}
+
+template <float (*ReadValue)(Datum)>
+static int StoreSparseArrayElements(SparseVector* result, const Datum* elements, int count)
+{
+    float* values = SPARSEVEC_VALUES(result);
+    int written = 0;
+    for (int i = 0; i < count; i++) {
+        float value = ReadValue(elements[i]);
+        if (value == 0.0f) {
+            continue;
+        }
+        if (written >= result->nnz) {
+            elog(ERROR, "safety check failed");
+        }
+        result->indices[written] = i;
+        values[written] = value;
+        written++;
+    }
+    return written;
+}
+
+static int CountSparseArrayElements(Oid elementType, const Datum* elements, int count)
+{
+    switch (elementType) {
+        case INT4OID:
+            return CountNonzeroArrayElements<ReadSparseInt32>(elements, count);
+        case FLOAT8OID:
+            return CountNonzeroArrayElements<ReadSparseFloat8>(elements, count);
+        case FLOAT4OID:
+            return CountNonzeroArrayElements<ReadSparseFloat4>(elements, count);
+        case NUMERICOID:
+            return CountNonzeroArrayElements<ReadSparseNumeric>(elements, count);
+        default:
+            ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("unsupported array type")));
+    }
+    return 0;
+}
+
+static int FillSparseArrayElements(Oid elementType, SparseVector* result, const Datum* elements, int count)
+{
+    switch (elementType) {
+        case INT4OID:
+            return StoreSparseArrayElements<ReadSparseInt32>(result, elements, count);
+        case FLOAT8OID:
+            return StoreSparseArrayElements<ReadSparseFloat8>(result, elements, count);
+        case FLOAT4OID:
+            return StoreSparseArrayElements<ReadSparseFloat4>(result, elements, count);
+        case NUMERICOID:
+            return StoreSparseArrayElements<ReadSparseNumeric>(result, elements, count);
+        default:
+            ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("unsupported array type")));
+    }
+    return 0;
+}
+
+PGDLLEXPORT PG_FUNCTION_INFO_V1(array_to_sparsevec);
+Datum array_to_sparsevec(PG_FUNCTION_ARGS)
+{
+    ArrayType* array = PG_GETARG_ARRAYTYPE_P(0);
+    int32 typmod = PG_GETARG_INT32(1);
+    int16 typlen;
+    bool typbyval;
+    char typalign;
+    Datum* elements;
+    int elementCount;
+    if (ARR_NDIM(array) > 1) {
+        ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("array must be 1-D")));
+    }
+    if (ARR_HASNULL(array) && array_contains_nulls(array)) {
+        ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("array must not contain nulls")));
+    }
+    Oid elementType = ARR_ELEMTYPE(array);
+    get_typlenbyvalalign(elementType, &typlen, &typbyval, &typalign);
+    deconstruct_array(array, elementType, typlen, typbyval, typalign, &elements, NULL, &elementCount);
+    CheckDim(elementCount);
+    CheckExpectedDim(typmod, elementCount);
+    int nonzero = CountSparseArrayElements(elementType, elements, elementCount);
+    CheckNnz(nonzero, elementCount);
+    SparseVector* result = InitSparseVector(elementCount, nonzero);
+    int written = FillSparseArrayElements(elementType, result, elements, elementCount);
+    pfree(elements);
+    if (written != result->nnz) {
+        elog(ERROR, "correctness check failed");
+    }
+    float* values = SPARSEVEC_VALUES(result);
+    for (int i = 0; i < result->nnz; i++) {
+        CheckElement(values[i]);
+    }
     PG_RETURN_POINTER(result);
 }
 

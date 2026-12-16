@@ -60,8 +60,14 @@
 #include "utils/expr_distinct.h"
 #include "catalog/gs_collation.h"
 
-#define IsBooleanOpfamily(opfamily) ((opfamily) == BOOL_BTREE_FAM_OID || \
-    (opfamily) == BOOL_HASH_FAM_OID || (opfamily) == BOOL_UBTREE_FAM_OID)
+/* Extension opfamilies, including btree_gist bool, are assigned dynamic OIDs. */
+static bool IsBooleanOpfamily(Oid opfamily)
+{
+    if (opfamily < FirstNormalObjectId) {
+        return opfamily == BOOL_BTREE_FAM_OID || opfamily == BOOL_HASH_FAM_OID || opfamily == BOOL_UBTREE_FAM_OID;
+    }
+    return op_in_opfamily(BooleanEqualOperator, opfamily);
+}
 
 #define BTREE_AM_OID 403
 
@@ -813,7 +819,7 @@ inline bool IsEqRestrict(const RestrictInfo* rinfo)
 }
 
 /*
- * Check whether the indexqualcols in indexpath contain the given attNum and the 
+ * Check whether the indexqualcols in indexpath contain the given attNum and the
  * constraint condition on this attNum is equality constraints.
  */
 inline bool HasAttNumAndEqRestrict(const IndexPath* newPath, const int attNum)
@@ -830,8 +836,8 @@ inline bool HasAttNumAndEqRestrict(const IndexPath* newPath, const int attNum)
     return false;
 }
 
-/* 
- * Check whether index path contain all the index columns and the constraint conditions 
+/*
+ * Check whether index path contain all the index columns and the constraint conditions
  * are equality constraints.
  */
 inline bool ContainAllColsAndEqRestrict(const IndexPath* newPath, const IndexOptInfo* index)
@@ -844,8 +850,8 @@ inline bool ContainAllColsAndEqRestrict(const IndexPath* newPath, const IndexOpt
 }
 
 /*
- * For the given index, we want to mark whether the index contains the columns come from an 
- * unique index and the constraint conditions on these columns are equality constraints. This 
+ * For the given index, we want to mark whether the index contains the columns come from an
+ * unique index and the constraint conditions on these columns are equality constraints. This
  * mark will be used in unique index first rule during path generation.
  */
 void MarkUniqueIndexFirstRule(const RelOptInfo* rel, const IndexOptInfo* index, List* result)
@@ -857,7 +863,7 @@ void MarkUniqueIndexFirstRule(const RelOptInfo* rel, const IndexOptInfo* index, 
             ListCell* lci = NULL;
             foreach (lci, rel->indexlist) {
                 IndexOptInfo* indexToMatch = (IndexOptInfo*)lfirst(lci);
-                if (OID_IS_BTREE(indexToMatch->relam) && indexToMatch->unique && 
+                if (OID_IS_BTREE(indexToMatch->relam) && indexToMatch->unique &&
                     ContainAllColsAndEqRestrict(newPath, indexToMatch)) {
                         newPath->rulesforindexgen |= BTREE_INDEX_CONTAIN_UNIQUE_COLS;
                         break;
@@ -1151,8 +1157,8 @@ static List* build_index_paths(PlannerInfo* root, RelOptInfo* rel, IndexOptInfo*
     }
 
     /*
-     * 6. Mark whether unique index fisrt rule satisfied in current btree index path. 
-     * The rules will be used for selecting paths. We will check whether current index path 
+     * 6. Mark whether unique index fisrt rule satisfied in current btree index path.
+     * The rules will be used for selecting paths. We will check whether current index path
      * contains a unique btree columns and the constraint conditions are equality constraints.
      */
     MarkUniqueIndexFirstRule(rel, index, result);
@@ -1740,7 +1746,7 @@ static Path* choose_bitmap_and(PlannerInfo* root, RelOptInfo* rel, List* paths, 
      */
     for (i = 0; i < npaths; i++) {
         ChooseBitmapAndInfo chooseInfo;
-        
+
         pathinfo = pathinfoarray[i];
         chooseInfo.paths = list_make1(pathinfo->path);
         chooseInfo.costsofar = bitmap_scan_cost_est(root, rel, pathinfo->path);
@@ -3265,7 +3271,7 @@ static bool match_boolean_index_clause(Node* clause, int indexcol, IndexOptInfo*
     if (not_clause(clause)) {
         if (match_index_to_operand((Node*)get_notclausearg((Expr*)clause), indexcol, index)) {
             return true;
-        }            
+        }
     } else if (clause && IsA(clause, BooleanTest)) {
         /*
          * Since we only consider clauses at top level of WHERE, we can convert
@@ -4174,12 +4180,12 @@ static Const* pad_string_in_like(PadContent content, const Const* strConst, int 
     }
 
     errno_t rc = EOK;
-    
+
     int totalLen = curLen + padLen * buflen;
     char *originstr = (char*)palloc(totalLen + 1);
     rc = memcpy_s(originstr, totalLen, workstr, curLen);
     securec_check(rc, "\0", "\0");
-    
+
     while ((curLen + buflen) <= totalLen) {
         rc = memcpy_s(originstr + curLen, totalLen - curLen, buf, buflen);
         securec_check(rc, "\0", "\0");
@@ -4752,7 +4758,7 @@ void check_report_cause_type(FuncExpr* funcExpr, int indkey)
     if (list_length(funcExpr->args) != 1) {
         return;
     }
-    
+
     argsCell = list_head(funcExpr->args);
     Node* node = (Node*)lfirst(argsCell);
     if (IsA(node, Var)) {
@@ -4801,10 +4807,10 @@ static Node *strip_array_coercion(Node *node)
             break;
         }
     }
- 
+
     return node;
 }
- 
+
 /* To avoid error in expand_indexqual_scalar_array_op_expr, we cannot match prefix key with this condition. */
 static bool scalar_array_can_match_prefixkey(Node *saop_rexpr)
 {
@@ -4816,7 +4822,7 @@ static bool scalar_array_can_match_prefixkey(Node *saop_rexpr)
         (IsA(rexpr, ArrayExpr) && !((ArrayExpr*)rexpr)->multidims)) {
         return true;
     }
- 
+
     /* We cannot rewrite ArrayCoerceExpr and other type node now. */
     return false;
 }
@@ -4852,10 +4858,10 @@ void prefix_array_const_items(Const* arr_const, int prefixkey_len)
     Datum* elem_values = NULL;
     bool* elem_nulls = NULL;
     int num_elems;
- 
+
     get_typlenbyvalalign(elem_type, &typlen, &typbyval, &typalign);
     deconstruct_array(arrayval, elem_type, typlen, typbyval, typalign, &elem_values, &elem_nulls, &num_elems);
- 
+
     /* prefix every item */
     Datum new_item;
     for (int i = 0; i < num_elems; i++) {
@@ -4866,7 +4872,7 @@ void prefix_array_const_items(Const* arr_const, int prefixkey_len)
         }
         astate = accumArrayResult(astate, PointerGetDatum(new_item), elem_nulls[i], elem_type, CurrentMemoryContext);
     }
- 
+
     /* Replaced by prefixed array const. */
     arr_const->constvalue = makeArrayResult(astate, CurrentMemoryContext);
     pfree_ext(elem_nulls);
@@ -4876,7 +4882,7 @@ void prefix_array_const_items(Const* arr_const, int prefixkey_len)
 void prefix_array_expr_items(ArrayExpr* arr_expr, int prefixkey_len)
 {
     Node* chgnode = NULL;
- 
+
     foreach_cell(lc, arr_expr->elements) {
         chgnode = (Node*)lfirst(lc);
         if (IsA(chgnode, Const)) {
@@ -4887,7 +4893,7 @@ void prefix_array_expr_items(ArrayExpr* arr_expr, int prefixkey_len)
             pexpr->arg = (Expr*)chgnode;
             chgnode = (Node*)pexpr;
         }
- 
+
         lfirst(lc) = chgnode;
     }
 }
@@ -4908,13 +4914,13 @@ RestrictInfo* expand_indexqual_scalar_array_op_expr(IndexOptInfo* index, Restric
     if (prefixkey_len == 0) {
         return rinfo;
     }
- 
+
     /* Copy condition as new. Rewrite it later. */
     RestrictInfo* new_rinfo = (RestrictInfo*)copyObject((Node*)rinfo);
     ScalarArrayOpExpr* saop = (ScalarArrayOpExpr*)new_rinfo->clause;
     Oid op_oid = saop->opno;
     Node* rexpr = (Node*)lsecond(saop->args); /* 2nd argument of ScalarArrayOpExpr should not null */
- 
+
     /* Skip labals node. */
     rexpr = strip_array_coercion(rexpr);
     if (rexpr && IsA(rexpr, Const)) {
@@ -4927,7 +4933,7 @@ RestrictInfo* expand_indexqual_scalar_array_op_expr(IndexOptInfo* index, Restric
             errmsg("unsupported indexqual type when expand indexqual conditions: %d", (int)nodeTag(saop)),
             errdetail("Cannot rewrite expression %d for prefix key index.", rexpr ? (int)nodeTag(rexpr) : 0)));
     }
- 
+
     /*
      * Operators "> and "<" may cause required keys to be skipped.
      * Replace them with ">=" or "<=".
@@ -4938,7 +4944,7 @@ RestrictInfo* expand_indexqual_scalar_array_op_expr(IndexOptInfo* index, Restric
     } else if (strategy == BTLessStrategyNumber) {
         saop->opno = replace_operator_by_strategy(op_oid, opfamily, BTLessStrategyNumber);
     }
- 
+
     if (saop->opno == InvalidOid) {
         ereport(ERROR, (errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
             errmsg("no >= or <= operator for opfamily %u when generate indexqual for prefix key", opfamily)));

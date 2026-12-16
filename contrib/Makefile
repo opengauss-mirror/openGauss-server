@@ -81,6 +81,16 @@ ifneq ($(findstring -DENABLE_NEON,$(CPPFLAGS) $(CFLAGS) $(CXXFLAGS)),)
 SUBDIRS += neon_oggit
 endif
 
+# Optional extensions copied from Plugin/contrib.
+PORTED_PLUGIN_NAMES = pgcrypto pg_stat_statements pg_trgm hstore citext \
+    btree_gist btree_gin ltree pgstattuple \
+    pg_repack pg_prewarm uuid-ossp tsm_system_rows tsm_system_time \
+    hypopg index_advisor pg_cron pgmq supabase_vault address_standardizer \
+    pgaudit http pg_net pg_hashids pgjwt pgtap pg_visibility amcheck
+PORTED_PLUGIN_SUBDIRS = $(foreach extension,$(PORTED_PLUGIN_NAMES),\
+    $(if $(wildcard $(top_srcdir)/contrib/$(extension)/Makefile),$(extension)))
+SUBDIRS := $(SUBDIRS) $(filter-out $(SUBDIRS),$(PORTED_PLUGIN_SUBDIRS))
+
 ifeq ($(with_openssl),yes)
 SUBDIRS += sslinfo
 else
