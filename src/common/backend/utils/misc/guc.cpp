@@ -5897,7 +5897,7 @@ void InitializePostmasterGUC()
     parseDmsInstanceCount();
 }
 
-/* True while restoring the postmaster's GUC snapshot. */
+/* True while loading the startup configuration or restoring the postmaster's GUC snapshot. */
 bool IsRestoringGUCOptions(void)
 {
     return t_thrd.utils_cxt.restoringGucOptions;
