@@ -1419,11 +1419,10 @@ static pgssEntry* entry_alloc(pgssHashKey* key, const char* query, int query_len
 /*
  * qsort comparator for sorting into increasing usage order
  */
-static int entry_cmp(const void* lhs, const void* rhs)
+static int EntryCmp(const void* lhs, const void* rhs)
 {
     double l_usage = (*(pgssEntry* const*)lhs)->counters.usage;
     double r_usage = (*(pgssEntry* const*)rhs)->counters.usage;
-
     if (l_usage < r_usage)
         return -1;
     else if (l_usage > r_usage)
@@ -1433,42 +1432,69 @@ static int entry_cmp(const void* lhs, const void* rhs)
 }
 
 /*
- * Deallocate least used entries.
+ * Deallocate least-used entries.
+ *
  * Caller must hold an exclusive lock on pgss->lock.
  */
-static void entry_dealloc(void)
+static void EntryDealloc(void)
 {
     HASH_SEQ_STATUS hash_seq;
     pgssEntry** entries;
-    pgssEntry* entry = NULL;
+    pgssEntry* entry;
     int nvictims;
     int i;
+    Size tottextlen;
+    int nvalidtexts;
 
     /*
      * Sort entries by usage and deallocate USAGE_DEALLOC_PERCENT of them.
      * While we're scanning the table, apply the decay factor to the usage
-     * values.
+     * values, and update the mean query length.
+     *
+     * Note that the mean query length is almost immediately obsolete, since
+     * we compute it before not after discarding the least-used entries.
+     * Hopefully, that doesn't affect the mean too much; it doesn't seem worth
+     * making two passes to get a more current result.  Likewise, the new
+     * cur_median_usage includes the entries we're about to zap.
      */
 
     entries = (pgssEntry**)palloc(hash_get_num_entries(pgss_hash) * sizeof(pgssEntry*));
 
     i = 0;
+    tottextlen = 0;
+    nvalidtexts = 0;
+
     hash_seq_init(&hash_seq, pgss_hash);
     while ((entry = (pgssEntry*)hash_seq_search(&hash_seq)) != NULL) {
         entries[i++] = entry;
         /* "Sticky" entries get a different usage decay rate. */
-        if (entry->counters.calls == 0)
+        if (IsSticky(entry->counters)) {
             entry->counters.usage *= STICKY_DECREASE_FACTOR;
-        else
+        } else {
             entry->counters.usage *= USAGE_DECREASE_FACTOR;
+        }
+        /* In the mean length computation, ignore dropped texts. */
+        if (entry->queryLen >= 0) {
+            tottextlen += entry->queryLen + 1;
+            nvalidtexts++;
+        }
     }
 
-    qsort(entries, i, sizeof(pgssEntry*), entry_cmp);
+    /* Sort into increasing order by usage */
+    qsort(entries, i, sizeof(pgssEntry*), EntryCmp);
 
-    /* Also, record the (approximate) median usage */
-    if (i > 0)
-        pgss->cur_median_usage = entries[i / 2]->counters.usage;
+    /* Record the (approximate) median usage */
+    if (i > 0) {
+        pgss->curMedianUsage = entries[i / PGSS_MEDIAN_DIVISOR]->counters.usage;
+    }
+    /* Record the mean query length */
+    if (nvalidtexts > 0) {
+        pgss->meanQueryLen = tottextlen / nvalidtexts;
+    } else {
+        pgss->meanQueryLen = ASSUMED_LENGTH_INIT;
+    }
 
+    /* Now zap an appropriate fraction of lowest-usage entries */
     nvictims = Max(10, i * USAGE_DEALLOC_PERCENT / 100);
     nvictims = Min(nvictims, i);
 
@@ -1477,34 +1503,785 @@ static void entry_dealloc(void)
     }
 
     pfree(entries);
+
+    /* Increment the number of times entries are deallocated */
+    {
+        pgssSharedState* s = pgss;
+
+        SpinLockAcquire(&s->mutex);
+        s->stats.dealloc += 1;
+        SpinLockRelease(&s->mutex);
+    }
 }
 
 /*
- * Release all entries.
+ * Given a query string (not necessarily null-terminated), allocate a new
+ * entry in the external query text file and store the string there.
+ *
+ * If successful, returns true, and stores the new entry's offset in the file
+ * into *query_offset.  Also, if gc_count isn't NULL, *gc_count is set to the
+ * number of garbage collections that have occurred so far.
+ *
+ * On failure, returns false.
+ *
+ * At least a shared lock on pgss->lock must be held by the caller, so as
+ * to prevent a concurrent garbage collection.  Share-lock-holding callers
+ * should pass a gc_count pointer to obtain the number of garbage collections,
+ * so that they can recheck the count after obtaining exclusive lock to
+ * detect whether a garbage collection occurred (and removed this entry).
  */
-static void entry_reset(void)
+static bool qtext_store(const char* query, int queryLen, Size* query_offset, int* gcCount)
 {
-    HASH_SEQ_STATUS hash_seq;
-    pgssEntry* entry = NULL;
+    Size off;
+    int fd;
 
-    LWLockAcquire(pgss->lock, LW_EXCLUSIVE);
+    /*
+     * We use a spinlock to protect extent/n_writers/gc_count, so that
+     * multiple processes may execute this function concurrently.
+     */
+    {
+        pgssSharedState* s = pgss;
+
+        SpinLockAcquire(&s->mutex);
+        off = s->extent;
+        s->extent += queryLen + 1;
+        s->nWriters++;
+        if (gcCount) {
+            *gcCount = s->gcCount;
+        }
+        SpinLockRelease(&s->mutex);
+    }
+
+    *query_offset = off;
+
+    /*
+     * Don't allow the file to grow larger than what qtext_load_file can
+     * (theoretically) handle.  This has been seen to be reachable on 32-bit
+     * platforms.
+     */
+    if (unlikely(off > MaxAllocSize || (Size)queryLen >= MaxAllocSize - off)) {
+        errno = EFBIG; /* not quite right, but it'll do */
+        fd = -1;
+        goto error;
+    }
+
+    /* Now write the data into the successfully-reserved part of the file */
+    fd = OpenTransientFile(PGSS_TEXT_FILE, O_RDWR | O_CREAT | PG_BINARY, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+        goto error;
+    }
+
+    if (pwrite(fd, query, queryLen, off) != queryLen) {
+        goto error;
+    }
+    if (pwrite(fd, "\0", 1, off + queryLen) != 1) {
+        goto error;
+    }
+
+    CloseTransientFile(fd);
+
+    /* Mark our write complete */
+    {
+        pgssSharedState* s = pgss;
+
+        SpinLockAcquire(&s->mutex);
+        s->nWriters--;
+        SpinLockRelease(&s->mutex);
+    }
+
+    return true;
+
+error:
+    ereport(LOG, (errcode_for_file_access(), errmsg("could not write file \"%s\": %m", PGSS_TEXT_FILE)));
+    if (fd >= 0) {
+        CloseTransientFile(fd);
+    }
+
+    /* Mark our write complete */
+    {
+        pgssSharedState* s = pgss;
+
+        SpinLockAcquire(&s->mutex);
+        s->nWriters--;
+        SpinLockRelease(&s->mutex);
+    }
+
+    return false;
+}
+
+/*
+ * Read the external query text file into a malloc'd buffer.
+ *
+ * Returns NULL (without throwing an error) if unable to read, eg
+ * file not there or insufficient memory.
+ *
+ * On success, the buffer size is also returned into *buffer_size.
+ *
+ * This can be called without any lock on pgss->lock, but in that case
+ * the caller is responsible for verifying that the result is sane.
+ */
+static char* qtext_load_file(Size* buffer_size)
+{
+    char* buf;
+    int fd;
+    struct stat stat;
+    Size nread;
+
+    fd = OpenTransientFile(PGSS_TEXT_FILE, O_RDONLY | PG_BINARY, S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+        if (errno != ENOENT) {
+            ereport(LOG, (errcode_for_file_access(), errmsg("could not read file \"%s\": %m", PGSS_TEXT_FILE)));
+        }
+        return NULL;
+    }
+
+    /* Get file length */
+    if (fstat(fd, &stat)) {
+        ereport(LOG, (errcode_for_file_access(), errmsg("could not stat file \"%s\": %m", PGSS_TEXT_FILE)));
+        CloseTransientFile(fd);
+        return NULL;
+    }
+
+    /* Allocate buffer; beware that off_t might be wider than size_t */
+    if (stat.st_size <= MaxAllocSize) {
+        buf = (char*)malloc(stat.st_size);
+    } else {
+        buf = NULL;
+    }
+    if (buf == NULL) {
+        ereport(LOG, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory"),
+                      errdetail("Could not allocate enough memory to read file \"%s\".", PGSS_TEXT_FILE)));
+        CloseTransientFile(fd);
+        return NULL;
+    }
+
+    /*
+     * OK, slurp in the file.  Windows fails if we try to read more than
+     * INT_MAX bytes at once, and other platforms might not like that either,
+     * so read a very large file in 1GB segments.
+     */
+    nread = 0;
+    while (nread < stat.st_size) {
+        int toread = Min(1024 * 1024 * 1024, stat.st_size - nread);
+
+        /*
+         * If we get a short read and errno doesn't get set, the reason is
+         * probably that garbage collection truncated the file since we did
+         * the fstat(), so we don't log a complaint --- but we don't return
+         * the data, either, since it's most likely corrupt due to concurrent
+         * writes from garbage collection.
+         */
+        errno = 0;
+        if (read(fd, buf + nread, toread) != toread) {
+            if (errno) {
+                ereport(LOG, (errcode_for_file_access(), errmsg("could not read file \"%s\": %m", PGSS_TEXT_FILE)));
+            }
+            free(buf);
+            CloseTransientFile(fd);
+            return NULL;
+        }
+        nread += toread;
+    }
+
+    if (CloseTransientFile(fd) != 0) {
+        ereport(LOG, (errcode_for_file_access(), errmsg("could not close file \"%s\": %m", PGSS_TEXT_FILE)));
+    }
+
+    *buffer_size = nread;
+    return buf;
+}
+
+/*
+ * Locate a query text in the file image previously read by qtext_load_file().
+ *
+ * We validate the given offset/length, and return NULL if bogus.  Otherwise,
+ * the result points to a null-terminated string within the buffer.
+ */
+static char* qtext_fetch(Size query_offset, int queryLen, char* buffer, Size buffer_size)
+{
+    /* File read failed? */
+    if (buffer == NULL) {
+        return NULL;
+    }
+    /* Bogus offset/length? */
+    if (queryLen < 0 || query_offset + queryLen >= buffer_size) {
+        return NULL;
+    }
+    /* As a further sanity check, make sure there's a trailing null */
+    if (buffer[query_offset + queryLen] != '\0') {
+        return NULL;
+    }
+    /* Looks OK */
+    return buffer + query_offset;
+}
+
+/*
+ * Do we need to garbage-collect the external query text file?
+ *
+ * Caller should hold at least a shared lock on pgss->lock.
+ */
+static bool NeedGcQtexts(void)
+{
+    Size extent;
+
+    /* Read shared extent pointer */
+    {
+        pgssSharedState* s = pgss;
+
+        SpinLockAcquire(&s->mutex);
+        extent = s->extent;
+        SpinLockRelease(&s->mutex);
+    }
+
+    /*
+     * Don't proceed if file does not exceed 512 bytes per possible entry.
+     *
+     * Here and in the next test, 32-bit machines have overflow hazards if
+     * pgss_max and/or mean_query_len are large.  Force the multiplications
+     * and comparisons to be done in uint64 arithmetic to forestall trouble.
+     */
+    if ((uint64)extent < (uint64)512 * pgss_max) {
+        return false;
+    }
+
+    /*
+     * Don't proceed if file is less than about 50% bloat.  Nothing can or
+     * should be done in the event of unusually large query texts accounting
+     * for file's large size.  We go to the trouble of maintaining the mean
+     * query length in order to prevent garbage collection from thrashing
+     * uselessly.
+     */
+    if ((uint64)extent < (uint64)pgss->meanQueryLen * pgss_max * PGSS_QUERY_FILE_SLACK_FACTOR) {
+        return false;
+    }
+
+    return true;
+}
+
+/*
+ * Garbage-collect orphaned query texts in external file.
+ *
+ * This won't be called often in the typical case, since it's likely that
+ * there won't be too much churn, and besides, a similar compaction process
+ * occurs when serializing to disk at shutdown or as part of resetting.
+ * Despite this, it seems prudent to plan for the edge case where the file
+ * becomes unreasonably large, with no other method of compaction likely to
+ * occur in the foreseeable future.
+ *
+ * The caller must hold an exclusive lock on pgss->lock.
+ *
+ * At the first sign of trouble we unlink the query text file to get a clean
+ * slate (although existing statistics are retained), rather than risk
+ * thrashing by allowing the same problem case to recur indefinitely.
+ */
+static void GcQtexts(void)
+{
+    char* qbuffer;
+    Size qbuffer_size;
+    FILE* qfile = NULL;
+    HASH_SEQ_STATUS hash_seq;
+    pgssEntry* entry;
+    Size extent;
+    int nentries;
+
+    /*
+     * When called from pgss_store, some other session might have proceeded
+     * with garbage collection in the no-lock-held interim of lock strength
+     * escalation.  Check once more that this is actually necessary.
+     */
+    if (!NeedGcQtexts()) {
+        return;
+    }
+
+    /*
+     * Load the old texts file.  If we fail (out of memory, for instance),
+     * invalidate query texts.  Hopefully this is rare.  It might seem better
+     * to leave things alone on an OOM failure, but the problem is that the
+     * file is only going to get bigger; hoping for a future non-OOM result is
+     * risky and can easily lead to complete denial of service.
+     */
+    qbuffer = qtext_load_file(&qbuffer_size);
+    if (qbuffer == NULL) {
+        goto gc_fail;
+    }
+
+    /*
+     * We overwrite the query texts file in place, so as to reduce the risk of
+     * an out-of-disk-space failure.  Since the file is guaranteed not to get
+     * larger, this should always work on traditional filesystems; though we
+     * could still lose on copy-on-write filesystems.
+     */
+    qfile = AllocateFile(PGSS_TEXT_FILE, PG_BINARY_W);
+    if (qfile == NULL) {
+        ereport(LOG, (errcode_for_file_access(), errmsg("could not write file \"%s\": %m", PGSS_TEXT_FILE)));
+        goto gc_fail;
+    }
+
+    extent = 0;
+    nentries = 0;
 
     hash_seq_init(&hash_seq, pgss_hash);
     while ((entry = (pgssEntry*)hash_seq_search(&hash_seq)) != NULL) {
-        hash_search(pgss_hash, &entry->key, HASH_REMOVE, NULL);
+        int queryLen = entry->queryLen;
+        char* qry = qtext_fetch(entry->queryOffset, queryLen, qbuffer, qbuffer_size);
+        if (qry == NULL) {
+            /* Trouble ... drop the text */
+            entry->queryOffset = 0;
+            entry->queryLen = -1;
+            /* entry will not be counted in mean query length computation */
+            continue;
+        }
+
+        if (fwrite(qry, 1, queryLen + 1, qfile) != queryLen + 1) {
+            ereport(LOG, (errcode_for_file_access(), errmsg("could not write file \"%s\": %m", PGSS_TEXT_FILE)));
+            hash_seq_term(&hash_seq);
+            goto gc_fail;
+        }
+
+        entry->queryOffset = extent;
+        extent += queryLen + 1;
+        nentries++;
     }
 
-    LWLockRelease(pgss->lock);
+    /*
+     * Truncate away any now-unused space.  If this fails for some odd reason,
+     * we log it, but there's no need to fail.
+     */
+    if (ftruncate(fileno(qfile), extent) != 0) {
+        ereport(LOG, (errcode_for_file_access(), errmsg("could not truncate file \"%s\": %m", PGSS_TEXT_FILE)));
+    }
+
+    if (FreeFile(qfile)) {
+        ereport(LOG, (errcode_for_file_access(), errmsg("could not write file \"%s\": %m", PGSS_TEXT_FILE)));
+        qfile = NULL;
+        goto gc_fail;
+    }
+
+    elog(DEBUG1, "pgss gc of queries file shrunk size from %zu to %zu", pgss->extent, extent);
+
+    /* Reset the shared extent pointer */
+    pgss->extent = extent;
+
+    /*
+     * Also update the mean query length, to be sure that need_gc_qtexts()
+     * won't still think we have a problem.
+     */
+    if (nentries > 0) {
+        pgss->meanQueryLen = extent / nentries;
+    } else {
+        pgss->meanQueryLen = ASSUMED_LENGTH_INIT;
+    }
+
+    free(qbuffer);
+
+    /*
+     * OK, count a garbage collection cycle.  (Note: even though we have
+     * exclusive lock on pgss->lock, we must take pgss->mutex for this, since
+     * other processes may examine gc_count while holding only the mutex.
+     * Also, we have to advance the count *after* we've rewritten the file,
+     * else other processes might not realize they read a stale file.)
+     */
+    RecordGcQtexts();
+
+    return;
+
+gc_fail:
+    /* clean up resources */
+    if (qfile) {
+        FreeFile(qfile);
+    }
+    free(qbuffer);
+
+    /*
+     * Since the contents of the external file are now uncertain, mark all
+     * hashtable entries as having invalid texts.
+     */
+    hash_seq_init(&hash_seq, pgss_hash);
+    while ((entry = (pgssEntry*)hash_seq_search(&hash_seq)) != NULL) {
+        entry->queryOffset = 0;
+        entry->queryLen = -1;
+    }
+
+    /*
+     * Destroy the query text file and create a new, empty one
+     */
+    (void)unlink(PGSS_TEXT_FILE);
+    qfile = AllocateFile(PGSS_TEXT_FILE, PG_BINARY_W);
+    if (qfile == NULL) {
+        ereport(LOG, (errcode_for_file_access(), errmsg("could not recreate file \"%s\": %m", PGSS_TEXT_FILE)));
+    } else {
+        FreeFile(qfile);
+    }
+
+    /* Reset the shared extent pointer */
+    pgss->extent = 0;
+
+    /* Reset mean_query_len to match the new state */
+    pgss->meanQueryLen = ASSUMED_LENGTH_INIT;
+
+    /*
+     * Bump the GC count even though we failed.
+     *
+     * This is needed to make concurrent readers of file without any lock on
+     * pgss->lock notice existence of new version of file.  Once readers
+     * subsequently observe a change in GC count with pgss->lock held, that
+     * forces a safe reopen of file.  Writers also require that we bump here,
+     * of course.  (As required by locking protocol, readers and writers don't
+     * trust earlier file contents until gc_count is found unchanged after
+     * pgss->lock acquired in shared or exclusive mode respectively.)
+     */
+    RecordGcQtexts();
+}
+
+static bool ResetSingleEntry(pgssEntry* entry, bool minmaxOnly, TimestampTz resetTime)
+{
+    if (entry == NULL) {
+        return false;
+    }
+    if (minmaxOnly) {
+        for (int kind = 0; kind < PGSS_NUMKIND; kind++) {
+            entry->counters.maxTime[kind] = 0;
+            entry->counters.minTime[kind] = 0;
+        }
+        entry->minmaxStatsSince = resetTime;
+        return false;
+    }
+    hash_search(pgss_hash, &entry->key, HASH_REMOVE, NULL);
+    return true;
 }
 
 /*
- * AppendJumble: Append a value that is substantive in a given query to
- * the current jumble.
+ * Reset entries corresponding to parameters passed.
  */
-static void AppendJumble(pgssJumbleState* jstate, const unsigned char* item, Size size)
+static TimestampTz entry_reset(Oid userid, Oid dbid, uint64 queryid, bool minmaxOnly)
+{
+    HASH_SEQ_STATUS hash_seq;
+    pgssEntry* entry;
+    FILE* qfile;
+    long numEntries;
+    long numRemove = 0;
+    pgssHashKey key;
+    TimestampTz stats_reset;
+
+    if (!pgss || !pgss_hash) {
+        ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                        errmsg("pg_stat_statements must be loaded via \"shared_preload_libraries\"")));
+    }
+
+    LWLockAcquire(pgss->lock, LW_EXCLUSIVE);
+    numEntries = hash_get_num_entries(pgss_hash);
+
+    stats_reset = GetCurrentTimestamp();
+    if (userid != 0 && dbid != 0 && queryid != UINT64CONST(0)) {
+        /* If all the parameters are available, use the fast path. */
+        PgssSetMemory(&key, 0, sizeof(pgssHashKey));
+        key.userid = userid;
+        key.dbid = dbid;
+        key.queryid = queryid;
+
+        /*
+         * Reset the entry if it exists, starting with the non-top-level
+         * entry.
+         */
+        key.toplevel = false;
+        entry = (pgssEntry*)hash_search(pgss_hash, &key, HASH_FIND, NULL);
+
+        numRemove += ResetSingleEntry(entry, minmaxOnly, stats_reset) ? 1 : 0;
+
+        /* Also reset the top-level entry if it exists. */
+        key.toplevel = true;
+        entry = (pgssEntry*)hash_search(pgss_hash, &key, HASH_FIND, NULL);
+
+        numRemove += ResetSingleEntry(entry, minmaxOnly, stats_reset) ? 1 : 0;
+    } else if (userid != 0 || dbid != 0 || queryid != UINT64CONST(0)) {
+        /* Reset entries corresponding to valid parameters. */
+        hash_seq_init(&hash_seq, pgss_hash);
+        while ((entry = (pgssEntry*)hash_seq_search(&hash_seq)) != NULL) {
+            if ((!userid || entry->key.userid == userid) && (!dbid || entry->key.dbid == dbid) &&
+                (!queryid || entry->key.queryid == queryid)) {
+                numRemove += ResetSingleEntry(entry, minmaxOnly, stats_reset) ? 1 : 0;
+            }
+        }
+    } else {
+        /* Reset all entries. */
+        hash_seq_init(&hash_seq, pgss_hash);
+        while ((entry = (pgssEntry*)hash_seq_search(&hash_seq)) != NULL) {
+            numRemove += ResetSingleEntry(entry, minmaxOnly, stats_reset) ? 1 : 0;
+        }
+    }
+
+    /* All entries are removed? */
+    if (numEntries != numRemove) {
+        goto release_lock;
+    }
+
+    /*
+     * Reset global statistics for pg_stat_statements since all entries are
+     * removed.
+     */
+    {
+        pgssSharedState* s = pgss;
+
+        SpinLockAcquire(&s->mutex);
+        s->stats.dealloc = 0;
+        s->stats.statsReset = stats_reset;
+        SpinLockRelease(&s->mutex);
+    }
+
+    /*
+     * Write new empty query file, perhaps even creating a new one to recover
+     * if the file was missing.
+     */
+    qfile = AllocateFile(PGSS_TEXT_FILE, PG_BINARY_W);
+    if (qfile == NULL) {
+        ereport(LOG, (errcode_for_file_access(), errmsg("could not create file \"%s\": %m", PGSS_TEXT_FILE)));
+        goto done;
+    }
+
+    /* If ftruncate fails, log it, but it's not a fatal problem */
+    if (ftruncate(fileno(qfile), 0) != 0) {
+        ereport(LOG, (errcode_for_file_access(), errmsg("could not truncate file \"%s\": %m", PGSS_TEXT_FILE)));
+    }
+
+    FreeFile(qfile);
+
+done:
+    pgss->extent = 0;
+    /* This counts as a query text garbage collection for our purposes */
+    RecordGcQtexts();
+
+release_lock:
+    LWLockRelease(pgss->lock);
+
+    return stats_reset;
+}
+
+/*
+ * Generate a normalized version of the query string that will be used to
+ * represent all similar queries.
+ *
+ * Note that the normalized representation may well vary depending on
+ * just which "equivalent" query is used to create the hashtable entry.
+ * We assume this is OK.
+ *
+ * If query_loc > 0, then "query" has been advanced by that much compared to
+ * the original string start, so we need to translate the provided locations
+ * to compensate.  (This lets us avoid re-scanning statements before the one
+ * of interest, so it's worth doing.)
+ *
+ * *query_len_p contains the input string length, and is updated with
+ * the result string length on exit.  The resulting string might be longer
+ * or shorter depending on what happens with replacement of constants.
+ *
+ * Returns a palloc'd string.
+ */
+static char* GenerateNormalizedQuery(JumbleState* jstate, const char* query, int queryLoc, int* queryLenP)
+{
+    char* normQuery;
+    int queryLen = *queryLenP;
+    int i;
+    int normQueryBuflen;
+    int lenToWrt;
+    int querLoc = 0;
+    int nQuerLoc = 0;
+    int lastOff = 0;
+    int lastTokLen = 0; /* Length (in bytes) of that tok */
+
+    /*
+     * Get constants' lengths (core system only gives us locations).  Note
+     * this also ensures the items are sorted by location.
+     */
+    FillInConstantLengths(jstate, query, queryLoc);
+
+    /*
+     * Allow for $n symbols to be longer than the constants they replace.
+     * Constants must take at least one byte in text form, while a $n symbol
+     * certainly isn't more than 11 bytes, even if n reaches INT_MAX.  We
+     * could refine that limit based on the max value of n for the current
+     * query, but it hardly seems worth any extra effort to do so.
+     */
+    normQueryBuflen = queryLen + jstate->clocationsCount * PGSS_PARAMETER_EXTRA_BYTES;
+
+    /* Allocate result buffer */
+    normQuery = (char*)palloc(normQueryBuflen + 1);
+
+    for (i = 0; i < jstate->clocationsCount; i++) {
+        int off,     /* Offset from start for cur tok */
+            tok_len; /* Length (in bytes) of that tok */
+
+        off = jstate->clocations[i].location;
+        /* Adjust recorded location if we're dealing with partial string */
+        off -= queryLoc;
+
+        tok_len = jstate->clocations[i].length;
+
+        if (tok_len < 0) {
+            continue;
+        } /* ignore any duplicates */
+
+        /* Copy next chunk (what precedes the next constant) */
+        lenToWrt = off - lastOff;
+        lenToWrt -= lastTokLen;
+
+        Assert(lenToWrt >= 0);
+        PgssCopyMemory(normQuery + nQuerLoc, query + querLoc, lenToWrt);
+        nQuerLoc += lenToWrt;
+
+        /* And insert a param symbol in place of the constant token */
+        int parameterPrintRc = sprintf_s(normQuery + nQuerLoc, normQueryBuflen + 1 - nQuerLoc, "$%d",
+                                         i + 1 + jstate->highestExternParamId);
+        securec_check_ss(parameterPrintRc, "", "");
+        nQuerLoc += parameterPrintRc;
+
+        querLoc = off + tok_len;
+        lastOff = off;
+        lastTokLen = tok_len;
+    }
+
+    /*
+     * We've copied up until the last ignorable constant.  Copy over the
+     * remaining bytes of the original query string.
+     */
+    lenToWrt = queryLen - querLoc;
+
+    Assert(lenToWrt >= 0);
+    PgssCopyMemory(normQuery + nQuerLoc, query + querLoc, lenToWrt);
+    nQuerLoc += lenToWrt;
+
+    Assert(nQuerLoc <= normQueryBuflen);
+    normQuery[nQuerLoc] = '\0';
+
+    *queryLenP = nQuerLoc;
+    return normQuery;
+}
+
+/*
+ * Given a valid SQL string and an array of constant-location records,
+ * fill in the textual lengths of those constants.
+ *
+ * The constants may use any allowed constant syntax, such as float literals,
+ * bit-strings, single-quoted strings and dollar-quoted strings.  This is
+ * accomplished by using the public API for the core scanner.
+ *
+ * It is the caller's job to ensure that the string is a valid SQL statement
+ * with constants at the indicated locations.  Since in practice the string
+ * has already been parsed, and the locations that the caller provides will
+ * have originated from within the authoritative parser, this should not be
+ * a problem.
+ *
+ * Duplicate constant pointers are possible, and will have their lengths
+ * marked as '-1', so that they are later ignored.  (Actually, we assume the
+ * lengths were initialized as -1 to start with, and don't change them here.)
+ *
+ * If query_loc > 0, then "query" has been advanced by that much compared to
+ * the original string start, so we need to translate the provided locations
+ * to compensate.  (This lets us avoid re-scanning statements before the one
+ * of interest, so it's worth doing.)
+ *
+ * N.B. There is an assumption that a '-' character at a Const location begins
+ * a negative numeric constant.  This precludes there ever being another
+ * reason for a constant to start with a '-'.
+ */
+static void FillInConstantLengths(JumbleState* jstate, const char* query, int queryLoc)
+{
+    LocationLen* locs;
+    core_yyscan_t yyscanner;
+    core_yy_extra_type yyextra;
+    core_YYSTYPE yylval;
+    YYLTYPE yylloc;
+    int last_loc = -1;
+    int i;
+
+    /*
+     * Sort the records by location so that we can process them in order while
+     * scanning the query text.
+     */
+    if (jstate->clocationsCount > 1) {
+        qsort(jstate->clocations, jstate->clocationsCount, sizeof(LocationLen), CompLocation);
+    }
+    locs = jstate->clocations;
+
+    /* initialize the flex scanner --- should match raw_parser() */
+    yyscanner = scanner_init(query, &yyextra, &ScanKeywords, ScanKeywordTokens);
+
+    /* we don't want to re-emit any escape string warnings */
+
+    /* Search for each constant, in sequence */
+    for (i = 0; i < jstate->clocationsCount; i++) {
+        int loc = locs[i].location;
+        int tok;
+
+        /* Adjust recorded location if we're dealing with partial string */
+        loc -= queryLoc;
+
+        Assert(loc >= 0);
+        if (loc <= last_loc) {
+            continue;
+        } /* Duplicate constant, ignore */
+
+        /* Lex tokens until we find the desired constant */
+        /* We should not hit end-of-string, but if we do, behave sanely */
+        while ((tok = core_yylex(&yylval, &yylloc, yyscanner)) != 0) {
+            /*
+             * We should find the token position exactly, but if we somehow
+             * run past it, work with that.
+             */
+            if (yylloc >= loc) {
+                if (query[loc] == '-') {
+                    /*
+                     * It's a negative value - this is the one and only case
+                     * where we replace more than a single token.
+                     *
+                     * Do not compensate for the core system's special-case
+                     * adjustment of location to that of the leading '-'
+                     * operator in the event of a negative constant.  It is
+                     * also useful for our purposes to start from the minus
+                     * symbol.  In this way, queries like "select * from foo
+                     * where bar = 1" and "select * from foo where bar = -2"
+                     * will have identical normalized query strings.
+                     */
+                    tok = core_yylex(&yylval, &yylloc, yyscanner);
+                    if (tok == 0) {
+                        break;
+                    } /* out of inner while-loop */
+                }
+
+                /*
+                 * We now rely on the assumption that flex has placed a zero
+                 * byte after the text of the current token in scanbuf.
+                 */
+                locs[i].length = strlen(yyextra.scanbuf + loc);
+                break; /* out of inner while-loop */
+            }
+        }
+
+        /* If we hit end-of-string, give up, leaving remaining lengths -1 */
+        if (tok == 0) {
+            break;
+        }
+
+        last_loc = loc;
+    }
+
+    scanner_finish(yyscanner);
+}
+
+/*
+ * comp_location: comparator for qsorting LocationLen structs by location
+ */
+static int CompLocation(const void* a, const void* b)
+{
+    int l = ((const LocationLen*)a)->location;
+    int r = ((const LocationLen*)b)->location;
+
+    return (l > r) - (l < r);
+}
+
+/* Query-tree walking retained from the original openGauss plugin. */
+static void AppendJumble(JumbleState* jstate, const unsigned char* item, Size size)
 {
     unsigned char* jumble = jstate->jumble;
-    Size jumble_len = jstate->jumble_len;
+    Size jumble_len = jstate->jumbleLen;
 
     /*
      * Whenever the jumble buffer is full, we hash the current contents and
@@ -1515,7 +2292,7 @@ static void AppendJumble(pgssJumbleState* jstate, const unsigned char* item, Siz
         Size part_size;
 
         if (jumble_len >= JUMBLE_SIZE) {
-            uint32 start_hash = hash_any(jumble, JUMBLE_SIZE);
+            uint64 start_hash = pgss_hash64(jumble, JUMBLE_SIZE);
 
             memcpy(jumble, &start_hash, sizeof(start_hash));
             jumble_len = sizeof(start_hash);
@@ -1526,7 +2303,7 @@ static void AppendJumble(pgssJumbleState* jstate, const unsigned char* item, Siz
         item += part_size;
         size -= part_size;
     }
-    jstate->jumble_len = jumble_len;
+    jstate->jumbleLen = jumble_len;
 }
 
 /*
@@ -1545,7 +2322,7 @@ static void AppendJumble(pgssJumbleState* jstate, const unsigned char* item, Siz
  * be deduced from child nodes (else we'd just be double-hashing that piece
  * of information).
  */
-static void JumbleQuery(pgssJumbleState* jstate, Query* query)
+static void JumbleQuery(JumbleState* jstate, Query* query)
 {
     Assert(IsA(query, Query));
     Assert(query->utilityStmt == NULL);
@@ -1565,14 +2342,16 @@ static void JumbleQuery(pgssJumbleState* jstate, Query* query)
     JumbleExpr(jstate, (Node*)query->sortClause);
     JumbleExpr(jstate, query->limitOffset);
     JumbleExpr(jstate, query->limitCount);
-    /* we ignore rowMarks */
+    JumbleExpr(jstate, (Node*)query->rowMarks);
+    JumbleExpr(jstate, (Node*)query->mergeActionList);
+    JumbleExpr(jstate, (Node*)query->upsertClause);
     JumbleExpr(jstate, query->setOperations);
 }
 
 /*
  * Jumble a range table
  */
-static void JumbleRangeTable(pgssJumbleState* jstate, List* rtable)
+static void JumbleRangeTable(JumbleState* jstate, List* rtable)
 {
     ListCell* lc = NULL;
 
@@ -1584,6 +2363,8 @@ static void JumbleRangeTable(pgssJumbleState* jstate, List* rtable)
         switch (rte->rtekind) {
             case RTE_RELATION:
                 APP_JUMB(rte->relid);
+                APP_JUMB(rte->inh);
+                JumbleExpr(jstate, (Node*)rte->tablesample);
                 break;
             case RTE_SUBQUERY:
                 JumbleQuery(jstate, rte->subquery);
@@ -1630,7 +2411,7 @@ static void JumbleRangeTable(pgssJumbleState* jstate, List* rtable)
  * most tree node types, but here we care about all types.	We should complain
  * about any unrecognized node type.
  */
-static void JumbleExpr(pgssJumbleState* jstate, Node* node)
+static void JumbleExpr(JumbleState* jstate, Node* node)
 {
     ListCell* temp = NULL;
 
@@ -1667,12 +2448,18 @@ static void JumbleExpr(pgssJumbleState* jstate, Node* node)
 
             APP_JUMB(p->paramkind);
             APP_JUMB(p->paramid);
+            if (p->paramkind == PARAM_EXTERN) {
+                jstate->highestExternParamId = Max(jstate->highestExternParamId, p->paramid);
+            }
             APP_JUMB(p->paramtype);
         } break;
         case T_Aggref: {
             Aggref* expr = (Aggref*)node;
 
             APP_JUMB(expr->aggfnoid);
+            APP_JUMB(expr->aggkind);
+            JumbleExpr(jstate, (Node*)expr->aggdirectargs);
+            JumbleExpr(jstate, (Node*)expr->aggfilter);
             JumbleExpr(jstate, (Node*)expr->args);
             JumbleExpr(jstate, (Node*)expr->aggorder);
             JumbleExpr(jstate, (Node*)expr->aggdistinct);
@@ -1686,13 +2473,15 @@ static void JumbleExpr(pgssJumbleState* jstate, Node* node)
 
             APP_JUMB(expr->winfnoid);
             APP_JUMB(expr->winref);
+            APP_JUMB(expr->winagg);
+            APP_JUMB(expr->is_ignore_nulls);
             JumbleExpr(jstate, (Node*)expr->args);
         } break;
-        case T_InitList: {
+        case T_IntList: {
             foreach (temp, (List*)node) {
                 APP_JUMB(lfirst_int(temp));
             }
-        }
+        } break;
         case T_ArrayRef: {
             ArrayRef* aref = (ArrayRef*)node;
 
@@ -1925,9 +2714,9 @@ static void JumbleExpr(pgssJumbleState* jstate, Node* node)
         } break;
         case T_GroupingSet: {
             GroupingSet* gsnode = (GroupingSet*)node;
-
+            APP_JUMB(gsnode->kind);
             JumbleExpr(jstate, (Node*)gsnode->content);
-        }
+        } break;
         case T_WindowClause: {
             WindowClause* wc = (WindowClause*)node;
 
@@ -1944,6 +2733,40 @@ static void JumbleExpr(pgssJumbleState* jstate, Node* node)
             /* we store the string name because RTE_CTE RTEs need it */
             APP_JUMB_STRING(cte->ctename);
             JumbleQuery(jstate, (Query*)cte->ctequery);
+        } break;
+        case T_TableSampleClause: {
+            TableSampleClause* sample = (TableSampleClause*)node;
+            APP_JUMB(sample->sampleType);
+            JumbleExpr(jstate, (Node*)sample->args);
+            JumbleExpr(jstate, (Node*)sample->repeatable);
+        } break;
+        case T_InferenceElem: {
+            InferenceElem* elem = (InferenceElem*)node;
+            APP_JUMB(elem->infercollid);
+            APP_JUMB(elem->inferopclass);
+            JumbleExpr(jstate, elem->expr);
+        } break;
+        case T_RowMarkClause: {
+            RowMarkClause* mark = (RowMarkClause*)node;
+            APP_JUMB(mark->rti);
+            APP_JUMB(mark->strength);
+            APP_JUMB(mark->waitPolicy);
+        } break;
+        case T_MergeAction: {
+            MergeAction* action = (MergeAction*)node;
+            APP_JUMB(action->matched);
+            APP_JUMB(action->commandType);
+            JumbleExpr(jstate, action->qual);
+            JumbleExpr(jstate, (Node*)action->targetList);
+        } break;
+        case T_UpsertExpr: {
+            UpsertExpr* upsert = (UpsertExpr*)node;
+            APP_JUMB(upsert->upsertAction);
+            APP_JUMB(upsert->constraint);
+            JumbleExpr(jstate, (Node*)upsert->updateTlist);
+            JumbleExpr(jstate, upsert->upsertWhere);
+            JumbleExpr(jstate, (Node*)upsert->arbiterElems);
+            JumbleExpr(jstate, upsert->arbiterWhere);
         } break;
         case T_SetOperationStmt: {
             SetOperationStmt* setop = (SetOperationStmt*)node;
@@ -1964,228 +2787,19 @@ static void JumbleExpr(pgssJumbleState* jstate, Node* node)
  * Record location of constant within query string of query tree
  * that is currently being walked.
  */
-static void RecordConstLocation(pgssJumbleState* jstate, int location)
+static void RecordConstLocation(JumbleState* jstate, int location)
 {
     /* -1 indicates unknown or undefined location */
     if (location >= 0) {
         /* enlarge array if needed */
-        if (jstate->clocations_count >= jstate->clocations_buf_size) {
-            jstate->clocations_buf_size *= 2;
+        if (jstate->clocationsCount >= jstate->clocationsBufSize) {
+            jstate->clocationsBufSize *= PGSS_CAPACITY_GROWTH;
             jstate->clocations =
-                (pgssLocationLen*)repalloc(jstate->clocations, jstate->clocations_buf_size * sizeof(pgssLocationLen));
+                (LocationLen*)repalloc(jstate->clocations, jstate->clocationsBufSize * sizeof(LocationLen));
         }
-        jstate->clocations[jstate->clocations_count].location = location;
+        jstate->clocations[jstate->clocationsCount].location = location;
         /* initialize lengths to -1 to simplify fill_in_constant_lengths */
-        jstate->clocations[jstate->clocations_count].length = -1;
-        jstate->clocations_count++;
+        jstate->clocations[jstate->clocationsCount].length = -1;
+        jstate->clocationsCount++;
     }
-}
-
-/*
- * Generate a normalized version of the query string that will be used to
- * represent all similar queries.
- *
- * Note that the normalized representation may well vary depending on
- * just which "equivalent" query is used to create the hashtable entry.
- * We assume this is OK.
- *
- * *query_len_p contains the input string length, and is updated with
- * the result string length (which cannot be longer) on exit.
- *
- * Returns a palloc'd string, which is not necessarily null-terminated.
- */
-static char* generate_normalized_query(pgssJumbleState* jstate, const char* query, int* query_len_p, int encoding)
-{
-    char* norm_query = NULL;
-    int query_len = *query_len_p;
-    int max_output_len;
-    int i, len_to_wrt,    /* Length (in bytes) to write */
-        quer_loc = 0,     /* Source query byte location */
-        n_quer_loc = 0,   /* Normalized query byte location */
-        last_off = 0,     /* Offset from start for previous tok */
-        last_tok_len = 0; /* Length (in bytes) of that tok */
-
-    /*
-     * Get constants' lengths (core system only gives us locations).  Note
-     * this also ensures the items are sorted by location.
-     */
-    fill_in_constant_lengths(jstate, query);
-
-    /* Allocate result buffer, ensuring we limit result to allowed size */
-    max_output_len = Min(query_len, pgss->query_size - 1);
-    norm_query = (char*)palloc(max_output_len);
-
-    for (i = 0; i < jstate->clocations_count; i++) {
-        int off,     /* Offset from start for cur tok */
-            tok_len; /* Length (in bytes) of that tok */
-
-        off = jstate->clocations[i].location;
-        tok_len = jstate->clocations[i].length;
-
-        if (tok_len < 0)
-            continue; /* ignore any duplicates */
-
-        /* Copy next chunk, or as much as will fit */
-        len_to_wrt = off - last_off;
-        len_to_wrt -= last_tok_len;
-        len_to_wrt = Min(len_to_wrt, max_output_len - n_quer_loc);
-
-        Assert(len_to_wrt >= 0);
-        memcpy(norm_query + n_quer_loc, query + quer_loc, len_to_wrt);
-        n_quer_loc += len_to_wrt;
-
-        if (n_quer_loc < max_output_len)
-            norm_query[n_quer_loc++] = '?';
-
-        quer_loc = off + tok_len;
-        last_off = off;
-        last_tok_len = tok_len;
-
-        /* If we run out of space, might as well stop iterating */
-        if (n_quer_loc >= max_output_len)
-            break;
-    }
-
-    /*
-     * We've copied up until the last ignorable constant.  Copy over the
-     * remaining bytes of the original query string, or at least as much as
-     * will fit.
-     */
-    len_to_wrt = query_len - quer_loc;
-    len_to_wrt = Min(len_to_wrt, max_output_len - n_quer_loc);
-
-    Assert(len_to_wrt >= 0);
-    memcpy(norm_query + n_quer_loc, query + quer_loc, len_to_wrt);
-    n_quer_loc += len_to_wrt;
-
-    /*
-     * If we ran out of space, we need to do an encoding-aware truncation,
-     * just to make sure we don't have an incomplete character at the end.
-     */
-    if (n_quer_loc >= max_output_len)
-        query_len = pg_encoding_mbcliplen(encoding, norm_query, n_quer_loc, pgss->query_size - 1);
-    else
-        query_len = n_quer_loc;
-
-    *query_len_p = query_len;
-    return norm_query;
-}
-
-/*
- * Given a valid SQL string and an array of constant-location records,
- * fill in the textual lengths of those constants.
- *
- * The constants may use any allowed constant syntax, such as float literals,
- * bit-strings, single-quoted strings and dollar-quoted strings.  This is
- * accomplished by using the public API for the core scanner.
- *
- * It is the caller's job to ensure that the string is a valid SQL statement
- * with constants at the indicated locations.  Since in practice the string
- * has already been parsed, and the locations that the caller provides will
- * have originated from within the authoritative parser, this should not be
- * a problem.
- *
- * Duplicate constant pointers are possible, and will have their lengths
- * marked as '-1', so that they are later ignored.	(Actually, we assume the
- * lengths were initialized as -1 to start with, and don't change them here.)
- *
- * N.B. There is an assumption that a '-' character at a Const location begins
- * a negative numeric constant.  This precludes there ever being another
- * reason for a constant to start with a '-'.
- */
-static void fill_in_constant_lengths(pgssJumbleState* jstate, const char* query)
-{
-    pgssLocationLen* locs = NULL;
-    core_yyscan_t yyscanner;
-    core_yy_extra_type yyextra;
-    core_YYSTYPE yylval;
-    YYLTYPE yylloc;
-    int last_loc = -1;
-    int i;
-
-    /*
-     * Sort the records by location so that we can process them in order while
-     * scanning the query text.
-     */
-    if (jstate->clocations_count > 1)
-        qsort(jstate->clocations, jstate->clocations_count, sizeof(pgssLocationLen), comp_location);
-    locs = jstate->clocations;
-
-    /* initialize the flex scanner --- should match raw_parser() */
-    yyscanner = scanner_init(query, &yyextra, &ScanKeywords, ScanKeywordTokens);
-
-    /* Search for each constant, in sequence */
-    for (i = 0; i < jstate->clocations_count; i++) {
-        int loc = locs[i].location;
-        int tok;
-
-        Assert(loc >= 0);
-
-        if (loc <= last_loc)
-            continue; /* Duplicate constant, ignore */
-
-        /* Lex tokens until we find the desired constant */
-        for (;;) {
-            tok = core_yylex(&yylval, &yylloc, yyscanner);
-
-            /* We should not hit end-of-string, but if we do, behave sanely */
-            if (tok == 0)
-                break; /* out of inner for-loop */
-
-            /*
-             * We should find the token position exactly, but if we somehow
-             * run past it, work with that.
-             */
-            if (yylloc >= loc) {
-                if (query[loc] == '-') {
-                    /*
-                     * It's a negative value - this is the one and only case
-                     * where we replace more than a single token.
-                     *
-                     * Do not compensate for the core system's special-case
-                     * adjustment of location to that of the leading '-'
-                     * operator in the event of a negative constant.  It is
-                     * also useful for our purposes to start from the minus
-                     * symbol.	In this way, queries like "select * from foo
-                     * where bar = 1" and "select * from foo where bar = -2"
-                     * will have identical normalized query strings.
-                     */
-                    tok = core_yylex(&yylval, &yylloc, yyscanner);
-                    if (tok == 0)
-                        break; /* out of inner for-loop */
-                }
-
-                /*
-                 * We now rely on the assumption that flex has placed a zero
-                 * byte after the text of the current token in scanbuf.
-                 */
-                locs[i].length = strlen(yyextra.scanbuf + loc);
-                break; /* out of inner for-loop */
-            }
-        }
-
-        /* If we hit end-of-string, give up, leaving remaining lengths -1 */
-        if (tok == 0)
-            break;
-
-        last_loc = loc;
-    }
-
-    scanner_finish(yyscanner);
-}
-
-/*
- * comp_location: comparator for qsorting pgssLocationLen structs by location
- */
-static int comp_location(const void* a, const void* b)
-{
-    int l = ((const pgssLocationLen*)a)->location;
-    int r = ((const pgssLocationLen*)b)->location;
-
-    if (l < r)
-        return -1;
-    else if (l > r)
-        return +1;
-    else
-        return 0;
 }
