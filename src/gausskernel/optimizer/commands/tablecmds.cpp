@@ -31914,14 +31914,7 @@ static void freeDestPartBoundaryList(List* list1, List* list2)
     foreach (cell, list2) {
         List* partKeyList = (List*)lfirst(cell);
 
-        /*
-         * transformConstIntoTargetType() can borrow a Const from the command's
-         * boundary list, including MAXVALUE and values requiring no cast. The
-         * command is copied by EventTriggerCollectAlterTableSubcmd() after the
-         * SPLIT completes, so free only these temporary list cells here. All
-         * Const nodes remain owned by the surrounding memory context.
-         */
-        list_free_ext(partKeyList);
+        list_free_deep(partKeyList);
     }
 
     list_free_ext(list2);
