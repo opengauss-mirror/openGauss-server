@@ -2279,7 +2279,8 @@ ExecInterpExpr(ExprState *state, ExprContext *econtext, bool *isnull, ExprDoneCo
 		{
 			const Bm25PositionExprInputs *inputs = op->d.bm25_position.inputs;
 			*op->resvalue = Bm25EvaluatePositionExpr(econtext, op->d.bm25_position.expr,
-				inputs->args[0], inputs->nulls[0], inputs->args[1], inputs->nulls[1], op->resnull);
+				inputs->args[0], inputs->nulls[0], inputs->args[1], inputs->nulls[1],
+				inputs->args[2], inputs->nulls[2], op->resnull);
 			EEO_NEXT();
 		}
 

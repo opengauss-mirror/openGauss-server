@@ -197,15 +197,16 @@ std::uint64_t AddCount(std::uint64_t a, std::uint64_t b)
 }
 
 struct PhraseTree {
-    // Leaves contain one term intersection. Branches use the original SQL order
-    // for phrase verification and an independently ordered candidate cursor.
+    // Match leaves use a term union/intersection; phrase leaves also verify
+    // positions. Branches retain SQL order for admission checks.
     bool leaf = false;
     bool intersection = false;
+    bool matchPhrase = false;
     std::uint64_t estimatedRows = 0;
     std::vector<std::pair<std::uint64_t, KeyCursor*>> pendingCursors;
     std::vector<std::unique_ptr<PhraseTree>> children;
     std::vector<std::unique_ptr<PostingReader>> candidates;
-    std::vector<PostingReader*> positions;
+    std::vector<PostingReader*> terms;
     std::vector<TermFrequency> frequencies;
     std::vector<std::uint64_t> termFrequencies;
     std::vector<LazyPhraseTerm> phrase;
@@ -221,7 +222,7 @@ struct PhraseTree {
     static ScanStep LoadPositions(void* opaque, std::size_t term, std::vector<std::uint64_t>& result)
     {
         const auto& context = *static_cast<LoadContext*>(opaque);
-        return context.tree->positions[term]->ReadPositions(context.row, context.tree->frequencies[term], result);
+        return context.tree->terms[term]->ReadPositions(context.row, context.tree->frequencies[term], result);
     }
 
     bool Matches(RowKey row)
@@ -230,8 +231,17 @@ struct PhraseTree {
             return false;
         }
         if (leaf) {
-            for (std::size_t i = 0; i < positions.size(); ++i) {
-                if (positions[i]->Read(row, frequencies[i]) != ScanStep::Found) {
+            if (!matchPhrase) {
+                for (auto* term : terms) {
+                    TermFrequency frequency{};
+                    if ((term->Read(row, frequency) == ScanStep::Found) != intersection) {
+                        return !intersection;
+                    }
+                }
+                return intersection;
+            }
+            for (std::size_t i = 0; i < terms.size(); ++i) {
+                if (terms[i]->Read(row, frequencies[i]) != ScanStep::Found) {
                     return false;
                 }
                 termFrequencies[i] = frequencies[i].tf;
@@ -404,25 +414,31 @@ public:
         auto& cursors = phrase.pendingCursors;
         if (IsA(expr, Bm25PositionExpr)) {
             phrase.leaf = true;
-            phrase.intersection = true;
             auto* leaf = (Bm25PositionExpr*)expr;
+            if (!IsBm25MatchFunction(leaf->funcid)) {
+                return Fail("unsupported positional BM25 predicate");
+            }
+            phrase.matchPhrase = leaf->funcid == BM25_MATCH_PHRASE_PROC_OID;
             bool isNull = false;
             IndexReader* index = nullptr;
-            if (!GetQuery(leaf, false, phrase.query, isNull, &index)) {
+            if (!GetQuery(leaf, false, phrase.query, isNull, &index, &phrase.intersection)) {
                 return false;
             }
             const auto& terms = phrase.query.terms;
             if (!isNull && !terms.terms.empty()) {
                 for (const auto& term : terms.terms) {
                     auto& entry = GetTerm(*index, term.text);
+                    if (!phrase.intersection && entry.postings == 0) {
+                        continue;
+                    }
                     phrase.candidates.emplace_back(new PostingReader(index->relation, entry.directories, counters_,
                         entry.tiles));
                     if (verifyIndexedPhrases_) {
-                        phrase.positions.push_back(GetExactReader(*index, entry, true));
+                        phrase.terms.push_back(GetExactReader(*index, entry, phrase.matchPhrase));
                     }
                     cursors.emplace_back(entry.postings, phrase.candidates.back().get());
                 }
-                if (verifyIndexedPhrases_) {
+                if (verifyIndexedPhrases_ && phrase.matchPhrase) {
                     phrase.frequencies.resize(terms.terms.size());
                     phrase.termFrequencies.resize(terms.terms.size());
                     for (const auto& occurrence : terms.phrase) {
@@ -507,6 +523,11 @@ public:
         for (std::size_t i = 0; i < query.terms.terms.size(); ++i) {
             const auto& term = query.terms.terms[i];
             auto& entry = GetTerm(*index, term.text);
+            // Missing terms contribute exactly zero, including when an OR leaf
+            // still supplies candidates through other words.
+            if (entry.postings == 0) {
+                continue;
+            }
             group.terms.push_back(ScoreTerm{GetExactReader(*index, entry, false), query.idf[i],
                 term.positions.size()});
         }
@@ -542,11 +563,28 @@ private:
     }
 
     bool GetQuery(Bm25PositionExpr* expr, bool score, PreparedPositionQuery& prepared,
-        bool& isNull, IndexReader** index)
+        bool& isNull, IndexReader** index, bool* intersection = nullptr)
     {
         auto* plan = &state_->ss.ps;
         auto* econtext = plan->ps_ExprContext;
         Bm25CheckPositionExprExecute(expr->funcid);
+        if (intersection != nullptr) {
+            *intersection = expr->funcid == BM25_MATCH_PHRASE_PROC_OID;
+            if (expr->matchMode != NULL) {
+                ExprState* modeInput = ExecInitExprByRecursion(expr->matchMode, plan);
+                const Datum mode = ExecEvalExprSwitchContext(modeInput, econtext, &isNull);
+                const bool valid = isNull || Bm25ParseMatchMode(mode, intersection);
+                ResetExprContext(econtext);
+                if (!valid) {
+                    // Let the ordinary plan raise for invalid modes only when
+                    // the SQL expression is actually evaluated on a row.
+                    return Fail("invalid BM25 match mode");
+                }
+                if (isNull) {
+                    return true;
+                }
+            }
+        }
         ExprState* input = ExecInitExprByRecursion(expr->query, plan);
         const Datum query = ExecEvalExprSwitchContext(input, econtext, &isNull);
         if (isNull) {

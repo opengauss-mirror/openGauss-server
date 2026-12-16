@@ -64,6 +64,19 @@ bool IsLeaf(const Node* expr, Oid function, Index rti, Oid rel)
         ((const Var*)leaf->document)->varattno == leaf->attno && IsSimpleInput(leaf->query);
 }
 
+bool IsMatchLeaf(const Node* expr, Index rti, Oid rel)
+{
+    if (!IsA(expr, Bm25PositionExpr)) {
+        return false;
+    }
+    const auto* leaf = (const Bm25PositionExpr*)expr;
+    if (!IsBm25MatchFunction(leaf->funcid) || !IsLeaf(expr, leaf->funcid, rti, rel)) {
+        return false;
+    }
+    return leaf->funcid == BM25_MATCH_MODE_PROC_OID ?
+        leaf->matchMode != NULL && IsSimpleInput(leaf->matchMode) : leaf->matchMode == NULL;
+}
+
 bool IsResidual(Node* expr, Index rti)
 {
     if (!IsA(expr, OpExpr)) {
@@ -82,7 +95,7 @@ bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, List** leaves, int d
     if (depth >= MAX_EXPRESSIONS || ++*count > MAX_EXPRESSIONS) {
         return false;
     }
-    if (IsLeaf(expr, BM25_MATCH_PHRASE_PROC_OID, rti, rel)) {
+    if (IsMatchLeaf(expr, rti, rel)) {
         *leaves = lappend(*leaves, expr);
         *candidate = expr;
         return true;

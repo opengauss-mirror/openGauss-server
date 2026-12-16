@@ -11,18 +11,27 @@
 
 #define BM25_MATCH_PHRASE_PROC_OID 9796
 #define BM25_POSITION_SCORE_PROC_OID 9797
+#define BM25_MATCH_PROC_OID 9802
+#define BM25_MATCH_MODE_PROC_OID 9803
+
+inline bool IsBm25MatchFunction(Oid funcid)
+{
+    return funcid == BM25_MATCH_PHRASE_PROC_OID || funcid == BM25_MATCH_PROC_OID ||
+        funcid == BM25_MATCH_MODE_PROC_OID;
+}
 
 inline bool IsBm25PositionFunction(Oid funcid)
 {
-    return funcid == BM25_MATCH_PHRASE_PROC_OID || funcid == BM25_POSITION_SCORE_PROC_OID;
+    return IsBm25MatchFunction(funcid) || funcid == BM25_POSITION_SCORE_PROC_OID;
 }
 
 /* Bind one expression tree in the current Query level, after pull-up. */
 extern Node* Bm25BindPositionExprs(Node* expression, Query* query);
 extern bool Bm25BindPositionQuery(Query* query);
 extern void Bm25CheckPositionExprExecute(Oid funcid);
+extern bool Bm25ParseMatchMode(Datum mode, bool* usesAnd);
 
 extern Datum Bm25EvaluatePositionExpr(ExprContext* econtext, const Bm25PositionExpr* expr, Datum document,
-    bool documentNull, Datum query, bool queryNull, bool* resultNull);
+    bool documentNull, Datum query, bool queryNull, Datum mode, bool modeNull, bool* resultNull);
 
 #endif

@@ -272,8 +272,8 @@ typedef enum ExprEvalOp
 } ExprEvalOp;
 
 typedef struct Bm25PositionExprInputs {
-    Datum args[2];
-    bool nulls[2];
+    Datum args[3];
+    bool nulls[3];
 } Bm25PositionExprInputs;
 
 typedef struct ExprEvalStep

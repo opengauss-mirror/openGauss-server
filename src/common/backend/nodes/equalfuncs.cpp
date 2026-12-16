@@ -284,6 +284,7 @@ static bool _equalBm25PositionExpr(const Bm25PositionExpr* a, const Bm25Position
     COMPARE_SCALAR_FIELD(checkAsUser);
     COMPARE_NODE_FIELD(document);
     COMPARE_NODE_FIELD(query);
+    COMPARE_NODE_FIELD(matchMode);
     return true;
 }
 

@@ -225,23 +225,29 @@ const PreparedPositionQuery& PreparePositionQuery(EState* estate, const Bm25Posi
 } // namespace bm25_position
 
 Datum Bm25EvaluatePositionExpr(ExprContext* econtext, const Bm25PositionExpr* expr, Datum document,
-    bool documentNull, Datum query, bool queryNull, bool* resultNull)
+    bool documentNull, Datum query, bool queryNull, Datum mode, bool modeNull, bool* resultNull)
 {
     using namespace bm25_position;
+    const bool match = IsBm25MatchFunction(expr->funcid);
     const bool phrase = expr->funcid == BM25_MATCH_PHRASE_PROC_OID;
-    *resultNull = queryNull || (phrase && documentNull);
+    *resultNull = queryNull || (match && documentNull) || (expr->matchMode != NULL && modeNull);
     if (*resultNull) {
         return (Datum)0;
     }
     if (documentNull) {
         return Float8GetDatum(0.0);
     }
+    bool matchAll = false;
+    if (expr->matchMode != NULL && !Bm25ParseMatchMode(mode, &matchAll)) {
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg("invalid bm25_match operator"), errhint("Use 'or' or 'and'.")));
+    }
 
     try {
         auto* estate = econtext == nullptr ? nullptr : econtext->ecxt_estate;
-        const auto& prepared = PreparePositionQuery(estate, expr, query, !phrase);
+        const auto& prepared = PreparePositionQuery(estate, expr, query, !match);
         if (prepared.terms.terms.empty()) {
-            return phrase ? BoolGetDatum(false) : Float8GetDatum(0.0);
+            return match ? BoolGetDatum(false) : Float8GetDatum(0.0);
         }
         auto& cache = GetCache(estate);
         auto* field = DatumGetTextPP(document);
@@ -256,6 +262,14 @@ Datum Bm25EvaluatePositionExpr(ExprContext* econtext, const Bm25PositionExpr* ex
                 cache.phrase.push_back(PhraseTerm{occurrence.position, cache.positions[occurrence.termIndex]});
             }
             return BoolGetDatum(MatchOrderedPhrase(cache.phrase));
+        }
+        if (match) {
+            for (const auto* positions : cache.positions) {
+                if ((positions != nullptr) != matchAll) {
+                    return BoolGetDatum(!matchAll);
+                }
+            }
+            return BoolGetDatum(matchAll);
         }
         double score = 0.0;
         for (std::size_t i = 0; i < prepared.idf.size(); ++i) {

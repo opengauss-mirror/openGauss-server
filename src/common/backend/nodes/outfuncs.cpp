@@ -20,6 +20,7 @@
  * -------------------------------------------------------------------------
  */
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
 #include "knl/knl_variable.h"
 #include "miscadmin.h"
 #include "bulkload/dist_fdw.h"
@@ -2767,6 +2768,10 @@ static void _outBm25PositionExpr(StringInfo str, const Bm25PositionExpr* node)
     WRITE_OID_FIELD(checkAsUser);
     WRITE_NODE_FIELD(document);
     WRITE_NODE_FIELD(query);
+    /* Keep the serialized form of the pre-existing functions unchanged. */
+    if (node->funcid == BM25_MATCH_MODE_PROC_OID) {
+        WRITE_NODE_FIELD(matchMode);
+    }
     WRITE_LOCATION_FIELD(location);
 }
 

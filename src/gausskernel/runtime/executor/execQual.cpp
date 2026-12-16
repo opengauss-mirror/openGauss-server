@@ -6070,6 +6070,7 @@ struct Bm25PositionEvalState {
     ExprState state;
     ExprState* document;
     ExprState* query;
+    ExprState* matchMode;
 };
 
 static Datum ExecEvalBm25Position(ExprState* state, ExprContext* econtext, bool* isNull, ExprDoneCond* isDone)
@@ -6079,11 +6080,13 @@ static Datum ExecEvalBm25Position(ExprState* state, ExprContext* econtext, bool*
     bool queryNull = false;
     Datum document = ExecEvalExpr(eval->document, econtext, &documentNull, NULL);
     Datum query = ExecEvalExpr(eval->query, econtext, &queryNull, NULL);
+    bool modeNull = false;
+    Datum mode = eval->matchMode == NULL ? (Datum)0 : ExecEvalExpr(eval->matchMode, econtext, &modeNull, NULL);
     if (isDone != NULL) {
         *isDone = ExprSingleResult;
     }
     return Bm25EvaluatePositionExpr(econtext, (const Bm25PositionExpr*)state->expr,
-        document, documentNull, query, queryNull, isNull);
+        document, documentNull, query, queryNull, mode, modeNull, isNull);
 }
 
 ExprState* ExecInitExprByRecursionInternal(Expr* node, PlanState* parent)
@@ -6278,6 +6281,9 @@ ExprState* ExecInitExprByRecursionInternal(Expr* node, PlanState* parent)
             eval->state.evalfunc = ExecEvalBm25Position;
             eval->document = ExecInitExprByRecursion(expr->document, parent);
             eval->query = ExecInitExprByRecursion(expr->query, parent);
+            if (expr->matchMode != NULL) {
+                eval->matchMode = ExecInitExprByRecursion(expr->matchMode, parent);
+            }
             state = &eval->state;
         } break;
         case T_FuncExpr: {

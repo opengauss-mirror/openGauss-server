@@ -389,6 +389,7 @@ typedef struct Bm25PositionExpr {
     Oid checkAsUser;
     Expr* document;
     Expr* query;
+    Expr* matchMode; /* only for bm25_match(text, text, text) */
     int location;
 } Bm25PositionExpr;
 

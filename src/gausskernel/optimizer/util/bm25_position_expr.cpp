@@ -9,12 +9,27 @@
 #include "catalog/pg_inherits_fn.h"
 #include "catalog/pg_type.h"
 #include "fmgr.h"
+#include "knl/knl_thread.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "parser/parsetree.h"
 #include "utils/acl.h"
 #include "utils/lsyscache.h"
 #include "miscadmin.h"
+
+static bool Bm25IsLiteralOrParameter(const Expr* expression)
+{
+    return IsA(expression, Const) || (IsA(expression, Param) && ((const Param*)expression)->paramkind == PARAM_EXTERN);
+}
+
+static void Bm25CheckMatchVersion(Oid funcid)
+{
+    if ((funcid == BM25_MATCH_PROC_OID || funcid == BM25_MATCH_MODE_PROC_OID) &&
+        t_thrd.proc->workingVersionNum < BM25_MATCH_VERSION_NUM) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("bm25_match is not available before the system catalog upgrade completes")));
+    }
+}
 
 static Node* Bm25BindPositionExprMutator(Node* node, void* context)
 {
@@ -27,12 +42,15 @@ static Node* Bm25BindPositionExprMutator(Node* node, void* context)
 
     Query* query = (Query*)context;
     FuncExpr* func = (FuncExpr*)node;
-    if (list_length(func->args) != 2 || !IsA(linitial(func->args), Var)) {
+    Bm25CheckMatchVersion(func->funcid);
+    const bool hasMode = func->funcid == BM25_MATCH_MODE_PROC_OID;
+    if (list_length(func->args) != (hasMode ? 3 : 2) || !IsA(linitial(func->args), Var)) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("the first argument of a positional BM25 call must be a direct text column")));
     }
     Var* document = (Var*)linitial(func->args);
     Expr* textQuery = (Expr*)lsecond(func->args);
+    Expr* matchMode = hasMode ? (Expr*)lthird(func->args) : NULL;
     for (;;) {
         if (document->varlevelsup != 0 || document->varno == 0 ||
             document->varno > (Index)list_length(query->rtable) || document->varattno <= 0 ||
@@ -52,10 +70,13 @@ static Node* Bm25BindPositionExprMutator(Node* node, void* context)
         }
         document = (Var*)alias;
     }
-    if ((!IsA(textQuery, Const) && !IsA(textQuery, Param)) ||
-        (IsA(textQuery, Param) && ((Param*)textQuery)->paramkind != PARAM_EXTERN)) {
+    if (!Bm25IsLiteralOrParameter(textQuery)) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("the second argument of a positional BM25 call must be a text literal or external parameter")));
+    }
+    if (hasMode && !Bm25IsLiteralOrParameter(matchMode)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("the third argument of bm25_match must be a text literal or external parameter")));
     }
 
     if (document->varlevelsup != 0 || document->varno == 0 || document->varno > (Index)list_length(query->rtable) ||
@@ -86,6 +107,7 @@ static Node* Bm25BindPositionExprMutator(Node* node, void* context)
     /* Keep the ordinary executor's join alias and null-extension semantics. */
     bound->document = (Expr*)copyObject(linitial(func->args));
     bound->query = (Expr*)copyObject(textQuery);
+    bound->matchMode = (Expr*)copyObject(matchMode);
     bound->location = func->location;
     return (Node*)bound;
 }
@@ -131,10 +153,26 @@ bool Bm25BindPositionQuery(Query* query)
 
 void Bm25CheckPositionExprExecute(Oid funcid)
 {
+    Bm25CheckMatchVersion(funcid);
     AclResult result = pg_proc_aclcheck(funcid, GetUserId(), ACL_EXECUTE);
     if (result != ACLCHECK_OK) {
         aclcheck_error(result, ACL_KIND_PROC, get_func_name(funcid));
     }
+}
+
+bool Bm25ParseMatchMode(Datum mode, bool* usesAnd)
+{
+    text* value = DatumGetTextPP(mode);
+    const auto length = VARSIZE_ANY_EXHDR(value);
+    const char* data = VARDATA_ANY(value);
+    const bool isAnd = length == 3 && (data[0] == 'a' || data[0] == 'A') &&
+        (data[1] == 'n' || data[1] == 'N') && (data[2] == 'd' || data[2] == 'D');
+    const bool isOr = length == 2 && (data[0] == 'o' || data[0] == 'O') && (data[1] == 'r' || data[1] == 'R');
+    if (reinterpret_cast<const char*>(value) != DatumGetPointer(mode)) {
+        pfree(value);
+    }
+    *usesAnd = isAnd;
+    return isAnd || isOr;
 }
 
 /* The builtin entries are resolved normally, then consumed by the planner. */
@@ -143,6 +181,14 @@ Datum bm25_match_phrase(PG_FUNCTION_ARGS)
 {
     ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
         errmsg("bm25_match_phrase requires a column bound to a positional BM25 query")));
+    PG_RETURN_NULL();
+}
+
+PGDLLEXPORT PG_FUNCTION_INFO_V1(bm25_match);
+Datum bm25_match(PG_FUNCTION_ARGS)
+{
+    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+        errmsg("bm25_match requires a column bound to a positional BM25 query")));
     PG_RETURN_NULL();
 }
 

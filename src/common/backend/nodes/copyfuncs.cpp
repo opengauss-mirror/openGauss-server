@@ -2892,6 +2892,7 @@ static Bm25PositionExpr* _copyBm25PositionExpr(const Bm25PositionExpr* from)
     COPY_SCALAR_FIELD(checkAsUser);
     COPY_NODE_FIELD(document);
     COPY_NODE_FIELD(query);
+    COPY_NODE_FIELD(matchMode);
     COPY_LOCATION_FIELD(location);
     return newnode;
 }

@@ -26,6 +26,7 @@
  * -------------------------------------------------------------------------
  */
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
 #include "knl/knl_variable.h"
 
 #include <math.h>
@@ -2478,6 +2479,9 @@ static Bm25PositionExpr* _readBm25PositionExpr(void)
     READ_OID_FIELD(checkAsUser);
     READ_NODE_FIELD(document);
     READ_NODE_FIELD(query);
+    if (local_node->funcid == BM25_MATCH_MODE_PROC_OID) {
+        READ_NODE_FIELD(matchMode);
+    }
     READ_LOCATION_FIELD(location);
     READ_DONE();
 }

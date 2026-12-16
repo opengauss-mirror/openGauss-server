@@ -10227,11 +10227,16 @@ static void get_rule_expr(Node* node, deparse_context* context, bool showimplici
 
         case T_Bm25PositionExpr: {
             Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
-            appendStringInfoString(buf, expr->funcid == BM25_MATCH_PHRASE_PROC_OID ?
-                "pg_catalog.bm25_match_phrase(" : "pg_catalog.bm25_score(");
+            const char* name = expr->funcid == BM25_MATCH_PHRASE_PROC_OID ? "bm25_match_phrase" :
+                (IsBm25MatchFunction(expr->funcid) ? "bm25_match" : "bm25_score");
+            appendStringInfo(buf, "pg_catalog.%s(", name);
             get_rule_expr((Node*)expr->document, context, showimplicit, no_alias);
             appendStringInfoString(buf, ", ");
             get_rule_expr((Node*)expr->query, context, showimplicit, no_alias);
+            if (expr->matchMode != NULL) {
+                appendStringInfoString(buf, ", ");
+                get_rule_expr((Node*)expr->matchMode, context, showimplicit, no_alias);
+            }
             appendStringInfoChar(buf, ')');
         } break;
 

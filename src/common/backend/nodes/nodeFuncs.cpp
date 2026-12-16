@@ -78,7 +78,7 @@ Oid exprType(const Node* expr)
             type = INT4OID;
             break;
         case T_Bm25PositionExpr:
-            type = ((const Bm25PositionExpr*)expr)->funcid == BM25_MATCH_PHRASE_PROC_OID ? BOOLOID : FLOAT8OID;
+            type = IsBm25MatchFunction(((const Bm25PositionExpr*)expr)->funcid) ? BOOLOID : FLOAT8OID;
             break;
         case T_Var:
             type = ((const Var*)expr)->vartype;
@@ -1858,7 +1858,8 @@ bool expression_tree_walker(Node* node, bool (*walker)(), void* context)
         } break;
         case T_Bm25PositionExpr: {
             Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
-            return p2walker(expr->document, context) || p2walker(expr->query, context);
+            return p2walker(expr->document, context) || p2walker(expr->query, context) ||
+                (expr->matchMode != NULL && p2walker(expr->matchMode, context));
         }
         case T_WindowFunc: {
             WindowFunc* expr = (WindowFunc*)node;
@@ -2890,6 +2891,9 @@ Node* expression_tree_mutator(Node* node, Node* (*mutator)(Node*, void*), void* 
             FLATCOPY(newnode, expr, Bm25PositionExpr, isCopy);
             MUTATE(newnode->document, expr->document, Expr*);
             MUTATE(newnode->query, expr->query, Expr*);
+            if (expr->matchMode != NULL) {
+                MUTATE(newnode->matchMode, expr->matchMode, Expr*);
+            }
             return (Node*)newnode;
         }
         case T_WindowClause: {
@@ -3312,7 +3316,8 @@ bool raw_expression_tree_walker(Node* node, bool (*walker)(), void* context)
             return p2walker(((GroupingFunc*)node)->args, context);
         case T_Bm25PositionExpr: {
             Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
-            return p2walker(expr->document, context) || p2walker(expr->query, context);
+            return p2walker(expr->document, context) || p2walker(expr->query, context) ||
+                (expr->matchMode != NULL && p2walker(expr->matchMode, context));
         }
         case T_GroupingSet:
             return p2walker(((GroupingSet*)node)->content, context);
