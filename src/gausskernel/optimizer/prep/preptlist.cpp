@@ -588,4 +588,3 @@ List* preprocess_upsert_targetlist(List* tlist, int result_relation, List* range
     return expand_targetlist(tlist, CMD_UPDATE, list_make1_int(result_relation), range_table);
 }
 #endif
-

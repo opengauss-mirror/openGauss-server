@@ -144,7 +144,7 @@ int4 get_job_id_from_pg_job(Datum job_name)
         job_id = heap_getattr(tuple, Anum_pg_job_job_id, pg_job_rel->rd_att, &isnull);
         heap_freetuple_ext(tuple);
     }
-    
+
     heap_close(pg_job_rel, AccessShareLock);
     return job_id;
 }

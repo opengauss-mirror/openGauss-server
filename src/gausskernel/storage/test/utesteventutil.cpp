@@ -42,4 +42,3 @@ void TestXLogReaderProbe(EnumTestEventType eventType,
 }
 
 #endif
-

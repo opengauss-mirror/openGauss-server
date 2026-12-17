@@ -10,17 +10,17 @@
  * See the Mulan PSL v2 for more details.
  *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * gs_policy_utils.cpp
  *     Utility functions for dealing with auditing policy, like filters, label object.
- * 
- * 
+ *
+ *
  * IDENTIFICATION
  *        src/gausskernel/securityg/gs_policy/gs_policy_util.cpp
  *
  * ---------------------------------------------------------------------------------------
  */
- 
+
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netdb.h>
@@ -361,10 +361,10 @@ bool handle_target(ListCell *target,
             gs_stl::gs_string target_name_s;
             construct_resource_name((const RangeVar*)rel, &target_name_s);
             if (is_add) {
-                ret = add_privileges_access(acc_action_type, target_name_s.c_str(), privs_to_add, 
+                ret = add_privileges_access(acc_action_type, target_name_s.c_str(), privs_to_add,
                                             existing_labels, policy, err_msg);
             } else {
-                ret = add_privileges_access(acc_action_type, target_name_s.c_str(), privs_to_remove, existing_labels, 
+                ret = add_privileges_access(acc_action_type, target_name_s.c_str(), privs_to_remove, existing_labels,
                                             policy, err_msg);
             }
         }
@@ -400,8 +400,8 @@ static bool parse_values(const gs_stl::gs_string logical_expr_str, int *offset, 
     int nRet;
     /* not finding last ']' means error */
     if (limit_pos == gs_stl::gs_string::npos) {
-        ereport(ERROR, 
-                (errcode(ERRCODE_WRONG_OBJECT_TYPE), 
+        ereport(ERROR,
+                (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                 errmsg("filter: [%s] is invalid", logical_expr_str.c_str())));
         return false;
     }
@@ -497,7 +497,7 @@ bool is_database_valid(const char* dbname)
     return false;
 }
 
-ResourceOwnerData* create_temp_resourceowner() 
+ResourceOwnerData* create_temp_resourceowner()
 {
     ResourceOwner tmpOwner =  ResourceOwnerCreate(t_thrd.utils_cxt.CurrentResourceOwner,
         "CheckUserOid", THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_SECURITY));

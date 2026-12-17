@@ -1060,7 +1060,7 @@ bool recheckTableofType(TupleDesc tupdesc, TupleDesc retdesc)
     for (int i = 0; i < n; i++) {
         Form_pg_attribute att = &tupdesc->attrs[i];
         if (att->attisdropped)
-            continue; 
+            continue;
         Oid baseOid = InvalidOid;
         if (isTableofType(att->atttypid, &baseOid, NULL)) {
             Oid typOid = baseOid;
@@ -1112,13 +1112,13 @@ static void init_implicit_cursor_attr(PLpgSQL_execstate *estate)
     exec_set_found(estate, false);
     /* Set the magic implicit cursor attribute variable FOUND to false */
     exec_set_sql_cursor_found(estate, PLPGSQL_NULL);
-    
+
     /* Set the magic implicit cursor attribute variable NOTFOUND to true */
     exec_set_sql_notfound(estate, PLPGSQL_NULL);
-    
+
     /* Set the magic implicit cursor attribute variable ISOPEN to false */
     exec_set_sql_isopen(estate, false);
-    
+
     /* Set the magic implicit cursor attribute variable ROWCOUNT to 0 */
     exec_set_sql_rowcount(estate, -1);
 }
@@ -1132,13 +1132,13 @@ static void reset_implicit_cursor_attr(PLpgSQL_execstate *estate)
     exec_set_found(estate, false);
     /* Set the magic implicit cursor attribute variable FOUND to false */
     exec_set_sql_cursor_found(estate, PLPGSQL_FALSE);
-    
+
     /* Set the magic implicit cursor attribute variable NOTFOUND to true */
     exec_set_sql_notfound(estate, PLPGSQL_TRUE);
-    
+
     /* Set the magic implicit cursor attribute variable ISOPEN to false */
     exec_set_sql_isopen(estate, false);
-    
+
     /* Set the magic implicit cursor attribute variable ROWCOUNT to 0 */
     exec_set_sql_rowcount(estate, 0);
 }
@@ -1193,11 +1193,11 @@ PLpgSQL_datum* GetOriginSubprogramDatum(PLpgSQL_execstate *estate, int dno, Oid 
         datum = estate->datums[dno];
     } else if (estate->func->parent_func && estate->func->parent_func->fn_oid == func_oid){
         datum = estate->func->parent_func->cur_estate->datums[dno];
-    } else if (estate->func->parent_func && estate->func->parent_func->parent_func && 
+    } else if (estate->func->parent_func && estate->func->parent_func->parent_func &&
                estate->func->parent_func->parent_func->fn_oid == func_oid) {
-         datum = estate->func->parent_func->parent_func->cur_estate->datums[dno];    
+         datum = estate->func->parent_func->parent_func->cur_estate->datums[dno];
     } else {
-        datum = estate->datums[dno];   
+        datum = estate->datums[dno];
     }
     return datum;
 }
@@ -1240,7 +1240,7 @@ static TupleDesc get_cursor_tupledesc_exec(PLpgSQL_expr* expr, bool isOnlySelect
                     if (res_node->type == T_ResTarget) {
                         ResTarget* res_target = (ResTarget*)res_node;
                         if (res_target->val->type == T_CursorExpression) {
-                            ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR), 
+                            ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR),
                                     errmsg("obtain rowtype form nested cursor is not supported")));
                         }
                     }
@@ -1470,7 +1470,7 @@ static void check_if_recfield_exist(PLpgSQL_execstate estate, int i, PLpgSQL_fun
  *				autonomous function execution.
  * ----------
  */
-Datum plpgsql_exec_autonm_function(PLpgSQL_function* func, 
+Datum plpgsql_exec_autonm_function(PLpgSQL_function* func,
                                             FunctionCallInfo fcinfo, char* sourceText)
 {
     TupleDesc tupDesc = NULL;
@@ -1482,7 +1482,7 @@ Datum plpgsql_exec_autonm_function(PLpgSQL_function* func,
     /*
      * Setup the execution state
      */
-     
+
     u_sess->plsql_cxt.is_exec_autonomous = true;
     u_sess->plsql_cxt.is_pipelined = func->is_pipelined;
     plpgsql_estate_setup(&estate, func, (ReturnSetInfo*)fcinfo->resultinfo);
@@ -1519,7 +1519,7 @@ Datum plpgsql_exec_autonm_function(PLpgSQL_function* func,
 #ifdef ENABLE_MULTIPLE_NODES
     if (IS_PGXC_DATANODE) {
         ereport(ERROR,
-            (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), 
+            (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                 errmodule(MOD_PLSQL), errmsg("Un-support:DN does not support invoking autonomous transactions.")));
     }
 #endif
@@ -1578,7 +1578,7 @@ Datum plpgsql_exec_autonm_function(PLpgSQL_function* func,
 
     if (returnTypeNotMatch) {
         ereport(ERROR,
-            (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), 
+            (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                 errmodule(MOD_PLSQL), errmsg("unrecognized return type for PLSQL function.")));
     }
 
@@ -1605,7 +1605,7 @@ Datum plpgsql_exec_autonm_function(PLpgSQL_function* func,
                 firstnsp = false;
             }
         }
-        if (!firstnsp) { 
+        if (!firstnsp) {
             appendStringInfoChar(&buf, ';');
             (void)u_sess->SPI_cxt.autonomous_session->ExecSimpleQuery(buf.data, NULL, 0);
         }
@@ -1751,7 +1751,7 @@ void PipelinedFuncRewriteResult(PLpgSQL_execstate *estate, ATResult *atResult)
     if (estate->tuple_store == NULL) {
         exec_init_tuple_store(estate);
     }
-    
+
     /* tableof Type also return true */
     if (type_is_array(estate->fn_rettype)) {
         Datum res = atResult->ResTup;
@@ -1811,7 +1811,7 @@ Datum plpgsql_exec_function(PLpgSQL_function* func,
     /*
      * Setup the execution state
      */
-     
+
     u_sess->plsql_cxt.is_exec_autonomous = false;
     u_sess->plsql_cxt.is_pipelined = func->is_pipelined;
     plpgsql_estate_setup(&estate, func, (ReturnSetInfo*)fcinfo->resultinfo);
@@ -1845,7 +1845,7 @@ Datum plpgsql_exec_function(PLpgSQL_function* func,
     plerrcontext.previous = t_thrd.log_cxt.error_context_stack;
     t_thrd.log_cxt.error_context_stack = &plerrcontext;
 
-    
+
     /* setup call stack for format_call_stack */
     plcallstack.elem = &estate;
     plcallstack.prev = t_thrd.log_cxt.call_stack;
@@ -1864,20 +1864,20 @@ Datum plpgsql_exec_function(PLpgSQL_function* func,
     for (i = 0; i < estate.ndatums; i++) {
         if(func->datums[i] != NULL) {
             if (func->datums[i]->ispkg) {
-                estate.datums[i] = func->datums[i];  
+                estate.datums[i] = func->datums[i];
             } else if (func->datums[i]->inherit && func->parent_func) {
                 /*
-                 * If there is a two-level nesting, it is possible that 
+                 * If there is a two-level nesting, it is possible that
                  * the second level of nesting may modify the issub inherited
                  * from the first level, resulting in data not being copied.
                  */
                 if(!copy_parent_func_exec_param(func, &estate, i)) {
                     estate.datums[i] = copy_plpgsql_datum(func->datums[i]);
-                }  
+                }
             } else {
                 estate.datums[i] = copy_plpgsql_datum(func->datums[i]);
             }
-            
+
             if (estate.datums[i]->dtype == PLPGSQL_DTYPE_CURSORROW) {
             PLpgSQL_rec *rec = (PLpgSQL_rec*)estate.datums[i];
             if (rec->expr) {
@@ -1958,7 +1958,7 @@ Datum plpgsql_exec_function(PLpgSQL_function* func,
                         }
                     }
                 }
-                
+
             } break;
 
             case PLPGSQL_DTYPE_ROW: {
@@ -2093,7 +2093,7 @@ Datum plpgsql_exec_function(PLpgSQL_function* func,
     pfree_ext(u_sess->plsql_cxt.pass_func_tupdesc);
 
     AutonomPipelinedFuncRewriteResult(&estate);
-    
+
     /*
      * We got a return value - process it
      */
@@ -3390,30 +3390,30 @@ static bool exception_matches_conditions(ErrorData* edata, PLpgSQL_condition* co
     return false;
 }
 
-/* 
- * Get last transaction's ResourceOwner.  
+/*
+ * Get last transaction's ResourceOwner.
  *
  * 1. TOP ResourceOwner, one sub transaction ResourceOwner, portal ResourceOwner.
- * TOP  <->  sub1 << current transaction 
- *   ^  f,p   |n     
- *    \       v          
+ * TOP  <->  sub1 << current transaction
+ *   ^  f,p   |n
+ *    \       v
  *     \---- Portal
- *     P 
- * 
+ *     P
+ *
  * 2. TOP ResourceOwner, N * sub transaction ResourceOwner, portal ResourceOwner.
  * TOP  <->  sub1  <->  sub2
  *  ^   f,p   |n   f,p   ^
  *   \        v          ^
  *    \----- Portal   current transaction
- *     P 
+ *     P
  *
  * 3. TOP ResourceOwner, portal ResourceOwner.
- * TOP <-> Portal << current transaction 
+ * TOP <-> Portal << current transaction
  *     f,p
  *
  * f: first child, p:parent n:next.
  */
-static ResourceOwner get_last_transaction_resourceowner() 
+static ResourceOwner get_last_transaction_resourceowner()
 {
     ResourceOwner oldowner = NULL;
     const char *Toptransaction = "TopTransaction";
@@ -3531,7 +3531,7 @@ static void exec_exception_end(PLpgSQL_execstate* estate, ExceptionContext *cont
     MemoryContextSwitchTo(context->oldMemCxt);
 }
 
-static void push_error_data_to_exception_stack() 
+static void push_error_data_to_exception_stack()
 {
     MemoryContext oldcontext;
     ErrorData* edata;
@@ -3540,7 +3540,7 @@ static void push_error_data_to_exception_stack()
     oldcontext = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_DEFAULT));
     exceptionstack = (plpgsql_exception_stack*)palloc0(sizeof(plpgsql_exception_stack));
     edata = CopyErrorData();
-    
+
     exceptionstack->elem = edata;
     exceptionstack->prev = t_thrd.log_cxt.exception_stack;
     t_thrd.log_cxt.exception_stack = exceptionstack;
@@ -3706,7 +3706,7 @@ static bool exec_is_declare_handler(PLpgSQL_exception* exception)
         PLpgSQL_stmt *stmt = (PLpgSQL_stmt *)lfirst(e);
         if (stmt->cmd_type == PLPGSQL_STMT_BLOCK) {
             PLpgSQL_stmt_block *handler_block = (PLpgSQL_stmt_block *)stmt;
-            
+
             if (handler_block->isDeclareHandlerStmt && handler_block->exceptions->exc_list != NULL) {
                 is_declare_handler = true;
             }
@@ -3804,7 +3804,7 @@ static int exec_exception_handler(PLpgSQL_execstate* estate, PLpgSQL_stmt_block*
             } else {
 #endif
                 estate->is_declare_handler = exec_is_declare_handler(exception);
-            
+
                 rc = exec_stmts(estate, exception->action, true, coverage);
 #ifndef ENABLE_MULTIPLE_NODES
             }
@@ -3849,7 +3849,7 @@ static int exec_stmt_block(PLpgSQL_execstate* estate, PLpgSQL_stmt_block* block,
     volatile int rc = -1;
     int i;
     int n;
-    int n_initvars = 0; 
+    int n_initvars = 0;
     int* initvarnos;
 #ifndef ENABLE_MULTIPLE_NODES
     bool initPackageVar = false;
@@ -3877,7 +3877,7 @@ static int exec_stmt_block(PLpgSQL_execstate* estate, PLpgSQL_stmt_block* block,
 #endif
         } else {
             n_initvars = block->n_initvars;
-            initvarnos = block->initvarnos;      
+            initvarnos = block->initvarnos;
         }
     } else {
         n_initvars = block->n_initvars;
@@ -4863,7 +4863,7 @@ static int exec_stmt_trycatch(PLpgSQL_execstate* estate, PLpgSQL_stmt* stmt)
 #endif
 
         estate->err_text = gettext_noop("during statement block exit");
-        
+
         if (rc == PLPGSQL_RC_RETURN && !estate->retisset && !estate->retisnull && estate->rettupdesc == NULL) {
             int16 resTypLen = 0;
             bool resTypByVal = false;
@@ -4964,7 +4964,7 @@ static int exec_stmt(PLpgSQL_execstate* estate, PLpgSQL_stmt* stmt, bool resigna
         u_sess->SPI_cxt.cur_tableof_index->tableOfIndex = NULL;
     }
     if (DB_IS_CMPT(B_FORMAT)) {
-        if ((enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_RETURN 
+        if ((enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_RETURN
             && (enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_GETDIAG
             && (enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_RAISE
             && (enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_RESIGNAL
@@ -4973,7 +4973,7 @@ static int exec_stmt(PLpgSQL_execstate* estate, PLpgSQL_stmt* stmt, bool resigna
                     copyErrorDataArea(u_sess->dolphin_errdata_ctx.errorDataArea, u_sess->dolphin_errdata_ctx.lastErrorDataArea);
                 }
                 resetErrorDataArea(true, u_sess->dolphin_errdata_ctx.handler_active);
-            } 
+            }
     }
 
     old_command_tag = t_thrd.postgres_cxt.cur_command_tag;
@@ -5254,7 +5254,7 @@ static int exec_stmt(PLpgSQL_execstate* estate, PLpgSQL_stmt* stmt, bool resigna
         }
 
         case PLPGSQL_STMT_OPEN: {
-            /* UniqueSQL: handle open cursor in stored procedure, 
+            /* UniqueSQL: handle open cursor in stored procedure,
              * need to generate separate unique SQL id for cursor stmt */
             bool is_open_cursor = u_sess->unique_sql_cxt.is_open_cursor;
             u_sess->unique_sql_cxt.is_open_cursor = true;
@@ -5331,7 +5331,7 @@ static int exec_stmt(PLpgSQL_execstate* estate, PLpgSQL_stmt* stmt, bool resigna
 
     estate->err_stmt = save_estmt;
     if (DB_IS_CMPT(B_FORMAT)) {
-        if ((enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_RETURN 
+        if ((enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_RETURN
             && (enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_GETDIAG
             && (enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_RAISE
             && (enum PLpgSQL_stmt_types)stmt->cmd_type != PLPGSQL_STMT_BLOCK) {
@@ -5373,7 +5373,7 @@ static Oid get_func_oid_from_expr(PLpgSQL_expr *expr)
             }
         }
     }
- 
+
     if (expr->expr_simple_expr != NULL && IsA(expr->expr_simple_expr, FuncExpr)) {
         return ((FuncExpr*)expr->expr_simple_expr)->funcid;
     }
@@ -5997,7 +5997,7 @@ static int exec_stmt_loop(PLpgSQL_execstate* estate, PLpgSQL_stmt_loop* stmt, bo
                 if (estate->exitlabel == NULL) {
                     /* anonymous continue, so re-run the loop */
                     break;
-                } else if (stmt->label != NULL && 
+                } else if (stmt->label != NULL &&
                 		   strcmp(stmt->label, estate->exitlabel) == 0) {
                     /* label matches named continue, so re-run loop */
                     estate->exitlabel = NULL;
@@ -7242,7 +7242,7 @@ static int exec_stmt_pipe_row(PLpgSQL_execstate *estate, PLpgSQL_stmt_pipe_row *
     } else {
         PLpgSQL_datum *retvar = estate->datums[stmt->retvarno];
         switch (retvar->dtype) {
-            case PLPGSQL_DTYPE_REC: 
+            case PLPGSQL_DTYPE_REC:
             case PLPGSQL_DTYPE_CURSORROW: {
                 PLpgSQL_rec *rec = (PLpgSQL_rec *)retvar;
                 TupleConversionMap *tupmap = NULL;
@@ -7866,16 +7866,16 @@ static void exec_get_condition_information(PLpgSQL_execstate* estate, PLpgSQL_st
                         (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                             errmsg("unrecognized condition information item: %d in SIGNAL/RESIGNAL statement.", item->con_info_value)));
         }
-        
+
         exec_eval_cleanup(estate);
     }
-    
+
     return;
 }
 
 static void StoreSignalError(int elevel, int code, PLpgSQL_condition_info_item *con_item, bool is_warning_throw, int is_signal)
 {
-    ereport(elevel, 
+    ereport(elevel,
         (errcode(code),
             errmsg_internal("%s", con_item->message_text),
             (con_item->sqlstate != NULL) ? signal_returnd_sqlstate(con_item->sqlstate) : 0,
@@ -7892,7 +7892,7 @@ static void StoreSignalError(int elevel, int code, PLpgSQL_condition_info_item *
             (con_item->sqlerrcode != NULL) ? signal_mysql_errno(con_item->sqlerrcode) : 0,
             signal_is_warnings_throw(is_warning_throw),
             signal_is_signal(is_signal)));
-    
+
     return;
 }
 
@@ -7924,7 +7924,7 @@ static int exec_stmt_signal(PLpgSQL_execstate* estate, PLpgSQL_stmt_signal* stmt
     int elevel = ERROR;
     bool is_declare_handler = estate->is_declare_handler;
     bool is_warning_throw = false;;
-    
+
     PLpgSQL_condition_info_item *con_item = (PLpgSQL_condition_info_item *)palloc0(sizeof(PLpgSQL_condition_info_item));
 
     /* sqlsate is not null */
@@ -7969,9 +7969,9 @@ static int exec_stmt_resignal(PLpgSQL_execstate* estate, PLpgSQL_stmt_signal* st
     bool is_declare_handler = estate->is_declare_handler;
     bool is_warning_throw = false;
     bool has_sqlstate = false;
-    
+
     PLpgSQL_condition_info_item *con_item = (PLpgSQL_condition_info_item *)palloc0(sizeof(PLpgSQL_condition_info_item));
-    
+
     con_item->message_text = pstrdup(cur_errdata->message);
     con_item->sqlerrcode = pstrdup(cur_errdata->mysql_errno);
     if (sqlstate != NULL) {
@@ -8028,7 +8028,7 @@ void plpgsql_estate_setup(PLpgSQL_execstate* estate, PLpgSQL_function* func, Ret
 
     estate->is_pipelined = func->is_pipelined;
     estate->pipelined_resistuple = func->pipelined_resistuple;
-    
+
     estate->readonly_func = func->fn_readonly;
 
     estate->rettupdesc = NULL;
@@ -8239,7 +8239,7 @@ static int exec_stmt_execsql(PLpgSQL_execstate* estate, PLpgSQL_stmt_execsql* st
     bool isStrict = stmt->strict;
     NodeTag old_node_tag = t_thrd.postgres_cxt.cur_command_tag;
     TransactionId oldTransactionId = SPI_get_top_transaction_id();
- 
+
     /*
      * On the first call for this statement generate the plan, and detect
      * whether the statement is INSERT/UPDATE/DELETE/MERGE
@@ -8360,7 +8360,7 @@ static int exec_stmt_execsql(PLpgSQL_execstate* estate, PLpgSQL_stmt_execsql* st
     if (isforbid) {
         stp_reset_xact_state_and_err_msg(savedisAllowCommitRollback, needResetErrMsg);
     }
-#endif 
+#endif
     plpgsql_estate = NULL;
 
     /*
@@ -8386,7 +8386,7 @@ static int exec_stmt_execsql(PLpgSQL_execstate* estate, PLpgSQL_stmt_execsql* st
         case SPI_OK_INSERT:
             pgstat_set_io_state(IOSTATE_WRITE); /* only set io state for insert */
             /* fall through */
-            
+
         case SPI_OK_UPDATE:
         case SPI_OK_DELETE:
         case SPI_OK_INSERT_RETURNING:
@@ -8576,7 +8576,7 @@ static int exec_stmt_execsql(PLpgSQL_execstate* estate, PLpgSQL_stmt_execsql* st
  * exec_into_dynexecute			Process INTO in a dynamic SQL query
  * stmt_execsql            Execute an SQL statement (possibly with INTO).
  * ----------
- * we forbid a shippable function has exception that other SQL or Function rely 
+ * we forbid a shippable function has exception that other SQL or Function rely
  * on the exception results,the shippable function may get different results ,
  * because the exception declare start a subtransaction in DN node,
  * and different DN node may get different result.
@@ -8703,7 +8703,7 @@ static void exec_set_attr_dynexecute(PLpgSQL_execstate *estate, int exec_res, ch
         /* Some SPI errors deserve specific error messages */
         case SPI_ERROR_COPY:
             ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmodule(MOD_PLSQL), 
+                errmodule(MOD_PLSQL),
                 errmsg("cannot COPY to/from client in PL/pgSQL")));
             break;
 
@@ -9345,13 +9345,13 @@ static void hold_portal_if_necessary(Portal portal)
 #endif
 
 
-static void set_target_refcursor_var_state(PLpgSQL_execstate* estate, PLpgSQL_stmt_fetch* stmt) 
+static void set_target_refcursor_var_state(PLpgSQL_execstate* estate, PLpgSQL_stmt_fetch* stmt)
 {
     PLpgSQL_row* row = NULL;
     int nfields = 0;
     int target_varno;
     PLpgSQL_var* curvar = NULL;
-    
+
     if (estate == NULL || stmt == NULL) {
         return;
     }
@@ -9830,7 +9830,7 @@ static int exec_stmt_fetch(PLpgSQL_execstate* estate, PLpgSQL_stmt_fetch* stmt)
     exec_set_found(estate, n != 0);
     exec_set_cursor_found(estate, (n != 0) ? PLPGSQL_TRUE : PLPGSQL_FALSE, stmt->curvar + CURSOR_FOUND);
     exec_set_notfound(estate, (n == 0) ? PLPGSQL_TRUE : PLPGSQL_FALSE, stmt->curvar + CURSOR_NOTFOUND);
-    
+
     if (B_FETCH && n == 0) {
         ereport(ERROR,
                 (errcode(ERRCODE_NO_DATA),
@@ -9964,7 +9964,7 @@ static void rebuild_exception_subtransaction_chain(PLpgSQL_execstate* estate, Li
 /*
  * exec_stmt_transaction
  *
- * This function is used for start transaction action within stored procedure. It will commit/rollback 
+ * This function is used for start transaction action within stored procedure. It will commit/rollback
  * the current transaction, Start a new transaction and connect the Portal to the new transaction.
  */
 static int exec_stmt_transaction(PLpgSQL_execstate *estate, PLpgSQL_stmt* stmt)
@@ -9987,7 +9987,7 @@ static int exec_stmt_transaction(PLpgSQL_execstate *estate, PLpgSQL_stmt* stmt)
                             erraction("Modify SQL statement according to the manual.")));
         }
     }
-    
+
     // 2. Hold portals.
     needResetErrMsg = stp_disable_xact_and_set_err_msg(&savedisAllowCommitRollback, STP_XACT_OPEN_FOR);
     _SPI_hold_cursor(((PLpgSQL_stmt_types)stmt->cmd_type) == PLPGSQL_STMT_ROLLBACK);
@@ -9995,12 +9995,12 @@ static int exec_stmt_transaction(PLpgSQL_execstate *estate, PLpgSQL_stmt* stmt)
     if (t_thrd.utils_cxt.STPSavedResourceOwner == NULL &&
         u_sess->SPI_cxt.portal_stp_exception_counter == 0 &&
         u_sess->plsql_cxt.stp_savepoint_cnt == 0) {
-        // Recording Portal's ResourceOwner for rebuilding resource chain 
+        // Recording Portal's ResourceOwner for rebuilding resource chain
         // when procedure contain transaction statement.
         // Current ResourceOwner is Portal ResourceOwner.
         t_thrd.utils_cxt.STPSavedResourceOwner = t_thrd.utils_cxt.CurrentResourceOwner;
     }
-    // 3. Save current transaction state for the outer transaction started by user's 
+    // 3. Save current transaction state for the outer transaction started by user's
     // begin/start statement.
     SPI_save_current_stp_transaction_state();
 #ifndef ENABLE_MULTIPLE_NODES
@@ -10030,7 +10030,7 @@ static int exec_stmt_transaction(PLpgSQL_execstate *estate, PLpgSQL_stmt* stmt)
     SPI_start_transaction(transactionHead);
     // 6. Restore the outer transaction state.
     SPI_restore_current_stp_transaction_state();
-    
+
     // 7. Rebuild estate's context.
     u_sess->plsql_cxt.simple_eval_estate = NULL;
     u_sess->plsql_cxt.shared_simple_eval_resowner = NULL;
@@ -10833,7 +10833,7 @@ void exec_assign_value(PLpgSQL_execstate* estate, PLpgSQL_datum* target, Datum v
                         (errcode(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                             errmodule(MOD_PLSQL),
                             errmsg("array element type is not composite in assignment"),
-                            errdetail("array variable \"%s\" must be composite when assign value to attibute", 
+                            errdetail("array variable \"%s\" must be composite when assign value to attibute",
                                 ((PLpgSQL_var*)target)->refname),
                             errcause("incorrectly referencing variables"),
                             erraction("modify assign variable")));
@@ -11042,10 +11042,10 @@ void exec_assign_value(PLpgSQL_execstate* estate, PLpgSQL_datum* target, Datum v
                 bool elemtypbyval = false;
                 char elemtypalign;
 
-                /* 
+                /*
                  * If target is domain over table, reduce to base type
-                 * e.g:  tableA table of typeA, 
-                 * parenttypoid: oid of _typeA 
+                 * e.g:  tableA table of typeA,
+                 * parenttypoid: oid of _typeA
                  * elemtypoid:    oid of typeA
                  * if should check tableA changed or not?
                  */
@@ -11133,7 +11133,7 @@ void exec_assign_value(PLpgSQL_execstate* estate, PLpgSQL_datum* target, Datum v
                         (errcode(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                             errmodule(MOD_PLSQL),
                             errmsg("table element type is not composite in assignment"),
-                            errdetail("table variable \"%s\" must be composite when assign value to attibute", 
+                            errdetail("table variable \"%s\" must be composite when assign value to attibute",
                                 ((PLpgSQL_var*)target)->refname),
                             errcause("incorrectly referencing variables"),
                             erraction("modify table variable")));
@@ -12025,7 +12025,7 @@ int getTableOfIndexByDatumValue(TableOfIndexKey key, HTAB* tableOfIndex, PLpgSQL
     if (tableOfIndex == NULL) {
         return -1;
     }
-    
+
     bool found = false;
     TableOfIndexEntry* entry = (TableOfIndexEntry*)hash_search(
         tableOfIndex, (const void*)&key, HASH_FIND, &found);
@@ -12062,7 +12062,7 @@ static PLpgSQL_var* makeNewNestedPlpgsqlVar(PLpgSQL_var* src)
     dest->freeval = src->freeval;
     dest->is_cursor_var = src->is_cursor_var;
     dest->is_cursor_open = src->is_cursor_open;
-    dest->tableOfIndexType = src->tableOfIndexType; 
+    dest->tableOfIndexType = src->tableOfIndexType;
     dest->tableOfIndex = NULL;
     dest->inherit = src->inherit;
     dest->pkg_oid = src->pkg_oid;
@@ -12072,7 +12072,7 @@ static PLpgSQL_var* makeNewNestedPlpgsqlVar(PLpgSQL_var* src)
     return dest;
 }
 
-/* 
+/*
  * add new PLpgSQL_var into estate and save correspond index into bast table var's array.
  * array's elem is int4, correspond index save in tableofindex.
  * and then save index into base table var's indexoftable.
@@ -12323,7 +12323,7 @@ static void exec_eval_datum(PLpgSQL_execstate* estate, PLpgSQL_datum* datum, Oid
             } else {
                 *typetypmod = -1;
             }
-            
+
             if (!HeapTupleIsValid(rec->tup)) {
                 *isnull = true;
                 *value = (Datum) 0;
@@ -13453,7 +13453,7 @@ static ParamListInfo setup_param_list(PLpgSQL_execstate* estate, PLpgSQL_expr* e
                     prm->tabInfo->tableOfIndex = var->tableOfIndex;
                     prm->tabInfo->tableOfLayers =  var->nest_layers;
                 }
-                
+
 
                 /* cursor as a parameter, its option is also needed */
                 if (var->datatype->typoid == REFCURSOROID) {
@@ -14069,7 +14069,7 @@ static void exec_move_row(PLpgSQL_execstate* estate,
             if (rec->pkg != NULL) {
                 MemoryContext temp = MemoryContextSwitchTo(rec->pkg->pkg_cxt);
                 tupdesc = CreateTupleDescCopy(tupdesc);
-                MemoryContextSwitchTo(temp);              
+                MemoryContextSwitchTo(temp);
             } else {
                 tupdesc = CreateTupleDescCopy(tupdesc);
             }
@@ -14253,7 +14253,7 @@ static void exec_move_row(PLpgSQL_execstate* estate,
                          Const *con = makeConst(var->datatype->typoid, -1, InvalidOid, -2, var->value, isnull, false, NULL);
                          check_variable_value_info(var->varname, (const Expr*)con);
                     }
-                    
+
                 }
                 if (fromExecSql) {
                     free_func_tableof_index();
@@ -14343,7 +14343,7 @@ HeapTuple make_tuple_from_row(PLpgSQL_execstate* estate, PLpgSQL_row* row, Tuple
             nulls[i] = true; /* leave the column as null */
             continue;
         }
-        if (row->varnos[i] < 0) { /* should not happen */ 
+        if (row->varnos[i] < 0) { /* should not happen */
             ereport(ERROR,
                 (errcode(ERRCODE_SYNTAX_ERROR),
                     errmodule(MOD_PLSQL),
@@ -14358,7 +14358,7 @@ HeapTuple make_tuple_from_row(PLpgSQL_execstate* estate, PLpgSQL_row* row, Tuple
                     errmsg("package is null"),
                     errdetail("N/A"),
                     errcause("compile error."),
-                    erraction("check package error and redefine package")));  
+                    erraction("check package error and redefine package")));
             }
             exec_eval_datum(estate, pkg->datums[row->varnos[i]], &fieldtypeid, &fieldtypmod, &dvalues[i], &nulls[i]);
         } else if (row->inherit) {
@@ -15010,7 +15010,7 @@ static void exec_simple_check_plan(PLpgSQL_execstate *estate, PLpgSQL_expr* expr
 
         /* Share the remaining work with the replan code path */
         exec_save_simple_expr(expr, cplan);
-    } 
+    }
     if (estate == NULL) {
         /* Share the remaining work with recheck code path */
         exec_simple_recheck_plan(expr, cplan);
@@ -16222,7 +16222,7 @@ void plpgsql_hashtable_delete_and_check_invalid_item(int classId, Oid objId)
         }
         return;
     }
-    
+
     PLpgSQL_pkg_hashkey hashkey;
     hashkey.pkgOid = objId;
     PLpgSQL_package* getpkg = plpgsql_pkg_HashTableLookup(&hashkey);
@@ -16321,7 +16321,7 @@ void GsplsqlCleanupNestedCompileInvalidPackages(bool isRollback)
 static List* invalid_depend_func_and_packgae(Oid pkgOid)
 {
     List* invalidPkgList = NIL;
-    
+
     /* search depend func first */
     if (likely(u_sess->plsql_cxt.plpgsql_HashTable != NULL)) {
         HASH_SEQ_STATUS hash_seq;
@@ -16375,19 +16375,19 @@ static List* invalid_depend_func_and_packgae(Oid pkgOid)
  * Parameters: void
  * Return: void
  */
-bool plpgsql_get_current_value_stp_with_exception() 
+bool plpgsql_get_current_value_stp_with_exception()
 {
     return u_sess->SPI_cxt.current_stp_with_exception;
 }
 
 /*
  * Description: restore the current stp is execute with a exception or not,it used in the sitation
- * that a procedure with procedure called by another procedure.Other information in the 
+ * that a procedure with procedure called by another procedure.Other information in the
  * plpgsql_get_current_value_stp_with_exception function's commented.
  * Parameters: void
  * Return: void
  */
-void plpgsql_restore_current_value_stp_with_exception(bool saved_current_stp_with_exception) 
+void plpgsql_restore_current_value_stp_with_exception(bool saved_current_stp_with_exception)
 {
     u_sess->SPI_cxt.current_stp_with_exception = saved_current_stp_with_exception;
 }
@@ -16395,7 +16395,7 @@ void plpgsql_restore_current_value_stp_with_exception(bool saved_current_stp_wit
 /*
  * Description: set current stp with exception value true
  */
-void plpgsql_set_current_value_stp_with_exception() 
+void plpgsql_set_current_value_stp_with_exception()
 {
     u_sess->SPI_cxt.current_stp_with_exception = true;
 }
@@ -17607,7 +17607,7 @@ static int exec_stmt_exec(PLpgSQL_execstate *estate, PLpgSQL_stmt_exec *stmt)
             exec_assign_value(estate, (PLpgSQL_datum *) return_code, (Datum)0, INT4OID, &isnull);
         }
     }
-    
+
     if (rc < 0)
         elog(ERROR, "SPI_execute_plan_with_paramlist failed executing query \"%s\": %s",
                 expr->query, SPI_result_code_string(rc));

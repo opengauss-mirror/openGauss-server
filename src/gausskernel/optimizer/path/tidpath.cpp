@@ -65,7 +65,7 @@ static List* TidQualFromExpr(Node* expr, int varno);
 /*
  * Check to see if an opclause is of the form
  *      CTID = pseudoconstant
- * or   
+ * or
  *      pseudoconstant = CTID
  *
  * We check that the CTID Var belongs to relation "varno".	That is probably
@@ -137,9 +137,9 @@ static bool IsBinaryTidClause(RestrictInfo *rinfo, RelOptInfo *rel)
     /* Must be an OpExpr */
     if (!is_opclause(rinfo->clause))
         return false;
-        
+
     node = (OpExpr *) rinfo->clause;
-    
+
     /* OpExpr must have two arguments */
     if (list_length(node->args) != 2)
         return false;
@@ -334,10 +334,9 @@ void create_tidscan_paths(PlannerInfo* root, RelOptInfo* rel)
         if (!rel->isPartitionedTable) {
             tidrangequals = TidRangeQualFromBaseRestrictinfo(rel);
         }
-    
+
         if (tidrangequals != NIL) {
             add_path(root, rel, (Path*)create_tidrangescan_path(root, rel, tidrangequals));
         }
     }
 }
-

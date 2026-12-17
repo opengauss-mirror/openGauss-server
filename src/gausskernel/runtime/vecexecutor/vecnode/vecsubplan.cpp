@@ -800,7 +800,7 @@ static ScalarVector* ExecVecScanSubplan(
                      *= (2,3), sub_plan returns 3, only one loop 2 op 3 for (ta1.v1,ta1.v2) = (3,4), sub_plan returns no
                      *tuple
                      */
-                     
+
                     if (correlated)
                         ProcessRelatedSubplan<subType>(sel, pVector, result, res_vector_idx, &break_flag);
                     else

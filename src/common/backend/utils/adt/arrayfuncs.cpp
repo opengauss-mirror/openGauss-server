@@ -947,7 +947,7 @@ Datum tdigest_out(PG_FUNCTION_ARGS)
         appendStringInfo(&str, " %ld", oldres->nodes[i].count);
     }
     appendStringInfoChar(&str, '}');
-    
+
     PG_RETURN_CSTRING(str.data);
 }
 
@@ -1114,7 +1114,7 @@ Datum array_out(PG_FUNCTION_ARGS)
     /*
      * count total number of curly braces in output string
      */
-    for (i = j = 0, k = 1; i < ndim; i++) {	    
+    for (i = j = 0, k = 1; i < ndim; i++) {
         k *= dims[i];
         j += k;
     }
@@ -1707,7 +1707,7 @@ Datum array_indexby_length(PG_FUNCTION_ARGS)
     if (PG_ARGISNULL(0)) {
         PG_RETURN_INT32(0);
     }
-    
+
     ArrayType* v = PG_GETARG_ARRAYTYPE_P(0);
     int reqdim = PG_GETARG_INT32(1);
     int* dimv = NULL;
@@ -1825,7 +1825,7 @@ Datum array_varchar_exists(PG_FUNCTION_ARGS)
         PG_RETURN_BOOL(false);
     }
     Datum index_datum = PG_GETARG_DATUM(1);
-    if (u_sess->SPI_cxt.cur_tableof_index == NULL || 
+    if (u_sess->SPI_cxt.cur_tableof_index == NULL ||
         u_sess->SPI_cxt.cur_tableof_index->tableOfIndex == NULL) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("array_varchar_exists cannot be executed when tableOfIndex is not initialised.")));
@@ -2054,7 +2054,7 @@ Datum array_varchar_prior(PG_FUNCTION_ARGS)
     if (ARR_NDIM(v) <= 0 || ARR_NDIM(v) > MAXDIM) {
         PG_RETURN_NULL();
     }
-    
+
     int index = 0;
     Datum index_datum = PG_GETARG_DATUM(1);
     if (u_sess->SPI_cxt.cur_tableof_index == NULL ||
@@ -2102,7 +2102,7 @@ Datum array_varchar_first(PG_FUNCTION_ARGS)
     if (ARR_NDIM(v) <= 0 || ARR_NDIM(v) > MAXDIM) {
         PG_RETURN_NULL();
     }
-    
+
     if (u_sess->SPI_cxt.cur_tableof_index == NULL ||
         u_sess->SPI_cxt.cur_tableof_index->tableOfIndex == NULL) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -2207,7 +2207,7 @@ Datum array_integer_prior(PG_FUNCTION_ARGS)
     if (ARR_NDIM(v) <= 0 || ARR_NDIM(v) > MAXDIM) {
         PG_RETURN_NULL();
     }
-    
+
     Datum index_datum = PG_GETARG_DATUM(1);
     if (u_sess->SPI_cxt.cur_tableof_index == NULL ||
         u_sess->SPI_cxt.cur_tableof_index->tableOfIndex == NULL) {
@@ -2262,7 +2262,7 @@ Datum array_integer_first(PG_FUNCTION_ARGS)
     if (ARR_NDIM(v) <= 0 || ARR_NDIM(v) > MAXDIM) {
         PG_RETURN_NULL();
     }
-    
+
     if (u_sess->SPI_cxt.cur_tableof_index == NULL ||
         u_sess->SPI_cxt.cur_tableof_index->tableOfIndex == NULL) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -2307,7 +2307,7 @@ Datum array_integer_last(PG_FUNCTION_ARGS)
     if (ARR_NDIM(v) <= 0 || ARR_NDIM(v) > MAXDIM) {
         PG_RETURN_NULL();
     }
-    
+
     if (u_sess->SPI_cxt.cur_tableof_index == NULL ||
         u_sess->SPI_cxt.cur_tableof_index->tableOfIndex == NULL) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -2333,7 +2333,7 @@ Datum array_varchar_last(PG_FUNCTION_ARGS)
     if (ARR_NDIM(v) <= 0 || ARR_NDIM(v) > MAXDIM) {
         PG_RETURN_NULL();
     }
-    
+
     if (u_sess->SPI_cxt.cur_tableof_index == NULL ||
         u_sess->SPI_cxt.cur_tableof_index->tableOfIndex == NULL) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -2790,7 +2790,7 @@ static ArrayType* array_deleteidx_internal(ArrayType *v, int delIndex)
     dims[0] = newLength;
     lbs[0] = lower;
     array = construct_md_array(values, nulls, 1, dims, lbs, element_type, typlen, typbyval, typalign);
- 
+
     pfree(values);
     pfree(nulls);
     return array;
@@ -2859,7 +2859,7 @@ Datum array_indexby_delete(PG_FUNCTION_ARGS)
             errmsg("array_indexby_delete cannot be executed when tableOfIndex is not initialised.")));
     }
     deleteTableOfIndexElement(u_sess->SPI_cxt.cur_tableof_index->tableOfIndex);
-    
+
     PG_RETURN_ARRAYTYPE_P(array);
 }
 
@@ -3287,7 +3287,7 @@ ArrayType* array_set(ArrayType* array, int nSubscripts, const int* indx, Datum d
                     (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     errmsg("array size exceeds the maximum allowed (%d)",
                         (int) MaxArraySize)));
-            
+
             lb[0] = indx[0];
             if (addedbefore > 1)
                 newhasnulls = true; /* will insert nulls */
@@ -4015,7 +4015,7 @@ ArrayType* construct_md_array(Datum* elems, bool* nulls, int ndims, int* dims, c
 
     nelems = ArrayGetNItems(ndims, dims);
     ArrayCheckBounds(ndims, dims, lbs);
-    
+
     /* compute required space */
     nbytes = 0;
     hasnulls = false;
@@ -4341,7 +4341,7 @@ static int CmpArrayItem(const void* a, const void* b, void* arg)
     return DatumGetInt32(FunctionCallInvoke(locfcinfo));
 }
 
-static void inner_init_element(bool isnull, Datum* elt, char** ptr, ArrayItem* arr, 
+static void inner_init_element(bool isnull, Datum* elt, char** ptr, ArrayItem* arr,
                                int typlen, bool typbyval, char typalign)
 {
     if (isnull) {
@@ -4356,8 +4356,8 @@ static void inner_init_element(bool isnull, Datum* elt, char** ptr, ArrayItem* a
 }
 
 /*
- * When in compatible_od_db_array mode, use this function to compare two arrays. 
- * If the elements in the array are the same, then regardless of their order, 
+ * When in compatible_od_db_array mode, use this function to compare two arrays.
+ * If the elements in the array are the same, then regardless of their order,
  * they are equal
  */
 static bool array_eq_db_a_inner(ArrayType* array1, ArrayType* array2, Oid collation, FunctionCallInfoData* fcinfo)
@@ -4420,7 +4420,7 @@ static bool array_eq_db_a_inner(ArrayType* array1, ArrayType* array2, Oid collat
 
         /* Loop over source data */
         int nitems = ArrayGetNItems(ndims1, dims1);
-        
+
         ArrayItem* arr1 = (ArrayItem*)palloc0(nitems * sizeof(ArrayItem));
         ArrayItem* arr2 = (ArrayItem*)palloc0(nitems * sizeof(ArrayItem));
 
@@ -6532,9 +6532,9 @@ static void array_multiset_check(const ArrayType* v1, const ArrayType* v2)
     if (v1 && v2) {
         /* check element type */
         Oid element_type1 = ARR_ELEMTYPE(v1);
-        Oid element_type2 = ARR_ELEMTYPE(v2);    
+        Oid element_type2 = ARR_ELEMTYPE(v2);
         if (element_type1 != element_type2) {
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errcode(ERRCODE_DATATYPE_MISMATCH),
                     errmsg("multiset function cannot support different element types")));
         }
@@ -6601,7 +6601,7 @@ static int numDatumInArray(FunctionCallInfoData* locfcinfo, Datum elt1, bool isn
 
 /*
  * This function is only called when the element first appears.
- * The first occurrence of the element is startIndex. So we're going to search from the 
+ * The first occurrence of the element is startIndex. So we're going to search from the
  * next location (startIndex + 1) to see if there's the same element
  */
 static int numDatumInArratByIndex(FunctionCallInfoData* locfcinfo, Datum elt1, bool isnull1,
@@ -6683,11 +6683,11 @@ static ArrayType* arrayInsertDistinctArray(ArrayType* result, ArrayType* src, Ty
             *index += 1;
         }
     }
-    
+
     return result;
 }
 
-/* 
+/*
  * ARRAY1 = [1,2,3]
  * ARRAY2 = [3,4,5]
  * [1,2,3,3,4,5] = array_union(ARRAY1, ARRAY2)
@@ -6827,7 +6827,7 @@ Datum array_union(PG_FUNCTION_ARGS)
     PG_RETURN_ARRAYTYPE_P(result);
 }
 
-/* 
+/*
  * ARRAY1 = [1,2,3]
  * ARRAY2 = [3,4,5]
  * [1,2,3,4,5] = array_union_distinct(ARRAY1, ARRAY2)
@@ -6854,7 +6854,7 @@ Datum array_union_distinct(PG_FUNCTION_ARGS)
         v2 = PG_GETARG_ARRAYTYPE_P(1);
         element_type = ARR_ELEMTYPE(v2);
     }
-    
+
     array_multiset_check(v1, v2);
     TypeCacheEntry* typentry = (TypeCacheEntry*)fcinfo->flinfo->fn_extra;
     if (typentry == NULL || typentry->type_id != element_type) {
@@ -6864,7 +6864,7 @@ Datum array_union_distinct(PG_FUNCTION_ARGS)
                 (errcode(ERRCODE_UNDEFINED_FUNCTION),
                     errmsg("could not identify an equality operator for type %s", format_type_be(element_type))));
     }
-    
+
     ArrayType* result = construct_empty_array(element_type);
     int index = 1;
     if (v1 != NULL && ARR_NDIM(v1) == 1) {
@@ -6923,7 +6923,7 @@ static ArrayType* array_intersect_internal(ArrayType* v1, ArrayType* v2, TypeCac
             int numInArray2 = numDatumInArray(locfcinfo, elt1, isnull1, v2, typentry, false);
             if (numInArray2) {
                 /* find the num of the same element in array1 */
-                int numInArray1 = 
+                int numInArray1 =
                     numDatumInArratByIndex(locfcinfo, elt1, isnull1, i, values1, nulls1, nelems1);
                 int minNum = (numInArray1 > numInArray2) ? numInArray2 : numInArray1;
                 for (int k = 0; k < minNum; k++) {
@@ -7020,7 +7020,7 @@ static ArrayType* array_except_internal(ArrayType* v1, ArrayType* v2, TypeCacheE
             if (isDistinct) {
                 continue;
             } else {
-                int numInArray1 = 
+                int numInArray1 =
                     numDatumInArratByIndex(locfcinfo, elt1, isnull1, i, values1, nulls1, nelems1);
                 insertNum = numInArray1 - numInArray2;
             }
@@ -7138,7 +7138,7 @@ static ArrayType *array_replace_internal(ArrayType *array, Datum search, bool se
     TypeCacheEntry *typentry = NULL;
     LOCAL_FCINFO(locfcinfo, 2);
     errno_t rc = EOK;
-    
+
     element_type = ARR_ELEMTYPE(array);
     ndim = ARR_NDIM(array);
     dim = ARR_DIMS(array);
@@ -7321,7 +7321,7 @@ static ArrayType *array_replace_internal(ArrayType *array, Datum search, bool se
     rc = memcpy_s(ARR_LBOUND(result), nbytes - (sizeof(ArrayType) + sizeof(int) * ndim),
                   ARR_LBOUND(array), ndim * sizeof(int));
     securec_check(rc, "\0", "\0");
-	
+
     if (remove) {
         /* Adjust the result length */
         ARR_DIMS(result)[0] = nresult;

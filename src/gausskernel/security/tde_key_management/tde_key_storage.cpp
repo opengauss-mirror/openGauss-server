@@ -291,9 +291,9 @@ void TDEBufferCache::clear()
             TdeInfo* info = item->tde_info;
             if (hash_search(tde_buffer_cache, (const void*)&item->tde_node, HASH_REMOVE, NULL) == NULL) {
                 LWLockRelease(TDEKeyCacheLock);
-                ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_DATA_EXCEPTION), 
-                    errmsg("clear TDE buffer cache key failed"), errdetail("N/A"), 
-                    errcause("TDE buffer cache crash"), 
+                ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_DATA_EXCEPTION),
+                    errmsg("clear TDE buffer cache key failed"), errdetail("N/A"),
+                    errcause("TDE buffer cache crash"),
                     erraction("check TDE_BUFFER_CACHE_CONTEXT or system cache")));
             }
             pfree(info);
@@ -320,11 +320,11 @@ void TDEBufferCache::init()
     tde_buffer_ctl.hash = file_node_ignore_opt_hash;
     tde_buffer_ctl.match = file_node_ignore_opt_match;
     tde_buffer_ctl.hcxt = tde_buffer_mem;
-    tde_buffer_cache = hash_create(tde_buffer_name, max_bucket, &tde_buffer_ctl, 
+    tde_buffer_cache = hash_create(tde_buffer_name, max_bucket, &tde_buffer_ctl,
         HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT | HASH_COMPARE);
     if (tde_buffer_cache == NULL) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_FUNCTION_HASH_NOT_INITED), 
-            errmsg("init TDE buffer cache is NULL"), errdetail("N/A"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_FUNCTION_HASH_NOT_INITED),
+            errmsg("init TDE buffer cache is NULL"), errdetail("N/A"),
             errcause("initialize cache is failed"), erraction("check TDE_BUFFER_CACHE_CONTEXT or system cache")));
     }
 }
@@ -384,7 +384,7 @@ void TDEBufferCache::search_cache(RelFileNode tde_rnode, TdeInfo *tde_info)
     }
     LWLockAcquire(TDEKeyCacheLock, LW_SHARED);
     TdeFileNodeEntry* entry = NULL;
-    entry = reinterpret_cast<TdeFileNodeEntry*>(hash_search(tde_buffer_cache, (const void*)&tde_rnode, 
+    entry = reinterpret_cast<TdeFileNodeEntry*>(hash_search(tde_buffer_cache, (const void*)&tde_rnode,
         HASH_FIND, &found));
     if (!found) {
         LWLockRelease(TDEKeyCacheLock);

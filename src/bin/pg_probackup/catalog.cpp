@@ -244,7 +244,7 @@ lock_backup(pgBackup *backup, bool strict, bool exclusive)
     char      lock_file[MAXPGPATH];
     bool      enospc_detected = false;
     LockInfo  *lock = NULL;
-    
+
     join_path_components(lock_file, backup->root_dir, BACKUP_LOCK_FILE);
 
     rc = grab_excl_lock_file(backup->root_dir, base36enc(backup->backup_id), strict);
@@ -1450,7 +1450,7 @@ void save_backupinfo_belong_timelines(InstanceConfig *instance, parray *timeline
 {
     int i,j;
     parray *backups;
-    
+
     backups = catalog_get_backup_list(instance->name, INVALID_BACKUP_ID);
 
     for (i = 0; i < (int)parray_num(timelineinfos); i++)
@@ -1484,7 +1484,7 @@ void save_backupinfo_belong_timelines(InstanceConfig *instance, parray *timeline
 void get_tlinfo(timelineInfo **tl_info, TimeLineID tli, XLogSegNo segno, parray *timelineinfos, pgFile *file)
 {
     timelineInfo *tlinfo = *tl_info;
-    
+
     /* new file belongs to new timeline */
     if (!tlinfo || tlinfo->tli != tli)
     {
@@ -1523,13 +1523,13 @@ void get_tlinfo(timelineInfo **tl_info, TimeLineID tli, XLogSegNo segno, parray 
 
     if (tlinfo->begin_segno == 0)
         tlinfo->begin_segno = segno;
-    
+
     /* this file is the last for this timeline so far */
     tlinfo->end_segno = segno;
     /* update counters */
     tlinfo->n_xlog_files++;
     tlinfo->size += file->size;
-    
+
     *tl_info = tlinfo;
 }
 
@@ -1598,8 +1598,8 @@ walk_files_collect_timelines(InstanceConfig *instance)
                     IsPartialCompressXLogFileName(file->name);
                 bool is_tmp_fname = IsTempXLogFileName(file->name) ||
                     IsTempCompressXLogFileName(file->name);
-                
-                
+
+
                 /* backup history file. Currently we don't use them */
                 if (IsBackupHistoryFileName(file->name))
                 {
@@ -1625,7 +1625,7 @@ walk_files_collect_timelines(InstanceConfig *instance)
                 }
                 /* partial WAL segment */
                 else if (is_partial_fname)
-                {                    
+                {
                     elog(VERBOSE, "partial WAL file \"%s\"", file->name);
                     is_valid_tli = !tlinfo || tlinfo->tli != tli;
                     if (is_valid_tli)
@@ -1701,7 +1701,7 @@ walk_files_collect_timelines(InstanceConfig *instance)
                 elog(LOG, "format filename \"%s\" wrong", file->name);
                 break;
             }
-            
+
             timelines = read_timeline_history(arclog_path, tli, true);
 
             is_valid_tli = !tlinfo || tlinfo->tli != tli;
@@ -1794,7 +1794,7 @@ void get_anchor_backup(timelineInfo *tlinfo, int *count, InstanceConfig *instanc
 }
 
 /*
- * determine anchor_lsn and keep_segments for every timeline 
+ * determine anchor_lsn and keep_segments for every timeline
  */
 void anchor_lsn_keep_segments_timelines(InstanceConfig *instance, parray *timelineinfos)
 {
@@ -2056,7 +2056,7 @@ void anchor_lsn_keep_segments_timelines(InstanceConfig *instance, parray *timeli
         }
     }
     return ;
-    
+
 }
 
 
@@ -2138,7 +2138,7 @@ catalog_get_timelines(InstanceConfig *instance)
         return timelineinfos;
 
     /*
-    * determine anchor_lsn and keep_segments for every timeline 
+    * determine anchor_lsn and keep_segments for every timeline
     */
     anchor_lsn_keep_segments_timelines(instance, timelineinfos);
 
@@ -2479,7 +2479,7 @@ WriteControlWithMode(FILE *out, pgBackup *backup, const char *mode)
 
     if (backup->content_crc != 0)
         fio_fprintf(out, "content-crc = %u\n", backup->content_crc);
-    
+
     fio_fprintf(out, "\n#Database Storage type\n");
     fio_fprintf(out, "storage-type = %s\n", dev2str(backup->storage_type));
 
@@ -2700,7 +2700,7 @@ write_backup_filelist(pgBackup *backup, parray *files, const char *root,
             /* persistence compress option */
             len += write_compress_option(file, line, remainLen, len);
         }
-        
+
         if (file->linked)
         {
             nRet = snprintf_s(line+len, remainLen - len,remainLen - len - 1,",\"linked\":\"%s\"", file->linked);
@@ -2742,14 +2742,14 @@ write_backup_filelist(pgBackup *backup, parray *files, const char *root,
     }
 
     flush_and_close_file(backup, sync, out, control_path_temp);
-    
+
     if (rename(control_path_temp, control_path) < 0)
         elog(ERROR, "Cannot rename file \"%s\" to \"%s\": %s",
          control_path_temp, control_path, strerror(errno));
 
     if (current.media_type == MEDIA_TYPE_OSS) {
         uploadConfigFile(control_path, control_path);
-    }    
+    }
 
     /* use extra variable to avoid reset of previous data_bytes value in case of error */
     backup->data_bytes = backup_size_on_disk;
@@ -2978,7 +2978,7 @@ readBackupControlFile(const char *path)
     if (current.media_type == MEDIA_TYPE_OSS) {
         remove(path);
     }
-    
+
 
 finish:
     pg_free(backup_mode);
@@ -3425,7 +3425,7 @@ is_parent(time_t parent_backup_time, pgBackup *child_backup, bool inclusive)
     if (child_backup->parent_backup == parent_backup_time)
         return true;
 
-    
+
 
     return false;
 }
@@ -3508,7 +3508,7 @@ static void uncompress_decrypt_directory(const char *instance_name_str)
     if (NULL == encrypt_dev_params) {
         return;
     }
-    
+
     CryptoModuleParamsCheck(gen_key, encrypt_dev_params, encrypt_mode, encrypt_key, encrypt_salt, &key_type);
 
     initCryptoSession(&crypto_module_session);

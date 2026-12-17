@@ -379,7 +379,7 @@ bool shared_storage_connect(char *conninfo, XLogRecPtr *startpoint, char *slotna
 
     if (SS_DORADO_CLUSTER) {
         libpgConnected = libpqrcv_connect(conninfo, startpoint, slotname, channel_identifier);
-        return libpgConnected; 
+        return libpgConnected;
     }
 
     if (IS_SHARED_STORAGE_MODE) {
@@ -442,7 +442,7 @@ bool shared_storage_receive(int timeout, unsigned char *type, char **buffer, int
         }
     }
 
-    /* 
+    /*
      * When ss cluster replication enabled, no xlog will receive, so return false directly.
      * Xlog will replicated by Dorado synchronous replication.
      */

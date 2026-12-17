@@ -11,11 +11,11 @@
  */
 /**
  * @file cm_misc.cpp
- * @brief 
+ * @brief
  * @author xxx
  * @version 1.0
  * @date 2020-08-06
- * 
+ *
  */
 #include <sys/types.h>
 #include <time.h>
@@ -43,7 +43,7 @@
 /*
  * ssh connect does not exit automatically when the network is fault,
  * this will cause cm_ctl hang for several hours,
- * so we should add the following timeout options for ssh. 
+ * so we should add the following timeout options for ssh.
  */
 #define SSH_CONNECT_TIMEOUT "5"
 #define SSH_CONNECT_ATTEMPTS "3"
@@ -1072,7 +1072,7 @@ void cm_pthread_rw_unlock(pthread_rwlock_t* rwlock)
 
 /**
  * @brief Creates a lock file for a process with a specified PID.
- * 
+ *
  * @note When the parameter "pid" is set to -1, the specified process is the current process.
  * @param  filename         The name of the lockfile to create.
  * @param  data_path        The data path of the instance.
@@ -1177,7 +1177,7 @@ int create_lock_file(
 
 /**
  * @brief Delete pid file.
- * 
+ *
  * @param  filename         The pid file to be deleted.
  */
 void delete_lock_file(const char* filename)

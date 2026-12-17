@@ -67,12 +67,12 @@ HooksFactory::GlobalSettings::GlobalHooksDeleterFunctionsMapping
         {"encryption", EncryptionGlobalHookExecutorDeleter}
     };
 
-HooksFactory::ColumnSettings::ColumnHooksCreatorFunctionsMapping 
+HooksFactory::ColumnSettings::ColumnHooksCreatorFunctionsMapping
     HooksFactory::ColumnSettings::m_column_hooks_creator_mapping[] = {
         {"encryption", EncryptionColumnHookExecutorCreator}
 };
 
-HooksFactory::ColumnSettings::ColumnHooksDeleterFunctionsMapping 
+HooksFactory::ColumnSettings::ColumnHooksDeleterFunctionsMapping
     HooksFactory::ColumnSettings::m_column_hooks_deleter_mapping[] = {
         {"encryption", EncryptionColumnHookExecutorDeleter}
 };

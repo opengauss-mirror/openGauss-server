@@ -300,7 +300,7 @@ void InitProcGlobal(void)
     g_instance.proc_base->walwriterauxiliaryLatch = NULL;
     g_instance.proc_base->checkpointerLatch = NULL;
     g_instance.proc_base->pgwrMainThreadLatch = NULL;
-    g_instance.proc_base->bgworkerFreeProcs  = NULL;	
+    g_instance.proc_base->bgworkerFreeProcs  = NULL;
     g_instance.proc_base->cbmwriterLatch = NULL;
     g_instance.proc_base->ShareStoragexlogCopyerLatch = NULL;
     g_instance.proc_base->BarrierPreParseLatch = NULL;
@@ -367,7 +367,7 @@ void InitProcGlobal(void)
 
     g_instance.proc_base->allProcCount = TotalProcs;
     g_instance.proc_base->allNonPreparedProcCount = g_instance.shmem_cxt.MaxBackends +
-                                                    NUM_CMAGENT_PROCS + NUM_AUXILIARY_PROCS + 
+                                                    NUM_CMAGENT_PROCS + NUM_AUXILIARY_PROCS +
                                                     NUM_DCF_CALLBACK_PROCS + NUM_DMS_CALLBACK_PROCS;
     if (procs == NULL)
         ereport(FATAL, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of shared memory")));
@@ -451,7 +451,7 @@ void InitProcGlobal(void)
             if (g_instance.dms_cxt.SSFakeSessionCxt.session_start == 0) {
                 g_instance.dms_cxt.SSFakeSessionCxt.session_start = i;
                 size_t size = NUM_DMS_CALLBACK_PROCS * sizeof(bool);
-                g_instance.dms_cxt.SSFakeSessionCxt.fake_sessions = 
+                g_instance.dms_cxt.SSFakeSessionCxt.fake_sessions =
                     (bool*)CACHELINEALIGN(palloc0(size + PG_CACHE_LINE_SIZE));
                 g_instance.dms_cxt.SSFakeSessionCxt.fake_session_cnt = NUM_DMS_CALLBACK_PROCS;
             }
@@ -1519,7 +1519,7 @@ static void ProcPutBackToFreeList()
         }
     } else if (IsBgWorkerProcess()) {
         t_thrd.proc->links.next = (SHM_QUEUE*)g_instance.proc_base->bgworkerFreeProcs;
-        g_instance.proc_base->bgworkerFreeProcs = t_thrd.proc;		
+        g_instance.proc_base->bgworkerFreeProcs = t_thrd.proc;
     } else {
         t_thrd.proc->links.next = (SHM_QUEUE*)g_instance.proc_base->freeProcs;
         g_instance.proc_base->freeProcs = t_thrd.proc;
@@ -2121,7 +2121,7 @@ static int ProcSleepForLockwaitTimeout(LOCALLOCK* locallock, int myWaitStatus, i
     }
 
     Assert(myWaitStatus == STATUS_WAITING && !t_thrd.storage_cxt.deadlock_timeout_active);
-    
+
     const int timeUnit = 1000;  // time unit
     do {
         /*
@@ -2440,7 +2440,7 @@ PGPROC* ProcWakeup(PGPROC* proc, int waitStatus)
     return retProc;
 }
 
-/* 
+/*
  * ProcBlockerUpdate - udpate lock waiter's block information
  *
  * waiterProc:      the lock appliant's PGPROC
@@ -2862,16 +2862,16 @@ bool enable_query_plan_sig_alarm(int delayms)
 
     TimestampTz start_time = CURRENT_STMT_METRIC_HANDLE->start_time;
     BEENTRY_STMEMENET_CXT.record_query_plan_fin_time = TimestampTzPlusMilliseconds(start_time, delayms);
-    
-    /* if query plan timeout > session timeout or statement timeout, 
-     * don't set timer to ensure that sess or statement timeout take effect 
+
+    /* if query plan timeout > session timeout or statement timeout,
+     * don't set timer to ensure that sess or statement timeout take effect
      */
-    if (t_thrd.storage_cxt.statement_timeout_active && 
+    if (t_thrd.storage_cxt.statement_timeout_active &&
         (BEENTRY_STMEMENET_CXT.record_query_plan_fin_time >= t_thrd.storage_cxt.statement_fin_time)) {
-        return true;  
+        return true;
     }
 
-    if (u_sess->storage_cxt.session_timeout_active && 
+    if (u_sess->storage_cxt.session_timeout_active &&
         (BEENTRY_STMEMENET_CXT.record_query_plan_fin_time >= u_sess->storage_cxt.session_fin_time)) {
         return true;
     }
@@ -2884,7 +2884,7 @@ bool enable_query_plan_sig_alarm(int delayms)
     }
 #endif
     u_sess->statement_cxt.query_plan_threshold_active = true;
-    
+
     long secs;
     int usecs;
     /* start to set signal timer, if now >= query plan timeout, start 1us timer */
@@ -3074,7 +3074,7 @@ bool disable_sig_alarm(bool is_statement_timeout, int waitSec)
      * We will re-enable the interrupt if necessary in CheckStatementTimeout.
      */
     if (t_thrd.storage_cxt.statement_timeout_active || t_thrd.storage_cxt.deadlock_timeout_active ||
-        t_thrd.storage_cxt.lockwait_timeout_active || t_thrd.wlm_cxt.wlmalarm_timeout_active || 
+        t_thrd.storage_cxt.lockwait_timeout_active || t_thrd.wlm_cxt.wlmalarm_timeout_active ||
         u_sess->statement_cxt.query_plan_threshold_active) {
         if (waitSec > 0) {
             gs_signal_get_timer(&(t_thrd.storage_cxt.timer_continued));

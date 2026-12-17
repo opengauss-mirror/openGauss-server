@@ -266,7 +266,7 @@ TupleTableSlot *IndexOnlyScanFusion::getTupleSlotInternal()
                 continue;
             }
 
-            /* 
+            /*
              * For local bucket index, reset vm buffer here if
              * the underlying bucket relation was changed.
              */
@@ -275,7 +275,7 @@ TupleTableSlot *IndexOnlyScanFusion::getTupleSlotInternal()
                 m_VMBuffer = InvalidBuffer;
                 bucket_changed = false;
             }
-            
+
             /* UStore don't have visibility map */
             if (isUStore || is_index_only_disabled_in_astore() ||
                 !visibilitymap_test(indexdesc->heapRelation, ItemPointerGetBlockNumber(tid), &m_VMBuffer)) {

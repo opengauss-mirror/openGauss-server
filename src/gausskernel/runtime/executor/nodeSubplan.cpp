@@ -56,7 +56,7 @@ Datum ExecSubPlan(SubPlanState* node, ExprContext* econtext, bool* isNull, ExprD
     Datum       retval;
 
     CHECK_FOR_INTERRUPTS();
-    
+
     /* Set default values for result flags: non-null, not a set result */
     *isNull = false;
     if (isDone != NULL) {
@@ -68,11 +68,11 @@ Datum ExecSubPlan(SubPlanState* node, ExprContext* econtext, bool* isNull, ExprD
         ereport(ERROR,
             (errmodule(MOD_OPT), errcode(ERRCODE_CHECK_VIOLATION), errmsg("CTE subplans should not be executed")));
     }
-        
+
 
     if (sub_plan->setParam != NIL) {
         ereport(ERROR,
-            (errmodule(MOD_OPT), errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), 
+            (errmodule(MOD_OPT), errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
             errmsg("cannot set parent params from subquery")));
     }
     /*
@@ -111,7 +111,7 @@ static Datum ExecHashSubPlan(SubPlanState* node, ExprContext* econtext, bool* is
         ereport(ERROR, (errmodule(MOD_OPT), errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                 errmsg("hashed subplan with direct correlation not supported")));
     }
-        
+
 
     /*
      * If first time through or we need to rescan the subplan, build the hash
@@ -255,7 +255,7 @@ static Datum ExecScanSubPlan(SubPlanState* node, ExprContext* econtext, bool* is
         planstate->chgParam = bms_add_member(planstate->chgParam, paramid);
     }
 
-    /*   
+    /*
      * When the correlated subplan is running under vector engine, subplan should skip early free
      * OrigValue stores the value of the outermost subplan, should also skip early deinit consumer.
      */
@@ -956,7 +956,7 @@ SubPlanState* ExecInitSubPlan(SubPlan* subplan, PlanState* parent)
         ExecSetSlotDescriptor(slot, tup_desc);
         sstate->projRight = ExecBuildProjectionInfoByRecursion(righttlist, sstate->innerecontext, slot, NULL);
         }
-    
+
     }
 
     return sstate;
@@ -1218,7 +1218,7 @@ AlternativeSubPlanState* ExecInitAlternativeSubPlan(AlternativeSubPlan* asplan, 
     SubPlan* subplan2 = NULL;
     Cost cost1;
     Cost cost2;
-    
+
 
     if (parent->state->es_is_flt_frame) {
         ListCell   *lc;

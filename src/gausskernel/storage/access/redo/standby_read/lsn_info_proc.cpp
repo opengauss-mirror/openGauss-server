@@ -84,13 +84,13 @@ Page get_lsn_info_page_with_lock(uint32 batch_id, uint32 worker_id, LsnInfoPosit
     BlockNumber block_num;
     bool hit = false;
     Page page = NULL;
- 
+
     rnode = make_lsn_info_relfilenode(position);
     block_num = (uint32)(position / BLCKSZ); /* high 32 bits are stored in the relNode. */
- 
+
     SMgrRelation smgr = smgropen(rnode, InvalidBackendId);
     *buffer = ReadBuffer_common(smgr, RELPERSISTENCE_PERMANENT, MAIN_FORKNUM, block_num, mode, NULL, &hit, NULL);
- 
+
     if (*buffer == InvalidBuffer) {
         ereport(WARNING, (errcode_for_file_access(),
             errmsg("block is invalid %u/%u/%u %d %u, batch_id: %u, redo_worker_id: %u",
@@ -176,12 +176,12 @@ LsnInfoPosition create_lsn_info_node(
                                            RBM_ZERO_ON_ERROR, &buffer, BUFFER_LOCK_EXCLUSIVE);
         lsn_info = (LsnInfo)(page + offset);
     }
- 
+
     lsn_info_init(lsn_info);
     lsn_info->lsn[lsn_info->used] = next_lsn;
     lsn_info->used++;
     lsn_info->lsn_list.prev = old_tail_pos;
- 
+
     if (!create_in_old_page) {
         standby_read_meta_page_set_lsn(page, next_lsn);
         MarkBufferDirty(buffer);
@@ -198,11 +198,11 @@ void insert_lsn_to_lsn_info(StandbyReadMetaInfo *meta_info, LsnInfoDoubleList *l
     LsnInfoPosition tail_pos = lsn_head->prev; /* lsn info node tail */
     Buffer buffer = InvalidBuffer;
     uint32 offset;
- 
+
     Assert(!INFO_POSITION_IS_INVALID(tail_pos));
     page = get_lsn_info_page_with_lock(meta_info->batch_id, meta_info->redo_id, tail_pos,
                                        RBM_ZERO_ON_ERROR, &buffer, BUFFER_LOCK_EXCLUSIVE);
- 
+
     offset = lsn_info_postion_to_offset(tail_pos);
     lsn_info = (LsnInfo)(page + offset);
     Assert(offset >= LSN_INFO_HEAD_SIZE);
@@ -212,7 +212,7 @@ void insert_lsn_to_lsn_info(StandbyReadMetaInfo *meta_info, LsnInfoDoubleList *l
     if (lsn_info->used < LSN_NUM_PER_NODE) {
         lsn_info->lsn[lsn_info->used] = next_lsn;
         lsn_info->used++;
- 
+
         standby_read_meta_page_set_lsn(page, next_lsn);
         MarkBufferDirty(buffer);
         UnlockReleaseBuffer(buffer);
@@ -221,7 +221,7 @@ void insert_lsn_to_lsn_info(StandbyReadMetaInfo *meta_info, LsnInfoDoubleList *l
          * There is no free space in the old lsn info node, create a new one.
          */
         LsnInfoPosition insert_pos = create_lsn_info_node(meta_info, tail_pos, next_lsn, page);
- 
+
         /* modify lsn info list */
         lsn_info->lsn_list.next = insert_pos;
         standby_read_meta_page_set_lsn(page, next_lsn);
@@ -250,7 +250,7 @@ LsnInfoPosition create_base_page_info_node(StandbyReadMetaInfo *meta_info,
     LsnInfoPosition next_insert_pos = LSN_INFO_LIST_HEAD;
     LsnInfoPosition pipe_old_page_position = LSN_INFO_LIST_HEAD;
     uint32 remain_size = BLCKSZ - insert_pos % BLCKSZ;
- 
+
     /*
      * If there is not enough space in current page, we insert base page info node in next page.
      */
@@ -258,7 +258,7 @@ LsnInfoPosition create_base_page_info_node(StandbyReadMetaInfo *meta_info,
         Assert(remain_size == LSN_INFO_NODE_SIZE);
         insert_pos += LSN_INFO_NODE_SIZE; /* switch to next page */
     }
- 
+
     uint32 offset = lsn_info_postion_to_offset(insert_pos);
     if (offset == 0) {
         if (meta_info->is_lsn_table_recycle_position_init) {
@@ -292,12 +292,12 @@ LsnInfoPosition create_base_page_info_node(StandbyReadMetaInfo *meta_info,
         MarkBufferDirty(pipe_old_buffer);
         UnlockReleaseBuffer(pipe_old_buffer);
     }
- 
+
     page = get_lsn_info_page_with_lock(
         batch_id, worker_id, insert_pos, RBM_ZERO_ON_ERROR, &buffer, BUFFER_LOCK_EXCLUSIVE);
- 
+
     base_page_info = (BasePageInfo)(page + offset);
- 
+
     base_page_info_init(base_page_info);
     base_page_info->lsn_info_node.lsn_list.prev = old_lsn_tail_pos;
     base_page_info->lsn_info_node.lsn[0] = next_lsn;
@@ -309,12 +309,12 @@ LsnInfoPosition create_base_page_info_node(StandbyReadMetaInfo *meta_info,
     base_page_info->block_num = buf_tag->blockNum;
     base_page_info->next_base_page_lsn = InvalidXLogRecPtr;
     base_page_info->base_page_position = *base_page_pos;
- 
+
     set_base_page_map_bit(page, offset);
     standby_read_meta_page_set_lsn(page, next_lsn);
     MarkBufferDirty(buffer);
     UnlockReleaseBuffer(buffer);
- 
+
     return insert_pos;
 }
 
@@ -326,11 +326,11 @@ void insert_base_page_to_lsn_info(StandbyReadMetaInfo *meta_info, LsnInfoDoubleL
     LsnInfoPosition old_base_page_tail_pos = base_page_head->prev;
     LsnInfoPosition insert_pos;
     BasePagePosition base_page_pos;
- 
+
     /* possibly modified meta_info */
     insert_pos = create_base_page_info_node(meta_info, old_lsn_tail_pos, old_base_page_tail_pos, &buf_tag,
                                             current_page_lsn, next_lsn, &base_page_pos);
- 
+
     /* modify old tail information of lsn info node and base page info node */
     if (old_lsn_tail_pos != LSN_INFO_LIST_HEAD) {
         info_list_modify_old_tail(meta_info, old_lsn_tail_pos, insert_pos, current_page_lsn, next_lsn, true);
@@ -338,18 +338,18 @@ void insert_base_page_to_lsn_info(StandbyReadMetaInfo *meta_info, LsnInfoDoubleL
     if (old_base_page_tail_pos != LSN_INFO_LIST_HEAD) {
         info_list_modify_old_tail(meta_info, old_base_page_tail_pos, insert_pos, current_page_lsn, next_lsn, false);
     }
- 
+
     /* modify block info meta */
     lsn_head->prev = insert_pos;
     base_page_head->prev = insert_pos;
- 
+
     if (INFO_POSITION_IS_INVALID(lsn_head->next)) {
         lsn_head->next = insert_pos;
     }
     if (INFO_POSITION_IS_INVALID(base_page_head->next)) {
         base_page_head->next = insert_pos;
     }
- 
+
     /* generate base page */
     generate_base_page(base_page, base_page_pos);
 }
@@ -360,20 +360,20 @@ void get_lsn_info_for_read(const BufferTag& buf_tag, LsnInfoPosition latest_lsn_
     BasePageInfo base_page_info = NULL;
     LsnInfoPosition next_lsn_info_pos;
     Buffer buffer;
- 
+
     XLogRecPtr page_lsn;
     XLogRecPtr xlog_lsn;
     uint32 batch_id;
     uint32 worker_id;
     XLogRecPtr *lsn_arry = lsn_info_list->lsn_array;
- 
+
     /* get batch id and page redo worker id */
     extreme_rto::RedoItemTag redo_item_tag;
     INIT_REDO_ITEM_TAG(redo_item_tag, buf_tag.rnode, buf_tag.forkNum, buf_tag.blockNum);
     /* batch id and worker id start from 1 when reading a page */
     batch_id = extreme_rto::GetSlotId(buf_tag.rnode, 0, 0, (uint32)extreme_rto::get_batch_redo_num()) + 1;
     worker_id = extreme_rto::GetWorkerId(&redo_item_tag, extreme_rto::get_page_redo_worker_num_per_manager()) + 1;
- 
+
     /* find fisrt base page whose lsn less than read lsn form tail to head */
     do {
         /* reach the end of the list */
@@ -392,15 +392,15 @@ void get_lsn_info_for_read(const BufferTag& buf_tag, LsnInfoPosition latest_lsn_
                 (errmsg(EXRTOFORMAT("get_lsn_info_page_with_lock failed, batch_id: %u, redo_id: %u, pos: %lu"),
                         batch_id, worker_id, latest_lsn_base_page_pos)));
         }
- 
+
         uint32 offset = lsn_info_postion_to_offset(latest_lsn_base_page_pos);
         base_page_info = (BasePageInfo)(page + offset);
- 
+
         page_lsn = base_page_info->cur_page_lsn;
         lsn_info_list->base_page_pos = base_page_info->base_page_position;
         lsn_info_list->base_page_lsn = base_page_info->cur_page_lsn;
         Assert(is_base_page_type(base_page_info->lsn_info_node.type));
- 
+
         /* If we find the desired page, keep it locked */
         if (XLByteLE(page_lsn, read_lsn)) {
             break;
@@ -408,7 +408,7 @@ void get_lsn_info_for_read(const BufferTag& buf_tag, LsnInfoPosition latest_lsn_
         latest_lsn_base_page_pos = base_page_info->base_page_list.prev;
         UnlockReleaseBuffer(buffer);
     } while (true);
- 
+
     LsnInfo lsn_info = &base_page_info->lsn_info_node;
     bool find_end = false;
     uint32 lsn_num = 0;
@@ -419,7 +419,7 @@ void get_lsn_info_for_read(const BufferTag& buf_tag, LsnInfoPosition latest_lsn_
                 find_end = true;
                 break;
             }
- 
+
             lsn_arry[lsn_num++] = xlog_lsn;
         }
         next_lsn_info_pos = lsn_info->lsn_list.next;
@@ -428,7 +428,7 @@ void get_lsn_info_for_read(const BufferTag& buf_tag, LsnInfoPosition latest_lsn_
         if (find_end || next_lsn_info_pos == LSN_INFO_LIST_HEAD) {
             break;
         }
- 
+
         Page page = get_lsn_info_page_with_lock(
             batch_id, worker_id, next_lsn_info_pos, RBM_NORMAL, &buffer, BUFFER_LOCK_SHARE);
         if (unlikely(page == NULL || buffer == InvalidBuffer)) {
@@ -437,11 +437,11 @@ void get_lsn_info_for_read(const BufferTag& buf_tag, LsnInfoPosition latest_lsn_
                         batch_id, worker_id, next_lsn_info_pos)));
         }
         Assert(buffer != InvalidBuffer);
- 
+
         uint32 offset = lsn_info_postion_to_offset(next_lsn_info_pos);
         lsn_info = (LsnInfo)(page + offset);
     } while (true);
- 
+
     lsn_info_list->lsn_num = lsn_num;
 }
 
@@ -516,7 +516,7 @@ void recycle_lsn_info_file(BasePagePosition recycle_pos)
 {
     RelFileNode rnode = make_lsn_info_relfilenode(recycle_pos);
     SMgrRelation smgr = smgropen(rnode, InvalidBackendId);
- 
+
     smgrdounlink(smgr, true, (BlockNumber)(recycle_pos / BLCKSZ));
 }
 
@@ -579,7 +579,7 @@ void invalid_base_page_list(StandbyReadMetaInfo *meta_info, Buffer buffer, uint3
     page_info_pos = base_page_info->base_page_list.next;
     MarkBufferDirty(buffer);
     LockBuffer(buffer, BUFFER_LOCK_UNLOCK); /* keep buffer pinned */
- 
+
     uint32 batch_id = meta_info->batch_id;
     uint32 worker_id = meta_info->redo_id;
     while (INFO_POSITION_IS_VALID(page_info_pos)) {
@@ -650,19 +650,19 @@ bool recycle_one_lsn_info_page(StandbyReadMetaInfo *meta_info, XLogRecPtr recycl
             LockBuffer(buffer, BUFFER_LOCK_SHARE);
             isBufferLocked = true;
         }
- 
+
         if (!is_base_page_map_bit_set(page, bit)) {
             continue;
         }
         uint32 offset = bit_to_offset(bit);
         BasePageInfo base_page_info = (BasePageInfo)(page + offset);
         Assert(is_base_page_type(base_page_info->lsn_info_node.type));
- 
+
         /* block meta file may be dropped */
         if (!is_lsn_info_node_valid(base_page_info->lsn_info_node.flags)) {
             continue;
         }
- 
+
         /* retain a page version with page lsn less than recycle lsn */
         XLogRecPtr base_page_lsn = base_page_info->cur_page_lsn;
         if (XLogRecPtrIsInvalid(base_page_lsn)) {
@@ -688,7 +688,7 @@ bool recycle_one_lsn_info_page(StandbyReadMetaInfo *meta_info, XLogRecPtr recycl
 
         BufferTag buf_tag;
         INIT_BUFFERTAG(buf_tag, base_page_info->relfilenode, base_page_info->fork_num, base_page_info->block_num);
- 
+
         LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
         isBufferLocked = false;
 
@@ -703,7 +703,7 @@ bool recycle_one_lsn_info_page(StandbyReadMetaInfo *meta_info, XLogRecPtr recycl
             return false;
         }
     }
-    
+
     if (!isBufferLocked) {
         LockBuffer(buffer, BUFFER_LOCK_SHARE);
     }
@@ -746,7 +746,7 @@ void standby_read_recyle_per_workers(StandbyReadMetaInfo *meta_info, XLogRecPtr 
             recyled_page_len = 0;
         }
     }
- 
+
     meta_info->base_page_recyle_position = base_page_position;
     Assert(meta_info->base_page_recyle_position % BLCKSZ == 0);
 
@@ -824,7 +824,7 @@ LsnInfoPosition get_nearest_base_page_pos(
         if (XLByteEQ(lsn_info_list.next, latest_lsn_base_page_pos)) {
             break;
         }
- 
+
         latest_lsn_base_page_pos = prev_lsn_base_page_pos;
     } while (true);
 

@@ -316,4 +316,3 @@ char* lowerstr_with_len(const char* str, int len)
 
     return out;
 }
-

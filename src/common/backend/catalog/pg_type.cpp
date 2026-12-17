@@ -673,7 +673,7 @@ void GenerateTypeDependencies(Oid typeNamespace, Oid typeObjectId, Oid relationO
                 gsDependParamBody.dependPkgOid =
                     u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package->pkg_oid;
                 gsDependParamBody.dependPkgName =
-                    u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package->pkg_signature;   
+                    u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package->pkg_signature;
             }
             char* realTypName = ParseTypeName((char*)typname, gsDependParamBody.dependPkgOid);
             if (realTypName == NULL) {

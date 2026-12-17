@@ -436,7 +436,7 @@ Datum tsvectorrecv(PG_FUNCTION_ARGS)
     bool needSort = false;
 
     nentries = pq_getmsgint(buf, sizeof(int32));
-    if (nentries < 0 || 
+    if (nentries < 0 ||
         (unsigned int)(nentries) > (((Size)(MaxAllocSize / 2) - (Size)DATAHDRSIZE) / sizeof(WordEntry))) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_ARGUMENT_FOR_LOG), errmsg("invalid size of tsvector")));
     }

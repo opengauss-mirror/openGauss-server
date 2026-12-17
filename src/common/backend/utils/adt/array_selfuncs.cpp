@@ -125,7 +125,7 @@ Selectivity scalararraysel_containment(
         useOr = !useOr;
 
     /* Get array element stats for var, if available */
-    bool isvalidstats = HeapTupleIsValid(vardata.statsTuple) && 
+    bool isvalidstats = HeapTupleIsValid(vardata.statsTuple) &&
         statistic_proc_security_check(&vardata, cmpfunc->fn_oid);
 
     if (isvalidstats) {

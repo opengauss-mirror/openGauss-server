@@ -98,14 +98,14 @@ int resolveHostname2Ip(int netType, char* hostname, char* ip)
                 addr = &(ipv6->sin6_addr);
                 inet_ntop(gai->ai_family, addr, ip, IP_LEN);
                 break;
-            }  
+            }
 #endif
         }
     }
     if (gaiResult != NULL) {
         freeaddrinfo(gaiResult);
     }
-    
+
     return ret;
 }
 
@@ -122,7 +122,7 @@ int resolveHostIp2Name(int netType, char* ip, char* hostname)
             return ret;
         }
         ret = getnameinfo((struct sockaddr *)&addr, sizeof(struct sockaddr_in), hostname, NI_MAXHOST, NULL, 0, NI_NAMEREQD);
-    } 
+    }
 #ifdef HAVE_IPV6
     else {
         if (inet_pton(AF_INET6, ip, &addr6.sin6_addr) != 1) {
@@ -985,7 +985,7 @@ int pg_foreach_ifaddr(PgIfAddrCallback callback, void* cb_data)
 #endif
 #ifndef WIN32
             /* CommProxy Interface Support */
-            comm_close(sock);  
+            comm_close(sock);
 #else
             close(sock);
 #endif

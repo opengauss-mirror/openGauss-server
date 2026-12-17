@@ -1944,7 +1944,7 @@ int create_connections_parallel(
     nodeCons = (PGconn**)palloc0(sizeof(PGconn*) * needCreateArrayLen);
     info->conndef->pgConn = nodeCons;
     info->conndef->pgConnCnt = needCreateArrayLen;
-    
+
     rc = snprintf_s(versionStr, sizeof(versionStr), sizeof(versionStr) - 1,
         " backend_version=%u",
         t_thrd.proc ? t_thrd.proc->workingVersionNum : pg_atomic_read_u32(&WorkingGrandVersionNum));
@@ -1954,11 +1954,11 @@ int create_connections_parallel(
 
     /*
      * Design intent:
-     * A complete loop attempt is performed. The needCreateNode[i]->isSucceed status is always maintained. 
-     * If a node fails to be created and the value of the gs_guc parameter pooler_connect_max_loops is not 0, 
-     * a new round of link establishment attempts will be made after the primary node fails to establish a link. 
-     * In this case, the j is used to record the node subscript of the, which facilitates the maintenance of the 
-     * node status in the needCreateNode. The indexMap stores the mapping between the j and the i, so we could 
+     * A complete loop attempt is performed. The needCreateNode[i]->isSucceed status is always maintained.
+     * If a node fails to be created and the value of the gs_guc parameter pooler_connect_max_loops is not 0,
+     * a new round of link establishment attempts will be made after the primary node fails to establish a link.
+     * In this case, the j is used to record the node subscript of the, which facilitates the maintenance of the
+     * node status in the needCreateNode. The indexMap stores the mapping between the j and the i, so we could
      * get the value of i by j easily.
      *
      * for example:
@@ -1969,7 +1969,7 @@ int create_connections_parallel(
         if (needCreateNodeArray[i].isSucceed == true) {
             continue;
         }
-        
+
         node = needCreateNodeArray[i].nodeIndex;
         nodeid = needCreateNodeArray[i].nodeList[loopIndex];
         if (IS_DN_DUMMY_STANDYS_MODE()) {
@@ -1986,11 +1986,11 @@ int create_connections_parallel(
             pfree_ext(node_connstr);
             needCreateNodeArray[i].isSucceed = false;
             ++j;
-            
+
             /* Node has been removed or altered */
             ereport(LOG, (errcode(ERRCODE_WARNING),
                 errmsg("pooler: could not build connection string 1 for node[%d], oid[%u], "
-                    "needCreateArrayLen[%d], loopIndex[%d], i[%d], j[%d]", 
+                    "needCreateArrayLen[%d], loopIndex[%d], i[%d], j[%d]",
                     node, nodeid, needCreateArrayLen, loopIndex, i, j),
                     errdetail("node(oid:%u) maybe dropped or changed.", nodeid)));
             continue;
@@ -2086,7 +2086,7 @@ int create_connections_parallel(
                 } else {
                     err_msg = "";
                 }
-                
+
                 /* if firstError space is not enough, only copy the front part */
                 if (nodeCons[j] && strlen(nodeCons[j]->errorMessage.data) >= INITIAL_EXPBUFFER_SIZE) {
                     nodeCons[j]->errorMessage.data[INITIAL_EXPBUFFER_SIZE - 1] = '\0';
@@ -2106,7 +2106,7 @@ int create_connections_parallel(
             needCreateNodeArray[indexMap[j]].isSucceed = false;
             ++failedCount;
         }
-        
+
         pfree_ext(connectionStrs[j]);
     }
 
@@ -2136,12 +2136,12 @@ int get_nodeinfo_from_matric(char nodeType, int needCreateArrayLen, NodeRelation
     bool isFind = false;
     Oid *tmpNodeArray = NULL;
     bool *isMatricVisited = NULL;
-    
+
     if (needCreateNodeArray == NULL) {
         ereport(ERROR, (errcode(ERRCODE_WARNING), errmsg("pooler: Failed to "
             "get_nodeInfo_from_matric: needCreateNodeArray is null.")));
     }
-    
+
     if (IS_DN_DUMMY_STANDYS_MODE() || nodeType == PGXC_NODE_COORDINATOR) {
         slaveNodeNums = 1;
         /* total primary dn num is slaveNodeNums, but we will try the dummy node again when the failure occurs */
@@ -2151,14 +2151,14 @@ int get_nodeinfo_from_matric(char nodeType, int needCreateArrayLen, NodeRelation
             needCreateNodeArray[i].nodeList = &tmpNodeArray[i * (slaveNodeNums + 1)];
             needCreateNodeArray[i].nodeList[0] = needCreateNodeArray[i].primaryNodeId;
             needCreateNodeArray[i].nodeList[1] = needCreateNodeArray[i].primaryNodeId;
-        }        
+        }
     } else {
         /* prune to record access nodes and avoid repeated traversal. */
         isMatricVisited = (bool*)palloc0(sizeof(bool) * u_sess->pgxc_cxt.NumDataNodes);
         slaveNodeNums = u_sess->pgxc_cxt.NumStandbyDataNodes / u_sess->pgxc_cxt.NumDataNodes;
         /* total dn num is (slaveNodeNums + 1), we will try every node when the failure occurs. */
         tmpNodeArray = (Oid*)palloc0(sizeof(Oid) * needCreateArrayLen * (slaveNodeNums + 1));
-        
+
         for (i = 0; i < needCreateArrayLen; i++) {
             needCreateNodeArray[i].nodeList = &tmpNodeArray[i * (slaveNodeNums + 1)];
             needCreateNodeArray[i].nodeList[0] = needCreateNodeArray[i].primaryNodeId;
@@ -2278,7 +2278,7 @@ void acquire_connection_parallel(PoolGeneralInfo* info, List* nodelist, NodeRela
                     break;
                 case E_TO_CREATE:
                     needCreateNodeArray[needCreateArrayLen].nodeIndex = node;
-                    needCreateNodeArray[needCreateArrayLen].primaryNodeId = info->conn_oids[node];  
+                    needCreateNodeArray[needCreateArrayLen].primaryNodeId = info->conn_oids[node];
                     needCreateArrayLen++;
                     break;
                 case E_NO_FREE_SLOT:
@@ -2929,10 +2929,10 @@ int one_round_create_connection(PoolGeneralInfo* info, NodeRelationInfo *needCre
     int circleLoopNums = 0;
     int failedCount = 0;
     char nodeType;
-    
+
     /* add the active/standby relationship table for retry connections when connect primary node failed. */
     if (needCreateArrayLen > 0) {
-        /* only the primary node needs to be tried when PoolerConnectMaxRetries is 0. */ 
+        /* only the primary node needs to be tried when PoolerConnectMaxRetries is 0. */
         nodeType = (info->node_type == POOL_NODE_CN) ? PGXC_NODE_COORDINATOR : PGXC_NODE_DATANODE;
         slaveNodeNums = get_nodeinfo_from_matric(nodeType, needCreateArrayLen, needCreateNodeArray);
         circleLoopNums = (u_sess->attr.attr_network.PoolerConnectMaxLoops == 0 ||
@@ -2987,7 +2987,7 @@ void acquire_connections_parallel(PoolGeneralInfo* info, List* node_list)
     info->invalid_nodes = (int*)palloc0(sizeof(int) * info->num_connections);
     info->num_invalid_node = 0;
     info->is_retry = false;
-    
+
 retry:
     int needCreateArrayLen = 0;
     bool poolValidateCancel = false;
@@ -3037,8 +3037,8 @@ retry:
                     ereport(WARNING, (errcode(ERRCODE_CONNECTION_FAILURE),
                         errmsg("pooler: failed to make connection to datanode[%u] for thread[%lu]."
                             "Detail: thisLoop[%d], needConnectNums[%d], nodeIdx[%d], fragNodeIdx[%d]",
-                            info->conn_oids[needCreateNodeArray[i].nodeIndex], 
-                            info->pid, 
+                            info->conn_oids[needCreateNodeArray[i].nodeIndex],
+                            info->pid,
                             loop,
                             needCreateArrayLen,
                             needCreateNodeArray[i].nodeIndex,
@@ -3046,9 +3046,9 @@ retry:
                 }
             }
         } else {
-            ereport(LOG, (errmsg("pooler connect failed. Detail: maxloop[%d], thisLoop[%d], needConnectNums[%d], failedNums[%d].", 
+            ereport(LOG, (errmsg("pooler connect failed. Detail: maxloop[%d], thisLoop[%d], needConnectNums[%d], failedNums[%d].",
                 u_sess->attr.attr_network.PoolerConnectMaxLoops, loop, needCreateArrayLen, failedCount)));
-            
+
             pooler_sleep_interval_time(&poolValidateCancel);
 
             if (poolValidateCancel != true) {
@@ -3056,14 +3056,14 @@ retry:
                 goto retry;
             }
         }
-        
-        /* We applay all memory for nodeLists in function get_nodeinfo_from_matric at the first time, the memory is continuous, 
-         * so it only needs to be released once. 
+
+        /* We applay all memory for nodeLists in function get_nodeinfo_from_matric at the first time, the memory is continuous,
+         * so it only needs to be released once.
          */
         pfree_ext(info->invalid_nodes);
         pfree_ext(needCreateNodeArray[0].nodeList);
         pfree_ext(needCreateNodeArray);
-        
+
         if (poolValidateCancel == true) {
             ereport(ERROR,
                 (errcode(ERRCODE_CONNECTION_FAILURE),
@@ -3073,13 +3073,13 @@ retry:
                 errmsg("pooler: failed to create connections in parallel mode, Error Message: %s", firstError)));
         }
     }
-    
+
     pfree_ext(needCreateNodeArray[0].nodeList);
     pfree_ext(needCreateNodeArray);
     pfree_ext(info->node_mode);
 
     if (ENABLE_STATELESS_REUSE) {
-        /* 
+        /*
          * In pooler stateless resue mode to send three kind connection parameters:
          * 1.reset slot connetction session for remote node;
          * 2.sent user_name, pgoptions to reset remote node;
@@ -3147,7 +3147,7 @@ void agent_acquire_connections_parallel(PoolAgent* agent, PoolConnDef* result, L
 {
     Assert(false);
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();
-    
+
     ereport(DEBUG5, (errcode(ERRCODE_SUCCESSFUL_COMPLETION), errmsg("pooler: agent_acquire_connections_parallel()")));
 
     Assert(agent);
@@ -3501,9 +3501,9 @@ int* StreamConnectNodes(libcommaddrinfo** addrArray, int connNum)
 {
 #ifdef USE_SPQ
     libcommaddrinfo *nodeAddr = NULL;
- 
+
     Assert(connNum > 0);
- 
+
     int re = -1;
     WaitState oldStatus = pgstat_report_waitstatus(STATE_STREAM_WAIT_CONNECT_NODES);
     re = gs_connect(addrArray, connNum, -1);
@@ -3518,7 +3518,7 @@ int* StreamConnectNodes(libcommaddrinfo** addrArray, int connNum)
         ereport(ERROR,
                 (errcode(ERRCODE_CONNECTION_FAILURE), errmsg("Failed to connect Nodes, detail:%s", gs_comm_strerror())));
     }
- 
+
     return 0;
 #endif
     Assert(false);
@@ -4673,14 +4673,14 @@ char* build_node_conn_str(Oid nodeid, DatabasePool *dbPool, bool isNeedSlave)
         /* No such definition, node is dropped? */
         return NULL;
     }
-    
+
     if (IS_DN_DUMMY_STANDYS_MODE() && isNeedSlave == true) {
         host = &(nodeDef->nodehost1);
         port = nodeDef->nodeport1;
     } else {
         host = &(nodeDef->nodehost);
         port = nodeDef->nodeport;
-    }    
+    }
 
     if (ENABLE_STATELESS_REUSE) {
         agent = get_agent(u_sess->pgxc_cxt.poolHandle);
@@ -4704,7 +4704,7 @@ char* build_node_conn_str(Oid nodeid, DatabasePool *dbPool, bool isNeedSlave)
         errmsg("pooler: build_node_conn_str host = %s, port = %d, database = %s, user = %s",
             host->data, port, dbPool->database, user),
             errdetail("node.....")));
-                    
+
     pfree_ext(nodeDef);
     return connstr;
 }

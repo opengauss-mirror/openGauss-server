@@ -559,16 +559,16 @@ VecWinAggRuntime::VecWinAggRuntime(VecWindowAggState* runtime) : BaseAggRunner()
             m_cellvar_encoded[i] = CheckAggEncoded(peraggstate->transfn.fn_rettype);
 #ifndef ENABLE_MULTIPLE_NODES
             if (m_winruntime->ss.ps.state->es_is_flt_frame) {
-                /* 
+                /*
                 * fix some case that row agg function has both transfn and finnal
                 * but vec agg function only have transfn
                 */
-                if (OidIsValid(peraggstate->finalfn.fn_oid) && 
+                if (OidIsValid(peraggstate->finalfn.fn_oid) &&
                     runtime->windowAggInfo[i].vec_final_function->flinfo == NULL) {
                     m_cellvar_encoded[i] = CheckAggEncoded(peraggstate->finalfn.fn_rettype);
                 }
-                /* 
-                * in some case, vec agg function has its own rettyp 
+                /*
+                * in some case, vec agg function has its own rettyp
                 * XXX: hard code here
                 */
                 if (perfuncstate->flinfo.fn_oid == 2100 || perfuncstate->flinfo.fn_oid == 2103

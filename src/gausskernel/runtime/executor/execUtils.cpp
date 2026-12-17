@@ -1552,7 +1552,7 @@ void ExecOpenIndices(ResultRelInfo* resultRelInfo, bool speculative, bool checkD
 
     resultRelInfo->ri_NumIndices = 0;
     resultRelInfo->ri_ContainGPI = false;
-    
+
     resultRelInfo->ri_NumUnusableIndices = 0;
     resultRelInfo->ri_UnusableIndexRelationDescs = NULL;
     resultRelInfo->ri_UnusableIndexRelationInfo = NULL;
@@ -1657,7 +1657,7 @@ void ExecCloseUnsedIndices(ResultRelInfo* resultRelInfo)
     for (i = 0; i < numIndices; i++) {
         if (indexDescs[i] == NULL)
             continue; /* shouldn't happen? */
-        
+
          /* Drop lock acquired by ExecOpenIndices */
          index_close(indexDescs[i], RowExclusiveLock);
     }

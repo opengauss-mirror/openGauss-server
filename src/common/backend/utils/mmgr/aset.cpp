@@ -1185,7 +1185,7 @@ void check_pointer_valid(AllocBlock block, bool is_shared,
         ereport(ERROR, (errcode(ERRCODE_OPERATE_RESULT_NOT_EXPECTED),
             errmsg("The block was freed before this time.")));
     }
-    
+
     if (block->freeptr != block->endptr ||
         block->freeptr != ((char*)block) + (chunk->size + ALLOC_BLOCKHDRSZ + ALLOC_CHUNKHDRSZ)) {
         if (is_shared)

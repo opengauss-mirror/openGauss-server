@@ -174,7 +174,7 @@ static PoundZhParserState* poundParserInit(char* str, int len, Oid cfgoid)
         pst->parserState.parser = pound_utf8_parser;
     } else if (PG_SQL_ASCII == GetDatabaseEncoding()) {
         pst->parserState.parser = ascii_parser;
-    } else { 
+    } else {
         ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("pound parser only support UTF8/GBK/ASCII encoding")));
     }
@@ -271,7 +271,7 @@ static bool poundParser(PoundZhParserState* pst)
  * @in arg3: text search configuration
  *@return: pound parser state
  */
- 
+
 Datum pound_start(PG_FUNCTION_ARGS)
 {
     PG_RETURN_POINTER(poundParserInit((char*)PG_GETARG_POINTER(0), PG_GETARG_INT32(1), PG_GETARG_OID(2)));
@@ -337,4 +337,3 @@ Datum pound_lextype(PG_FUNCTION_ARGS)
 
     PG_RETURN_POINTER(descr);
 }
-

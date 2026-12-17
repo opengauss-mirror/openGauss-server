@@ -498,7 +498,7 @@ void ExecReScanVecSort(VecSortState* node)
     if (node->ss.ps.lefttree->chgParam != NULL || node->bounded != node->bounded_Done ||
         node->bound != node->bound_Done || !node->randomAccess) {
         node->sort_Done = false;
-        if (node->tuplesortstate != NULL) {            
+        if (node->tuplesortstate != NULL) {
             batchsort_end((Batchsortstate*)node->tuplesortstate);
             node->tuplesortstate = NULL;
         }

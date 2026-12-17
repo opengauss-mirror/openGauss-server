@@ -504,7 +504,7 @@ void parseCheckAggregates(ParseState* pstate, Query* qry)
                 errmsg("aggregates not allowed in WHERE clause"),
                 parser_errposition(pstate, locate_agg_of_level(qry->jointree->quals, 0))));
     }
-    if (checkExprHasAggs((Node*)qry->jointree->fromlist)) { 
+    if (checkExprHasAggs((Node*)qry->jointree->fromlist)) {
         ereport(ERROR,
             (errcode(ERRCODE_GROUPING_ERROR),
                 errmsg("aggregates not allowed in JOIN conditions"),

@@ -254,7 +254,7 @@ NON_EXEC_STATIC void OgaiWorkerMain()
 
     /* Get the work from the shared memory */
     OgaiWorkerGetWork(&ogaiwork);
-    
+
     for (int i = 0; i < actualOgaiWorkers; i++) {
         if (t_thrd.ogailauncher_cxt.ogaiWorkerShmem->ogai_worker_status[i].dbid == ogaiwork.dbid) {
             t_thrd.ogailauncher_cxt.ogaiWorkerShmem->ogai_worker_status[i].pid = gs_thread_self();

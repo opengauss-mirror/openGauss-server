@@ -110,4 +110,3 @@ int main(int argc, char **argv)
 {
     return GsPersistMain(argc, argv);
 }
-

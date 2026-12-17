@@ -314,7 +314,7 @@ void DeleteDisConnFileInClusterStandby()
 
     int ret = unlink(disable_conn_file);
     if (ret < 0) {
-        ereport(WARNING, (errcode_for_file_access(), errmsg("cluster standby mode, could not remove file \"%s\": %m", 
+        ereport(WARNING, (errcode_for_file_access(), errmsg("cluster standby mode, could not remove file \"%s\": %m",
                                                             disable_conn_file)));
     } else {
         ereport(LOG, (errcode_for_file_access(), errmsg("removed file \"%s\" success.", disable_conn_file)));
@@ -556,11 +556,10 @@ static void SetStaticConnNum(void)
 
     for (i = 1; i < MAX_REPLNODE_NUM; i++) {
         repl_list_num = (t_thrd.postmaster_cxt.ReplConnArray[i] != NULL) ? (repl_list_num + 1) : repl_list_num;
-        repl_list_num = 
+        repl_list_num =
             (t_thrd.postmaster_cxt.CrossClusterReplConnArray[i] != NULL) ? (repl_list_num + 1) : repl_list_num;
         SpinLockAcquire(&hashmdata->mutex);
         hashmdata->repl_list_num = repl_list_num;
         SpinLockRelease(&hashmdata->mutex);
     }
 }
-

@@ -1176,7 +1176,7 @@ void disaster_read_array_init()
     if (mainstandby == NULL) {
         ereport(ERROR, (errmsg("main_standby_array is NULL")));
     }
-    
+
     int slice_num = u_sess->pgxc_cxt.NumDataNodes;
     int slice_internal_num = u_sess->pgxc_cxt.standby_num + 1;
 

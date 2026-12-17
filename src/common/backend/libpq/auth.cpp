@@ -442,7 +442,7 @@ void ClientAuthentication(Port* port)
     }
 
     /*
-     * To prevent external applications from being spoofing coordinators, 
+     * To prevent external applications from being spoofing coordinators,
      * here we check auth_method from coordinators. Connection from coor-
      * dinators must use trust auth method or Kerberos(uaGss) auth method.
      */
@@ -479,9 +479,9 @@ void ClientAuthentication(Port* port)
              */
             {
                 char hostinfo[NI_MAXHOST];
-                /* 
+                /*
                  * Audit user login
-                 * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+                 * it's unsafe to deal with plugins hooks as dynamic lib may be released
                  */
                 if (!(g_instance.status > NoShutdown) && user_login_hook) {
                     user_login_hook(port->database_name, port->user_name, false, true);
@@ -759,7 +759,7 @@ void ClientAuthentication(Port* port)
                 } else {
                     unlocked = TryUnlockAccount(roleid, false, false);
                 }
-                if (!unlocked && status != STATUS_EOF) { 
+                if (!unlocked && status != STATUS_EOF) {
                     /* it's unsafe to deal with plugins hooks as dynamic lib may be released */
                     if (!(g_instance.status > NoShutdown) && user_login_hook) {
                         user_login_hook(port->database_name, port->user_name, false, true);
@@ -871,7 +871,7 @@ static
     char fake_serverkey[HMAC_LENGTH * ENCRY_LENGTH_DOUBLE + 1] = {0};
     char fake_storedkey_bytes[STORED_KEY_LENGTH + 1] = {0};
     char fake_storedkey[STORED_KEY_LENGTH * ENCRY_LENGTH_DOUBLE + 1] = {0};
-    
+
     GenerateFakeSaltBytes(port->user_name, fake_salt_bytes, SALT_LENGTH);
     retval = RAND_bytes((GS_UCHAR*)fake_serverkey_bytes, (GS_UINT32)(HMAC_LENGTH));
     if (retval != 1) {
@@ -930,12 +930,12 @@ static
      * t_thrd.int_cxt.ImmediateInterruptOK to true in some block condition and reset it at the end.
      */
     t_thrd.int_cxt.ImmediateInterruptOK = false;
-    
+
 #ifdef ENABLE_MULTIPLE_NODES
     if (IsDSorHaWalSender() && !AM_WAL_HADR_SENDER && !AM_WAL_HADR_CN_SENDER) {
-#else        
+#else
     if (IsDSorHaWalSender() && is_node_internal_connection(port) && !AM_WAL_HADR_SENDER) {
-#endif        
+#endif
         /*
          * Internal HA/DS WalSender used to force trust, so a placeholder
          * stored_method was enough for AUTH_REQ_OK / GSS / PAM, etc.
@@ -984,7 +984,7 @@ static
             if (PG_PROTOCOL_MINOR(FrontendProtocol) < PG_PROTOCOL_GAUSS_BASE) {
                 stored_method = MD5_PASSWORD;
             } else {
-                
+
                 if (u_sess->attr.attr_security.Password_encryption_type == PASSWORD_TYPE_SM3) {
                     stored_method = SM3_PASSWORD;
                 } else {
@@ -1181,7 +1181,7 @@ static
         }
 
     }
-        
+
     if (areq == AUTH_REQ_SM3 && stored_method == SM3_PASSWORD) {
         /*calculate SeverSignature */
         rc = strncpy_s(
@@ -2394,8 +2394,8 @@ retry_init:
         return 1;
     }
 
-    /* 
-     * for kerberos client side, gss security context should be released 
+    /*
+     * for kerberos client side, gss security context should be released
      * under scenarios success & fail as connection(need continue handshake) holds target name
      */
     clear_gssconn_info(gss_conn);
@@ -2535,8 +2535,8 @@ static int GssServerAccept(GssConn* gss_conn)
         return 1;
     }
 
-    /* 
-     * for kerberos server side, gss security context should be released 
+    /*
+     * for kerberos server side, gss security context should be released
      * under all scenarios such as success\fail\continue as connection not need hold any status
      */
     clear_gssconn_info(gss_conn);
@@ -2626,8 +2626,8 @@ int GssServerAuth(int socket, const char* krb_keyfile)
 }
 
 /*
- * release kerberos gss connection info 
- * if the handle to be released is specified GSS_C_NO_CREDENTIAL or GSS_C_NO_CONTEXT(which is initial status), 
+ * release kerberos gss connection info
+ * if the handle to be released is specified GSS_C_NO_CREDENTIAL or GSS_C_NO_CONTEXT(which is initial status),
  * the function will complete successfully but do nothing, so that it's safe to invoke the function without pre-judge
  */
 #ifndef ENABLE_UT
@@ -2646,7 +2646,7 @@ static
 }
 
 /*
- * release kerberos gss stream connection info 
+ * release kerberos gss stream connection info
  * the function will complete successfully but do nothing, so that it's safe to invoke the function without pre-judge
  */
 #ifndef ENABLE_UT

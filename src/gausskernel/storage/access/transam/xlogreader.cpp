@@ -1096,7 +1096,7 @@ bool DecodeXLogRecord(XLogReaderState *state, XLogRecord *record, char **errorms
             bool hasbucket_segpage = (block_id & BKID_HAS_BUCKET_OR_SEGPAGE) != 0;
             bool hasTde = (block_id & BKID_HAS_TDE_PAGE) != 0;
             block_id = BKID_GET_BKID(block_id);
-            
+
             if (block_id <= state->max_block_id) {
                 report_invalid_record(state, "out-of-order block_id %u at %X/%X", block_id,
                                       (uint32)(state->ReadRecPtr >> 32), (uint32)state->ReadRecPtr);
@@ -1179,7 +1179,7 @@ bool DecodeXLogRecord(XLogReaderState *state, XLogRecord *record, char **errorms
                 if (blk->seg_fileno & BKPBLOCK_HAS_VM_LOC) {
                     blk->has_vm_loc = true;
                     blk->seg_fileno = BKPBLOCK_GET_SEGFILENO(blk->seg_fileno);
-                    
+
                     DECODE_XLOG_ONE_ITEM(blk->vm_seg_fileno, uint8);
                     DECODE_XLOG_ONE_ITEM(blk->vm_seg_blockno, BlockNumber);
                 } else {
@@ -1194,7 +1194,7 @@ bool DecodeXLogRecord(XLogReaderState *state, XLogRecord *record, char **errorms
                 blk->vm_seg_blockno = InvalidBlockNumber;
                 blk->has_vm_loc = false;
             }
-            
+
             DECODE_XLOG_ONE_ITEM(blk->last_lsn, XLogRecPtr);
         } else {
             report_invalid_record(state, "invalid block_id %u at %X/%X", block_id, (uint32)(state->ReadRecPtr >> 32),
@@ -1400,7 +1400,7 @@ void SSFindMaxXlogFileName(char* maxXLogFileName, char** xlogDirs, int xlogDirNu
         DIR* subDir = opendir(xlogDirs[i]);
         struct dirent* subDirEntry = NULL;
         while (subDir != NULL && (subDirEntry = readdir(subDir)) != NULL) {
-            if (strlen(subDirEntry->d_name) == 24 && strspn(subDirEntry->d_name, "0123456789ABCDEF") == 24 && 
+            if (strlen(subDirEntry->d_name) == 24 && strspn(subDirEntry->d_name, "0123456789ABCDEF") == 24 &&
                 (strlen(maxXLogFileName) == 0 || strcmp(maxXLogFileName, subDirEntry->d_name) < 0)) {
                 rc = strncpy_s(maxXLogFileName, MAXPGPATH, subDirEntry->d_name, strlen(subDirEntry->d_name) + 1);
                 securec_check(rc, "", "");

@@ -256,7 +256,7 @@ void CStore::InitFillVecEnv(CStoreScanState* state)
                 ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN),
                     errmsg("column %d does not exist", colId)));
             }
-            
+
             if (m_relation->rd_att->attrs[colId].attisdropped) {
                 ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN),
                     errmsg("column %s does not exist",
@@ -1050,9 +1050,9 @@ void CStore::RoughCheckIfNeed(_in_ CStoreScanState* state)
                 Relation idxRel = index_open(cuDescRel->rd_rel->relcudescidx, AccessShareLock);
                 ScanKeyData key[2];
 
-                ScanKeyInit(&key[0], (AttrNumber)CUDescColIDAttr, BTEqualStrategyNumber, 
+                ScanKeyInit(&key[0], (AttrNumber)CUDescColIDAttr, BTEqualStrategyNumber,
                             F_INT4EQ, Int32GetDatum(VitrualDelColID));
-                ScanKeyInit(&key[1], (AttrNumber)CUDescCUIDAttr, BTEqualStrategyNumber, 
+                ScanKeyInit(&key[1], (AttrNumber)CUDescCUIDAttr, BTEqualStrategyNumber,
                             F_OIDEQ, UInt32GetDatum(cudesc->cu_id));
                 SysScanDesc cuDescScan = systable_beginscan_ordered(cuDescRel, idxRel, m_snapshot, 2, key);
 
@@ -1061,14 +1061,14 @@ void CStore::RoughCheckIfNeed(_in_ CStoreScanState* state)
                 if ((tmpTup = systable_getnext_ordered(cuDescScan, ForwardScanDirection)) != NULL) {
                     bool isNull = false;
                     uint32 deadRowCount = 0;
-                    uint32 rowCount = DatumGetUInt32(fastgetattr(tmpTup, CUDescRowCountAttr, 
+                    uint32 rowCount = DatumGetUInt32(fastgetattr(tmpTup, CUDescRowCountAttr,
                         cuDescRel->rd_att, &isNull));
                     Datum v = fastgetattr(tmpTup, CUDescCUPointerAttr, cuDescRel->rd_att, &isNull);
                     if (!isNull) {
                         int8 *bitmap = (int8 *)PG_DETOAST_DATUM(DatumGetPointer(v));
                         unsigned char delBitMap[MaxDelBitmapSize];
                         uint32 nBytes = (rowCount + 7) / 8;
-                        errno_t rc = memcpy_s(delBitMap, MaxDelBitmapSize, 
+                        errno_t rc = memcpy_s(delBitMap, MaxDelBitmapSize,
                                               VARDATA_ANY(bitmap), VARSIZE_ANY_EXHDR(bitmap));
                         securec_check(rc, "", "");
                         for (uint32 j = 0; j < nBytes; j++) {
@@ -3752,7 +3752,7 @@ static void CStoreUnlinkCuBcmFiles(CUStorage* cuStorage)
             break;
 
         cuStorage->GetBcmFileName(tmpFileName, fileId);
-        
+
         md_register_forget_request(cuStorage->m_cnode.m_rnode, ColumnId2ColForkNum(cuStorage->m_cnode.m_attid), fileId);
 
         if (unlink(tmpFileName)) {

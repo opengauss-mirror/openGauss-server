@@ -142,7 +142,7 @@ static void parse_publication_options(List *options,
 
             if (*publish_ddl_given)
                 ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("conflicting or redundant options")));
-            
+
             *publish_ddl_given = true;
             *pubddl = 0;
 
@@ -485,7 +485,7 @@ static void AlterPublicationOptions(AlterPublicationStmt *stmt, Relation rel, He
                     (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("can not enable or disable DDL replication for an existing publication, cause there maybe some subscriptor with different compatibility.")));
             }
-            
+
             pubddl_change = true;
         }
 

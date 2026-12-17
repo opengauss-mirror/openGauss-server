@@ -68,4 +68,3 @@ void write_local_slow_log(char *data, int len, bool end)
         write_slow_log_chunks(data, len, end);
     }
 }
-

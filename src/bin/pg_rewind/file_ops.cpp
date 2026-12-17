@@ -802,7 +802,7 @@ void backup_target_symlink(const char* path)
 }
 
 /*
- * Perform restore operation for file of action copy, should create a fake one so as to delete the copied one 
+ * Perform restore operation for file of action copy, should create a fake one so as to delete the copied one
  * during build in target dir.
  */
 void backup_fake_target_file(const char* path)

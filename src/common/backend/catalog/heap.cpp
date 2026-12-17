@@ -6125,7 +6125,7 @@ void heapDropPartition(Relation relation, Partition part)
         if (OidIsValid(RelationGetRelFileNode(partRel))) {
             RelationDropStorage(partRel);
         }
-        
+
         releaseDummyRelation(&partRel);
     }
 

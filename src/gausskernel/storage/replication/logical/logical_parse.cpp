@@ -75,7 +75,7 @@ extern Pointer GetXlrec(XLogReaderState *record);
  void PutChangeQueue(int slotId, ParallelReorderBufferChange *change) {
     int decodeWorkerId = g_Logicaldispatcher[slotId].decodeWorkerId;
     LogicalQueue* changeQueue = g_Logicaldispatcher[slotId].decodeWorkers[decodeWorkerId]->changeQueue;
- 
+
     g_Logicaldispatcher[slotId].decodeWorkerId = (decodeWorkerId + 1) % GetDecodeParallelism(slotId);
     LogicalQueuePut(changeQueue, change);
 }
@@ -225,7 +225,7 @@ bool SplicingToastTuple(ParallelReorderBufferChange *change, ParallelLogicalDeco
         *needDecode = false;
         return true;
     }
-    
+
     relation = RelationIdGetRelation(reloid);
     if (relation == NULL) {
         ereport(DEBUG1, (errmodule(MOD_LOGICAL_DECODE), errmsg("could open relation descriptor %s",
@@ -1339,7 +1339,7 @@ void ParseXactOp(ParallelLogicalDecodingContext *ctx, XLogRecordBuffer *buf, Par
             xl_xact_commit_compact *xlrec = NULL;
 
             xlrec = (xl_xact_commit_compact *)buf->record_data;
-            
+
             ParseCommitXlog(ctx, buf, XLogRecGetXid(r), xlrec->csn, InvalidOid, xlrec->xact_time, xlrec->nsubxacts,
                 xlrec->subxacts, 0, NULL, worker);
             break;
@@ -1368,13 +1368,13 @@ void ParseXactOp(ParallelLogicalDecodingContext *ctx, XLogRecordBuffer *buf, Par
             xl_xact_abort_prepared *prec = NULL;
             xl_xact_abort *xlrec = NULL;
             TransactionId *sub_xids = NULL;
-            
+
             /* prepared abort contain a normal commit abort... */
             prec = (xl_xact_abort_prepared *)buf->record_data;
             xlrec = &prec->arec;
-            
+
             sub_xids = GET_SUB_XACTS(xlrec->xnodes, xlrec->nrels, compress);
-            
+
             /* r->xl_xid is committed in a separate record */
             ParseAbortXlog(ctx, buf->origptr, XLogRecGetXid(r), sub_xids, xlrec->nsubxacts, worker);
             break;

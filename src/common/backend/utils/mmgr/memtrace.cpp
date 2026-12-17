@@ -135,7 +135,7 @@ bool ParseTrackMemory(const char* context_name)
         }
         count++;
     }
-    
+
     return true;
 }
 
@@ -407,4 +407,3 @@ MemoryAllocDetailList* GetMemoryTrackInfo()
 
     return result.next;
 }
-

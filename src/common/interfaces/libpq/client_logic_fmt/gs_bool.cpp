@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include "gs_bool.h"
 
 bool scan_bool(const char *bool_val, bool *res, const char *err_msg);

@@ -212,7 +212,7 @@ int ScsiGetReserveInfo(int fd, bool *IsReserved)
         }
         return SISC_E_SUCCESS;
     }
-    
+
     printf(_("PR reserve information:\n"));
     uint8 *key = buf + sizeof(ScsiPRInCtrl);
     printf(_("\tkeys:{%02x%02x%02x%02x%02x%02x%02x%02x}.\n"), key[0], key[1], key[2], key[3], key[4], key[5], key[6],
@@ -358,7 +358,7 @@ int ScsiPrOutClear(int fd)
         printf(_("reserve in clear failed.\n"));
         return ret;
     }
-    
+
     len = sizeof(ScsiPROutData);
     ret = ScsiSetPROutCdb(cdb, SCSI_PR_CDB_LEN, SCSI_PROUT_CLEAR, 0, len);
     if (ret != SISC_E_SUCCESS) {

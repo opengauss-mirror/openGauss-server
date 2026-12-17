@@ -568,9 +568,9 @@ static void copy_datum_list(bayesDatumList *mcv, bayesDatumList *bin, HTAB *valu
 static uint64_t estimate_ndistinct_from_sample(double n, double N, double d, double f1)
 {
     /* if n < 1. It's an empty bucket, the ndistinct becomes usesless.
- 
+
      */
-    if (n < 1) { 
+    if (n < 1) {
         return 1;
     }
     /* if n >= 1, d must be more than/equal to 1.
@@ -578,9 +578,9 @@ static uint64_t estimate_ndistinct_from_sample(double n, double N, double d, dou
     Assert(n >= 1 && d >= 1);
     /* if n >= N, we take it as they are equal because of the precision errors.
      */
-    if (n >= N) { 
+    if (n >= N) {
         return (uint64_t)Max(d, 1.0);
-    }    
+    }
     return (uint64_t)(n * d / (n - f1 + f1 * n / N));
 }
 
@@ -1001,7 +1001,7 @@ static void bayes_net_serialize(TrainModelState *pstate, bayesState *bayes_net_s
     model->processed_tuples = bayes_net_state->processedtuples;
     model->discarded_tuples = bayes_net_state->discardtuples;
     model->exec_time_secs = bayes_net_state->executiontime;
-    
+
     const int num_int_array = 3;
     model->data.size = total_size + sizeof(SerializedBayesNet) +
                        sizeof(int) * bayes_net_state->num_nodes * num_int_array +
@@ -1071,7 +1071,7 @@ void bayes_run(AlgorithmAPI *self, TrainModelState *pstate, Model *model)
     bayes_net_vars_initialize(pstate, bayes_state, &bayes_net_training_vars, model);
     struct timespec exec_start_time, exec_end_time;
     clock_gettime(CLOCK_MONOTONIC, &exec_start_time);
-  
+
     data_descretize(pstate, bayes_state, &bayes_net_training_vars, model);
     gaussian_fit(pstate, bayes_state, &bayes_net_training_vars);
     probability_fit(pstate, bayes_state, &bayes_net_training_vars);
@@ -1082,7 +1082,7 @@ void bayes_run(AlgorithmAPI *self, TrainModelState *pstate, Model *model)
     bayes_state->executiontime = interval_to_sec(time_diff(&exec_end_time, &exec_start_time));
     ++pstate->finished;
     bayes_net_serialize(pstate, bayes_state, &bayes_net_training_vars, model);
-    
+
     bayes_net_vars_delete(pstate, bayes_state, &bayes_net_training_vars, model);
 }
 
@@ -1704,4 +1704,3 @@ BayesNet bayes_net_internal = {
      bayes_net_make_hyperparameters, nullptr, bayes_net_create, bayes_net_run, bayes_net_end, bayes_net_predict_prepare,
      bayes_net_predict_direct, nullptr},
 };
-

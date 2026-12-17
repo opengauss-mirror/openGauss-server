@@ -187,7 +187,7 @@ static int CheckStatEnqueueConditionRespool()
         }
     }
 
-    return 0;    
+    return 0;
 }
 
 
@@ -2076,4 +2076,3 @@ void WLMCheckDefaultXactReadOnly(void)
 
     errno = save_errno;
 }
-

@@ -156,7 +156,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
     bool enableReserve = u_sess->attr.attr_storage.reserve_space_for_nullable_atts;
 
     WHITEBOX_TEST_STUB(UHEAP_TOAST_INSERT_UPDATE_FAILED, WhiteboxDefaultErrorEmit);
-    
+
     /*
      * We should only ever be called for tuples of plain relations or
      * materialized views --- recursing on a toast rel is bad news.
@@ -168,7 +168,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
      */
     tupleDesc = relation->rd_att;
     numAttrs = tupleDesc->natts;
-    
+
     bool enableReverseBitmap = NAttrsReserveSpace(numAttrs);
     enableReserve = enableReserve && enableReverseBitmap;
     Assert(!enableReserve || (enableReserve && enableReverseBitmap));
@@ -298,7 +298,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
         if (toastAction[i] != 'l') {
             continue;
         }
- 
+
         /* toast external store */
         Datum oldValue = toastValues[i];
         toastValues[i] = UHeapToastSaveDatum(relation, toastValues[i], toastOldExternal[i], options);
@@ -347,7 +347,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
      * Look for attributes with attstorage 'x' to compress.  Also find large
      * attributes with attstorage 'x' or 'e', and store them external.
      */
-    while (UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, hoff, enableReverseBitmap, enableReserve) > 
+    while (UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, hoff, enableReverseBitmap, enableReserve) >
             maxDataLen) {
         int biggestAttno = -1;
         uint32 biggestSize = MAXALIGN(TOAST_POINTER_SIZE);
@@ -476,7 +476,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
      * Round 3 - this time we take attributes with storage 'm' into
      * compression
      */
-    while (UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, hoff, enableReverseBitmap, enableReserve) > 
+    while (UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, hoff, enableReverseBitmap, enableReserve) >
             maxDataLen) {
         int biggestAttno = -1;
         uint32 biggestSize = MAXALIGN(TOAST_POINTER_SIZE);
@@ -613,7 +613,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
                 newHeaderLen += BITMAPLEN(numAttrs);
             }
         }
-        newDataLen = UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, newHeaderLen, enableReverseBitmap, 
+        newDataLen = UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, newHeaderLen, enableReverseBitmap,
             enableReserve);
         newTupleLen = newHeaderLen + newDataLen;
 
@@ -1104,7 +1104,7 @@ struct varlena *UHeapInternalToastFetchDatum(struct varatt_external toastPointer
             result = (struct varlena*)palloc(chunksize + VARHDRSZ);
             ressize = chunksize;
         }
-         
+
         errno_t rc = memcpy_s(VARDATA(result) + residx * UTOAST_MAX_CHUNK_SIZE,
             ressize + VARHDRSZ - residx * UTOAST_MAX_CHUNK_SIZE, chunkdata, chunksize);
         securec_check(rc, "", "");

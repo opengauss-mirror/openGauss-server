@@ -65,7 +65,7 @@ Datum macaddr_in(PG_FUNCTION_ARGS)
         ereport(level,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid input syntax for type macaddr: \"%s\"", str)));
-        
+
         /* ignore error case: reset to base value */
         a = b = c = d = e = f = 0;
     }
@@ -74,7 +74,7 @@ Datum macaddr_in(PG_FUNCTION_ARGS)
         ereport(level,
             (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                 errmsg("invalid octet value in \"macaddr\" value: \"%s\"", str)));
-        
+
         /* ignore error case: reset to base value */
         a = b = c = d = e = f = 0;
     }

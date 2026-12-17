@@ -468,15 +468,15 @@ void CheckRespoolMultiTenantAlter(WLMNodeGroupInfo* ng, const char* pool_name, c
                 sumpct += pool->mem_percent;
             }
         }
-    }  
-    
+    }
+
     if (sumpct > FULL_PERCENT) {
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("memory percent value is beyond the available range.")));
     }
 
     systable_endscan(scan);
-    
+
     heap_close(relation, AccessShareLock);
 
     /* mempct cannot be altered to 0 */
@@ -751,14 +751,14 @@ static void CheckResourcePoolOptions(const char* pool_name, List* options, bool 
                 ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NO_INDICATOR_PARAMETER),
                     errmsg("redundant options: \"max_worker\"")));
             }
-        
+
             int64 max_workers = defGetInt64(defel);
-        
+
             if (max_workers < DEFAULT_WORKER || max_workers > DEFAULT_MAX_WORKER) {
                 ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     errmsg("max_worker can't be %ld.", max_workers)));
             }
-        
+
             values[max_worker - 1] = Int32GetDatum((int)max_workers);
             nulls[max_worker - 1] = false;
             repl[max_worker - 1] = true;
@@ -1656,7 +1656,7 @@ bool WLMIsSpecialQuery(const char* sqltext)
                 return true;
             }
         }
-        if ((strlen(whitelist[i]) <= strlen(sqltext)) && 
+        if ((strlen(whitelist[i]) <= strlen(sqltext)) &&
             (strncasecmp(sqltext, whitelist[i], strlen(whitelist[i])) == 0)) {
             return true;
         }
@@ -3568,7 +3568,7 @@ bool BuildUserInfoHash(LOCKMODE lockmode)
 
     systable_endscan(scan);
     heap_close(relation, lockmode);
-    
+
     /* start update userdata hash */
     USE_AUTO_LWLOCK(WorkloadUserInfoLock, LW_EXCLUSIVE);
     AssignHTabInfoDirty<UserData>(g_instance.wlm_cxt->stat_manager.user_info_hashtbl);

@@ -282,7 +282,7 @@ static txn_info* make_txn_info(const char* dbname, TransactionId localxid, const
     if (parse_gid_info(gid, txn) == NULL) {
         free(txn);
         return NULL;
-    }    
+    }
     txn->owner = strdup(owner);
     if (txn->owner == NULL) {
         free(txn->gid);
@@ -479,4 +479,3 @@ char* str_txn_stat(TXN_STATUS status)
             return ("undefined status");
     }
 }
-

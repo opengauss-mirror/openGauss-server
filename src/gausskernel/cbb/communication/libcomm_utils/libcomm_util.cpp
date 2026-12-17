@@ -376,7 +376,7 @@ void mc_elog(int elevel, const char* format, ...)
 #define TIMELEN 128
 #define MSGLEN 8192
 
-    if (g_instance.comm_cxt.commutil_cxt.ut_libcomm_test || 
+    if (g_instance.comm_cxt.commutil_cxt.ut_libcomm_test ||
         (u_sess && elevel < u_sess->attr.attr_common.log_min_messages)) {
         return;
     }
@@ -499,7 +499,7 @@ void comm_ipc_log_get_time(char *now_date, int time_len)
             localtime);
     }
 
-    /* 'paste' milliseconds into place. */ 
+    /* 'paste' milliseconds into place. */
     ss_rc = snprintf_s(msbuf, sizeof(msbuf), MS_LEN, ".%03d", (int)(tv.tv_usec / 1000));
     securec_check_ss(ss_rc, "\0", "\0");
     ss_rc = strncpy_s(now_date + MS_OFFSET, time_len - MS_OFFSET - 1, msbuf, MS_LEN);

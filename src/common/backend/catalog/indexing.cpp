@@ -250,5 +250,3 @@ CatalogTupleDelete(Relation heapRel, ItemPointer tid)
 {
     simple_heap_delete(heapRel, tid);
 }
-
-

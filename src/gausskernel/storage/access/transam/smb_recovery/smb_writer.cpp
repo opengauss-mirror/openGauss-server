@@ -101,7 +101,7 @@ static void SetupSignalHandlers()
     (void)gspqsignal(SIGWINCH, SIG_IGN);
     (void)gspqsignal(SIGURG, print_stack);
     (void)gspqsignal(SIGALRM, SIG_IGN);
-    
+
     gs_signal_setmask(&t_thrd.libpq_cxt.UnBlockSig, NULL);
     (void)gs_signal_unblock_sigusr2();
 }
@@ -347,7 +347,7 @@ static smb_recovery::SMBPageState SMBPullOnePage(BufferTag tag, int id)
         return smb_recovery::SMBPageState::PAGE_PROCESSED;
     }
     expectLsn = analyseItem->lsn;
-    
+
     if (IsSegmentPhysicalRelNode(tag.rnode)) {
         buf = XLogReadBufferExtended(tag.rnode, tag.forkNum, tag.blockNum, RBM_ZERO_AND_LOCK, NULL);
     } else if (IsSegmentFileNode(tag.rnode)) {
@@ -775,7 +775,7 @@ static void SMBWriterResetMgr()
         *mgr[i].startLsn = 0;
         *mgr[i].endLsn = 0;
     }
-    
+
     for (int i = 0; i < g_instance.smb_cxt.NSMBBuffers; i++) {
         int mgrId = i / SMB_WRITER_ITEM_PER_MGR;
         int itemId = i % SMB_WRITER_ITEM_PER_MGR;

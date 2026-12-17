@@ -310,7 +310,7 @@ CStoreIndexScanState* ExecInitCstoreIndexScan(CStoreIndexScan* node, EState* est
     indexstate->jitted_vecqual = NULL;
     llvm::Function* jitted_vecqual = NULL;
     dorado::GsCodeGen* llvmCodeGen = (dorado::GsCodeGen*)t_thrd.codegen_cxt.thr_codegen_obj;
-    bool consider_codegen = CodeGenThreadObjectReady() && 
+    bool consider_codegen = CodeGenThreadObjectReady() &&
                             CodeGenPassThreshold(((Plan*)cstoreScan)->plan_rows,
                                                   estate->es_plannedstmt->num_nodes,
                                                   ((Plan*)cstoreScan)->dop);

@@ -13,7 +13,7 @@
  *
  * sqladvisor_distribution.cpp
  *		sqladvisor of distribution includes heurisitic model and whatif model.
- * 
+ *
  *
  * IDENTIFICATION
  *      src/gausskernel/optimizer/commands/sqladvisor_distribution.cpp
@@ -223,7 +223,7 @@ static void advisorGroupDesc2Tuple(AdviseGroup* adviseGroup)
         resultView->costImpove = 0.0;
         resultView->comment = pstrdup("current distribution is best");
 
-        u_sess->adv_cxt.result = lappend(u_sess->adv_cxt.result, resultView); 
+        u_sess->adv_cxt.result = lappend(u_sess->adv_cxt.result, resultView);
     }
 
     (void)MemoryContextSwitchTo(oldcxt);
@@ -282,7 +282,7 @@ static void advisorTableDesc2Tuple(List* result, double costImprove)
             } else {
                 resultView->comment = NULL;
             }
-            
+
             resultView->distributionKey = NULL;
         } else {
             resultView->distributioType = pstrdup(typeString);
@@ -293,14 +293,14 @@ static void advisorTableDesc2Tuple(List* result, double costImprove)
             }
             resultView->comment = pstrdup("primary key constraint can't advise");
         }
-        
+
         resultView->startTime = u_sess->adv_cxt.startTime;
         resultView->endTime = GetCurrentTimestamp();
         resultView->costImpove = costImprove;
 
-        u_sess->adv_cxt.result = lappend(u_sess->adv_cxt.result, resultView); 
+        u_sess->adv_cxt.result = lappend(u_sess->adv_cxt.result, resultView);
     }
-   
+
     (void)MemoryContextSwitchTo(oldcxt);
 }
 
@@ -327,10 +327,10 @@ static void advisorAttrDesc2Tuple(List* result, double costImprove)
         } else {
             resultView->comment = NULL;
         }
-        
-        u_sess->adv_cxt.result = lappend(u_sess->adv_cxt.result, resultView); 
+
+        u_sess->adv_cxt.result = lappend(u_sess->adv_cxt.result, resultView);
     }
-   
+
     (void)MemoryContextSwitchTo(oldcxt);
 }
 
@@ -338,7 +338,7 @@ static bool isChangeDisKey(VirtualAttrGroupInfo* attrInfo)
 {
     AdviseTable* adviseTable = (AdviseTable*)hash_search(
         u_sess->adv_cxt.candicateTables, (void*)&(attrInfo->oid), HASH_FIND, NULL);
-    
+
     if (adviseTable) {
         if (list_length(adviseTable->originDistributionKey) == 1 &&
             linitial_int(adviseTable->originDistributionKey) == attrInfo->attrNums[0]) {
@@ -353,7 +353,7 @@ static bool isChangeDisKey(VirtualAttrGroupInfo* attrInfo)
 
 static void sortSelecteCandidateAttrs(AdviseTable* adviseTable, bool isFilter)
 {
-    if (adviseTable->selecteCandidateAttrs == NULL || 
+    if (adviseTable->selecteCandidateAttrs == NULL ||
         list_length(adviseTable->selecteCandidateAttrs) < SORT_ATTR_THRESHOLD) {
         return;
     }
@@ -361,7 +361,7 @@ static void sortSelecteCandidateAttrs(AdviseTable* adviseTable, bool isFilter)
     int attrNum = list_length(adviseTable->selecteCandidateAttrs);
     ListCell* cell = NULL;
     VirtualAttrGroupInfo* attrInfo = NULL;
-    VirtualAttrGroupInfo** attrInfoArray = 
+    VirtualAttrGroupInfo** attrInfoArray =
         (VirtualAttrGroupInfo**)palloc(attrNum * sizeof(VirtualAttrGroupInfo*));
     int index = 0;
     foreach (cell, adviseTable->selecteCandidateAttrs) {
@@ -382,12 +382,12 @@ static void sortSelecteCandidateAttrs(AdviseTable* adviseTable, bool isFilter)
             attrInfo->weight += attrInfo->groupbyWeight +
                                 attrInfo->qualCount * u_sess->adv_cxt.qualWeight;
         }
-        
+
         attrInfoArray[index++] = attrInfo;
     }
     list_free_ext(adviseTable->selecteCandidateAttrs);
     qsort(attrInfoArray, attrNum, sizeof(VirtualAttrGroupInfo*), virtualAttrWeightCmp);
-    
+
     if (isFilter) {
         /* only need 2 attr */
         adviseTable->selecteCandidateAttrs = lappend(adviseTable->selecteCandidateAttrs, attrInfoArray[0]);
@@ -397,7 +397,7 @@ static void sortSelecteCandidateAttrs(AdviseTable* adviseTable, bool isFilter)
             adviseTable->selecteCandidateAttrs = lappend(adviseTable->selecteCandidateAttrs, attrInfoArray[index]);
         }
     }
-    
+
     pfree_ext(attrInfoArray);
 }
 
@@ -420,7 +420,7 @@ static List* analyzeGroupHeuristic(AdviseGroup* adviseGroup, List** replicationT
         if (u_sess->adv_cxt.adviseMode == AM_HEURISITICS) {
             generateCandidateAttrWithHeu(adviseTable);
         }
-        
+
         if (!adviseTable->selecteCandidateAttrs) {
             candicateTableCount -= 1;
             *replicationTableList = lappend(*replicationTableList, adviseTable);
@@ -450,7 +450,7 @@ static List* analyzeGroupHeuristic(AdviseGroup* adviseGroup, List** replicationT
         }
     }
     if (onlyBestResult) {
-        return list_make1(maxNeiVar->allSearchPathResults); 
+        return list_make1(maxNeiVar->allSearchPathResults);
     } else {
         return maxNeiVar->allSearchPathResults;
     }
@@ -503,7 +503,7 @@ static List* recombineSearchPathResult(AdviseGroup* adviseGroup, MaxNeighborVari
             bool found = false;
             AdviseTable* adviseTable = (AdviseTable*)hash_search(
                 adviseGroup->candicateTables, (void*)&(attrInfo->oid), HASH_FIND, &found);
-            
+
             if (found) {
                 VirtualAttrGroupInfo* topAttrInfo =
                     getTopAttr(adviseTable, maxNeiVar, NULL, &topAttrWeight, false, false);
@@ -532,14 +532,14 @@ static List* addSearchPathResult(List* allSearchPathResults, List* currentSearch
     ListCell* cell = NULL;
     ListCell* attrCell = NULL;
     VirtualAttrGroupInfo* attrInfo = NULL;
-    VirtualAttrGroupInfo** attrInfoArray = 
+    VirtualAttrGroupInfo** attrInfoArray =
         (VirtualAttrGroupInfo**)palloc(tableNum * sizeof(VirtualAttrGroupInfo*));
     foreach (cell, currentSearchPathResult) {
         attrInfo = (VirtualAttrGroupInfo*)lfirst(cell);
         attrInfoArray[index++] = attrInfo;
     }
     qsort(attrInfoArray, tableNum, sizeof(VirtualAttrGroupInfo*), virtualAttrOidCmp);
-    
+
     if (allSearchPathResults == NULL) {
         allSearchPathResults = lappend(allSearchPathResults, copyArray2List(attrInfoArray, tableNum));
         pfree_ext(attrInfoArray);
@@ -572,7 +572,7 @@ static List* addSearchPathResult(List* allSearchPathResults, List* currentSearch
 static List* copyArray2List(VirtualAttrGroupInfo** attrInfoArray, int num)
 {
     List* attrInfoList = NIL;
-    
+
     for (int i = 0; i < num; i++) {
         attrInfoList = lappend(attrInfoList, attrInfoArray[i]);
         ereport(DEBUG1, (errmodule(MOD_ADVISOR), errmsg("Table %s attr %s",
@@ -601,7 +601,7 @@ static void saveSearchPathResult(AdviseGroup* adviseGroup, MaxNeighborVariable* 
         }
         maxNeiVar->allSearchPathResults =
             addSearchPathResult(maxNeiVar->allSearchPathResults, maxNeiVar->currentSearchPathResult);
-        
+
         /* Limit the number of generated combinations */
         if (list_length(maxNeiVar->allSearchPathResults) >= MAX_COMBINATION_NUM) {
             maxNeiVar->topN = MIN_TOP_ATTR_NUMBER;
@@ -628,7 +628,7 @@ static void searchJoinGraphWithMaxNeighbor(AdviseGroup* adviseGroup, MaxNeighbor
         bool found = false;
         adviseTable = (AdviseTable*)hash_search(
             adviseGroup->candicateTables, (void*)&(currJoinCell->joinWithOid), HASH_FIND, &found);
-        
+
         if (found) {
             if (!adviseTable->marked) {
                 attrInfo = getVirtualAttrGroupInfo(&joinWithAttrs, 1, adviseTable->selecteCandidateAttrs);
@@ -650,7 +650,7 @@ static void searchJoinGraphWithMaxNeighbor(AdviseGroup* adviseGroup, MaxNeighbor
                         break;
                     }
                 }
-                
+
                 if (lc == NULL) {
                     ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         errmsg("There is must an attr in list")));
@@ -678,7 +678,7 @@ static void searchJoinGraphWithMaxNeighbor(AdviseGroup* adviseGroup, MaxNeighbor
         VirtualAttrGroupInfo* maxAttrInfo = NULL;
         int pos = list_length(maxNeiVar->currentSearchPathResult);
         double tempWeight = maxNeiVar->tempWeight;
-        
+
         if (maxNeiVar->onlyBestResult) {
             /* we choose the top 1 total weight and don't clean path. */
             getTopTableAndAttr(adviseGroup, maxNeiVar, findedList, &maxAttrTable, &maxAttrInfo, false);
@@ -846,7 +846,7 @@ static void addJoinEqualsToMaxHeap(List* currentSearchPathResult, JoinMaxHeap* m
                     break;
                 }
             }
-            
+
             if (lc == NULL) {
                 pushJoinEqual(maxHeap, join_with_cell);
             } else {
@@ -879,7 +879,7 @@ static AttrNumber getJoinWithAttrs(JoinCell* joinCell)
             joinWithAttr = arg2->varattno;
         }
     } else {
-        ereport(ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), 
+        ereport(ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
             errmsg("current node type cant equal: %d", (int)nodeTag(joinCell->expr))));
     }
 
@@ -889,7 +889,7 @@ static AttrNumber getJoinWithAttrs(JoinCell* joinCell)
 static void clearPartResult(AdviseGroup* adviseGroup, MaxNeighborVariable* maxNeiVar, int pos, double tempWeight)
 {
     ListCell* cell = NULL;
-    int i = 1; 
+    int i = 1;
     List* delete_list = NIL;
     maxNeiVar->tempWeight = tempWeight;
 
@@ -897,7 +897,7 @@ static void clearPartResult(AdviseGroup* adviseGroup, MaxNeighborVariable* maxNe
         if (i > pos) {
             VirtualAttrGroupInfo* attrInfo = (VirtualAttrGroupInfo*)lfirst(cell);
             delete_list = lappend(delete_list, attrInfo);
-            
+
             bool found = false;
             AdviseTable* adviseTable = (AdviseTable*)hash_search(
                 adviseGroup->candicateTables, (void*)&(attrInfo->oid), HASH_FIND, &found);
@@ -911,7 +911,7 @@ static void clearPartResult(AdviseGroup* adviseGroup, MaxNeighborVariable* maxNe
 
         i += 1;
     }
-    
+
     foreach (cell, delete_list) {
         maxNeiVar->currentSearchPathResult = list_delete(maxNeiVar->currentSearchPathResult, lfirst(cell));
     }
@@ -928,9 +928,9 @@ static void clearTableMarked(AdviseGroup* adviseGroup)
     }
 }
 
-/* 
+/*
  * if table has unique key or primary key, we should intersect them.
- * Because distributiuon must include unique key and primary key 
+ * Because distributiuon must include unique key and primary key
  */
 static Bitmapset* generateTableKeyBitmap(Oid relid)
 {
@@ -974,11 +974,11 @@ static void generateCandidateAttrWithHeu(AdviseTable* adviseTable)
             }
         }
     }
-    
+
     /* This table don't have join attrs, we must select one clounm according to weight */
     if (!adviseTable->selecteCandidateAttrs) {
         int total_attr_num = list_length(adviseTable->totalCandidateAttrs);
-        VirtualAttrGroupInfo** attrInfo_array = 
+        VirtualAttrGroupInfo** attrInfo_array =
             (VirtualAttrGroupInfo**)palloc(total_attr_num * sizeof(VirtualAttrGroupInfo*));
 
         int index = 0;
@@ -986,7 +986,7 @@ static void generateCandidateAttrWithHeu(AdviseTable* adviseTable)
             attrInfo = (VirtualAttrGroupInfo*)lfirst(cell);
             attrInfo_array[index++] = attrInfo;
         }
-        
+
         qsort(attrInfo_array, total_attr_num, sizeof(VirtualAttrGroupInfo*), virtualAttrWeightCmp);
 
         index = 0;
@@ -1000,9 +1000,9 @@ static void generateCandidateAttrWithHeu(AdviseTable* adviseTable)
                     adviseTable->selecteCandidateAttrs =
                         lappend(adviseTable->selecteCandidateAttrs, attrInfo_array[index]);
                     break;
-                }   
+                }
             }
-            
+
             index++;
         }
 
@@ -1123,9 +1123,9 @@ static AdviseGroup* concatAdviseGroup(List* groups)
 
         cell = lnext(cell);
         u_sess->adv_cxt.candicateAdviseGroups =
-            list_delete_ptr(u_sess->adv_cxt.candicateAdviseGroups, del_adviseGroup);   
+            list_delete_ptr(u_sess->adv_cxt.candicateAdviseGroups, del_adviseGroup);
     }
-    
+
     return adviseGroup;
 }
 
@@ -1137,7 +1137,7 @@ static List* getTableOids(AdviseTable* adviseTable)
     VirtualAttrGroupInfo* attrInfo = NULL;
     List* tableOids = NIL;
     tableOids = lappend_oid(tableOids, adviseTable->oid);
-    
+
     foreach (attr_cell, adviseTable->totalCandidateAttrs) {
         attrInfo = (VirtualAttrGroupInfo*)lfirst(attr_cell);
         foreach (expr_cell, attrInfo->joinQuals) {
@@ -1223,7 +1223,7 @@ static List* copyVirtualAttrGroupInfo(List* src)
     VirtualAttrGroupInfo* destAttrInfo = NULL;
     VirtualAttrGroupInfo* srcAttrInfo = NULL;
     ListCell* cell = NULL;
-    
+
     foreach (cell, src) {
         srcAttrInfo = (VirtualAttrGroupInfo*)lfirst(cell);
         destAttrInfo = (VirtualAttrGroupInfo*)MemoryContextAlloc(CurrentMemoryContext, sizeof(VirtualAttrGroupInfo));
@@ -1344,7 +1344,7 @@ static AdviseGroup* getAdviseGroup(Oid relid)
         adviseGroup = (AdviseGroup*)lfirst(cell);
 
         (void*)hash_search(adviseGroup->candicateTables, (void*)&(relid), HASH_FIND, &found);
-        
+
         if (found) {
             return adviseGroup;
         }
@@ -1374,7 +1374,7 @@ static JoinMaxHeap* createJoinMaxHeap(int capacity)
 {
     JoinMaxHeap* maxHeap = (JoinMaxHeap*)palloc(sizeof(JoinMaxHeap));
     maxHeap->data = (JoinCell**)palloc((capacity + 1) * sizeof(JoinCell*));
-    maxHeap->size = 0; 
+    maxHeap->size = 0;
     maxHeap->capacity = capacity;
 
     for (int i = 0; i <= capacity ; i++) {
@@ -1388,7 +1388,7 @@ static JoinMaxHeap* createJoinMaxHeap(int capacity)
 /* if maxHeap is full, resize the maxHeap */
 static void resizeMaxHeap(JoinMaxHeap* maxHeap)
 {
-    int capacity = maxHeap->capacity * 2;  
+    int capacity = maxHeap->capacity * 2;
     JoinCell** newData = (JoinCell**)palloc((capacity + 1) * sizeof(JoinCell*));
     for (int i = 0; i <= capacity; i++) {
         if (i <= maxHeap->capacity) {
@@ -1480,7 +1480,7 @@ static void clearJoinMaxHeap(JoinMaxHeap* maxHeap)
     maxHeap->size = 0;
 }
 
-/* 
+/*
  * What If steps
  * 1. Grouping by join relationship
  * 2. filter query which cost is too high or too low.
@@ -1573,7 +1573,7 @@ static void filterQuery()
         adviseQuery = (AdviseQuery*)lfirst(cell);
         queryArray[index++] = adviseQuery;
     }
-    
+
     qsort(queryArray, totalNum, sizeof(AdviseQuery*), queryCostCmp);
     int startPos = totalNum / 4;
     int endPos = totalNum * 3 / 4;
@@ -1794,7 +1794,7 @@ static bool compareReferencedTableBitmap(Bitmapset* a, Bitmapset* b, Bitmapset* 
 {
     Bitmapset* unionA = bms_intersect(a, referencedTables);
     Bitmapset* unionB = bms_intersect(b, referencedTables);
-    
+
     Bitmapset* differenceAB = bms_difference(unionA, unionB);
     return bms_is_empty(differenceAB);
 }
@@ -1848,7 +1848,7 @@ static void generateCandidateAttrWithCost(AdviseGroup* adviseGroup)
             if (u_sess->adv_cxt.isConstraintPrimaryKey) {
                 intersectRes = generateTableKeyBitmap(adviseTable->oid);
             }
-            
+
             VirtualAttrGroupInfo* attrInfo = NULL;
             if (bms_is_empty(intersectRes)) {
                 foreach (cell, adviseTable->totalCandidateAttrs) {
@@ -1872,7 +1872,7 @@ static void generateCandidateAttrWithCost(AdviseGroup* adviseGroup)
                 totalCombines *= list_length(adviseTable->selecteCandidateAttrs);
             }
         }
-    } 
+    }
 
     /* if total Combines > threshold, we should filter some selecteCandidateAttrs */
     if (u_sess->adv_cxt.adviseCompressLevel == ACL_LOW && totalCombines > TOTAL_COMBINATION_THRESHOLD) {
@@ -1887,7 +1887,7 @@ static void initTableOffset(AdviseGroup* adviseGroup)
     AdviseTable* adviseTable = NULL;
     hash_seq_init(&hash_seq, adviseGroup->candicateTables);
     while ((adviseTable = (AdviseTable*)hash_seq_search(&hash_seq)) != NULL) {
-        adviseTable->tableGroupOffset = tableGroupOffset;        
+        adviseTable->tableGroupOffset = tableGroupOffset;
         if (adviseTable->isAssignRelication || !adviseTable->selecteCandidateAttrs) {
             tableGroupOffset += 1;
         } else {
@@ -1938,7 +1938,7 @@ static Bitmapset* generateCombineBitmap(AdviseGroup* adviseGroup, List* result, 
         attrInfo = (VirtualAttrGroupInfo*)lfirst(cell);
         adviseTable = (AdviseTable*)hash_search(
             adviseGroup->candicateTables, (void*)&(attrInfo->oid), HASH_FIND, &found);
-        
+
         if (found) {
             int index = getVirtualAttrIndex(adviseTable->selecteCandidateAttrs, attrInfo);
             ereport(DEBUG1, (errmodule(MOD_ADVISOR), errmsg("Table %s attr %s", get_rel_name(attrInfo->oid),
@@ -1957,7 +1957,7 @@ static Bitmapset* generateCombineBitmap(AdviseGroup* adviseGroup, List* result, 
                 errmsg("The table %d dosen't find.", attrInfo->oid)));
         }
     }
-    
+
     foreach (cell, adviseGroup->replicationTableList) {
         adviseTable = (AdviseTable*)lfirst(cell);
         if (adviseTable->enableAdvise) {
@@ -2029,7 +2029,7 @@ static void generateQueryBitmap(AdviseGroup* adviseGroup)
                         }
                     } else {
                         isGenerateOriginBitmap = false;
-                    } 
+                    }
                 }
             }
         }
@@ -2086,7 +2086,7 @@ static int getDistrKeyPosition(AdviseTable* adviseTable)
 }
 
 /*
- * query: A JOIN B SUBLINK C 
+ * query: A JOIN B SUBLINK C
  */
 static void queryDivideGroup()
 {
@@ -2186,7 +2186,7 @@ bool checkSelectIntoParse(SelectStmt* stmt)
     return false;
 }
 
-/* sql advisor only support DML or DQL query. */ 
+/* sql advisor only support DML or DQL query. */
 bool checkParsetreeTag(Node* parsetree)
 {
     bool result = false;
@@ -2259,7 +2259,7 @@ static float4 getAttrStadistinct(Oid relid, AttrNumber attnum)
         relation_close(rel, NoLock);
         return 0;
     }
-    
+
     stadistinct = ((Form_pg_statistic)GETSTRUCT(tp))->stadistinct;
     relation_close(rel, NoLock);
     ReleaseSysCache(tp);

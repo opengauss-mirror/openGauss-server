@@ -321,12 +321,12 @@ RelOptInfo* build_simple_rel(PlannerInfo* root, int relid, RelOptKind reloptkind
     /*
      * Pass assorted information down the inheritance hierarchy.
      */
-    
+
     /*
      * Each direct or indirect child wants to know the relids of its
      * topmost parent.
      */
-     
+
     if (parent) {
         rel->top_parent_relids = bms_copy(parent);
     } else {

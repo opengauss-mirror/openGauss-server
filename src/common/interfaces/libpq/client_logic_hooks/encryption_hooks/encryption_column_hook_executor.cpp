@@ -75,7 +75,7 @@ int EncryptionColumnHookExecutor::process_data_impl(const ICachedColumn *cached_
     }
     PGClientLogic &PgClientLogic = encryption_global_hook_executor->get_client_logic();
     PGconn* conn = PgClientLogic.m_conn;
-    
+
     size_t encrypted_key_value_size = 0;
     const char *encrypted_key_value = NULL;
     /* get effective encrypted_key */
@@ -95,8 +95,8 @@ int EncryptionColumnHookExecutor::process_data_impl(const ICachedColumn *cached_
             printfPQExpBuffer(&conn->errorMessage,
                 libpq_gettext("ERROR(CLIENT): failed to get column encryption algorithm.\n"));
             return -1;
-        } 
-        
+        }
+
         column_encryption_algorithm = get_cek_algorithm_from_string(algorithm_str);
         if (column_encryption_algorithm == ColumnEncryptionAlgorithm::INVALID_ALGORITHM) {
             printfPQExpBuffer(&conn->errorMessage,
@@ -169,7 +169,7 @@ DecryptDataRes EncryptionColumnHookExecutor::deprocess_data_impl(const unsigned 
                 libpq_gettext("ERROR(CLIENT): un-support invalid encryption algorithm.\n"));
             return DECRYPT_CEK_ERR;
         }
-        
+
         set_column_encryption_algorithm(column_encryption_algorithm);
     }
 
@@ -278,7 +278,7 @@ bool EncryptionColumnHookExecutor::is_operator_allowed(const ICachedColumn *ce, 
 }
 
 static unsigned char *create_or_check_cek(PGconn* conn, unsigned char *cek_plain, size_t &cek_plain_len)
-{    
+{
     /* if user has not set cek plain by use "ENCRYPTED_VALUE=" while CREATE CEK, we will create new */
     if (cek_plain == NULL) {
         cek_plain = (unsigned char *)malloc(MAX_CEK_LENGTH * sizeof(char));
@@ -317,7 +317,7 @@ bool EncryptionColumnHookExecutor::pre_create(PGClientLogic &column_encryption, 
     StringArgs &new_args)
 {
     bool has_user_set_cek = false;
-    
+
     EncryptionGlobalHookExecutor *encryption_global_hook_executor =
         dynamic_cast<EncryptionGlobalHookExecutor *>(m_global_hook_executor);
     if (!encryption_global_hook_executor) {

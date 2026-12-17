@@ -99,7 +99,7 @@ void RomTransform(VectorTransform* vtrans, const float* vec, float *transvec)
     int dim = vtrans->dim;
     cblas_sgemv(CblasRowMajor, CblasNoTrans, dim, dim, 1.0f, vtrans->matrix,
                 dim, vec, 1, 0.0f, transvec, 1);
-    
+
 }
 
 void *RomGetMatrix(VectorTransform* vtrans)

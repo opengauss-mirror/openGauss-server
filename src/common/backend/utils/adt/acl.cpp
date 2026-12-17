@@ -126,7 +126,7 @@ static int g_authidChar[] = {
 };
 
 const struct AclAction {
-    char action; 
+    char action;
     AclMode read;
 } acl_action[] = {
     {ACL_INSERT_CHR, ACL_INSERT},
@@ -254,7 +254,7 @@ static void putid(char* p, const char* s)
     *p = '\0';
 }
 
-static bool Chargevalue(int* typeList, int index) 
+static bool Chargevalue(int* typeList, int index)
 {
     for (int i = 0; typeList[i] != Natts_pg_authid; i++) {
         if (index == typeList[i]) {
@@ -264,7 +264,7 @@ static bool Chargevalue(int* typeList, int index)
     return false;
 }
 
-static void GetValueAccordingToTheType(cJSON* root, int index, char* key, Datum rawData) 
+static void GetValueAccordingToTheType(cJSON* root, int index, char* key, Datum rawData)
 {
     if (Chargevalue(g_authidNameData, index)) {
         cJSON_AddStringToObject(root, key, DatumGetName(rawData)->data);
@@ -368,12 +368,12 @@ static const char* aclparse(const char* s, AclItem* aip)
     bool actionType = false;
 
     if (s == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
             errmsg("ACL string cannot be NULL.")));
     }
 
     if (aip == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
             errmsg("ACL item cannot be NULL.")));
     }
 
@@ -1228,7 +1228,7 @@ cc_restart:
     num = ACL_NUM(acl);
     aip = ACL_DAT(acl);
     for (i = 0; i < num; i++) {
-        if (aip[i].ai_grantee == mod_aip->ai_grantee && ACLITEM_GET_GOPTIONS(aip[i]) != ACL_NO_RIGHTS 
+        if (aip[i].ai_grantee == mod_aip->ai_grantee && ACLITEM_GET_GOPTIONS(aip[i]) != ACL_NO_RIGHTS
             && is_ddl_privileges == ACLMODE_FOR_DDL(aip[i].ai_privs)) {
             Acl* new_acl = NULL;
 
@@ -1297,7 +1297,7 @@ static Acl* recursive_revoke(Acl* acl, Oid grantee, AclMode revoke_privs, Oid ow
     } else {
         still_has = aclmask(acl, grantee, ownerId, ACL_GRANT_OPTION_FOR(revoke_privs), ACLMASK_ALL);
     }
-    
+
     revoke_privs &= ~ACL_OPTION_TO_PRIVS(still_has);
     if (revoke_privs == ACL_NO_RIGHTS)
         return acl;
@@ -1526,7 +1526,7 @@ AclMode aclmask_without_sysadmin(const Acl *acl, Oid roleid, Oid ownerId, AclMod
         if (aidata->ai_grantee == ACL_ID_PUBLIC || aidata->ai_grantee == roleid)
             continue; /* already checked it */
 
-        if ((aidata->ai_privs & remaining) && has_privs_of_role_without_sysadmin(roleid, aidata->ai_grantee) && 
+        if ((aidata->ai_privs & remaining) && has_privs_of_role_without_sysadmin(roleid, aidata->ai_grantee) &&
             is_ddl_privileges == ACLMODE_FOR_DDL(aidata->ai_privs)) {
             result |= aidata->ai_privs & mask;
             if (MaskMatchHow(mask, result, how))

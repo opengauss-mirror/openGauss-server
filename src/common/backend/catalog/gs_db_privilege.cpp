@@ -162,7 +162,7 @@ void ExecuteGrantDbPriv(InternalGrantDb* stmt, Oid granteeId, DbPriv* priv, Rela
         referenced.classId = AuthIdRelationId;
         referenced.objectId = granteeId;
         referenced.objectSubId = 0;
-    
+
         recordSharedDependencyOn(&object, &referenced, SHARED_DEPENDENCY_DBPRIV);
     }
 }
@@ -245,7 +245,7 @@ bool HasSpecAnyPriv(Oid roleId, const char* priv, bool isAdminOption)
             ReleaseSysCache(dbPrivTuple);
             return true;
         }
-        
+
         bool isNull = false;
         Datum datum = SysCacheGetAttr(DBPRIVROLEPRIV, dbPrivTuple, Anum_gs_db_privilege_admin_option, &isNull);
         if (DatumGetBool(datum)) {

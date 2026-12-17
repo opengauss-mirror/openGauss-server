@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include <stdio.h>
 #include <iostream>
 #include "openssl/obj_mac.h"
@@ -57,7 +57,7 @@ Sm2KeyPair* generate_encrypt_pair_key()
         return NULL;
     }
     EC_GROUP_free(encrypted_group);
- 
+
     if (!EC_KEY_generate_key(encrypted_key)) {
         EC_KEY_free(encrypted_key);
         return NULL;
@@ -74,11 +74,11 @@ Sm2KeyPair* generate_encrypt_pair_key()
         EC_KEY_free(encrypted_key);
         return NULL;
     }
- 
+
     PEM_write_bio_ECPrivateKey(bio_priv_key, encrypted_key, NULL, NULL, 0, NULL, NULL);
     PEM_write_bio_EC_PUBKEY(bio_pub_key, encrypted_key);
     EC_KEY_free(encrypted_key);
- 
+
     size_t pri_key_len = (size_t)BIO_pending(bio_priv_key);
     size_t pub_key_len = (size_t)BIO_pending(bio_pub_key);
 
@@ -86,20 +86,20 @@ Sm2KeyPair* generate_encrypt_pair_key()
     if (priv_key == NULL) {
         return NULL;
     }
-    
+
     CmkemUStr *pub_key = malloc_cmkem_ustr(pub_key_len);
     if (pub_key == NULL) {
         free_cmkem_ustr(priv_key);
         return NULL;
     }
- 
+
     BIO_read(bio_priv_key, priv_key->ustr_val, (int)pri_key_len);
     BIO_read(bio_pub_key, pub_key->ustr_val, (int)pub_key_len);
     priv_key->ustr_len = pri_key_len;
     pub_key->ustr_len = pub_key_len;
     BIO_free(bio_priv_key);
     BIO_free(bio_pub_key);
- 
+
     sm2_key_pair = (Sm2KeyPair *)km_alloc(sizeof(Sm2KeyPair));
     if (sm2_key_pair == NULL) {
         free_cmkem_ustr(priv_key);
@@ -238,7 +238,7 @@ CmkemErrCode decrypt_with_sm2_privkey(CmkemUStr *cipher, CmkemUStr *priv_key, Cm
         cmkem_errmsg("open_private_key failed to PEM_read_bio_ECPrivateKey Failed.");
         return CMKEM_READ_FROM_BIO_ERR;
     }
-    
+
     private_evp_key = EVP_PKEY_new();
     if (private_evp_key == NULL) {
         cmkem_errmsg("open_public_key EVP_PKEY_new failed.");
@@ -295,4 +295,3 @@ CmkemErrCode decrypt_with_sm2_privkey(CmkemUStr *cipher, CmkemUStr *priv_key, Cm
 
     return CMKEM_SUCCEED;
 }
-

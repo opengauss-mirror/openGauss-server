@@ -333,7 +333,7 @@ void ng_init_nodegroup_optimizer(Query* query)
 
     u_sess->opt_cxt.single_node_distribution = NULL;
     /* Init dn gather's single node distribution */
-    if (IS_PGXC_COORDINATOR && u_sess->attr.attr_sql.enable_dngather 
+    if (IS_PGXC_COORDINATOR && u_sess->attr.attr_sql.enable_dngather
         && bms_num_members(u_sess->opt_cxt.query_union_set_group_distribution->bms_data_nodeids) >= 1
         && u_sess->opt_cxt.query_dop <= 1) {
         u_sess->opt_cxt.single_node_distribution = ng_get_random_single_dn_distribution(u_sess->opt_cxt.query_union_set_group_distribution);
@@ -837,21 +837,21 @@ char* ng_get_group_group_name(Oid group_oid)
  *     get group name from distribution
 
  */
-char* ng_get_dist_group_name(Distribution *distribution) 
+char* ng_get_dist_group_name(Distribution *distribution)
 {
-    if (IS_PGXC_COORDINATOR && u_sess->attr.attr_sql.enable_dngather 
+    if (IS_PGXC_COORDINATOR && u_sess->attr.attr_sql.enable_dngather
         && u_sess->opt_cxt.is_dngather_support && distribution->group_oid == InvalidOid) {
         char *sep = "";
         StringInfo node_names = makeStringInfo();
         NameData nodename = {{0}};
         int node_no = -1;
-        while ((node_no = bms_next_member(distribution->bms_data_nodeids, node_no)) >= 0) { 
+        while ((node_no = bms_next_member(distribution->bms_data_nodeids, node_no)) >= 0) {
             appendStringInfo(node_names,
                 "%s%s",
-                sep, 
+                sep,
                 get_pgxc_nodename(PGXCNodeGetNodeOid(node_no, PGXC_NODE_DATANODE), &nodename));
                 sep = ", ";
-        }    
+        }
 
         return node_names->data;
     }
@@ -1824,9 +1824,9 @@ ExecNodes* ng_convert_to_exec_nodes(Distribution* distribution, char locator_typ
 }
 
 /*
- * Check whether the distribution exists in the distributions. 
+ * Check whether the distribution exists in the distributions.
  */
-bool is_distribution_exists(List* distributions, Distribution* distribution) 
+bool is_distribution_exists(List* distributions, Distribution* distribution)
 {
     bool find = false;
     ListCell* lc = NULL;
@@ -1837,7 +1837,7 @@ bool is_distribution_exists(List* distributions, Distribution* distribution)
             break;
         }
     }
-    
+
     return find;
 }
 
@@ -1861,7 +1861,7 @@ bool is_distribution_exists(List* distributions, Distribution* distribution)
  * @return:
  *     the candidates list
  */
-List* ng_get_join_candidate_distribution_list(Path* outer_path, Path* inner_path, DistrbutionPreferenceType type) 
+List* ng_get_join_candidate_distribution_list(Path* outer_path, Path* inner_path, DistrbutionPreferenceType type)
 {
     List* candidate_list = NIL;
     Distribution* distribution = NULL;
@@ -1874,7 +1874,7 @@ List* ng_get_join_candidate_distribution_list(Path* outer_path, Path* inner_path
         if (CNG_MODE_FORCE == cng_mode) {
             return candidate_list;
         }
-    } 
+    }
 
     /* Single node distribution. */
     if (type == DPT_ALL || type == DPT_SINGLE) {
@@ -1937,7 +1937,7 @@ List* ng_get_join_candidate_distribution_list(Path* outer_path, Path* inner_path
  * @return:
  *     the candidate Distribution list
  */
-List* ng_get_agg_candidate_distribution_list(Plan* plan, bool is_correlated, DistrbutionPreferenceType type) 
+List* ng_get_agg_candidate_distribution_list(Plan* plan, bool is_correlated, DistrbutionPreferenceType type)
 {
     if (is_correlated) {
         Distribution* installation_distribution = ng_get_correlated_subplan_group_distribution();
@@ -1970,7 +1970,7 @@ List* ng_get_agg_candidate_distribution_list(Plan* plan, bool is_correlated, Dis
     distribution = ng_get_dest_distribution(plan);
     if (!is_distribution_exists(candidate_list, distribution)) {
         candidate_list = lappend(candidate_list, distribution);
-    } 
+    }
     return candidate_list;
 }
 
@@ -2784,7 +2784,7 @@ char* dist_to_str(Distribution* distribution)
     StringInfo str = makeStringInfo();
 
     appendStringInfo(str, "groupid(%u) nodeids(", distribution->group_oid);
-    
+
     _outBitmapset(str, distribution->bms_data_nodeids);
 
     appendStringInfo(str, ")");
@@ -2792,13 +2792,13 @@ char* dist_to_str(Distribution* distribution)
     return str->data;
 }
 
-bool ng_is_single_node_group_distribution(Distribution* distribution) 
+bool ng_is_single_node_group_distribution(Distribution* distribution)
 {
     Distribution* single_node_distribution = u_sess->opt_cxt.single_node_distribution;
     if (single_node_distribution == NULL || distribution == NULL) {
         return false;
     }
-	
+
     if (single_node_distribution == distribution) {
         return true;
     }
@@ -2806,9 +2806,9 @@ bool ng_is_single_node_group_distribution(Distribution* distribution)
     return ng_is_same_group(single_node_distribution, distribution);
 }
 
-int ng_get_different_nodegroup_count() 
+int ng_get_different_nodegroup_count()
 {
-    return u_sess->opt_cxt.different_nodegroup_count; 
+    return u_sess->opt_cxt.different_nodegroup_count;
 }
 
 static int ngroup_hash_partition_id(int id)
@@ -2892,7 +2892,7 @@ void  ngroup_info_hash_insert(Oid ngroup_oid, Bitmapset *bms_node_ids)
     (void)LWLockAcquire(NgroupDestoryLock, LW_SHARED);
     (void)LWLockAcquire(new_partition_lock, LW_EXCLUSIVE);
     NGroupInfo *ngroup_info = (NGroupInfo *)hash_search(g_instance.ngroup_hash_table, &ngroup_oid, HASH_ENTER, &found);
-    
+
     if (ngroup_info) {
         ngroup_info->oid = ngroup_oid;
         ngroup_info->bms_nodeids = bms_node_ids_copy;
@@ -2925,7 +2925,7 @@ void ngroup_info_hash_delete(Oid ngroup_oid, bool is_destory)
 
     if (ngroup_info)
         bms_ptr = ngroup_info->bms_nodeids;
-        
+
     hash_search(g_instance.ngroup_hash_table, &ngroup_oid, HASH_REMOVE, &found);
     LWLockRelease(new_partition_lock);
     if (!is_destory) {

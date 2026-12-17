@@ -112,7 +112,7 @@ bool Processor::run_pre_update_statement_where(const UpdateStmt * const update_s
 }
 
 
-bool Processor::run_pre_update_statement(const UpdateStmt * const update_stmt, 
+bool Processor::run_pre_update_statement(const UpdateStmt * const update_stmt,
     StatementData *statement_data, ICachedColumns* cached_columns)
 {
     /* check if feature is used */
@@ -167,7 +167,7 @@ bool Processor::run_pre_returning_list_statement(const List *return_list, ICache
 }
 
 
-bool Processor::run_pre_insert_statement(const InsertStmt * const insert_stmt, 
+bool Processor::run_pre_insert_statement(const InsertStmt * const insert_stmt,
     StatementData *statement_data, ICachedColumns* cached_columns)
 {
     if (statement_data->GetCacheManager()->is_cache_empty()) {
@@ -192,10 +192,10 @@ bool Processor::run_pre_insert_statement(const InsertStmt * const insert_stmt,
         SetOperation set_operation(SETOP_NONE);
         bool all(false);
         CachedColumns cached_columns_select(false, true);
-        ret = run_pre_select_statement(select_stmt, set_operation, all, statement_data, 
+        ret = run_pre_select_statement(select_stmt, set_operation, all, statement_data,
             &cached_columns_select, &cached_column_insert);
         RETURN_IF(!ret, false);
-        
+
         if (cached_columns_select.size() != cached_columns_temp.not_null_size()) {
             if (cached_columns_select.size() < cached_columns_temp.size()) {
                 printfPQExpBuffer(&statement_data->conn->errorMessage,
@@ -212,7 +212,7 @@ bool Processor::run_pre_insert_statement(const InsertStmt * const insert_stmt,
         ColumnHookExecutor *select_exe = NULL;
         ColumnHookExecutor *insert_exe = NULL;
 
-        /* 
+        /*
          * if a column is unencrypted, we push nothing in the 'cached_columns_select'
          * but, we need to push a 'NULL' in the 'cached_columns_temp' to reserve the position of this column
          */
@@ -343,7 +343,7 @@ bool Processor::run_pre_column_setting_statement(PGconn *conn, const char *stmt_
 {
     if (!conn->client_logic->m_cached_column_manager->has_global_setting()) {
         conn->client_logic->cacheRefreshType |= CacheRefreshType::GLOBAL_SETTING;
-        conn->client_logic->m_cached_column_manager->load_cache(conn); 
+        conn->client_logic->m_cached_column_manager->load_cache(conn);
         if (!conn->client_logic->m_cached_column_manager->has_global_setting()) {
             printfPQExpBuffer(&conn->errorMessage, "ERROR(CLIENT): no global setting found in local cache\n");
             return false;
@@ -685,7 +685,7 @@ bool Processor::run_pre_join_statement(const JoinExpr * const join_stmt, Stateme
         }
 
         bool is_operator_forbidden(false);
-        statement_data->conn->client_logic->m_cached_column_manager->filter_cached_columns(cached_columns, 
+        statement_data->conn->client_logic->m_cached_column_manager->filter_cached_columns(cached_columns,
             &equal_clause, is_operator_forbidden, &cached_euqal);
         if (is_operator_forbidden) {
             printfPQExpBuffer(&statement_data->conn->errorMessage,
@@ -794,7 +794,7 @@ bool Processor::run_pre_select_statement(const SelectStmt * const select_stmt, S
 }
 
 bool Processor::run_pre_select_statement(const SelectStmt * const select_stmt, const SetOperation &parent_set_operation,
-    const bool &parent_all, StatementData *statement_data, ICachedColumns *cached_columns, 
+    const bool &parent_all, StatementData *statement_data, ICachedColumns *cached_columns,
     ICachedColumns *cached_columns_parents)
 {
     if (statement_data->GetCacheManager()->is_cache_empty()) {
@@ -851,15 +851,15 @@ bool Processor::run_pre_select_statement(const SelectStmt * const select_stmt, c
     ret = run_pre_from_list_statement(select_stmt->fromClause, statement_data, &cached_columns_from,
         cached_columns_parents);
     RETURN_IF(!ret, false);
-    
-    statement_data->conn->client_logic->m_cached_column_manager->filter_cached_columns(&cached_columns_from, 
+
+    statement_data->conn->client_logic->m_cached_column_manager->filter_cached_columns(&cached_columns_from,
         &where_expr_parts_list, is_operator_forbidden, &filtered_cached_where);
     if (is_operator_forbidden) {
         printfPQExpBuffer(&statement_data->conn->errorMessage,
             "ERROR(CLIENT): operator is not allowed on datatype of this column\n");
         return false;
     }
-    statement_data->conn->client_logic->m_cached_column_manager->filter_cached_columns(&cached_columns_from, 
+    statement_data->conn->client_logic->m_cached_column_manager->filter_cached_columns(&cached_columns_from,
         &having_expr_vec, is_operator_forbidden, &filtered_cached_where);
     if (is_operator_forbidden) {
         printfPQExpBuffer(&statement_data->conn->errorMessage,
@@ -918,7 +918,7 @@ bool Processor::run_pre_select_statement(const SelectStmt * const select_stmt, c
     return true;
 }
 
-bool Processor::process_select_set_operation(const SelectStmt * const select_stmt, 
+bool Processor::process_select_set_operation(const SelectStmt * const select_stmt,
     StatementData *statement_data, ICachedColumns *cached_columns)
 {
     /* recursion */
@@ -1011,7 +1011,7 @@ bool Processor::run_pre_delete_statement(const DeleteStmt *delete_stmt, Statemen
             "ERROR(CLIENT): operator is not allowed on datatype of this column\n");
         return false;
     }
-    
+
     if (!ret) {
         return false;
     }
@@ -1032,7 +1032,7 @@ bool Processor::run_pre_delete_statement(const DeleteStmt *delete_stmt, Statemen
     if (!WhereClauseProcessor::process(&filter_cached_columns, &where_expr_parts_list, statement_data)) {
         return false;
     };
-    
+
     return true;
 }
 
@@ -1049,7 +1049,7 @@ bool Processor::run_pre_execute_statement(const ExecuteStmt * const execute_stmt
 
     if (!prepares_statement->cached_params || prepares_statement->cached_params->is_empty()) {
     /* no processed columns */
-        return true; 
+        return true;
     }
     RawValuesList raw_values_list;
     bool ret = RawValues::get_raw_values_from_execute_statement(execute_stmt, statement_data, &raw_values_list);
@@ -1189,7 +1189,7 @@ bool Processor::run_pre_alter_table_statement(const AlterTableStmt *stmt, Statem
                     if (object_fqdn_size == 0) {
                         statement_data->conn->client_logic->cacheRefreshType = CacheRefreshType::CACHE_ALL;
                         statement_data->GetCacheManager()->load_cache(statement_data->conn);
-                        object_fqdn_size = 
+                        object_fqdn_size =
                             statement_data->GetCacheManager()->get_object_fqdn(column_key_name, false, object_fqdn);
                         if (object_fqdn_size == 0) {
                             fprintf(stderr,
@@ -1275,7 +1275,7 @@ bool Processor::run_pre_alter_table_statement(const AlterTableStmt *stmt, Statem
 }
 
 
-bool Processor::alter_add_constraint(const AlterTableCmd *cmd, ICachedColumns *cached_columns, 
+bool Processor::alter_add_constraint(const AlterTableCmd *cmd, ICachedColumns *cached_columns,
     StatementData *statement_data)
 {
     if (IsA(cmd->def, Constraint)) {
@@ -1285,7 +1285,7 @@ bool Processor::alter_add_constraint(const AlterTableCmd *cmd, ICachedColumns *c
             foreach (ixcell, constraint->keys) {
                 char *ikname = strVal(lfirst(ixcell));
                 for (size_t i = 0; i < cached_columns->size(); i++) {
-                    if (cached_columns->at(i)->get_col_name() != NULL && 
+                    if (cached_columns->at(i)->get_col_name() != NULL &&
                         strcmp(cached_columns->at(i)->get_col_name(), ikname) == 0 &&
                         !createStmtProcessor::check_constraint(constraint, cached_columns->at(i)->get_data_type(),
                             ikname, cached_columns, statement_data)) {
@@ -1440,7 +1440,7 @@ bool Processor::run_pre_drop_statement(const DropStmt *stmt, StatementData *stat
             char object_fqdn[NAMEDATALEN * NAME_CNT];
             rc = memset_s(object_fqdn, NAMEDATALEN * NAME_CNT, 0, NAMEDATALEN * NAME_CNT);
             securec_check_c(rc, "\0", "\0");
-            size_t object_fqdn_size = 
+            size_t object_fqdn_size =
                 statement_data->GetCacheManager()->get_object_fqdn(object_name, true, object_fqdn);
             /* skip if the object doesn't exist */
             if (object_fqdn_size == 0) {
@@ -1452,7 +1452,7 @@ bool Processor::run_pre_drop_statement(const DropStmt *stmt, StatementData *stat
             if (to_drop_cmk_list == NULL) {
                 return false;
             }
-            
+
             if (stmt->behavior == DROP_CASCADE) {
                 /* add dependant column settings */
                 size_t column_settings_list_size(0);
@@ -1532,7 +1532,7 @@ bool Processor::run_pre_drop_statement(const DropStmt *stmt, StatementData *stat
             errno_t rc = EOK;
             rc = memset_s(object_fqdn, NAMEDATALEN * NAME_CNT, 0, NAMEDATALEN * NAME_CNT);
             securec_check_c(rc, "\0", "\0");
-            size_t object_fqdn_size = 
+            size_t object_fqdn_size =
                 statement_data->GetCacheManager()->get_object_fqdn(object_name, false, object_fqdn);
             /* skip if the object doesn't exist */
             if (object_fqdn_size == 0) {
@@ -1577,7 +1577,7 @@ bool Processor::run_pre_drop_statement(const DropStmt *stmt, StatementData *stat
     } else if (stmt->removeType == OBJECT_SCHEMA) {
         run_pre_drop_schema_statement(stmt, statement_data);
     } else if (stmt->removeType == OBJECT_FUNCTION) {
-        PreparedStatement* prepared_statement = 
+        PreparedStatement* prepared_statement =
             statement_data->conn->client_logic->pendingStatements->get_or_create(statement_data->stmtName);
         if (!prepared_statement) {
             return false;
@@ -1631,7 +1631,7 @@ bool Processor::run_pre_exec_direct_statement(const ExecDirectStmt *stmt, Statem
             continue;
         }
         raw_value->m_location += add_length;
-        unsigned char *processed_data = 
+        unsigned char *processed_data =
             (unsigned char *)calloc(raw_value->m_processed_data_size + strlen("\'\'"), sizeof(unsigned char));
         if (processed_data == NULL) {
             printfPQExpBuffer(&statement_data->conn->errorMessage,
@@ -1894,7 +1894,7 @@ bool Processor::run_pre_statement(const Node * const stmt, StatementData *statem
         /* null valued in parser means fe do not care about this value */
         return true;
     }
-    
+
     PreparedStatement *current_statement =
         statement_data->conn->client_logic->pendingStatements->get_or_create(statement_data->stmtName);
     if (!current_statement) {
@@ -2016,11 +2016,11 @@ bool Processor::run_pre_merge_stmt(const MergeStmt *stmt, StatementData *stateme
     RangeVar *source_relation = (RangeVar *)stmt->source_relation;
     CachedColumns target_cached_columns;
     bool ret = true;
-    ret = statement_data->GetCacheManager()->get_cached_columns(target_relation->catalogname, 
+    ret = statement_data->GetCacheManager()->get_cached_columns(target_relation->catalogname,
         target_relation->schemaname, target_relation->relname, &target_cached_columns);
     RETURN_IF(!ret, false);
     CachedColumns source_cached_columns;
-    ret = statement_data->GetCacheManager()->get_cached_columns(source_relation->catalogname, 
+    ret = statement_data->GetCacheManager()->get_cached_columns(source_relation->catalogname,
         source_relation->schemaname, source_relation->relname, &source_cached_columns);
     RETURN_IF(!ret, false);
     for (size_t col_index = 0; col_index < target_cached_columns.size(); col_index++) {
@@ -2061,7 +2061,7 @@ bool Processor::run_pre_merge_stmt(const MergeStmt *stmt, StatementData *stateme
         if (!is_target_found) {
             for (size_t i = 0; i < source_cached_columns_size; i++) {
                 const ICachedColumn *source_tmp = source_cached_columns.at(i);
-                if (source_tmp != NULL && strcmp(source_tmp->get_col_name(), 
+                if (source_tmp != NULL && strcmp(source_tmp->get_col_name(),
                     (const char *)(NameStr(column_ref_data.m_column_name))) == 0) { /* found that column is encryped */
                     v_res.push(source_tmp);
                     is_source_found = true;
@@ -2074,7 +2074,7 @@ bool Processor::run_pre_merge_stmt(const MergeStmt *stmt, StatementData *stateme
             size_t target_cached_columns_size = target_cached_columns.size();
             for (size_t i = 0; i < target_cached_columns_size; i++) {
                 const ICachedColumn *target_tmp = source_cached_columns.at(i);
-                if (target_tmp != NULL && strcmp(target_tmp->get_col_name(), 
+                if (target_tmp != NULL && strcmp(target_tmp->get_col_name(),
                     (const char *)(NameStr(column_ref_data.m_column_name))) == 0) { /* found that column is encryped */
                     v_res.push(target_tmp);
                     is_target_found = true;
@@ -2097,7 +2097,7 @@ bool Processor::run_pre_merge_stmt(const MergeStmt *stmt, StatementData *stateme
         }
     }
     if (larg_exe != rarg_exe) {
-        printfPQExpBuffer(&statement_data->conn->errorMessage, 
+        printfPQExpBuffer(&statement_data->conn->errorMessage,
             "ERROR(CLIENT): operator is not allowed on encrypted columns with different encryption keys\n");
         return false;
     }
@@ -2129,7 +2129,7 @@ bool Processor::run_pre_query(StatementData *statement_data, bool is_inner_query
      * func : call create() function instead but we need to make sure to always delete the prepared statements when they
      * are no longer in use
      */
-    conn->client_logic->pendingStatements->get_or_create(statement_data->stmtName); 
+    conn->client_logic->pendingStatements->get_or_create(statement_data->stmtName);
     /* just create a default one */
     check_memcpy_s(memcpy_s(conn->client_logic->lastStmtName, NAMEDATALEN, statement_data->stmtName,
         strlen(statement_data->stmtName) + 1));
@@ -2155,16 +2155,16 @@ bool Processor::run_pre_query(StatementData *statement_data, bool is_inner_query
             }
         }
     }
-    
+
     statement_data->replace_raw_values();
     if (!is_inner_query) {
         free_memory();
-    } else { 
+    } else {
         statement_data->conn->client_logic->rawValuesForReplace->clear();
     }
     /* some callers may want to know if the batch query passed was parsed successfully by the bison parser */
-    if (failed_to_parse != NULL) { 
-        if (stmts != NULL) { 
+    if (failed_to_parse != NULL) {
+        if (stmts != NULL) {
             *failed_to_parse = false;
         } else {
             *failed_to_parse = true;

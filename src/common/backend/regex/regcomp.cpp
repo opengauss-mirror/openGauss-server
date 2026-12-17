@@ -2005,4 +2005,3 @@ static const char* stid(struct subre* t, char* buf, size_t bufsize)
 #include "regc_cvec.cpp"
 #include "regc_pg_locale.cpp"
 #include "regc_locale.cpp"
-

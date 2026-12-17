@@ -634,7 +634,7 @@ static bool ExecConflictUpdate(ModifyTableState* mtstate, ResultRelInfo* resultR
     Tuple tuple = tableam_tops_new_tuple(targetRel, conflictTid);
     test = tableam_tuple_lock(relation, tuple, &buffer,
                               estate->es_output_cid, LockTupleExclusive, LockWaitBlock, &tmfd,
-                              false, false, false, GetActiveSnapshot(), &conflictInfo->conflictTid, 
+                              false, false, false, GetActiveSnapshot(), &conflictInfo->conflictTid,
                               false, true, conflictInfo->conflictXid);
 
     WHITEBOX_TEST_STUB("ExecConflictUpdate_Begin", WhiteboxDefaultErrorEmit);
@@ -688,7 +688,7 @@ checktest:
 #endif
             test = tableam_tuple_lock(relation, tuple, &buffer,
                                       estate->es_output_cid, LockTupleExclusive, LockWaitBlock, &tmfd,
-                                      true, false, false, estate->es_snapshot, &conflictInfo->conflictTid, 
+                                      true, false, false, estate->es_snapshot, &conflictInfo->conflictTid,
                                       false, true, conflictInfo->conflictXid);
 
             Assert(test != TM_SelfCreated && test != TM_SelfUpdated);
@@ -1156,7 +1156,7 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
      * get the heap tuple out of the tuple table slot, making sure we have a
      * writable copy
      */
-    tuple = tableam_tslot_get_tuple_from_slot(result_rel_info->ri_RelationDesc, slot);    
+    tuple = tableam_tslot_get_tuple_from_slot(result_rel_info->ri_RelationDesc, slot);
 
 #ifdef ENABLE_MULTIPLE_NDOES
     result_remote_rel = (RemoteQueryState*)estate->es_result_remoterel;
@@ -1190,9 +1190,9 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
      * for a MERGE or INSERT ... ON DUPLICATE KEY UPDATE statement.
      */
     if (
-#ifdef ENABLE_MULTIPLE_NODES	
+#ifdef ENABLE_MULTIPLE_NODES
         state->operation != CMD_MERGE && state->mt_upsert->us_action == UPSERT_NONE &&
-#endif		
+#endif
         result_rel_info->ri_TrigDesc && result_rel_info->ri_TrigDesc->trig_insert_before_row) {
         slot = ExecBRInsertTriggers(estate, result_rel_info, slot);
         if (slot == NULL) /* "do nothing" */
@@ -1207,9 +1207,9 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
      * for a MERGE or INSERT ... ON DUPLICATE KEY UPDATE statement.
      */
     if (
-#ifdef ENABLE_MULTIPLE_NODES	
+#ifdef ENABLE_MULTIPLE_NODES
         state->operation != CMD_MERGE && state->mt_upsert->us_action == UPSERT_NONE &&
-#endif		
+#endif
         result_rel_info->ri_TrigDesc && result_rel_info->ri_TrigDesc->trig_insert_instead_row) {
         slot = ExecIRInsertTriggers(estate, result_rel_info, slot);
         if (slot == NULL) /* "do nothing" */
@@ -1422,8 +1422,8 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
                 tableam_tslot_getallattrs(slot);
 
                 tuple = tableam_tops_form_tuple(slot->tts_tupleDescriptor,
-                                                slot->tts_values, 
-                                                slot->tts_isnull, 
+                                                slot->tts_values,
+                                                slot->tts_isnull,
                                                 result_relation_desc->rd_tam_ops);
                 if (rel_isblockchain) {
                     MemoryContext old_context = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
@@ -2602,8 +2602,8 @@ lreplace:
                                 ItemPointerData start_ctid;
                                 ItemPointerData end_ctid;
                                 RelationGetCtids(fake_relation, &start_ctid, &end_ctid);
-                                if (ItemPointerCompare(tupleid, &end_ctid) <= 0) {                            
-                                    RecordDeletedTuple(RelationGetRelid(fake_relation), bucketid, 
+                                if (ItemPointerCompare(tupleid, &end_ctid) <= 0) {
+                                    RecordDeletedTuple(RelationGetRelid(fake_relation), bucketid,
                                         tupleid, node->delete_delta_rel);
                                 }
                             }
@@ -2671,12 +2671,12 @@ lreplace:
                                             errmsg("update conflict in delta table cstore.%s",
                                                 result_relation_desc->rd_rel->relname.data))));
                             }
-                        
+
                             if (IsolationUsesXactSnapshot())
                                 ereport(ERROR,
                                     (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
                                         errmsg("could not serialize access due to concurrent update")));
-                        
+
                             Assert(ItemPointerEquals(tupleid, &tmfd.ctid));
 
                             /* tuple already deleted; nothing to do */
@@ -2777,10 +2777,10 @@ lreplace:
                                         errdetail("disable row movement"))));
                         }
                         need_create_file = false;
-                    } else { 
-                        /* 
-                         * a not exist interval partition 
-                         * it can not be a range area 
+                    } else {
+                        /*
+                         * a not exist interval partition
+                         * it can not be a range area
                          */
                         if (u_sess->exec_cxt.route->partArea != PART_AREA_INTERVAL) {
                             if (can_ignore) {
@@ -3148,10 +3148,10 @@ ldelete:
                                         ItemPointerData start_ctid;
                                         ItemPointerData end_ctid;
                                         RelationGetCtids(old_fake_relation, &start_ctid, &end_ctid);
-                                        if (ItemPointerCompare(tupleid, &end_ctid) <= 0) {           
+                                        if (ItemPointerCompare(tupleid, &end_ctid) <= 0) {
                                             RecordDeletedTuple(
                                                 RelationGetRelid(old_fake_relation), bucketid, tupleid, node->delete_delta_rel);
-                                        }	
+                                        }
                                     }
 
                                     Bitmapset *modifiedIdxAttrs = NULL;
@@ -3297,7 +3297,7 @@ ldelete:
                                 (void)MemoryContextSwitchTo(old_context);
                             }
 
-                            (void)tableam_tuple_insert(fake_insert_relation, 
+                            (void)tableam_tuple_insert(fake_insert_relation,
                                 tuple, estate->es_output_cid, 0, NULL);
 
 #ifdef ENABLE_HTAP
@@ -3713,7 +3713,7 @@ static TupleTableSlot* ExecModifyTable(PlanState* state)
     AttrNumber action_attno = InvalidAttrNumber;
     int action = -1;
 #endif
-    
+
     CHECK_FOR_INTERRUPTS();
 
     /*
@@ -4103,7 +4103,7 @@ static TupleTableSlot* ExecModifyTable(PlanState* state)
         }
 
         record_first_time();
-        
+
         /*
          * Switching the result_relation_info here will cause the inheritance function error,
          * but if don't switch the result_relation_info here,
@@ -4235,13 +4235,13 @@ ModifyTableState* ExecInitModifyTable(ModifyTable* node, EState* estate, int efl
         mt_state = makeNode(ModifyTableState);
 
     estate->deleteLimitCount = 0;
-	
+
     mt_state->isinherit = node->plan.isinherit;
     if (mt_state->isinherit)
         resultRelationNum = list_length(node->resultRelations);
     else
         resultRelationNum = list_length((List*)linitial(node->resultRelations));
-	
+
     if (node->cacheEnt != NULL) {
         ErrorCacheEntry* entry = node->cacheEnt;
 

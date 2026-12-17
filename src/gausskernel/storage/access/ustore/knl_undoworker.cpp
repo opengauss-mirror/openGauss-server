@@ -127,7 +127,7 @@ static void UndoWorkerFreeInfo(int code, Datum arg)
             break;
         }
     }
-    
+
     if (idx >= 0 && idx < actualUndoWorkers) {
         LWLockAcquire(RollbackReqHashLock, LW_EXCLUSIVE);
         entry = (RollbackRequestsHashEntry *)hash_search(t_thrd.rollback_requests_cxt.rollback_requests_hash, &key,
@@ -253,7 +253,7 @@ NON_EXEC_STATIC void UndoWorkerMain()
     int rollbacked = 0;
     int retryTimes = 0;
     int myIdx = -1;
-     
+
     UndoWorkInfoData undowork;
     bool databaseExists = false;
     int actualUndoWorkers = Min(g_instance.attr.attr_storage.max_undo_workers, MAX_UNDO_WORKERS);

@@ -549,7 +549,7 @@ Datum rawout(PG_FUNCTION_ARGS)
             /* Make this FATAL 'cause we've trodden on memory ... */
             if (ans_len > resultlen)
                 ereport(FATAL, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("overflow - encode estimate too small")));
-    
+
             SET_VARSIZE_SHORT(ans, VARHDRSZ_SHORT + ans_len);
         } else {
             ans = (text*)palloc_huge(CurrentMemoryContext, VARHDRSZ + resultlen);
@@ -557,10 +557,10 @@ Datum rawout(PG_FUNCTION_ARGS)
             /* Make this FATAL 'cause we've trodden on memory ... */
             if (ans_len > resultlen)
                 ereport(FATAL, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("overflow - encode estimate too small")));
-    
+
             SET_VARSIZE(ans, VARHDRSZ + ans_len);
         }
-        
+
         out_string = str_toupper_for_raw(VARDATA_ANY(ans), VARSIZE_ANY_EXHDR(ans), PG_GET_COLLATION());
     } else {
         PG_FREE_IF_COPY(data, 0);
@@ -1093,7 +1093,7 @@ void text_to_bktmap(text* gbucket, uint2* bktmap, int *bktlen)
     } else {
         ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("bucket map string is invalid")));
     }
-    
+
     pfree_ext(s);
 }
 /*
@@ -1148,7 +1148,7 @@ static int charlen_to_bytelen(const char* p, int n)
 Datum text_substr(PG_FUNCTION_ARGS)
 {
     text* result = NULL;
-    
+
     if (!PG_ARGISNULL(0)  &&VARATT_IS_HUGE_TOAST_POINTER(PG_GETARG_TEXT_PP(0))) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 errmsg("text_substr could not support more than 1GB clob/blob data")));
@@ -1248,7 +1248,7 @@ text* text_substring(Datum str, int32 start, int32 length, bool length_not_speci
      * start of the string.
      */
     S1 = Max(S, 1);
-    
+
     /* life is easy if the encoding max length is 1 */
     if (eml == 1) {
         S1 = Max(S, 1);
@@ -5465,7 +5465,7 @@ static void bin2text(GS_UCHAR* bin_val, char* str, GS_UINT32* size)
 {
     GS_UINT32 bin_size = *size;
     int pos = 0;
- 
+
     for (GS_UINT32 i = 0; i < bin_size; i++) {
         str[pos] = hex_map[(bin_val[i] & 0xF0) >> 4];
         pos++;
@@ -5585,11 +5585,11 @@ Datum sha1(PG_FUNCTION_ARGS)
 
     text* source_text = NULL;
     source_text = PG_GETARG_TEXT_PP(ARG_0);
- 
+
     char* text_str = text_to_cstring(source_text);
     char* source_str = text_str;
     GS_UINT32 source_len = strlen(source_str);
- 
+
     /* calculate the hash result */
     char* result = (char*)palloc((SHA1_DIGEST_LENGTH * 2 + 1) * (sizeof(char)));
     generate_sha(source_str, source_len, result, SHA1_ALG_TYPE);
@@ -5598,7 +5598,7 @@ Datum sha1(PG_FUNCTION_ARGS)
     /* clean up temp storage */
     pfree(text_str);
     pfree(result);
- 
+
     PG_RETURN_TEXT_P(ret);
 }
 
@@ -5626,24 +5626,24 @@ Datum sha2(PG_FUNCTION_ARGS)
             (errcode(ERRCODE_INVALID_STATUS),
              errmsg("sha2 is supported only in B-format database")));
     }
- 
+
     if (PG_ARGISNULL(ARG_0)) {
         PG_RETURN_NULL();
     }
-    
+
     text* src_text = NULL;
     src_text = PG_GETARG_TEXT_PP(ARG_0);
- 
+
     int64 alg_type = -1;
     if (PG_ARGISNULL(ARG_1)) {
         PG_RETURN_NULL();
     }
     alg_type = PG_GETARG_INT64(ARG_1);
- 
+
     char* text_str = text_to_cstring(src_text);
     char* source_str = text_str;
     GS_UINT32 source_len = strlen(source_str);
- 
+
     GS_UINT32 digest_length = get_hash_digest_length(alg_type);
     if ((digest_length == SHA_ERROR_LENGTH) || (digest_length == SHA1_DIGEST_LENGTH)) {
         PG_RETURN_NULL();

@@ -153,7 +153,7 @@ HeapTuple search_from_pg_job(Relation pg_job_rel, Datum job_name)
     scan_key_info2.attribute_value = PointerGetDatum(u_sess->proc_cxt.MyProcPort->database_name);
     scan_key_info2.attribute_number = Anum_pg_job_dbname;
     scan_key_info2.procedure = F_NAMEEQ;
-    
+
     List *tuples = search_by_sysscan_2(pg_job_rel, &scan_key_info1, &scan_key_info2);
     if (tuples == NIL) {
         return NULL;

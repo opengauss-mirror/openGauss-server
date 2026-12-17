@@ -48,7 +48,7 @@ static void FindInsertPage(Relation index, Datum *values, BlockNumber *insertPag
     BlockNumber nextblkno = IVFFLAT_CHUNK_START_BLKNO + pqTableNblk + pqDisTableNblk + matrixNblk + otherNblk;
     FmgrInfo *procinfo;
     Oid collation;
-    
+
     Vector *transValue = NULL;
     Datum val = NULL;
     if (enableRabitQ) {
@@ -292,7 +292,7 @@ static void InsertTuple(Relation index, Datum *values, const bool *isnull, ItemP
         FmgrInfo *normprocinfo = IvfflatOptionalProcInfo(index, IVFFLAT_NORM_PROC);
         int funcType = GetFunctionType(procinfo, normprocinfo);
         ComputeVectorRBQCode(dim, transValue->x, rbqVec, centroid, funcType);
-        
+
         bytea *rbqdata = (bytea *)palloc(rbqDataSize(dim, refineSQ8) + VARHDRSZ);
         SET_VARSIZE(rbqdata, rbqDataSize(dim, refineSQ8) + VARHDRSZ);
 

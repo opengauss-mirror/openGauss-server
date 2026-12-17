@@ -917,7 +917,7 @@ void InitializeSessionUserId(const char* rolename, bool ispoolerreuse, Oid usero
         securec_check_ss(rc, "", "");
         rolename = roleIdStr;
     }
-    
+
     if (!(g_instance.status > NoShutdown) && user_login_hook) {
         user_login_hook(u_sess->proc_cxt.MyProcPort->database_name, rolename, false, true);
     }
@@ -950,9 +950,9 @@ void InitializeSessionUserId(const char* rolename, bool ispoolerreuse, Oid usero
             securec_check_ss(rc, "", "");
             rolename = roleIdStr;
         }
-        /* 
-         * Audit user login 
-         * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+        /*
+         * Audit user login
+         * it's unsafe to deal with plugins hooks as dynamic lib may be released
          */
         if (!(g_instance.status > NoShutdown) && user_login_hook) {
             user_login_hook(u_sess->proc_cxt.MyProcPort->database_name, rolename, false, true);
@@ -1989,7 +1989,7 @@ static void load_libraries(const char* libraries, const char* gucname, bool rest
         filename = pstrdup(tok);
         if (strcmp(filename, "security_plugin") == 0 && WorkingGrandVersionNum  < 92076) {
             continue;
-        }        
+        }
         canonicalize_path(filename);
 
         /* If restricting, insert $libdir/plugins if not mentioned already */

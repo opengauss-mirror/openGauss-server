@@ -826,7 +826,7 @@ logicalLog* getIUDLogicalLog(ParallelReorderBufferChange* change, ParallelLogica
          * understand, so it doesn't make sense to handle the
          * few cases we do.
          */
-         
+
         if (RELKIND_IS_SEQUENCE(RelationGetRelkind(relation))) {
         } else if (!IsToastRelation(relation)) { /* user-triggered change */
             logChange = GetLogicalLog(worker);
@@ -1053,4 +1053,3 @@ ParallelStatusData *GetParallelDecodeStatus(uint32 *num)
     *num = id;
     return result;
 }
-

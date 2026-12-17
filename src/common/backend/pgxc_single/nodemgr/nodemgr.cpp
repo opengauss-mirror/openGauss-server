@@ -1621,13 +1621,13 @@ Oid get_pgxc_primary_datanode_oid(Oid nodeoid)
 void set_oid_from_matric(int slaveNodeNums, int matricRow, NodeRelationInfo *needCreateNode)
 {
     int i, j;
-    
+
     for (i = 0, j = 1; i < (slaveNodeNums + 1); i++) {
         if (needCreateNode->primaryNodeId != u_sess->pgxc_cxt.dn_matrics[matricRow][i]) {
             needCreateNode->nodeList[j++] = u_sess->pgxc_cxt.dn_matrics[matricRow][i];
         }
     }
-    
+
     return;
 }
 
@@ -1649,14 +1649,14 @@ bool set_dnoid_info_from_matric(NodeRelationInfo *needCreateNode, bool *isMatric
         (u_sess->pgxc_cxt.NumStandbyDataNodes <= 0)) {
         return true;
     }
-    
+
     slaveNodeNums = u_sess->pgxc_cxt.NumStandbyDataNodes / u_sess->pgxc_cxt.NumDataNodes;
-    
+
     for (i = 0; i < u_sess->pgxc_cxt.NumDataNodes; i++) {
         if (isMatricVisited[i] == true) {
             continue;
         }
-        
+
         for (j = 0; j < (slaveNodeNums + 1); j++) {
             /* check whether the oid1 is in current shard. */
             if (u_sess->pgxc_cxt.dn_matrics[i][j] == needCreateNode->nodeList[0]) {
@@ -1667,6 +1667,6 @@ bool set_dnoid_info_from_matric(NodeRelationInfo *needCreateNode, bool *isMatric
             }
         }
     }
-    
+
     return isFind;
 }

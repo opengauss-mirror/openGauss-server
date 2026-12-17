@@ -190,4 +190,3 @@ GradientDescent gd_svm_classification = {
     svmc_predict,
     nullptr,
 };
-

@@ -89,9 +89,9 @@ typedef struct KMeansStateDescription {
     ArrayType *bbox_min = nullptr;
     ArrayType *bbox_max = nullptr;
     GSPoint *batch = nullptr;
-    
+
     double (*distance)(double const *, double const *, uint32_t const dimension) = nullptr;
-    
+
     double execution_time = 0.;
     double seeding_time = 0.;
     IncrementalStatistics solution_statistics[2];
@@ -137,7 +137,7 @@ force_inline static void initialize_fields(KMeansStateDescription *kmeans_state_
                                            uint32_t const num_centroids, uint32_t const dimension)
 {
     auto datums_tmp = reinterpret_cast<Datum *>(palloc0(sizeof(Datum) * dimension));
-    
+
     for (uint32_t c = 0; c < num_centroids; ++c) {
         kmeans_state_description->centroids[0][c].id = c + 1;
         kmeans_state_description->centroids[1][c].id = c + 1;
@@ -151,7 +151,7 @@ force_inline static void initialize_fields(KMeansStateDescription *kmeans_state_
         kmeans_state_description->centroids[1][c].coordinates =
                 construct_array(datums_tmp, dimension, FLOAT8OID, sizeof(float8), FLOAT8PASSBYVAL, 'd');
     }
-    
+
     /*
      * general running time information of the operator
      */
@@ -166,7 +166,7 @@ force_inline static void initialize_fields(KMeansStateDescription *kmeans_state_
     kmeans_state_description->dimension = dimension;
     kmeans_state_description->initialized = true;
     kmeans_state_description->size_centroids_bytes = sizeof(float8) * dimension;
-    
+
     pfree(datums_tmp);
 }
 
@@ -185,7 +185,7 @@ static bool verify_pgarray(ArrayType const *pg_array, int32_t n)
     if (unlikely((ARR_NDIM(pg_array) != 1) || (ARR_DIMS(pg_array)[0] != n) || ARR_HASNULL(pg_array) ||
                  (ARR_ELEMTYPE(pg_array) != FLOAT8OID)))
         return false;
-    
+
     return true;
 }
 
@@ -196,7 +196,7 @@ static bool copy_slot_coordinates_to_array(GSPoint *coordinates, ModelTuple cons
 {
     if (unlikely((slot == nullptr) or (coordinates == nullptr)))
         return false;
-    
+
     /*
      * we obtain the coordinates of the current point (function call incurs in detoasting
      * and thus memory is allocated and we have to free it once we don't need it
@@ -204,7 +204,7 @@ static bool copy_slot_coordinates_to_array(GSPoint *coordinates, ModelTuple cons
     ArrayType *current_point_pgarray = DatumGetArrayTypePCopy(slot->values[0]);
     bool const valid_point = verify_pgarray(current_point_pgarray, dimension);
     bool release_point = PointerGetDatum(current_point_pgarray) != slot->values[0];
-    
+
     /*
      * if the point is not valid and it was originally toasted, then we release the copy
      */
@@ -212,10 +212,10 @@ static bool copy_slot_coordinates_to_array(GSPoint *coordinates, ModelTuple cons
         pfree(current_point_pgarray);
         release_point = false;
     }
-    
+
     coordinates->pg_coordinates = current_point_pgarray;
     coordinates->should_free = release_point;
-    
+
     return valid_point;
 }
 
@@ -233,7 +233,7 @@ static bool closest_centroid(List const *centroids, GSPoint const *point, uint32
     double local_distance = 0.;
     auto min_distance = DBL_MAX;
     auto const *point_coordinates = reinterpret_cast<double const *>(ARR_DATA_PTR(point->pg_coordinates));
-    
+
     for (; current_centroid_cell != nullptr; current_centroid_cell = lnext(current_centroid_cell)) {
         /*
          * low temporal locality for a prefetch for read
@@ -247,15 +247,15 @@ static bool closest_centroid(List const *centroids, GSPoint const *point, uint32
         min_distance = min_distance_changed ? local_distance : min_distance;
         closest_centroid_ptr = min_distance_changed ? centroid : closest_centroid_ptr;
     }
-    
+
     if (closest_centroid_ptr) {
         result = true;
         ++closest_centroid_ptr->weight;
     }
-    
+
     if (likely(distance != nullptr))
         *distance = min_distance;
-    
+
     return result;
 }
 
@@ -276,7 +276,7 @@ static bool deal_sample(bool const sample, std::mt19937_64 *prng, GSPoint *batch
         if (unlikely(prng == nullptr))
             ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("k-means exec: prng must be set (non-null)")));
-        
+
         coin = unit_sampler(*prng);
         /*
          * random++ and kmeans|| sample with different probabilities
@@ -287,7 +287,7 @@ static bool deal_sample(bool const sample, std::mt19937_64 *prng, GSPoint *batch
          * simplicity
          */
         result = copy_slot_coordinates_to_array(batch + current_slot, scan_slot, dimension);
-        
+
         if (result && (stage == KMEANS_INITIAL_CENTROIDS_BB_SAMPLE) && !first_candidate) {
             distance_computed = closest_centroid(centroid_candidates, batch + current_slot,
                                                  dimension, &distance_to_centroid);
@@ -295,7 +295,7 @@ static bool deal_sample(bool const sample, std::mt19937_64 *prng, GSPoint *batch
                     &local_sample_probability, &op_error);
             local_sample_probability += op_error;
         }
-        
+
         /*
          * if the data point is not valid or did not pass the test
          * we release the memory it occupies and ask for the next data point
@@ -328,7 +328,7 @@ static bool compute_cost_and_weights(List const *centroids, GSPoint const *point
     double total_op_error = 0.;
     uint32_t current_slot = 0U;
     bool const result = current_slot < num_slots;
-    
+
     // for every point we compute the closest centroid and increase the weight of the corresponding centroid
     while (current_slot < num_slots) {
         point = points + current_slot;
@@ -398,13 +398,13 @@ static void update_centroids(KMeansStateDescription *description, GSPoint *slots
     Centroid *closest_centroid_next_ptr = nullptr;
     bool min_dist_change = false;
     IncrementalStatistics local_statistics;
-    
+
     /*
      * just in case, but this should not happen as we control the parent call
      */
     if (unlikely(num_slots == 0))
         return;
-    
+
     do {
         current_centroid = 0U;
         min_dist = DBL_MAX;
@@ -412,7 +412,7 @@ static void update_centroids(KMeansStateDescription *description, GSPoint *slots
          * we obtain the coordinates of the current point
          */
         current_point = slots + current_slot;
-        
+
         /*
          * this loops obtains the distance of the current point to all centroids and keeps the closest one
          */
@@ -420,14 +420,14 @@ static void update_centroids(KMeansStateDescription *description, GSPoint *slots
             current_centroid_coordinates =
                     reinterpret_cast<double *>(ARR_DATA_PTR(current_centroids[current_centroid].coordinates));
             current_point_coordinates = reinterpret_cast<double *>(ARR_DATA_PTR(current_point->pg_coordinates));
-            
+
             dist = description->distance(current_point_coordinates, current_centroid_coordinates, dimension);
             min_dist_change = dist < min_dist;
             closest_centroid = min_dist_change ? current_centroid : closest_centroid;
             min_dist = min_dist_change ? dist : min_dist;
             ++current_centroid;
         }
-        
+
         /*
          * once the closest centroid has been detected we proceed with the aggregation and update
          * of statistics
@@ -455,12 +455,12 @@ force_inline static void update_bbox(double *const bbox_min, double *const bbox_
     double min = 0.;
     double max = 0.;
     double p = 0.;
-    
+
     while (current_dimension < dimension) {
         min = bbox_min[current_dimension];
         max = bbox_max[current_dimension];
         p = point[current_dimension];
-        
+
         /*
          * we do cmovs instead of ifs (we could spare a comparison from time to time
          * by using ifs, but we increase branch misprediction as well. thus we settle
@@ -468,7 +468,7 @@ force_inline static void update_bbox(double *const bbox_min, double *const bbox_
          */
         bbox_min[current_dimension] = p < min ? p : min;
         bbox_max[current_dimension] = p > max ? p : max;
-        
+
         ++current_dimension;
     }
 }
@@ -482,10 +482,10 @@ static bool init_kmeans(KMeansStateDescription *description, double *bbox_min, d
     uint32_t current_slot = 0;
     GSPoint const *current_point = nullptr;
     double const *current_point_coordinates = nullptr;
-    
+
     if (unlikely(num_slots == 0))
         return false;
-    
+
     /*
      * the very first slot of the batch is a bit special. observe that we have got here
      * after the point has passed validity checks and thus it is safe to access its information
@@ -493,7 +493,7 @@ static bool init_kmeans(KMeansStateDescription *description, double *bbox_min, d
      */
     current_point = batch + current_slot;
     current_point_coordinates = reinterpret_cast<double const *>(ARR_DATA_PTR(current_point->pg_coordinates));
-    
+
     /*
      * in the very first run we set the coordinates of the bounding box as the ones
      * of the very first point (we improve from there)
@@ -511,21 +511,21 @@ static bool init_kmeans(KMeansStateDescription *description, double *bbox_min, d
     } else {
         update_bbox(bbox_min, bbox_max, current_point_coordinates, dimension);
     }
-    
+
     ++description->num_good_points;
-    
+
     /*
      * let's consider the rest of the batch
      */
     while (likely(++current_slot < num_slots)) {
         current_point = batch + current_slot;
         current_point_coordinates = reinterpret_cast<double const *>(ARR_DATA_PTR(current_point->pg_coordinates));
-        
+
         update_bbox(bbox_min, bbox_max, current_point_coordinates, dimension);
-        
+
         ++description->num_good_points;
     }
-    
+
     /*
      * done with the batch
      */
@@ -560,7 +560,7 @@ static List *one_data_pass(TrainModelState *pstate, KMeansStateDescription *stat
     double cost_of_batch = 0.;
     GSPoint *centroid_candidate = nullptr;
     GSPoint *batch = state_description->batch;
-    
+
     while (!plan_exhausted) {
         current_slot = 0;
         /* we produce a batch of slots to be passed to the algorithm */
@@ -580,14 +580,14 @@ static List *one_data_pass(TrainModelState *pstate, KMeansStateDescription *stat
                 plan_exhausted = true;
                 break;
             }
-            
+
             /*
              * we jump over rows with empty coordinates
              */
             if (unlikely(scan_slot->isnull[0])) {
                 continue;
             }
-            
+
             /*
              * if we have not initialized the node state because the user didn't provide the dimension, we set it
              * here and initialized with what we found. this is very optimistic because if the very first row
@@ -605,11 +605,11 @@ static List *one_data_pass(TrainModelState *pstate, KMeansStateDescription *stat
                 batch = state_description->batch;
                 initialized = true;
             }
-            
+
             if (deal_sample(sample, prng, batch, current_slot, scan_slot, dimension, first_candidate,
                             centroid_candidates, local_sample_probability, stage))
                 continue;
-            
+
             if ((stage == KMEANS_INITIAL_CENTROIDS_RANDOM_SAMPLE) || (stage == KMEANS_INITIAL_CENTROIDS_BB_SAMPLE)) {
                 /*
                  * we only know the expected number of centroid candidates that we will produce
@@ -618,7 +618,7 @@ static List *one_data_pass(TrainModelState *pstate, KMeansStateDescription *stat
                  * candidates we generate can be much larger than the size of a batch)
                  */
                 centroid_candidate = reinterpret_cast<GSPoint *>(palloc0(sizeof(GSPoint)));
-                
+
                 /*
                  * observe that the scan_slot was already copied above (when sampling) and thus
                  * we just move the memory reference from the batch slot to the newly allocated
@@ -632,20 +632,20 @@ static List *one_data_pass(TrainModelState *pstate, KMeansStateDescription *stat
                 batch[current_slot].weight = 0.;
                 batch[current_slot].pg_coordinates = nullptr;
                 batch[current_slot].should_free = false;
-                
+
                 /*
                  * this stores the reference to the current selected candidate and thus we
                  * can forget about it
                  */
                 centroid_candidates = lappend(centroid_candidates, centroid_candidate);
-                
+
                 /*
                  * memory should be allocated in the next iteration
                  */
                 centroid_candidate = nullptr;
-                
+
                 ++num_elements_round;
-                
+
                 /*
                  * for kmeans|| we produce a single candidate the very first time.
                  * for random++ we produce a number of candidates in a single pass
@@ -668,7 +668,7 @@ static List *one_data_pass(TrainModelState *pstate, KMeansStateDescription *stat
                 state_description->num_dead_points += 1 - valid_row;
             }
         }
-        
+
         /* we process the batch
          * each stage happens in a batch and thus branch misprediction should not be a problem
          * also, except for KMEANS_LLOYD, the other two stages require exactly one data pass
@@ -682,13 +682,13 @@ static List *one_data_pass(TrainModelState *pstate, KMeansStateDescription *stat
                 bbox_min = reinterpret_cast<double *>(state_description->bbox_min);
                 bbox_max = reinterpret_cast<double *>(state_description->bbox_max);
                 init_kmeans(state_description, bbox_min, bbox_max, batch, current_slot);
-                
+
                 /*
                  * we are done with the batch and thus we release the allocated memory (corresponding
                  * to the points of the batch)
                  */
                 release_batch(batch, current_slot);
-                
+
                 break;
             case KMEANS_INITIAL_CENTROIDS_RANDOM_SAMPLE:
             case KMEANS_INITIAL_CENTROIDS_BB_SAMPLE:
@@ -703,32 +703,32 @@ static List *one_data_pass(TrainModelState *pstate, KMeansStateDescription *stat
                  * non-sampling cases
                  */
                 compute_cost_and_weights(centroid_candidates, batch, dimension, current_slot, &cost_of_batch);
-                
+
                 if (unlikely(cost_centroid_candidates == nullptr))
                     ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("k-means exec: cost variable must be non-null")));
-                
+
                 *cost_centroid_candidates += cost_of_batch;
-                
+
                 /*
                  * we are done with the batch and thus we release the allocated memory (corresponding
                  * to the points of the batch)
                  */
                 release_batch(batch, current_slot);
-                
+
                 break;
             case KMEANS_LLOYD:
                 /*
                  * let's find out which centroid is the closest and aggregate the corresponding statistics
                  */
                 update_centroids(state_description, batch, current_slot, idx_current_centroids, idx_next_centroids);
-                
+
                 /*
                  * we are done with the batch and thus we release the allocated memory (corresponding
                  * to the points of the batch)
                  */
                 release_batch(batch, current_slot);
-                
+
                 break;
             default:
                 ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -745,7 +745,7 @@ void reset_weights(List const *centroids)
 {
     ListCell const *current_centroid_cell = centroids ? centroids->head : nullptr;
     GSPoint *centroid = nullptr;
-    
+
     for (; current_centroid_cell != nullptr; current_centroid_cell = lnext(current_centroid_cell)) {
         centroid = reinterpret_cast<GSPoint *>(lfirst(current_centroid_cell));
         centroid->weight = 1U;
@@ -782,7 +782,7 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
     uint32_t current_centroid_idx = description->current_centroid;
     uint32_t tries_until_next_centroid = 0;
     bool no_more_candidates = false;
-    
+
     /*
      * we expect to produce all centroids in one go and to be able to produce them because
      * we have enough candidates
@@ -810,10 +810,10 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
         for (; current_candidate_cell != nullptr; current_candidate_cell = lnext(current_candidate_cell)) {
             current_candidate = reinterpret_cast<GSPoint *>(lfirst(current_candidate_cell));
             current_candidate_pgarray = current_candidate->pg_coordinates;
-            
+
             no_more_candidates = false;
             candidate_probability = unit_sampler(*prng);
-            
+
             /*
              * the very first candidate will be sampled uniformly, the rest will be sampled
              * w.r.t. the distance to their closest centroid (the farther the more probable)
@@ -824,7 +824,7 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
                 twoDiv(distance, sum_distances, &sample_probability, &sample_probability_correction);
                 sample_probability += sample_probability_correction;
             }
-            
+
             /*
              * this is weighted sampling (taking into consideration the weight of the point)
              */
@@ -832,12 +832,12 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
                 prev_candidate_cell = current_candidate_cell;
                 continue;
             }
-            
+
             /*
              * this candidate becomes a centroid
              */
             current_centroid_pgarray = centroids[current_centroid_idx].coordinates;
-            
+
             /*
              * we copy the coordinates of the centroid to the official set of centroids
              */
@@ -849,7 +849,7 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
                                       size_centroid_bytes, point_coordinates_from, size_centroid_bytes);
                 securec_check(rc, "\0", "\0");
             }
-            
+
             /*
              * we delete the element that just became centroid from the list of candidates (along all its information)
              */
@@ -858,12 +858,12 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
             current_candidate_cell =
                     prev_candidate_cell ? prev_candidate_cell : centroids_candidates ? centroids_candidates->head
                                                                                      : nullptr;
-            
+
             /*
              * we can reset sum_distances because it will be overwritten below anyway
              */
             sum_distances = 0.;
-            
+
             /*
              * we update the distance to the closest centroid depending on the presence of the new
              * centroid
@@ -873,19 +873,19 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
                 tmp_candidate = reinterpret_cast<GSPoint *>(lfirst(tmp_cell));
                 distance = l2_squared(reinterpret_cast<double *>(ARR_DATA_PTR(tmp_candidate->pg_coordinates)),
                                       reinterpret_cast<double *>(ARR_DATA_PTR(current_centroid_pgarray)), dimension);
-                
+
                 /*
                  * medium temporal locality for a prefetch for write
                  */
                 prefetch(lnext(tmp_cell), 1, 2);
-                
+
                 /*
                  * since we are dealing with weighted points, the overall sum of distances has
                  * to consider the weight of each point
                  */
                 twoMult(distance, tmp_candidate->weight, &distance, &sum_distances_correction);
                 distance += sum_distances_correction;
-                
+
                 /*
                  * we store the weighted distance at the point to save the multiplication later on
                  * when sampling
@@ -893,7 +893,7 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
                  */
                 if ((current_centroid_idx == 0) || (distance < tmp_candidate->distance_to_closest_centroid))
                     tmp_candidate->distance_to_closest_centroid = distance;
-                
+
                 /*
                  * every distance appears as many times as the weight of the point
                  */
@@ -906,15 +906,15 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
              */
             if (likely(current_candidate_cell != nullptr))
                 prefetch(lnext(current_candidate_cell), 0, 3);
-            
+
             sum_distances += sum_distances_correction;
-            
+
             ++current_centroid_idx;
             tries_until_next_centroid = 0;
             break;
         }
     }
-    
+
     /*
      * we get rid of the linked list of candidates in case some candidates are left
      */
@@ -938,9 +938,9 @@ List *kmeanspp(KMeansStateDescription *description, List *centroids_candidates, 
          */
         pfree(current_candidate);
     }
-    
+
     description->current_centroid = current_centroid_idx;
-    
+
     return centroids_candidates;
 }
 
@@ -953,7 +953,7 @@ void compute_cost(KMeansStateDescription *description, uint32_t const idx_curren
     uint32_t const num_centroids = description->num_centroids;
     IncrementalStatistics *output_statistics = description->solution_statistics + idx_current_centroids;
     output_statistics->reset();
-    
+
     for (uint32_t c = 0; c < num_centroids; ++c)
         *output_statistics += centroids[c].statistics;
 }
@@ -968,7 +968,7 @@ void reset_centroids(KMeansStateDescription *description, uint32_t const idx_cen
     Centroid *centroids = description->centroids[idx_centroids];
     Centroid *centroid = nullptr;
     double *centroid_coordinates = nullptr;
-    
+
     for (uint32_t c = 0; c < num_centroids; ++c) {
         centroid = centroids + c;
         centroid->statistics.reset();
@@ -1002,7 +1002,7 @@ void merge_centroids(KMeansStateDescription *description, uint32_t const idx_cur
     Centroid *next_centroid = nullptr;
     double *current_centroid_coordinates = nullptr;
     double *next_centroid_coordinates = nullptr;
-    
+
     for (uint32_t c = 0; c < num_centroids; ++c) {
         next_centroid = next_centroids + c;
         current_centroid = current_centroids + c;
@@ -1053,7 +1053,7 @@ HyperparameterDefinition kmeans_hyperparameter_definitions[] = {
 force_inline static ModelHyperparameters *kmeans_make_hyperparameters(AlgorithmAPI *self)
 {
     auto kmeans_hyperp = reinterpret_cast<HyperparametersKMeans *>(palloc0(sizeof(HyperparametersKMeans)));
-    
+
     return &kmeans_hyperp->mhp;
 }
 
@@ -1068,7 +1068,7 @@ force_inline static HyperparameterDefinition const *kmeans_get_hyperparameters(A
 force_inline static void kmeans_update_hyperparameters(AlgorithmAPI *self, ModelHyperparameters *hyperp)
 {
     auto kmeans_hyperp = reinterpret_cast<HyperparametersKMeans *>(hyperp);
-    
+
     /* if the user-provided seed is 0 we take the current time but reset
     * the higher order bits to be able to return this seed to the user
     * as an int32_t so that the user can reproduce the run
@@ -1087,25 +1087,25 @@ static TrainModelState *kmeans_create(AlgorithmAPI *self, const TrainModel *pnod
     if (pnode->configurations != 1)
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 errmsg("multiple hyper-parameter configurations for k-means are not yet supported")));
-    
+
     auto kmeans_hyperp = reinterpret_cast<HyperparametersKMeans const *>(pnode->hyperparameters[0]);
-    
+
     uint32_t const num_centroids = kmeans_hyperp->num_centroids;
     uint32_t const dimension = kmeans_hyperp->n_features;
     uint32_t const batch_size = kmeans_hyperp->batch_size;
-    
+
     // create state structure
     auto kmeans_state = reinterpret_cast<KMeansState *>(makeNodeWithSize(TrainModelState,
                                                                          sizeof(KMeansState)));
     KMeansStateDescription *kmeans_state_description = &kmeans_state->description;
-    
+
     kmeans_state->done = false;
-    
+
     kmeans_state->description.centroids[0] =
             reinterpret_cast<Centroid *>(palloc0(sizeof(Centroid) * num_centroids));
     kmeans_state->description.centroids[1] =
             reinterpret_cast<Centroid *>(palloc0(sizeof(Centroid) * num_centroids));
-    
+
     /*
      * if the dimension was provided by the user we use that one as a reference
      * to initialize all fields that depend on it
@@ -1117,13 +1117,13 @@ static TrainModelState *kmeans_create(AlgorithmAPI *self, const TrainModel *pnod
         initialize_fields(kmeans_state_description, num_centroids, dimension);
         kmeans_state_description->late_initialized = false;
     }
-    
+
     /*
      * the following fields do not depend on the dimension and thus they are initialized
      * here already
      */
     kmeans_state_description->num_centroids = num_centroids;
-    
+
     switch (kmeans_hyperp->distance) {
         case KMEANS_L1:
             kmeans_state_description->distance = l1;
@@ -1141,9 +1141,9 @@ static TrainModelState *kmeans_create(AlgorithmAPI *self, const TrainModel *pnod
             ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("k-means init: no known distance function: %u", kmeans_hyperp->distance)));
     }
-    
+
     kmeans_state_description->batch = reinterpret_cast<GSPoint *>(palloc0(sizeof(GSPoint) * batch_size));
-    
+
     return &kmeans_state->tms;
 }
 
@@ -1182,11 +1182,11 @@ static void kmeans_deal_seeding_function(SeedingFunction seeding_function, uint3
     double op_error = 0.;
     double local_elapsed_time = 0.;
     uint32_t current_iteration_kmeans_bb = 0U;
-    
+
     switch (seeding_function) {
         case KMEANS_BB:
             sample_probability = num_centroids >= num_points ? 1.0 : sample_factor / num_points;
-            
+
             /*
              * the number of iterations of kmeans|| depends on the value of the initial solution
              * if the solution is bad, we will iterate for longer time
@@ -1206,7 +1206,7 @@ static void kmeans_deal_seeding_function(SeedingFunction seeding_function, uint3
                  * (the probability of not choosing a single element is > 0 and thus we have to
                  * try until at least one candidate is found)
                  */
-                
+
                 do {
                     prev_num_candidates = num_candidates;
                     pstate->rescan(pstate->callback_data);
@@ -1218,7 +1218,7 @@ static void kmeans_deal_seeding_function(SeedingFunction seeding_function, uint3
                                                                    *centroid_candidates_kmeans_bb, nullptr, prng);
                     num_candidates = *centroid_candidates_kmeans_bb ? (*centroid_candidates_kmeans_bb)->length : 0ULL;
                 } while (num_candidates <= prev_num_candidates);
-                
+
                 /*
                  * this data pass will compute the cost of the (partial) solution
                  */
@@ -1231,20 +1231,20 @@ static void kmeans_deal_seeding_function(SeedingFunction seeding_function, uint3
                                                                false, 0., KMEANS_INITIAL_CENTROIDS_BB_COMPUTE_COST,
                                                                *centroid_candidates_kmeans_bb, &cost_kmeans_bb,
                                                                nullptr);
-                
+
                 /*
                  * for the next iteration, sample probability changes according to the cost of the current
                  * solution
                  */
                 twoDiv(oversampling, cost_kmeans_bb, &sample_probability, &op_error);
                 sample_probability += op_error;
-                
+
                 clock_gettime(CLOCK_MONOTONIC, &finish_kmeans_round);
                 local_elapsed_time = static_cast<double>(finish_kmeans_round.tv_sec - start_kmeans_round.tv_sec);
                 local_elapsed_time +=
                         static_cast<double>(finish_kmeans_round.tv_nsec - start_kmeans_round.tv_nsec) /
                         1000000000.0;
-                
+
                 if (verbosity == VERBOSE_OUTPUT)
                     ereport(NOTICE, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("*** k-means|| round %u stats: cost: %lf, total number of candidates: %u, "
@@ -1252,7 +1252,7 @@ static void kmeans_deal_seeding_function(SeedingFunction seeding_function, uint3
                                    cost_kmeans_bb, (*centroid_candidates_kmeans_bb)->length, local_elapsed_time)));
             } while (likely((++current_iteration_kmeans_bb < NUM_ITERATIONS_KMEANSBB) &&
                             (num_candidates < num_points)));
-            
+
             break;
         case KMEANS_RANDOM_SEED:
             /*
@@ -1265,12 +1265,12 @@ static void kmeans_deal_seeding_function(SeedingFunction seeding_function, uint3
              * be sampled)
              */
             sample_probability = num_centroids >= num_points ? 1.0 : oversampling / num_points;
-            
+
             if (verbosity > NO_OUTPUT)
                 ereport(NOTICE, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                         errmsg("*** random++ oversampling factor: %lf, expected number of candidates: %lu",
                                sample_factor, static_cast<uint64_t>(oversampling))));
-            
+
             do {
                 pstate->rescan(pstate->callback_data);
                 *centroid_candidates_kmeans_bb = one_data_pass(pstate, state_description, batch_size,
@@ -1308,7 +1308,7 @@ void kmeans_create_model(KMeansState *kmeans_state, Model *model)
     double total_error = 0.;
     uint32_t const size_centroid_bytes = kmeans_state->description.size_centroids_bytes;
     errno_t errorno = EOK;
-    
+
     /*
      * this is generic information about the model. specific information (about k-means) is set down below
      */
@@ -1317,7 +1317,7 @@ void kmeans_create_model(KMeansState *kmeans_state, Model *model)
     model->exec_time_secs = kmeans_state->description.execution_time;
     model->processed_tuples = kmeans_state->description.num_good_points;
     model->discarded_tuples = kmeans_state->description.num_dead_points;
-    
+
     /*
      * in order to serialize the model, it has to be stored in a contiguous memory chunk,
      * thus we compute the required space as follows:
@@ -1327,16 +1327,16 @@ void kmeans_create_model(KMeansState *kmeans_state, Model *model)
     Size const coordinates_array_offset = sizeof(ModelKMeansV01) + (sizeof(PCentroid) * actual_num_centroids);
     Size const model_kmeans_size =
             coordinates_array_offset + (kmeans_state->description.size_centroids_bytes * actual_num_centroids);
-    
+
     auto model_kmeans = reinterpret_cast<ModelKMeansV01 *>(palloc0(model_kmeans_size));
-    
+
     /*
      * filling in the raw model data (to be serialized)
      */
     model->data.size = model_kmeans_size;
     model->data.raw_data = model_kmeans;
     model->data.version = DB4AI_MODEL_V01;
-    
+
     /*
      * this is particular information about k-means (centroids are set down below)
      */
@@ -1345,7 +1345,7 @@ void kmeans_create_model(KMeansState *kmeans_state, Model *model)
     model_kmeans->distance_function_id = kmeans_hyperp->distance;
     model_kmeans->coordinates_offset = coordinates_array_offset;
     model_kmeans->num_actual_iterations = kmeans_state->description.actual_num_iterations;
-    
+
     /*
      * this fields are deprecated and will disappear in the future
      */
@@ -1353,7 +1353,7 @@ void kmeans_create_model(KMeansState *kmeans_state, Model *model)
     model->num_actual_iterations = 0U;
     model->weights = 0U;
     model->model_data = 0U;
-    
+
     /*
      * on late initialization, the dimension was set at runtime and thus the corresponding
      * hyper-parameter has to be updated
@@ -1421,7 +1421,7 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
      */
     Assert(pstate->finished == 0);
     Assert(pstate->config->configurations == 1);
-    
+
     auto kmeans_state = reinterpret_cast<KMeansState *>(pstate);
     auto kmeans_hyperp =
             const_cast<HyperparametersKMeans *>(
@@ -1448,9 +1448,9 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
     struct timespec start_time, finish_time, start_kmeans_round, finish_kmeans_round;
     uint64_t num_points = 0ULL;
     uint64_t seed = kmeans_hyperp->external_seed;
-    
+
     Assert(seed != 0);
-    
+
     uint64_t const external_seed = seed;
     /*
      * internal seed obtained from random.org. do not change it because
@@ -1459,29 +1459,29 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
      */
     uint64_t const internal_seed = 0x274066DB9441E851ULL;
     seed ^= internal_seed;
-    
+
     /*
      * high-quality prng (based Mersenne primes)
      * nothing of this sort is currently available in the system
      */
     std::mt19937_64 prng(seed);
-    
+
     // check if training is already finished, if so we return the next centroid
     if (!kmeans_state->done) {
         /*
          * we have to see that the column we are passed on is of type array
          */
         Oid oidtype = pstate->tuple.typid[0];
-        
+
         if (unlikely((oidtype != FLOAT8ARRAYOID)))
             ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("k-means exec: data is not of type float8 (double precision) array")));
-        
+
         if (pstate->tuple.ncolumns != 1)
             ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("k-means exec: relation should contain only a single attribute "
                            "(point coordinates in a double precision array)")));
-        
+
         /*
          * on late initialization we propagate the dimension properly
          */
@@ -1489,7 +1489,7 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
             kmeans_hyperp->n_features = state_description.dimension;
             kmeans_state->description.late_initialized = true;
         }
-        
+
         /*
          * Before iterating we have to find an initial set of centroids (seeds)
          * either random seeds or using kmeans||, this is one table scan on which we
@@ -1500,14 +1500,14 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
         one_data_pass(pstate, &state_description, batch_size,
                       0, 1, false, 0., KMEANS_INIT, nullptr, nullptr, nullptr);
         clock_gettime(CLOCK_MONOTONIC, &finish_time);
-        
+
         local_elapsed_time = static_cast<double>(finish_time.tv_sec - start_time.tv_sec);
         local_elapsed_time += static_cast<double>(finish_time.tv_nsec - start_time.tv_nsec) / 1000000000.0;
         total_time += local_elapsed_time;
-        
+
         output_kmeans_state(verbosity, state_description.dimension, state_description.num_good_points,
                             state_description.num_dead_points, local_elapsed_time);
-        
+
         num_points = state_description.num_good_points;
         /*
          * if the number of centroids is larger than the number of data points we save useless computations
@@ -1516,20 +1516,20 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
          */
         state_description.num_centroids = num_centroids_orig > num_points ? num_points : num_centroids_orig;
         num_centroids = state_description.num_centroids;
-        
+
         if (unlikely(num_points == 0))
             ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("k-means exec: no valid point found (no input array seems to be a one-dimensional array, "
                            "or no point seems to be fully dimensional (perhaps all points have a null dimension?))")));
-        
+
         /*
          * it is time to produce an initial set of centroids to start with
          */
         clock_gettime(CLOCK_MONOTONIC, &start_time);
-        
+
         idx_current_centroids = state_description.current_iteration & 1U;
         idx_next_centroids = 1U - idx_current_centroids;
-        
+
         /*
         * if the number of centers is larger than the number of data points we choose
         * all data points (we have no other option). this is a non-sense corner case.
@@ -1544,7 +1544,7 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
         kmeans_deal_seeding_function(seeding_function, num_centroids, num_points, sample_factor, num_centroids_orig,
                                      verbosity, &centroid_candidates_kmeans_bb, pstate, &state_description,
                                      batch_size, idx_current_centroids, idx_next_centroids, &prng);
-        
+
         /*
          * once the set of candidates (> k) has been gathered, we produce k initial centroids using
          * (weighted) kmeans++
@@ -1556,12 +1556,12 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
             ereport(NOTICE, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("*** k-means++ begin: consolidating %u candidates to %u centroid(s)",
                            centroid_candidates_kmeans_bb->length, num_centroids)));
-        
+
         clock_gettime(CLOCK_MONOTONIC, &start_kmeans_round);
-        
+
         centroid_candidates_kmeans_bb = kmeanspp(&state_description, centroid_candidates_kmeans_bb,
                                                  idx_current_centroids, &prng);
-        
+
         clock_gettime(CLOCK_MONOTONIC, &finish_kmeans_round);
         local_elapsed_time = static_cast<double>(finish_kmeans_round.tv_sec - start_kmeans_round.tv_sec);
         local_elapsed_time +=
@@ -1570,16 +1570,16 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
         if (verbosity == VERBOSE_OUTPUT)
             ereport(NOTICE, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("*** k-means++ ended: duration (s): %0.06lf", local_elapsed_time)));
-        
+
         Assert(!centroid_candidates_kmeans_bb);
-        
+
         clock_gettime(CLOCK_MONOTONIC, &finish_time);
-        
+
         local_elapsed_time = static_cast<double>(finish_time.tv_sec - start_time.tv_sec);
         local_elapsed_time += static_cast<double>(finish_time.tv_nsec - start_time.tv_nsec) / 1000000000.0;
         total_time += local_elapsed_time;
         state_description.seeding_time = local_elapsed_time;
-        
+
         if (verbosity == VERBOSE_OUTPUT)
             ereport(NOTICE, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("*** Seed centroids constructed (%lu, %u): duration (s): %0.6lf",
@@ -1588,7 +1588,7 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
 
         // we reset current_centroid so that later each centroid can be output
         state_description.current_centroid = 0;
-        
+
         /*
          * Scan the sub-plan and feed all the tuples to kmeans (every single iteration).
          * for these scans we will do batching
@@ -1597,28 +1597,28 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
             clock_gettime(CLOCK_MONOTONIC, &start_time);
             idx_next_centroids = 1U - idx_current_centroids;
             prev_solution_statistics = state_description.solution_statistics + idx_next_centroids;
-            
+
             /*
              * in this iteration we reset the set of next centroids start with a clean set for aggregation
              */
             reset_centroids(&state_description, idx_next_centroids);
-            
+
             /*
              * every iteration we have to reset the sub-plan to be able to re-scan it
              */
             pstate->rescan(pstate->callback_data);
             one_data_pass(pstate, &state_description, batch_size, idx_current_centroids,
                           idx_next_centroids, false, 0., KMEANS_LLOYD, nullptr, nullptr, nullptr);
-            
+
             /*
              * let's produce the new set of centroids for the next iteration
              * (this should be executed at the coordinator in a distributed environment
              */
             merge_centroids(&state_description, idx_current_centroids, idx_next_centroids);
-            
+
             compute_cost(&state_description, idx_current_centroids);
             current_solution_statistics = state_description.solution_statistics + idx_current_centroids;
-            
+
             if (unlikely(state_description.current_iteration == 1)) {
                 cost_fraction = 1.;
             } else {
@@ -1628,15 +1628,15 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
                 twoDiff(cost_fraction, 1.0, &cost_fraction, &cost_fraction_correction);
                 cost_fraction += cost_fraction_correction;
             }
-            
+
             idx_current_centroids = idx_next_centroids;
-            
+
             clock_gettime(CLOCK_MONOTONIC, &finish_time);
-            
+
             local_elapsed_time = static_cast<double>(finish_time.tv_sec - start_time.tv_sec);
             local_elapsed_time += static_cast<double>(finish_time.tv_nsec - start_time.tv_nsec) / 1000000000.0;
             total_time += local_elapsed_time;
-            
+
             if (verbosity == VERBOSE_OUTPUT)
                 ereport(NOTICE, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                         errmsg("*** iteration %u: duration (s): %0.6lf, "
@@ -1653,10 +1653,10 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
                                current_solution_statistics->getEmpiricalStdDev(), cost_fraction)));
         } while ((++state_description.current_iteration <= max_num_iterations)
                  && (cost_fraction >= tolerance) && (num_points > num_centroids));
-        
+
         state_description.execution_time = total_time;
         state_description.actual_num_iterations = state_description.current_iteration - 1;
-        
+
         if (verbosity > NO_OUTPUT) {
             ereport(NOTICE, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("*** Number of centroids constructed:    %u", num_centroids)));
@@ -1668,26 +1668,26 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
                 ereport(NOTICE, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                         errmsg("*** Total duration time (s):            %0.6lf", state_description.execution_time)));
         }
-        
+
         /*
          * finally set the finished flag to true
          */
         kmeans_state->done = true;
-        
+
         /*
          * we restore the original number of centroids
          */
         state_description.num_centroids = num_centroids_orig;
     }
-    
+
     // number of configurations already run
     ++pstate->finished;
-    
+
     Model *model = models[0];
     MemoryContext oldcxt = MemoryContextSwitchTo(model->memory_context);
-    
+
     kmeans_create_model(kmeans_state, model);
-    
+
     model->status = ERRCODE_SUCCESSFUL_COMPLETION;
     MemoryContextSwitchTo(oldcxt);
 }
@@ -1700,15 +1700,15 @@ static void kmeans_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mode
 static void kmeans_end(AlgorithmAPI *self, TrainModelState *pstate)
 {
     auto kmeans_state_node = reinterpret_cast<KMeansState *>(pstate);
-    
+
     if (kmeans_state_node->description.initialized) {
         uint32_t const num_centroids = kmeans_state_node->description.num_centroids;
-        
+
         for (uint32_t c = 0; c < num_centroids; ++c) {
             pfree(kmeans_state_node->description.centroids[0][c].coordinates);
             pfree(kmeans_state_node->description.centroids[1][c].coordinates);
         }
-        
+
         pfree(kmeans_state_node->description.centroids[0]);
         pfree(kmeans_state_node->description.centroids[1]);
         pfree(kmeans_state_node->description.batch);
@@ -1751,45 +1751,45 @@ ModelPredictor kmeans_predict_prepare(AlgorithmAPI *self, SerializedModel const 
     if (unlikely(!model))
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("k-means predict prepare: model cannot be null")));
-    
+
     if (unlikely(model->version != DB4AI_MODEL_V01))
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("k-means predict prepare: currently only model V01 is supported")));
-    
+
     auto model_kmeans = reinterpret_cast<ModelKMeansV01 *>(model->raw_data);
-    
+
     kmeans_set_references(model_kmeans);
-    
+
     return reinterpret_cast<ModelPredictor>(model_kmeans);
 }
 
 static Datum kmeans_predict(AlgorithmAPI *, ModelPredictor model, Datum *data, bool *nulls, Oid *types, int32_t nargs)
 {
     auto kmeans_model = reinterpret_cast<ModelKMeansV01 *>(model);
-    
+
     /*
      * sanity checks
      */
     if (unlikely(nargs != 1))
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("k-means predict: only a single attribute containing the coordinates is accepted")));
-    
+
     if (unlikely(types[0] != FLOAT8ARRAYOID))
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("k-means predict: only double precision array of coordinates is accepted")));
-    
+
     if (unlikely(nulls[0]))
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("k-means predict: array of coordinates cannot be null")));
-    
+
     uint32_t const num_centroids = kmeans_model->actual_num_centroids;
     uint32_t const dimension = kmeans_model->dimension;
     double (*distance)(double const *, double const *, uint32_t const) = nullptr;
-    
+
     if (unlikely(num_centroids == 0))
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("k-means predict: number of centroids must be positive")));
-    
+
     switch (kmeans_model->distance_function_id) {
         case KMEANS_L1:
             distance = l1;
@@ -1808,7 +1808,7 @@ static Datum kmeans_predict(AlgorithmAPI *, ModelPredictor model, Datum *data, b
                     errmsg("k-means predict: distance function id %u not recognized",
                            kmeans_model->distance_function_id)));
     }
-    
+
     PCentroid *current_centroid = nullptr;
     PCentroid *closest_centroid = nullptr;
     auto input_point_pg_array = DatumGetArrayTypeP(data[0]);
@@ -1818,12 +1818,12 @@ static Datum kmeans_predict(AlgorithmAPI *, ModelPredictor model, Datum *data, b
     int32_t closest_centroid_id = -1;
     bool const valid_input = verify_pgarray(input_point_pg_array, dimension);
     bool min_distance_changed = false;
-    
+
     if (unlikely(!valid_input))
         return Int32GetDatum(closest_centroid_id);
-    
+
     input_point_coordinates = reinterpret_cast<double const *>(ARR_DATA_PTR(input_point_pg_array));
-    
+
     for (uint32_t c = 0; c < num_centroids; ++c) {
         current_centroid = kmeans_model->centroids + c;
         local_distance = distance(input_point_coordinates, current_centroid->coordinates, dimension);
@@ -1831,9 +1831,9 @@ static Datum kmeans_predict(AlgorithmAPI *, ModelPredictor model, Datum *data, b
         min_distance = min_distance_changed ? local_distance : min_distance;
         closest_centroid = min_distance_changed ? current_centroid : closest_centroid;
     }
-    
+
     closest_centroid_id = closest_centroid->id;
-    
+
     /*
      * for the time being there is no other way to get to the computed distance other than by a log
      */
@@ -1850,7 +1850,7 @@ ArrayType *construct_empty_md_array(uint32_t const num_centroids, uint32_t const
     int32_t ndims = 0;
     uint32_t dims[2] = {0U};
     uint32_t const lbs[2] = {1U, 1U};
-    
+
     if (num_centroids == 0) {
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("construct_empty_md_array: first dimension must be larger than 0")));
@@ -1877,7 +1877,7 @@ ArrayType *construct_empty_md_array(uint32_t const num_centroids, uint32_t const
     securec_check(errorno, "\0", "\0");
     errorno = memcpy_s(ARR_LBOUND(result), ndims * sizeof(int32_t), lbs, ndims * sizeof(int32_t));
     securec_check(errorno, "\0", "\0");
-    
+
     return result;
 }
 
@@ -1889,34 +1889,34 @@ List *kmeans_explain(AlgorithmAPI *self, SerializedModel const *model, Oid retur
     if (unlikely(!model))
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("k-means explain: model cannot be null")));
-    
+
     if (unlikely(model->version != DB4AI_MODEL_V01))
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("k-means explain: currently only model V01 is supported")));
-    
+
     List *model_info = nullptr;
-    
+
     auto model_kmeans = reinterpret_cast<ModelKMeansV01 *>(model->raw_data);
     kmeans_set_references(model_kmeans);
-    
+
     uint32_t const actual_num_centroids = model_kmeans->actual_num_centroids;
     uint32_t const dimension = model_kmeans->dimension;
-    
+
     TrainingInfo *actual_num_centroids_info = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
     TrainingInfo *num_iterations_info = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
-    
+
     actual_num_centroids_info->name = "Actual number of centroids";
     num_iterations_info->name = "Number of iterations";
-    
+
     actual_num_centroids_info->type = INT4OID;
     num_iterations_info->type = INT4OID;
-    
+
     actual_num_centroids_info->value = Int32GetDatum(model_kmeans->actual_num_centroids);
     num_iterations_info->value = Int32GetDatum(model_kmeans->num_actual_iterations);
-    
+
     model_info = lappend(model_info, actual_num_centroids_info);
     model_info = lappend(model_info, num_iterations_info);
-    
+
     PCentroid *current_wh_centroid = nullptr;
     ArrayType *centroid_coordinates_array = nullptr;
     double *centroid_coordinates_data = nullptr;
@@ -1932,7 +1932,7 @@ List *kmeans_explain(AlgorithmAPI *self, SerializedModel const *model, Oid retur
         centroid_open_group->open_group = true;
         TrainingInfo *centroid_close_group = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
         centroid_close_group->close_group = true;
-        
+
         // these define the properties of a centroid
         TrainingInfo *centroid_id = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
         TrainingInfo *centroid_coordinates = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
@@ -1942,11 +1942,11 @@ List *kmeans_explain(AlgorithmAPI *self, SerializedModel const *model, Oid retur
         TrainingInfo *centroid_avg_distance = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
         TrainingInfo *centroid_std_dev_distance = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
         TrainingInfo *centroid_cluster_size = (TrainingInfo *)palloc0(sizeof(TrainingInfo));
-    
+
         // opening and closing a group must have exactly the same name (otherwise fire!)
         centroid_open_group->name = "Centroid";
         centroid_close_group->name = "Centroid";
-        
+
         // the name of each property
         centroid_id->name = "ID";
         centroid_coordinates->name = "Coordinates";
@@ -1956,7 +1956,7 @@ List *kmeans_explain(AlgorithmAPI *self, SerializedModel const *model, Oid retur
         centroid_avg_distance->name = "Average cluster distance";
         centroid_std_dev_distance->name = "Standard deviation of cluster distances";
         centroid_cluster_size->name = "Cluster size";
-        
+
         // the type of each property
         centroid_id->type = INT4OID;
         centroid_coordinates->type = FLOAT8ARRAYOID;
@@ -1966,11 +1966,11 @@ List *kmeans_explain(AlgorithmAPI *self, SerializedModel const *model, Oid retur
         centroid_avg_distance->type = FLOAT8OID;
         centroid_std_dev_distance->type = FLOAT8OID;
         centroid_cluster_size->type = INT8OID;
-        
+
         // the coordinates of a centroid
         centroid_coordinates_array = construct_empty_md_array(1, dimension);
         centroid_coordinates_data = reinterpret_cast<double *>(ARR_DATA_PTR(centroid_coordinates_array));
-        
+
         // filling in the data
         centroid_id->value = Int32GetDatum(current_wh_centroid->id);
         centroid_coordinates->value = PointerGetDatum(centroid_coordinates_array);
@@ -1980,12 +1980,12 @@ List *kmeans_explain(AlgorithmAPI *self, SerializedModel const *model, Oid retur
         centroid_avg_distance->value = Float8GetDatumFast(current_wh_centroid->avg_distance);
         centroid_std_dev_distance->value = Float8GetDatumFast(current_wh_centroid->std_dev_distance);
         centroid_cluster_size->value = Int64GetDatumFast(current_wh_centroid->cluster_size);
-        
+
         // filling in the coordinates
         errorno = memcpy_s(centroid_coordinates_data, size_centroid_bytes, current_wh_centroid->coordinates,
                            size_centroid_bytes);
         securec_check(errorno, "\0", "\0");
-        
+
         /*
          * appending the properties to the list of properties
          * OBSERVE that open and close elements must be well positioned! (at the beginning and end of the information)
@@ -2001,7 +2001,7 @@ List *kmeans_explain(AlgorithmAPI *self, SerializedModel const *model, Oid retur
         model_info = lappend(model_info, centroid_std_dev_distance);
         model_info = lappend(model_info, centroid_close_group);
     }
-    
+
     return model_info;
 }
 

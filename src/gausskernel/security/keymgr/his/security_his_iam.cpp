@@ -251,7 +251,7 @@ static char *his_iam_parse_token(HisIamMgr *iam)
 
     rc = sprintf_s(iam->token, tkhdrlen, "Authorization: %s", token);
     km_securec_check_ss(rc, "", "");
-    
+
     rc = memset_s(token, strlen(token), 0, strlen(token));
     km_securec_check(rc, "", "");
     km_free(token);

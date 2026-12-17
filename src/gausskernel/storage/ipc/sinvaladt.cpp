@@ -748,7 +748,7 @@ int SIGetDataEntries(SharedInvalidationMessage* data, int datasize, bool workses
      * from the queue.
      */
     n = 0;
- 
+
     XLogRecPtr read_lsn = InvalidXLogRecPtr;
     if (IS_EXRTO_STANDBY_READ) {
         if (u_sess->utils_cxt.CurrentSnapshot != NULL &&
@@ -939,4 +939,3 @@ LocalTransactionId GetNextLocalTransactionId(void)
 
     return result;
 }
-

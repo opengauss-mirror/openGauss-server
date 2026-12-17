@@ -256,7 +256,7 @@ const char* getBypassReason(FusionType result)
             return "Bypass not support REPLACE INTO statement";
             break;
         }
-		
+
         case NOBYPASS_UPSERT_NOT_SUPPORT: {
             return "Bypass not support INSERT INTO ... ON DUPLICATE KEY UPDATE statement";
             break;
@@ -716,7 +716,7 @@ void CheckExprPartitionTable(Node* node, ParamListInfo params, FusionType* ftype
             return;
         } break;
         case T_OpExpr: {
-            OpExpr* opExpr = (OpExpr*)expr; 
+            OpExpr* opExpr = (OpExpr*)expr;
             char* opName = get_opname(opExpr->opno);
             Assert(opName != NULL);
             if (strncmp("=", opName, 1) != 0) {
@@ -996,7 +996,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
             if (IsA(limit->limitCount, Const) && !limit->isPercent && !limit->withTies) {
                 Assert(((Const *)limit->limitCount)->consttype == INT8OID
                  || ((Const *)limit->limitCount)->consttype == FLOAT8OID);
-                if ((!limit->isPercent && DatumGetInt64(((Const *)limit->limitCount)->constvalue) < 0) || 
+                if ((!limit->isPercent && DatumGetInt64(((Const *)limit->limitCount)->constvalue) < 0) ||
                     (limit->isPercent && DatumGetFloat8(((Const *)limit->limitCount)->constvalue) < 0)) {
                     return NOBYPASS_LIMITCOUNT_CONST_LESS_THAN_ZERO;
                 }
@@ -1031,7 +1031,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
 
 #ifndef ENABLE_MULTIPLE_NODES
         /* check select for agg */
-        if (u_sess->attr.attr_sql.enable_beta_opfusion && !limitplan && IsA(top_plan, Agg) && 
+        if (u_sess->attr.attr_sql.enable_beta_opfusion && !limitplan && IsA(top_plan, Agg) &&
             ftype == SELECT_FUSION) {
             FusionType ttype;
             ttype = checkFusionAgg((Agg *)top_plan, params);
@@ -1130,7 +1130,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
     if (IsA(top_plan, IndexScan)) {
         IndexScan* scan = (IndexScan *)top_plan;
         if (scan->scan.isPartTbl) {
-            CheckFusionPartitionNumber(&ftype, ((IndexScan *)scan)->scan); 
+            CheckFusionPartitionNumber(&ftype, ((IndexScan *)scan)->scan);
             if (params != NULL) {
                 CheckExprPartitionTable((Node *)scan, params, &ftype);
             }
@@ -1138,7 +1138,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
     } else {
         IndexOnlyScan* scan = (IndexOnlyScan *)top_plan;
         if (scan->scan.isPartTbl) {
-            CheckFusionPartitionNumber(&ftype, ((IndexOnlyScan *)scan)->scan); 
+            CheckFusionPartitionNumber(&ftype, ((IndexOnlyScan *)scan)->scan);
             if (params != NULL) {
                 CheckExprPartitionTable((Node *)scan, params, &ftype);
             }
@@ -1307,7 +1307,7 @@ FusionType getUpdateFusionType(List *stmt_list, ParamListInfo params)
     }
 
     Plan *updatePlan = (Plan *)linitial(node->plans);
-    
+
     if (IsA(updatePlan, PartIterator)) {
         if (!u_sess->attr.attr_sql.enable_partition_opfusion) {
             return NOBYPASS_PARTITION_BYPASS_NOT_OPEN;
@@ -1352,10 +1352,10 @@ FusionType getUpdateFusionType(List *stmt_list, ParamListInfo params)
 
     /* check the number of partitions */
     if (indexscan->scan.isPartTbl) {
-        CheckFusionPartitionNumber(&ftype, indexscan->scan); 
+        CheckFusionPartitionNumber(&ftype, indexscan->scan);
         if (params != NULL) {
             CheckExprPartitionTable((Node *)indexscan, params, &ftype);
-        }    
+        }
     }
     return ftype;
 }

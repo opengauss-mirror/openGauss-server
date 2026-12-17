@@ -257,7 +257,7 @@ static bool CheckSSRemoteServerMode(ServerMode remoteMode, PGresult* res)
                             wal_get_role_string(remoteMode, true))));
             return false;
         }
-    } 
+    }
 
     return true;
 }
@@ -715,7 +715,7 @@ bool libpqrcv_connect(char *conninfo, XLogRecPtr *startpoint, char *slotname, in
                           u_sess->attr.attr_storage.wal_receiver_connect_timeout, username, passwd);
         rc = memset_s(passwd, MAXPGPATH, 0, MAXPGPATH);
         securec_check(rc, "\0", "\0");
-    } else if (IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE || 
+    } else if (IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE ||
                 SS_DORADO_MAIN_STANDBY_NODE) {
         nRet = snprintf_s(conninfoRepl, sizeof(conninfoRepl), sizeof(conninfoRepl) - 1,
                           "%s dbname=postgres replication=standby_cluster "
@@ -992,7 +992,7 @@ retry:
                 /* standby connect to standby */
                 bool crcvalid = false;
                 /* local xlog must be more than(or equal to) remote, and last crc must be matched */
-                if (XLByteLE(remoteMaxLsn, localRec) && 
+                if (XLByteLE(remoteMaxLsn, localRec) &&
                     remoteMaxLsnCrc == GetXlogRecordCrc(remoteMaxLsn, crcvalid, XLogPageRead, 0)) {
                     ereport(LOG, (errmsg("crc check on remote standby success, local standby "
                                          "will promote to primary")));

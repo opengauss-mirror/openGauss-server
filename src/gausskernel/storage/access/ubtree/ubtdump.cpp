@@ -65,7 +65,7 @@ static int UBTreePCRVerifyOnePage(Relation rel, Page page, BTScanInsert cmpKeys,
         }
         curKey = nextKey;
     }
-    
+
     return VERIFY_NORMAL;
 }
 
@@ -305,7 +305,7 @@ uint32 UBTreeVerifyRecycleQueueFork(Relation rel, UBTRecycleForkNumber forkNum, 
     RelationCloseSmgr(rel);
     return errVerified;
 }
-    
+
 uint32 UBTreeVerifyRecycleQueue(Relation rel, TupleDesc *tupDesc, Tuplestorestate *tupstore, uint32 cols)
 {
     uint32 errVerified = 0;
@@ -536,7 +536,7 @@ static void VerifyIndexPageHeader(Relation rel, Page page, BlockNumber blkno, bo
 }
 
 static void VerifyIndexHikeyAndOpaque(Relation rel, Page page, BlockNumber blkno)
-{    
+{
     UBTPageOpaqueInternal opaque = (UBTPageOpaqueInternal)PageGetSpecialPointer(page);
     if (P_ISLEAF(opaque) ? (opaque->btpo.level != 0) : (opaque->btpo.level == 0)) {
         ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED),
@@ -614,7 +614,7 @@ static int ItemCompare(const void *item1, const void *item2)
 }
 
 static void VerifyIndexCompare(Relation rel, BlockNumber blkno, UBTPageOpaqueInternal opaque,
-    TupleDesc tupdes, BTScanInsert cmpKeys, int keysz, IndexTuple curKey, IndexTuple nextKey) 
+    TupleDesc tupdes, BTScanInsert cmpKeys, int keysz, IndexTuple curKey, IndexTuple nextKey)
 {
     /* current key must <= next key */
     if (!_bt_index_tuple_compare(tupdes, cmpKeys->scankeys, keysz, curKey, nextKey)) {
@@ -643,7 +643,7 @@ static void VerifyIndexItemId(Relation rel, Page page, BlockNumber blkno, Offset
     if (firstPos > lastPos) {
         return; /* empty page */
     }
-    
+
     ItemIdSort itemIdSortPtr = (ItemIdSort)palloc0(sizeof(ItemIdSortData));
     VerifyIndexOneItemId(rel, page, blkno, offnum, itemIdSortPtr);
     pfree(itemIdSortPtr);
@@ -668,7 +668,7 @@ static void VerifyIndexItemId(Relation rel, Page page, BlockNumber blkno, Offset
         TransactionId xid = ShortTransactionIdToNormal(opaque->xid_base,
             fromInsert ? uxid->xmin : uxid->xmax);
         if (TransactionIdIsNormal(xid) && !TransactionIdIsCurrentTransactionId(xid)) {
-            ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED), 
+            ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED),
                 errmsg("UBTREEVERIFY corrupted tuple %s invalid: xid=%lu, rnode[%u,%u,%u], block %u, offnum %u.",
                 (fromInsert ? "xmin" : "xmax"), xid,
                 rel->rd_node.spcNode, rel->rd_node.dbNode, rel->rd_node.relNode, blkno, offnum)));
@@ -688,7 +688,7 @@ static void VerifyIndexPageItemId(Relation rel, Page page, BlockNumber blkno)
     if (firstPos > lastPos) {
         return; /* empty page */
     }
-    
+
     /* check key orders */
     BTScanInsert cmpKeys = UBTreeMakeScanKey(rel, NULL);
     VerifyIndexOneItemId(rel, page, blkno, firstPos, itemIdSortPtr);
@@ -821,13 +821,13 @@ static void VerifyIndexTransactionInfo(Relation rel, Page page, BlockNumber blkn
 void UBTreeVerify(Relation rel, Page page, BlockNumber blkno, OffsetNumber offnum, bool fromInsert)
 {
     BYPASS_VERIFY(USTORE_VERIFY_MOD_UBTREE, rel);
- 
+
     CHECK_VERIFY_LEVEL(USTORE_VERIFY_FAST)
     BTPageOpaqueInternal opaque = (BTPageOpaqueInternal)PageGetSpecialPointer(page);
     if (P_IGNORE(opaque)) {
         return;
     }
-    
+
     UBTPageOpaqueInternal ubtOpaque = (UBTPageOpaqueInternal)PageGetSpecialPointer(page);
     bool isLeaf = P_ISLEAF(ubtOpaque);
     VerifyIndexPageHeader(rel, page, blkno, isLeaf, ubtOpaque->xid_base);

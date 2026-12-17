@@ -1681,7 +1681,7 @@ void UBTree3XlogExtendTdOperatorPage(RedoBufferInfo* buffer, void* recorddata)
     size_t lpSize = end - start;
     errno_t rc = memmove_s((char *)start + (xlrec->nExtended * sizeof(UBTreeTDData)), lpSize, start, lpSize);
     securec_check(rc, "", "");
-    
+
     for (int i = curTdSlots; i < curTdSlots + xlrec->nExtended; i++) {
         UBTreeTD curTd = (UBTreeTD)UBTreePCRGetTD(page, i + 1);
         rc = memset_s(curTd, sizeof(UBTreeTDData), 0, sizeof(UBTreeTDData));

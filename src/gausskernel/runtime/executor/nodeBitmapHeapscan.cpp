@@ -203,7 +203,7 @@ bool TableScanBitmapNextBlock(TableScanDesc scan, TBMIterateResult *tbmres, bool
 /*
  * This is intended to locate the target child relation (partition or bucket).
  * It is only applied to the underlying scan is a global index scan (GPI or GPI+CBI).
- * 
+ *
  * Return values: 0: success; -1: fail; 1: need to prefetch.
  */
 int TableScanBitmapNextTargetRel(TableScanDesc scan, BitmapHeapScanState *node)
@@ -229,8 +229,8 @@ int TableScanBitmapNextTargetRel(TableScanDesc scan, BitmapHeapScanState *node)
         scan->rs_rd = node->gpi_scan->fakePartRelation;
         scan->rs_nblocks = RelationGetNumberOfBlocks(scan->rs_rd);
 
-        /* 
-         * Reset the scanning bucketid to force reloading 
+        /*
+         * Reset the scanning bucketid to force reloading
          * the target bucket relation in this new partition.
          */
         need_reset_bucketid = true;
@@ -391,7 +391,7 @@ static TupleTableSlot* BitmapHeapTblNext(BitmapHeapScanState* node)
 
             int rc = TableScanBitmapNextTargetRel(scan, node);
             if (rc != 0) {
-                /* 
+                /*
                  * If the current partition is invalid,
                  * the next page is directly processed.
                  */
@@ -845,7 +845,7 @@ BitmapHeapScanState* ExecInitBitmapHeapScan(BitmapHeapScan* node, EState* estate
     InitBitmapHeapScanNextMtd(scanstate);
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(currentRelation, &node->scan, &scanstate->ss);
@@ -1335,7 +1335,7 @@ void BitmapHeapPrefetchNext(
             int2 oldBktId = cbi_get_current_bucketid(node->cbi_scan);
             Relation oldheap = NULL;
             Relation prefetchRel = scan->rs_rd;
-            
+
             while (node->prefetch_pages < node->prefetch_target) {
                 TBMIterateResult* tbmpre = tbm_iterate(*prefetch_iterator);
                 hpscan = (tbm_is_crossbucket(node->tbm) ? (HBktTblScanDesc)node->ss.ss_currentScanDesc : NULL);

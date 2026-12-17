@@ -2261,17 +2261,17 @@ double copy_heap_data_internal(Relation OldHeap, Relation OldIndex, Relation New
             tuple = (HeapTuple)scan_handler_idx_getnext(indexScan, ForwardScanDirection);
             if (tuple == NULL)
                 break;
-            if (RelationGetRelid(OldHeap) != tuple->t_tableOid || RelationGetBktid(OldHeap) != tuple->t_bucketId) 
+            if (RelationGetRelid(OldHeap) != tuple->t_tableOid || RelationGetBktid(OldHeap) != tuple->t_bucketId)
                 continue;
             Assert(TUPLE_IS_HEAP_TUPLE(tuple));
             /* Since we used no scan keys, should never need to recheck */
-            bool xs_recheck = RelationIsCrossBucketIndex(OldIndex) ? 
+            bool xs_recheck = RelationIsCrossBucketIndex(OldIndex) ?
                 ((HBktIdxScanDesc)indexScan)->currBktIdxScan->xs_recheck : indexScan->xs_recheck;
             if (xs_recheck)
                 ereport(ERROR,
                     (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("CLUSTER does not support lossy index conditions")));
 
-            buf = RelationIsCrossBucketIndex(OldIndex) ? 
+            buf = RelationIsCrossBucketIndex(OldIndex) ?
                 ((HBktIdxScanDesc)indexScan)->currBktIdxScan->xs_cbuf : indexScan->xs_cbuf;
         } else if (heapScan != NULL) {
             tuple =  (HeapTuple) tableam_scan_getnexttuple(heapScan, ForwardScanDirection);
@@ -2552,7 +2552,7 @@ static void copy_heap_data(Oid OIDNewHeap, Oid OIDOldHeap, Oid OIDOldIndex, int 
     } else
         *pSwapToastByContent = false;
 
-    if (!RelationIsUstoreFormat(OldHeap)) {    
+    if (!RelationIsUstoreFormat(OldHeap)) {
         /*
          * compute xids used to freeze and weed out dead tuples.  We use -1
          * freeze_min_age to avoid having CLUSTER freeze tuples earlier than a
@@ -2823,7 +2823,7 @@ static void copyPartitionHeapData(Relation newHeap, Relation oldHeap, Oid indexO
             Relation NewBucketHeap = bucketGetRelation(newHeap, NULL, bucketlist->values[i]);
             Relation OldBucketIndex = NULL;
             if (oldIndex != NULL)
-                OldBucketIndex = RelationIsCrossBucketIndex(oldIndex) ? 
+                OldBucketIndex = RelationIsCrossBucketIndex(oldIndex) ?
                     oldIndex : bucketGetRelation(oldIndex, NULL, bucketlist->values[i]);
 
             /* */
@@ -2833,7 +2833,7 @@ static void copyPartitionHeapData(Relation newHeap, Relation oldHeap, Oid indexO
             bucketCloseRelation(NewBucketHeap);
             if (OldBucketIndex != NULL && !RelationIsCrossBucketIndex(oldIndex))
                 bucketCloseRelation(OldBucketIndex);
-        }        
+        }
         if (RelationNeedsWAL(newHeap)) {
             heap_sync(newHeap);
         }
@@ -2867,7 +2867,7 @@ static void copyPartitionHeapData(Relation newHeap, Relation oldHeap, Oid indexO
     }
 }
 
-void UpdatePgClassRelOptionsSystemCache(Datum relOptions, HeapTuple* reltup, Relation relRelation, void** relform) 
+void UpdatePgClassRelOptionsSystemCache(Datum relOptions, HeapTuple* reltup, Relation relRelation, void** relform)
 {
     Datum values[Natts_pg_class];
     bool nulls[Natts_pg_class];
@@ -2876,7 +2876,7 @@ void UpdatePgClassRelOptionsSystemCache(Datum relOptions, HeapTuple* reltup, Rel
     errno_t rc;
     HeapTuple tmp;
 
-    
+
     rc = memset_s(values, sizeof(values), 0, sizeof(values));
     securec_check(rc, "\0", "\0");
     rc = memset_s(nulls, sizeof(nulls), false, sizeof(nulls));
@@ -2892,7 +2892,7 @@ void UpdatePgClassRelOptionsSystemCache(Datum relOptions, HeapTuple* reltup, Rel
     }
     replaces[Anum_pg_class_reloptions - 1] = true;
 
-    nctup = (HeapTuple) tableam_tops_modify_tuple(*reltup, RelationGetDescr(relRelation), values, nulls, replaces); 
+    nctup = (HeapTuple) tableam_tops_modify_tuple(*reltup, RelationGetDescr(relRelation), values, nulls, replaces);
 
     *relform = (Form_pg_class)GETSTRUCT(nctup);
 
@@ -3093,7 +3093,7 @@ static void swap_relation_files(
         reltup1 = tmp;
     }
 
-    /* Set the relOptions of new rel to the ones before alter compressed options, 
+    /* Set the relOptions of new rel to the ones before alter compressed options,
      * which was used to delete the correct data files when droping new rel.
      */
     if (tab !=NULL && tab->rewrite == AT_REWRITE_ALTER_COMPRESSION) {
@@ -3317,7 +3317,7 @@ static void swap_relation_names(Oid r1, Oid r2)
     CommandCounterIncrement();
 }
 
-void static UpdatePartitionRelOptionsSystemCache(Datum relOptions, HeapTuple* reltup, Relation relRelation, void** relform) 
+void static UpdatePartitionRelOptionsSystemCache(Datum relOptions, HeapTuple* reltup, Relation relRelation, void** relform)
 {
     Datum values[Natts_pg_partition];
     bool nulls[Natts_pg_partition];
@@ -3689,7 +3689,7 @@ void finish_heap_swap(Oid OIDOldHeap, Oid OIDNewHeap, bool is_system_catalog, bo
         GttSwapRelationFiles(OIDOldHeap, OIDNewHeap, frozenXid);
     }
 
-    swap_relation_files(OIDOldHeap, OIDNewHeap, (OIDOldHeap == RelationRelationId), 
+    swap_relation_files(OIDOldHeap, OIDNewHeap, (OIDOldHeap == RelationRelationId),
         swap_toast_by_content, frozenXid, frozenMulti, mapped_tables, tab);
 
     /*
@@ -4688,15 +4688,15 @@ static void CopyCStoreData(Relation oldRel, Relation newRel, int freeze_min_age,
 
 /**
  * filter droped column
- * give an error when we see a droped cloumn have none 0 ScalarValue in batch 
+ * give an error when we see a droped cloumn have none 0 ScalarValue in batch
  */
-static void filter_batch(const TupleDesc oldTupDesc, const VectorBatch* pbatch) 
+static void filter_batch(const TupleDesc oldTupDesc, const VectorBatch* pbatch)
 {
     for (int i = 0; i < oldTupDesc->natts; i++) {
         if (!oldTupDesc->attrs[i].attisdropped) {
             continue;
         }
-        
+
         for (int j = 0; j < pbatch->m_arr[i].m_rows; j++) {
             if (pbatch->m_arr[i].m_vals[j] != 0) {
                 pbatch->m_arr[i].m_vals[j] = 0;
@@ -4879,7 +4879,7 @@ static bool IsNeedToTransfer(Oid relOid1, Oid relOid2)
     if (rel1->storage_type != rel2->storage_type) {
         result = true;
     } else {
-        if (rel1->storage_type == SEGMENT_PAGE && rel1->rd_bucketoid != rel2->rd_bucketoid && 
+        if (rel1->storage_type == SEGMENT_PAGE && rel1->rd_bucketoid != rel2->rd_bucketoid &&
             (!RELATION_HAS_BUCKET(rel1) || !RELATION_HAS_BUCKET(rel2))) {
             result = true;
         } else if (RELATION_HAS_BUCKET(rel1) && RELATION_HAS_BUCKET(rel2) &&
@@ -5376,7 +5376,7 @@ void HbktTransferModifyAttr(Relation rel1, Relation rel2)
     bool cboffIndex = false;
     foreach (cell, indicesList) {
         indexOid = lfirst_oid(cell);
-        switch (transferType) { 
+        switch (transferType) {
             case NORMAL_TO_HASHBUCKET:
             case SEGMENT_TO_HASHBUCKET:
             case HASHBUCKET_TO_NORMAL:
@@ -5607,7 +5607,7 @@ Datum pg_switch_relfilenode_name(PG_FUNCTION_ARGS)
             if (rsn[i].nodes == NULL) {
                 if (rsn->type == REDIS_SWITCH_EXEC_TRANSFER) {
                     RouteSwitchQuery2CN(relName1, relName2);
-                } 
+                }
                 exec_nodes = RelidGetExecNodes(relOid2, false);
             } else {
                 exec_nodes = rsn[i].nodes;
@@ -5886,7 +5886,7 @@ List* GetIndexPartitionListByOrder(Relation indexRelation, LOCKMODE lockmode)
     return indexPartitionList;
 }
 
-static void update_part_index(const List* partidxlist, Oid newidxtblid) 
+static void update_part_index(const List* partidxlist, Oid newidxtblid)
 {
     Relation partition_relation;
     HeapTuple part_tuple;
@@ -5912,7 +5912,7 @@ static void update_part_index(const List* partidxlist, Oid newidxtblid)
 /*
  * exchange relname,parentid,reltablespace for each partition.
  */
-static void swap_partition_info(Oid partOid1, Oid partOid2) 
+static void swap_partition_info(Oid partOid1, Oid partOid2)
 {
     Relation partitionRelation;
     HeapTuple partTuple1;
@@ -5953,7 +5953,7 @@ static void swap_partition_info(Oid partOid1, Oid partOid2)
     tableam_tops_free_tuple(partTuple2);
 
     relation_close(partitionRelation, RowExclusiveLock);
-    
+
     CacheInvalidateRelcacheByRelid(parentOid1);
     CacheInvalidateRelcacheByRelid(parentOid2);
 }

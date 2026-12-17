@@ -268,7 +268,7 @@ static void AlterForeignDataWrapperOwner_internal(Relation rel, HeapTuple tup, O
  */
 ObjectAddress AlterForeignDataWrapperOwner(const char* name, Oid newOwnerId)
 {
-    Oid       fdwId;    
+    Oid       fdwId;
     HeapTuple tup;
     Relation rel;
     ObjectAddress address;
@@ -362,7 +362,7 @@ static void AlterForeignServerOwner_internal(Relation rel, HeapTuple tup, Oid ne
  */
 ObjectAddress AlterForeignServerOwner(const char* name, Oid newOwnerId)
 {
-    Oid       servOid;    
+    Oid       servOid;
     HeapTuple tup;
     Relation rel;
     ObjectAddress address;
@@ -687,7 +687,7 @@ ObjectAddress AlterForeignDataWrapper(AlterFdwStmt* stmt)
 
     heap_freetuple(tp);
 
-    ObjectAddressSet(myself, ForeignDataWrapperRelationId, fdwId);    
+    ObjectAddressSet(myself, ForeignDataWrapperRelationId, fdwId);
 
     /* Update function dependencies if we changed them */
     if (handler_given || validator_given) {

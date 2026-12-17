@@ -86,7 +86,7 @@ void UndoSlotBuffer::PrepareTransactionSlot(UndoSlotPtr slotPtr, uint8 info)
         if (!BufferIsInvalid(buffer_)) {
             if (IsKeepBuffer()) {
                 MarkBufferMetaFlag(buffer_, false);
-                ereport(DEBUG1, (errmsg(UNDOFORMAT("zone %d mark buffer %d unset meta flag by blk %u info %u."), 
+                ereport(DEBUG1, (errmsg(UNDOFORMAT("zone %d mark buffer %d unset meta flag by blk %u info %u."),
                     (int)(UNDO_PTR_GET_ZONE_ID(slotPtr)), buffer_, blk_, info_)));
                 UnSetInfo(UNDOSLOTBUFFER_KEEP);
                 buffer_ = InvalidBuffer;
@@ -105,7 +105,7 @@ void UndoSlotBuffer::PrepareTransactionSlot(UndoSlotPtr slotPtr, uint8 info)
             }
             if (info & UNDOSLOTBUFFER_KEEP) {
                 MarkBufferMetaFlag(buffer_, true);
-                ereport(DEBUG1, (errmsg(UNDOFORMAT("zone %d mark buffer %d set meta flag by blk %u info %u."), 
+                ereport(DEBUG1, (errmsg(UNDOFORMAT("zone %d mark buffer %d set meta flag by blk %u info %u."),
                     (int)(UNDO_PTR_GET_ZONE_ID(slotPtr)), buffer_, blk_, info_)));
                 SetInfo(UNDOSLOTBUFFER_KEEP);
                 ResourceOwnerEnlargeBuffers(t_thrd.utils_cxt.TopTransactionResourceOwner);
@@ -115,7 +115,7 @@ void UndoSlotBuffer::PrepareTransactionSlot(UndoSlotPtr slotPtr, uint8 info)
         } else {
             ereport(PANIC, (errmsg(UNDOFORMAT("unknow buffer: %d"), buffer_)));
         }
-        ereport(DEBUG1, (errmsg(UNDOFORMAT("zone %d prepare buffer %d by slot ptr %lu blk %u info %u."), 
+        ereport(DEBUG1, (errmsg(UNDOFORMAT("zone %d prepare buffer %d by slot ptr %lu blk %u info %u."),
             (int)(UNDO_PTR_GET_ZONE_ID(slotPtr)), buffer_, slotPtr, blk_, info_)));
         SetInfo(UNDOSLOTBUFFER_PREPARED);
     }
@@ -142,7 +142,7 @@ void UndoSlotBuffer::Release()
 {
     if (!BufferIsInvalid(buffer_)) {
         if (IsPrepared()) {
-            ereport(DEBUG1, (errmsg(UNDOFORMAT("release buffer %d by blk %u info %u."), 
+            ereport(DEBUG1, (errmsg(UNDOFORMAT("release buffer %d by blk %u info %u."),
                 buffer_, blk_, info_)));
             ReleaseBuffer(buffer_);
             UnSetInfo(UNDOSLOTBUFFER_PREPARED);
@@ -166,9 +166,9 @@ void UndoSlotBuffer::SetLSN(XLogRecPtr lsn)
 
 bool UndoSlotBuffer::IsSlotBufferValid(BufferDesc *buf, int zoneId, UndoSlotPtr slotPtr)
 {
-    if (buf->tag.rnode.dbNode == UNDO_SLOT_DB_OID && 
-        buf->tag.rnode.spcNode == DEFAULTTABLESPACE_OID && 
-        (int)(buf->tag.rnode.relNode) == zoneId && 
+    if (buf->tag.rnode.dbNode == UNDO_SLOT_DB_OID &&
+        buf->tag.rnode.spcNode == DEFAULTTABLESPACE_OID &&
+        (int)(buf->tag.rnode.relNode) == zoneId &&
         buf->tag.rnode.bucketNode == InvalidBktId &&
         buf->tag.forkNum == UNDO_FORKNUM &&
         buf->tag.blockNum == UNDO_PTR_GET_BLOCK_NUM(slotPtr)) {
@@ -185,7 +185,7 @@ UndoSlotBufferCache::UndoSlotBufferCache(MemoryContext context, long capacity)
     ctl.entrysize = sizeof(SlotBufferCacheEntry);
     ctl.hash = tag_hash;
     ctl.hcxt = context;
-    hashTable_ = 
+    hashTable_ =
         hash_create("Slot buffer cache", capacity, &ctl, HASH_ELEM | HASH_FUNCTION);
     capacity_ = capacity;
     size_ = 0;
@@ -202,7 +202,7 @@ void UndoSlotBufferCache::VictimSlotBuffer()
         if (entry->hit_) {
             entry->hit_ = false;
         } else {
-            ereport(DEBUG1, (errmsg(UNDOFORMAT("victim entry %lu head_ %lu tail_ %lu."), 
+            ereport(DEBUG1, (errmsg(UNDOFORMAT("victim entry %lu head_ %lu tail_ %lu."),
                 entry->tag_, head_->tag_, tail_->tag_)));
             RemoveSlotBuffer(entry->tag_);
             return;
@@ -211,7 +211,7 @@ void UndoSlotBufferCache::VictimSlotBuffer()
     } while (entry != victim_);
     Assert(size_ > 0);
     Assert(tail_ != NULL);
-    ereport(DEBUG1, (errmsg(UNDOFORMAT("victim entry %lu head_ %lu tail_ %lu."), 
+    ereport(DEBUG1, (errmsg(UNDOFORMAT("victim entry %lu head_ %lu tail_ %lu."),
         tail_->tag_, head_->tag_, tail_->tag_)));
     RemoveSlotBuffer(tail_->tag_);
 }
@@ -219,7 +219,7 @@ void UndoSlotBufferCache::VictimSlotBuffer()
 void *UndoSlotBufferCache::InsertSlotBuffer(UndoSlotPtr ptr, uint32 hashValue)
 {
     bool found = false;
-    SlotBufferCacheEntry *entry = (SlotBufferCacheEntry *)hash_search_with_hash_value(hashTable_, &ptr, 
+    SlotBufferCacheEntry *entry = (SlotBufferCacheEntry *)hash_search_with_hash_value(hashTable_, &ptr,
         hashValue, HASH_ENTER, &found);
     Assert(!found);
     if (entry == NULL) {
@@ -232,7 +232,7 @@ void *UndoSlotBufferCache::InsertSlotBuffer(UndoSlotPtr ptr, uint32 hashValue)
     entry->buf_.Init();
 
     if ((head_ == NULL && tail_ != NULL) || (head_ != NULL && tail_ == NULL)) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             errmsg("head_ and tail_ must be both empty or both not empty")));
     }
     if (head_ == NULL && tail_ == NULL) {
@@ -244,7 +244,7 @@ void *UndoSlotBufferCache::InsertSlotBuffer(UndoSlotPtr ptr, uint32 hashValue)
         tail_->next_ = entry;
         head_ = entry;
     }
-    ereport(DEBUG1, (errmsg(UNDOFORMAT("insert entry %lu head_ %lu tail_ %lu."), 
+    ereport(DEBUG1, (errmsg(UNDOFORMAT("insert entry %lu head_ %lu tail_ %lu."),
         entry->tag_, head_->tag_, tail_->tag_)));
     size_++;
     return entry;
@@ -288,7 +288,7 @@ UndoSlotBuffer& UndoSlotBufferCache::FetchTransactionBuffer(UndoSlotPtr slotPtr)
     bool found = false;
     UndoSlotPtr ptr = MAKE_UNDO_PTR_ALIGN(slotPtr);
     uint32 hashValue = hashTable_->hash(&ptr, hashTable_->keysize);
-    SlotBufferCacheEntry *entry = (SlotBufferCacheEntry *)hash_search_with_hash_value(hashTable_, &ptr, 
+    SlotBufferCacheEntry *entry = (SlotBufferCacheEntry *)hash_search_with_hash_value(hashTable_, &ptr,
         hashValue, HASH_FIND, &found);
     if (found) {
         Assert(entry->tag_ == ptr);
@@ -326,7 +326,7 @@ UndoSlotPtr GetNextSlotPtr(UndoSlotPtr slotPtr)
 void TransactionSlotVerify(TransactionSlot *slot, UndoSlotPtr slotPtr)
 {
     UNDO_BYPASS_VERIFY;
- 
+
     CHECK_VERIFY_LEVEL(USTORE_VERIFY_FAST)
     int zoneId = (int)UNDO_PTR_GET_ZONE_ID(slot->StartUndoPtr());
     UndoZone *zone = undo::UndoZoneGroup::GetUndoZone(zoneId, false);

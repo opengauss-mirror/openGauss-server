@@ -227,7 +227,7 @@ static void CheckViewDefinerPermissions(RangeVar* relation, ObjectType relkind, 
     } else if (ownerOid != GetUserId()) {
         isOwnerChange = true;
     }
-    
+
     if (isOwnerChange && !is_alter) {
         /* Check namespace permissions. */
         AclResult aclresult;
@@ -319,7 +319,7 @@ static ObjectAddress DefineVirtualRelation(RangeVar* relation, List* tlist, bool
             def->cooked_default = NULL;
             def->collClause = NULL;
             def->collOid = exprCollation((Node*)tle->expr);
-            
+
             if IsClientLogicType(exprType((Node*)tle->expr)) {
                 setEncryptedColumnRef(def, tle);
             }
@@ -356,7 +356,7 @@ static ObjectAddress DefineVirtualRelation(RangeVar* relation, List* tlist, bool
      */
     lockmode = replace ? AccessExclusiveLock : NoLock;
     (void)RangeVarGetAndCheckCreationNamespace(relation, lockmode, &viewOid, RELKIND_VIEW);
-    
+
     if (!OidIsValid(viewOid) && is_alter) {
         ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE), errmsg("view \"%s\" does not exist", relation->relname)));
     }
@@ -532,7 +532,7 @@ static ObjectAddress DefineVirtualRelation(RangeVar* relation, List* tlist, bool
 
         return address;
     } else {
-        ObjectAddress address;   
+        ObjectAddress address;
 
         /*
          * now set the parameters for keys/inheritance etc. All of these are
@@ -550,7 +550,7 @@ static ObjectAddress DefineVirtualRelation(RangeVar* relation, List* tlist, bool
         createStmt->charset = PG_INVALID_ENCODING;
         Oid ownerOid = InvalidOid;
 
-        /* 
+        /*
          * get oid by user name
          */
         if (definer != NULL) {
@@ -600,7 +600,7 @@ static void StoreInvalidForceViewQuery(Oid viewOid, const char* queryString)
     Node* sqlNode = (Node*)makeString(pstrdup(queryString));
     char* qualStr = nodeToString(sqlNode);
     char* actionStr = nodeToString(NIL);
-    
+
     values[Anum_pg_rewrite_rulename - 1] = NameGetDatum(&ruleName);
     values[Anum_pg_rewrite_ev_class - 1] = ObjectIdGetDatum(viewOid);
     values[Anum_pg_rewrite_ev_attr - 1] = Int16GetDatum(-1);
@@ -1219,7 +1219,7 @@ ObjectAddress DefineView(ViewStmt* stmt, const char* queryString, bool send_remo
                     errmsg("WITH CHECK OPTION is supported only on auto-updatable views"),
                     errhint("%s", view_updatable_error)));
 
-        /* 
+        /*
          * Views based on MySQL foreign table is not allowed to add check option,
          * because returning clause which check option dependend on is not supported
          * on MySQL.

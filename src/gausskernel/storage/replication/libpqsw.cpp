@@ -13,7 +13,7 @@
  *
  * libpqsw.cpp
  *
- * This file contains the libpq standby write parts of multi node write. 
+ * This file contains the libpq standby write parts of multi node write.
  *
  * Portions Copyright (c) 2010-2012, PostgreSQL Global Development Group
  *
@@ -198,7 +198,7 @@ void RedirectMessageManager::push_message(int qtype, StringInfo msg, bool need_s
     if (messages == NIL || need_switch) {
         messages = lappend(messages, create_redirect_message(msg_type));
     }
-    
+
     RedirectMessage* cur_msg = (RedirectMessage*) llast(messages);
     if (message_overflow(cur_msg)) {
         MemoryContextSwitchTo(old);
@@ -206,7 +206,7 @@ void RedirectMessageManager::push_message(int qtype, StringInfo msg, bool need_s
     }
     cur_msg->pbe_types[cur_msg->cur_pos] = qtype;
     if (msg_type == RT_NORMAL) {
-        // any normal msg will change 
+        // any normal msg will change
         cur_msg->type = RT_NORMAL;
     }
     last_message = qtype;
@@ -342,7 +342,7 @@ static bool libpqsw_receive(bool transfer = true)
         if (result->resultStatus == PGRES_COPY_IN || result->resultStatus == PGRES_COPY_OUT ||
             result->resultStatus == PGRES_COPY_BOTH || conn->status == CONNECTION_BAD) {
             break;
-        }  
+        }
     }
     if (0 < conn->inEnd) {
         if (u_sess->attr.attr_common.enable_full_encryption && *(conn->inBuffer) == 'Z') {
@@ -630,7 +630,7 @@ static bool libpqsw_prepare_command(const char* commandTag)
     return commandTag != NULL && (strcmp(commandTag, "PREPARE") == 0 || strcmp(commandTag, "DEALLOCATE") == 0);
 }
 
-/* 
+/*
 * wrapper remote excute for extend query (PBE)
 */
 static void libpqsw_inner_excute_pbe(bool waitResult, bool updateFlag)
@@ -1217,7 +1217,7 @@ bool libpqsw_process_query_message(const char* commandTag, List* query_list, con
         // If the SQL statement is mixed and the current SQL statement is not the last statement in the mixed statement, the status is set to RT_MULTI*/
         if (is_multistmt && !is_last) {
             type = RT_MULTI;
-        }   
+        }
         if (libpqsw_begin_command(commandTag) || libpqsw_end_command(commandTag)) {
             type = RT_TXN_STATUS;
         }
@@ -1345,7 +1345,7 @@ static void libpqsw_process_port_trace()
         ret = snprintf_s(trace_file_path, MAX_PATH_LEN + 1, MAX_PATH_LEN, "./pg_log/libpqsw");
         securec_check_ss(ret, "", "");
     }
-    
+
     // trace_file_path not exist, create trace_file_path path
     if (0 != pg_mkdir_p(trace_file_path, S_IRWXU) && errno != EEXIST) {
         libpqsw_warn("failed to mkdir $GAUSSLOG/pg_log/libpqsw!");
@@ -1358,7 +1358,7 @@ static void libpqsw_process_port_trace()
     securec_check_ss(ret, "", "");
     FILE* cur_file = fopen(trace_file, "w");
     if (cur_file != NULL) {
-        get_sw_cxt()->conn_trace_file = cur_file; 
+        get_sw_cxt()->conn_trace_file = cur_file;
         PQtrace(get_sw_cxt()->streamConn, cur_file);
     }
 }
@@ -1385,7 +1385,7 @@ bool libpqsw_connect(char* conninfo, const char *dbName, const char* userName)
         u_sess->attr.attr_storage.wal_receiver_connect_timeout);
 
     securec_check_ss(nRet, "", "");
-    
+
     get_sw_cxt()->streamConn = PQconnectdb(conninfoRepl);
     if (PQstatus(get_sw_cxt()->streamConn) != CONNECTION_OK) {
         libpqsw_info("Connecting to remote server :%s ...failed!", conninfoRepl);
@@ -1432,7 +1432,7 @@ void libpqsw_disconnect(bool clear_queue)
         PQfinish(get_sw_cxt()->streamConn);
         get_sw_cxt()->streamConn = NULL;
     }
-    
+
     if (redirect_manager != NULL) {
         redirect_manager->init();
     }
@@ -1480,7 +1480,7 @@ PGresult* libpqsw_get_result(PGconn* conn, libpqsw_transfer_standby_func transfe
             conn->status = CONNECTION_BAD;
             pqSaveErrorResult(conn);
             conn->asyncStatus = PGASYNC_IDLE;
-            
+
             return pqPrepareAsyncResult(conn);
         }
         /* Parse it. */

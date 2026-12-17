@@ -52,7 +52,7 @@ Datum psortbuild(PG_FUNCTION_ARGS)
     MemInfoArg memInfo;
 
     // Now we use snapshotNow for check tuple visibility
-    // 
+    //
     snapshot = SnapshotNow;
 
     // columns for cstore scan

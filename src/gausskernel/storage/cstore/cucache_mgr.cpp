@@ -229,7 +229,7 @@ void DataCacheMgr::AsyncDropRelationCUCache(const RelFileNode& rnode)
 
     /*
      * We dont really care if the execution is successful here, ther is no callback func.
-     * If the failure occurs, then relying on CUCache's own elemination mechanism. 
+     * If the failure occurs, then relying on CUCache's own elemination mechanism.
      */
     (void)gs_signal_send(g_instance.pid_cxt.SpBgWriterPID, SIGUSR1);
 }
@@ -1054,4 +1054,3 @@ void OBSCacheSetBlock(CacheSlotId_t slotId, const void* buffer, uint64 size, con
     OBSCache->SetOBSDataBlockValue(slotId, buffer, size, prefix, dataDNA);
     OBSCache->DataBlockCompleteIO(slotId);
 }
-

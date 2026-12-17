@@ -319,7 +319,7 @@ ParallelDecodeReaderWorker *CreateLogicalReadWorker(int slotId, char* dbUser, ch
     securec_check(rc, "\0", "\0");
     rc = memcpy_s(worker->dbUser, NAMEDATALEN, dbUser, strlen(dbUser));
     securec_check(rc, "\0", "\0");
-    
+
     rc = memcpy_s(worker->dbName, NAMEDATALEN, dbName, strlen(dbName));
     securec_check(rc, "\0", "\0");
 
@@ -1344,4 +1344,3 @@ void LogicalReadRecordMain(ParallelDecodeReaderWorker *worker)
     CleanMyReplicationSlot();
     ParallelDecodeCleanup();
 }
-

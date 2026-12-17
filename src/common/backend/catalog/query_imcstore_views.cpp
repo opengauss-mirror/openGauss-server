@@ -155,4 +155,3 @@ Datum query_imcstore_views(PG_FUNCTION_ARGS)
     }
 #endif
 }
-

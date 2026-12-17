@@ -71,7 +71,7 @@ void ReadSSDoradoCtlInfoFile()
         ereport(PANIC,
                 (errcode_for_file_access(), errmsg("[ReadSSDoradoCtlInfo]SS dorado control file is not exist\"%s\".",
                 SS_DORADO_CTRL_FILE)));
-    } 
+    }
 
     int fd = BasicOpenFile(SS_DORADO_CTRL_FILE, O_RDWR | PG_BINARY, S_IRUSR | S_IWUSR);
     if (fd < 0) {

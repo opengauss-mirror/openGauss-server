@@ -108,7 +108,7 @@ uint32 g_readManagerTriggerFlag = TRIGGER_NORMAL;
 static const int invalid_worker_id = -1;
 
 static const int UNDO_START_BLK = 1;
-static const int UHEAP_UPDATE_UNDO_START_BLK = 2; 
+static const int UHEAP_UPDATE_UNDO_START_BLK = 2;
 
 // unit: ms
 static const int LOG_CTRL_REPORT_TIME_INTERVAL = 200;
@@ -218,7 +218,7 @@ static const RmgrDispatchData g_dispatchTable[RM_MAX_ID + 1] = {
     { DispatchUHeapRecord, RmgrRecordInfoValid, RM_UHEAP_ID, XLOG_UHEAP_INSERT, XLOG_UHEAP_MULTI_INSERT },
     { DispatchUHeap2Record, RmgrRecordInfoValid, RM_UHEAP2_ID, XLOG_UHEAP2_BASE_SHIFT, XLOG_UHEAP2_LOCK },
     { DispatchUHeapUndoRecord, RmgrRecordInfoValid, RM_UNDOLOG_ID, XLOG_UNDO_EXTEND, XLOG_UNDO_DISCARD },
-    { DispatchUndoActionRecord, RmgrRecordInfoValid, RM_UHEAPUNDO_ID, 
+    { DispatchUndoActionRecord, RmgrRecordInfoValid, RM_UHEAPUNDO_ID,
         XLOG_UHEAPUNDO_PAGE, XLOG_UHEAPUNDO_ABORT_SPECINSERT },
     { DispatchRollbackFinishRecord, RmgrRecordInfoValid, RM_UNDOACTION_ID, XLOG_ROLLBACK_FINISH, XLOG_ROLLBACK_FINISH },
     { DispatchUBTreeRecord, RmgrRecordInfoValid, RM_UBTREE_ID, XLOG_UBTREE_INSERT_LEAF, XLOG_UBTREE_PRUNE_PAGE },
@@ -562,7 +562,7 @@ STATIC LogDispatcher *CreateDispatcher()
     newDispatcher->batchThrdEnterNum = 0;
     newDispatcher->batchThrdExitNum = 0;
     newDispatcher->segpageXactDoneFlag = 0;
-    newDispatcher->restoreControlFile = NULL; 
+    newDispatcher->restoreControlFile = NULL;
 
     pg_atomic_init_u32(&(newDispatcher->standbyState), STANDBY_INITIALIZED);
     newDispatcher->needImmediateCheckpoint = false;
@@ -574,7 +574,7 @@ STATIC LogDispatcher *CreateDispatcher()
     return newDispatcher;
 }
 
-void RedoRoleInit(PageRedoWorker **dstWk, PageRedoWorker *srcWk, RedoRole role, 
+void RedoRoleInit(PageRedoWorker **dstWk, PageRedoWorker *srcWk, RedoRole role,
     uint32 slotId, bool isUndoSpaceWorker)
 {
     *dstWk = srcWk;
@@ -788,7 +788,7 @@ static void SSDestroyRecoveryWorkers()
             MemoryContextDelete(g_instance.comm_cxt.predo_cxt.parallelRedoCtx);
             g_instance.comm_cxt.predo_cxt.parallelRedoCtx = NULL;
         }
-        
+
         if (g_instance.comm_cxt.predo_cxt.redoItemHashCtrl != NULL) {
             (void)MemoryContextSwitchTo(g_dispatcher->oldCtx);
             MemoryContextDelete(g_instance.comm_cxt.redoItemCtx);
@@ -807,7 +807,7 @@ static bool RmgrRecordInfoValid(XLogReaderState *record, uint8 minInfo, uint8 ma
     switch (XLogRecGetRmid(record)) {
         case RM_HEAP2_ID:
         case RM_HEAP_ID: {
-            info = (info & XLOG_HEAP_OPMASK); 
+            info = (info & XLOG_HEAP_OPMASK);
             break;
         }
         case RM_MULTIXACT_ID: {
@@ -1065,16 +1065,16 @@ static bool DispatchXactRecord(XLogReaderState *record, List *expectedTLIs, Time
     if (XactWillRemoveRelFiles(record)) {
         bool hasSegpageRelFile = XactHasSegpageRelFiles(record);
         uint32 doneFlag = 0;
-        
+
         for (uint32 i = 0; i < g_dispatcher->pageLineNum; i++) {
             AddSlotToPLSet(i);
         }
-        
+
         if (hasSegpageRelFile) {
             doneFlag = 0;
             pg_atomic_compare_exchange_u32((volatile uint32 *)&g_dispatcher->segpageXactDoneFlag, &doneFlag, 1);
         }
-        
+
         /* sync with trxn thread */
         /* trx execute drop action, pageworker forger invalid page,
          * pageworker first exe and update lastcomplateLSN
@@ -1193,7 +1193,7 @@ static bool DispatchTableSpaceRecord(XLogReaderState *record, List *expectedTLIs
     if (info == XLOG_TBLSPC_CREATE || info == XLOG_TBLSPC_RELATIVE_CREATE) {
         item->record.isFullSync = true;
     }
-    ReferenceRedoItem(item);    
+    ReferenceRedoItem(item);
     for (uint32 i = 0; i < g_dispatcher->pageLineNum; ++i) {
         ReferenceRedoItem(item);
         AddPageRedoItem(g_dispatcher->pageLines[i].batchThd, item);
@@ -1740,7 +1740,7 @@ void ClearRecordInfo(XLogReaderState *xlogState)
     xlogState->decoded_record = NULL;
     xlogState->main_data = NULL;
     xlogState->main_data_len = 0;
-    
+
     for (int i = 0; i <= xlogState->max_block_id; ++i) {
         xlogState->blocks[i].data = NULL;
         xlogState->blocks[i].data_len = 0;
@@ -1956,7 +1956,7 @@ void FreeAllocatedRedoItem()
 void SendRecoveryEndMarkToWorkersAndWaitForReach(int code)
 {
     ereport(LOG, (errmodule(MOD_REDO), errcode(ERRCODE_LOG),
-        errmsg("[SS][REDO_LOG_TRACE] On-demand recovery dispatch finish, send RecoveryEndMark to workers, code: %d", 
+        errmsg("[SS][REDO_LOG_TRACE] On-demand recovery dispatch finish, send RecoveryEndMark to workers, code: %d",
             code)));
     if ((get_real_recovery_parallelism() > 1) && (GetBatchCount() > 0)) {
         WaitPageRedoWorkerReachLastMark(g_dispatcher->readLine.readPageThd);
@@ -2207,7 +2207,7 @@ RedoWaitInfo redo_get_io_event(int32 event_id)
     resultInfo.total_duration = tmpStatics->total_duration;
     resultInfo.counter = tmpStatics->counter;
     SpinLockAcquire(&(g_instance.comm_cxt.predo_cxt.destroy_lock));
-    if (g_dispatcher == NULL || g_dispatcher->allWorkers == NULL || 
+    if (g_dispatcher == NULL || g_dispatcher->allWorkers == NULL ||
         g_instance.comm_cxt.predo_cxt.state != REDO_IN_PROGRESS) {
         SpinLockRelease(&(g_instance.comm_cxt.predo_cxt.destroy_lock));
         return resultInfo;
@@ -2398,14 +2398,14 @@ static bool DispatchUHeapUndoRecord(XLogReaderState* record, List* expectedTLIs,
             opName = "UNDO_DISCARD";
             break;
         }
-        case XLOG_UNDO_UNLINK: 
+        case XLOG_UNDO_UNLINK:
         case XLOG_SLOT_UNLINK: {
             undo::XlogUndoUnlink *xlrec = (undo::XlogUndoUnlink *)XLogRecGetData(record);
             zoneId = UNDO_PTR_GET_ZONE_ID(xlrec->head);
             opName = "UNDO_UNLINK";
             break;
         }
-        case XLOG_UNDO_EXTEND: 
+        case XLOG_UNDO_EXTEND:
         case XLOG_SLOT_EXTEND: {
             undo::XlogUndoExtend *xlrec = (undo::XlogUndoExtend *) XLogRecGetData(record);
             zoneId = UNDO_PTR_GET_ZONE_ID(xlrec->tail);
@@ -2444,7 +2444,7 @@ static bool DispatchUndoActionRecord(XLogReaderState* record, List* expectedTLIs
     switch (op) {
         case XLOG_UHEAPUNDO_RESET_SLOT: {
             elog(DEBUG1, "Dispatch UHEAPUNDO_RESET_SLOT xid(%lu) lsn(%016lx)",
-                XLogRecGetXid(record), record->EndRecPtr);          
+                XLogRecGetXid(record), record->EndRecPtr);
             break;
         }
         case XLOG_UHEAPUNDO_PAGE: {
@@ -2487,7 +2487,7 @@ static bool DispatchRollbackFinishRecord(XLogReaderState* record, List* expected
         case XLOG_ROLLBACK_FINISH: {
             undo::XlogRollbackFinish *xlrec = (undo::XlogRollbackFinish *)XLogRecGetData(record);
             uint32 undoWorkerId = 0;
-            
+
             undoWorkerId = GetUndoSpaceWorkerId((int)UNDO_PTR_GET_ZONE_ID(xlrec->slotPtr));
             AddSlotToPLSet(undoWorkerId);
             elog(DEBUG1, "Dispatch ROLLBACK_FINISH xid(%lu) lsn(%016lx) undo worker zid %d, undoWorkerId %d",

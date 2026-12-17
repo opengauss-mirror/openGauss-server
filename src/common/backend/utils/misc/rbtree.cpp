@@ -90,7 +90,7 @@ static RBNode sentinel = {InitialState, RBBLACK, RBNIL, RBNIL, NULL};
  * to free any subsidiary data, because the node passed to it may not contain
  * valid data!	freefunc can be NULL if caller doesn't require retail
  * space reclamation.
- * 
+ *
  * The copyfunc will repace default shallow copy of rb_copy_data() if not NULL.
  *
  * The RBTree node is palloc'd in the caller's memory context.	Note that

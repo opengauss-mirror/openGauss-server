@@ -41,7 +41,7 @@ fmtlong(long lng, char *fmt)
     static int i;
     int r;
     char buf[30];
-    
+
     r = rfmtlong(lng, fmt, buf, sizeof(buf));
     printf("r: %d ", r);
     if (r == 0) {

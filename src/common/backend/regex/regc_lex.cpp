@@ -1158,4 +1158,3 @@ static chr chrnamed(struct vars* v, const chr* startp, /* start of name */
         return (chr)lastresort;
     return cv->chrs[0];
 }
-

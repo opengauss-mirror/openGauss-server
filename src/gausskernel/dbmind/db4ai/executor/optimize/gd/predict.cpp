@@ -47,7 +47,7 @@ Datum gd_predict(AlgorithmAPI *self, ModelPredictor pred, Datum *values, bool *i
     // extract coefficients from model
     SerializedModelGD *gdp = (SerializedModelGD *)pred;
     bool const has_bias = gdp->algorithm->add_bias;
-    
+
     // extract the features
     float8 *w;
     if (gdp->kernel == nullptr)
@@ -57,7 +57,7 @@ Datum gd_predict(AlgorithmAPI *self, ModelPredictor pred, Datum *values, bool *i
 
     if (ncolumns == 1 && (types[0] == FLOAT8ARRAYOID || types[0] == FLOAT4ARRAYOID)) {
         Assert(!isnull[0]);
-        
+
         gd_copy_pg_array_data(w, values[0], gdp->input);
         w += gdp->input;
     } else {
@@ -66,14 +66,14 @@ Datum gd_predict(AlgorithmAPI *self, ModelPredictor pred, Datum *values, bool *i
                     errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("Invalid number of features for prediction, provided %d, expected %d",
                            ncolumns, gdp->input)));
-        
+
         for (int i = 0; i < ncolumns; i++) {
             double value;
             if (isnull[i])
                 value = 0.0; // default value for feature, it is not the target for sure
             else
                 value = datum_get_float8(types[i], values[i]);
-            
+
             *w++ = value;
         }
     }
@@ -82,7 +82,7 @@ Datum gd_predict(AlgorithmAPI *self, ModelPredictor pred, Datum *values, bool *i
         // now apply the kernel transformation using a fake vector
         Matrix tmp;
         matrix_init(&tmp, gdp->kernel->coefficients);
-        
+
         // make sure the transformation points to the destination vector
         float8 *p = matrix_swap_data(&tmp, gdp->features.data);
         gdp->kernel->transform(gdp->kernel, &gdp->aux_input, &tmp);
@@ -95,7 +95,7 @@ Datum gd_predict(AlgorithmAPI *self, ModelPredictor pred, Datum *values, bool *i
 
     if (has_bias)
         *w = 1.0;
-    
+
     // and predict
     bool categorize;
     Datum result =
@@ -114,6 +114,6 @@ Datum gd_predict(AlgorithmAPI *self, ModelPredictor pred, Datum *values, bool *i
             result = gdp->categories[(int)r];
         }
     }
-    
+
     return result;
 }

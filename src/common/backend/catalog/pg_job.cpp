@@ -136,8 +136,8 @@ static void insert_pg_job_proc(int4 job_id, Datum what)
 }
 
 /*
- * Encapsulating a function with the job interface will cause the function's schema be 
- * inserted into the pg_job system table. 
+ * Encapsulating a function with the job interface will cause the function's schema be
+ * inserted into the pg_job system table.
  * In order to avoid the situation that the job function in the dbe_task schema can only
  * call functions or procedures under the dbe_task schema, convert the dbe_task to public.
  */
@@ -416,7 +416,7 @@ void update_pg_job_dbname(Oid jobid, const char* dbname)
 
     rc = memset_s(nulls, sizeof(nulls), false, sizeof(nulls));
     securec_check_c(rc, "\0", "\0");
- 
+
     rc = memset_s(replaces, sizeof(replaces), false, sizeof(replaces));
     securec_check_c(rc, "\0", "\0");
 
@@ -562,7 +562,7 @@ static void update_pg_job_info(int job_id, Update_Pgjob_Status status, Datum sta
                 visnull[Anum_pg_job_last_suc_date - 1] ? 0 : old_value[Anum_pg_job_last_suc_date - 1],
                 values[Anum_pg_job_this_run_date - 1],
                 old_value[Anum_pg_job_next_run_date - 1],
-                failure_count, 
+                failure_count,
                 values[Anum_pg_job_node_name - 1],
                 visnull[Anum_pg_job_failure_msg - 1] ? 0 : old_value[Anum_pg_job_failure_msg - 1]);
             break;
@@ -1357,7 +1357,7 @@ Datum isubmit_job_on_nodes_internal(PG_FUNCTION_ARGS)
 
 #ifdef ENABLE_MULTIPLE_NODES
     if (IS_PGXC_COORDINATOR && !IsConnFromCoord()) {
-        syn_command_to_other_node_internal(node_name, database, job_id, Job_ISubmit_Node_Internal, 
+        syn_command_to_other_node_internal(node_name, database, job_id, Job_ISubmit_Node_Internal,
             what, next_date, job_interval, false);
     }
 #endif
@@ -2018,7 +2018,7 @@ void update_run_job_to_fail()
  * CAUTION: the function only tries JOBID_MAX_NUMBER times. So if there have been a lot of jobs in pg_job,
  * the function is likely to fail, although there is still valid id to use.
  */
-static int get_random_job_id(int64 job_max_number = JOBID_MAX_NUMBER) 
+static int get_random_job_id(int64 job_max_number = JOBID_MAX_NUMBER)
 {
     if (job_max_number <= InvalidJobId) {
         ereport(ERROR, (errmodule(MOD_JOB), errcode(ERRCODE_INVALID_PARAMETER_VALUE),

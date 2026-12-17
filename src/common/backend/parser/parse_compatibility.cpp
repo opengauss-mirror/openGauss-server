@@ -676,7 +676,7 @@ bool plus_outerjoin_precheck(const OperatorPlusProcessContext* ctx, Node* expr, 
                 (errcode(ERRCODE_SYNTAX_ERROR),
                     errmsg("\"%s\" is not allowed to outer join with itself.", t_noplus->eref->aliasname)));
         }
-    } 
+    }
     return true;
 }
 
@@ -1147,4 +1147,3 @@ static bool assign_query_ignore_flag_walker(Node* node, void *context)
     }
     return expression_tree_walker(node, (bool (*)())assign_query_ignore_flag_walker, NULL);
 }
-

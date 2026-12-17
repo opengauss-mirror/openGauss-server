@@ -624,7 +624,7 @@ static void set_lock_event_tuple_value(WaitInfo* gsInstrWaitInfo, Datum* values,
  	            gsInstrWaitInfo->event_info.lock_info[eventId].nw_not_acquired;
     values[++i] = Int64GetDatum(req);
     values[++i] = Int64GetDatum(gsInstrWaitInfo->event_info.lock_info[eventId].nw_acquired);
-    values[++i] = Int64GetDatum(gsInstrWaitInfo->event_info.lock_info[eventId].nw_not_acquired);    
+    values[++i] = Int64GetDatum(gsInstrWaitInfo->event_info.lock_info[eventId].nw_not_acquired);
     values[++i] = TimestampTzGetDatum(gsInstrWaitInfo->event_info.lock_info[eventId].last_updated);
 }
 

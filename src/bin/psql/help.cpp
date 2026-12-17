@@ -409,7 +409,7 @@ void helpSQL(const char* topic, unsigned short int pager)
             for (j = 0; j < ncolumns - 1; j++)
                 fprintf(output, "%-*s", QL_MAX_CMD_LEN + 1, VALUE_OR_NULL(QL_HELP[i + j * nrows].cmd));
             if (i + j * nrows >= 0 && i + j * nrows < QL_HELP_COUNT)  // first branch to suppress "-Werror=array-bounds"
-                fprintf(output, "%s", VALUE_OR_NULL(QL_HELP[i + j * nrows].cmd)); 
+                fprintf(output, "%s", VALUE_OR_NULL(QL_HELP[i + j * nrows].cmd));
             fputc('\n', output);
         }
 

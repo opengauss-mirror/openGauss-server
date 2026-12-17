@@ -34,16 +34,16 @@ int
 main(void)
 {
 /* exec sql begin declare section */
-	 
-	 
-	 
+
+
+
 
 #line 16 "test5.pgc"
  char db [ 200 ] ;
- 
+
 #line 17 "test5.pgc"
  char id [ 200 ] ;
- 
+
 #line 18 "test5.pgc"
  char * user = "connectuser" ;
 /* exec sql end declare section */

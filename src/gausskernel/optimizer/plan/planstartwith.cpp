@@ -665,7 +665,7 @@ static char *GetOrderSiblingsColName(PlannerInfo* root, SortBy *sb, Plan *basePl
                     errcause("Unsupported expression in %s clause.", clauseName),
                     erraction("Check and revise your query or contact Huawei engineers.")));
         }
-        
+
         unsupported_func_walker((Node*)te->expr, NULL);
 
         if (te->resname != NULL && IsPseudoReturnColumn(te->resname)) {
@@ -966,7 +966,7 @@ static StartWithOp* CreateStartWithOpNode(PlannerInfo *root,
     natts = list_length(plan->targetlist);
     rte = rt_fetch(relid, root->parse->rtable);
     plan->targetlist = FixSwTargetlistResname(root, rte, plan->targetlist);
-    
+
 
     /* 2. Build StartWithOp's targetlist */
     swplan = makeNode(StartWithOp);
@@ -998,7 +998,7 @@ static StartWithOp* CreateStartWithOpNode(PlannerInfo *root,
         SetSkipIsCycle(swplan->swExecOptions);
         ClearSkipRownum(swplan->swExecOptions);
     }
-    
+
     /* fix original Ruplan refered place */
     cteplan->subplan = (RecursiveUnion *)swplan;
     List *newSubplans = NIL;

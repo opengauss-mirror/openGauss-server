@@ -769,7 +769,7 @@ static XLogRecPtr XLogInsertRecordGroup(XLogRecData *rdata, XLogRecPtr fpw_lsn, 
             if (extra_waits % FOLLOWER_TRIGER_SLEEP_LOOP_COUNT == 0 && extra_waits > 0) {
                 pg_usleep(FOLLOWER_SLEEP_USECS);
             }
-            
+
             pg_read_barrier();
             if (!proc->xlogGroupMember) {
                 break;
@@ -984,7 +984,7 @@ loop:
         UINT128_COPY(compare.value, current.value);
         goto loop;
     }
-    
+
     *currlrc_ptr = compare.struct128.LRC;
     *StartBytePos = compare.struct128.currentBytePos;
     *EndBytePos = exchange.struct128.currentBytePos;
@@ -2036,7 +2036,7 @@ static char *GetXLogBuffer(XLogRecPtr ptr, PGPROC *proc)
         endptr = t_thrd.shemem_ptr_cxt.XLogCtl->xlblocks[idx];
         if (expectedEndPtr != endptr) {
             ereport(PANIC, (errmsg("could not find WAL buffer for %X/%X", (uint32)(ptr >> 32), (uint32)ptr),
-                errdetail("endptr is %X/%X, pastEndptr is %X/%X.", (uint32)(endptr >> 32), (uint32)endptr, 
+                errdetail("endptr is %X/%X, pastEndptr is %X/%X.", (uint32)(endptr >> 32), (uint32)endptr,
                     (uint32)(pastEndPtr >> 32), (uint32)pastEndPtr)));
         }
     } else {
@@ -2270,7 +2270,7 @@ void XLogArchiveForceDone(const char *xlog)
     }
     if (FreeFile(fd)) {
         ereport(LOG,
-            (errcode_for_file_access(), 
+            (errcode_for_file_access(),
                 errmsg("could not write archive status file \"%s\": %s", archiveDone, TRANSLATE_ERRNO)));
         fd = NULL;
         return;
@@ -2841,7 +2841,7 @@ static void XLogWrite(const XLogwrtRqst &WriteRqst, bool flexible)
                 }
                 t_thrd.xlog_cxt.openLogOff = startoffset;
             }
-            
+
             /* OK to write the page(s) */
             char *from = t_thrd.shemem_ptr_cxt.XLogCtl->pages + startidx * (Size)XLOG_BLCKSZ;
             Size nbytes = npages * (Size)XLOG_BLCKSZ;
@@ -3304,7 +3304,7 @@ void XLogSetReplicationSlotMinimumLSN(XLogRecPtr lsn)
     SpinLockAcquire(&xlogctl->info_lck);
     xlogctl->replicationSlotMinLSN = lsn;
     SpinLockRelease(&xlogctl->info_lck);
-    if (!ENABLE_DMS && XLByteEQ(lsn, InvalidXLogRecPtr) && !IsInitdb && !RecoveryInProgress() 
+    if (!ENABLE_DMS && XLByteEQ(lsn, InvalidXLogRecPtr) && !IsInitdb && !RecoveryInProgress()
         && !AM_WAL_SENDER && !AM_WAL_DB_SENDER &&
         strcmp(u_sess->attr.attr_common.application_name, "gs_roach") != 0) {
         ereport(WARNING, (errmsg("replicationSlotMinLSN is InvalidXLogRecPtr!!!")));
@@ -3348,7 +3348,7 @@ void XLogSetReplicationSlotMaximumLSN(XLogRecPtr lsn)
     SpinLockAcquire(&xlogctl->info_lck);
     xlogctl->replicationSlotMaxLSN = lsn;
     SpinLockRelease(&xlogctl->info_lck);
-    if (!ENABLE_DMS && XLByteEQ(lsn, InvalidXLogRecPtr) && !IsInitdb && !RecoveryInProgress() 
+    if (!ENABLE_DMS && XLByteEQ(lsn, InvalidXLogRecPtr) && !IsInitdb && !RecoveryInProgress()
         && !AM_WAL_SENDER && !AM_WAL_DB_SENDER &&
         strcmp(u_sess->attr.attr_common.application_name, "gs_roach") != 0) {
         ereport(WARNING, (errmsg("replicationSlotMaxLSN is InvalidXLogRecPtr!!!")));
@@ -3764,7 +3764,7 @@ bool XLogBackgroundFlush(bool fsync)
             }
             break;
         }
-        
+
         if (ENABLE_DSTORAGE && curr_entry_ptr->endLSN != 0 && g_instance.attr.attr_storage.ds_limit_write_xlog_size != 0) {
             int nbytes = curr_entry_ptr->endLSN - startLSN;
             if (nbytes > curAverageXlogFlushBytes) {
@@ -4021,7 +4021,7 @@ static void XLogSelfFlushWithoutStatus(int numHitsOnStartPage, XLogRecPtr currPo
         XLogFlushCore(currPos);
         XLogDoFlush();
     }
-        
+
     LWLockRelease(WALWriteLock);
 
     XLogRecPtr initializeRqstPtr = currPos - currPos % XLOG_BLCKSZ;
@@ -4144,7 +4144,7 @@ static int XLogFileInitInternal(XLogSegNo logsegno, bool *use_existent, bool use
             if (!FILE_POSSIBLY_DELETED(errno)) {
                 ereport(ERROR,
                         (errcode_for_file_access(), errmsg("could not open file \"%s\" (log segment %s): %s", path,
-                                                           XLogFileNameP(t_thrd.xlog_cxt.ThisTimeLineID, logsegno), 
+                                                           XLogFileNameP(t_thrd.xlog_cxt.ThisTimeLineID, logsegno),
                                                            TRANSLATE_ERRNO)));
             }
         } else {
@@ -4173,7 +4173,7 @@ static int XLogFileInitInternal(XLogSegNo logsegno, bool *use_existent, bool use
     /* do not use get_sync_bit() here --- want to fsync only at end of fill */
     fd = BasicOpenFile(tmppath, O_RDWR | O_CREAT | O_EXCL | PG_BINARY, S_IRUSR | S_IWUSR);
     if (fd < 0) {
-        ereport(ERROR, (errcode_for_file_access(), 
+        ereport(ERROR, (errcode_for_file_access(),
             errmsg("could not create file \"%s\": %s", tmppath, TRANSLATE_ERRNO)));
     }
 
@@ -4225,7 +4225,7 @@ static int XLogFileInitInternal(XLogSegNo logsegno, bool *use_existent, bool use
                 /* if write didn't set errno, assume problem is no disk space */
                 errno = save_errno ? save_errno : ENOSPC;
 
-                ereport(ERROR, (errcode_for_file_access(), errmsg("could not write to file \"%s\": %s", 
+                ereport(ERROR, (errcode_for_file_access(), errmsg("could not write to file \"%s\": %s",
                                                                     tmppath, TRANSLATE_ERRNO)));
             }
             pgstat_report_waitevent(WAIT_EVENT_END);
@@ -4252,7 +4252,7 @@ static int XLogFileInitInternal(XLogSegNo logsegno, bool *use_existent, bool use
                 /* if write didn't set errno, assume problem is no disk space */
                 errno = save_errno ? save_errno : ENOSPC;
 
-                ereport(ERROR, (errcode_for_file_access(), errmsg("could not write to file \"%s\": %s", 
+                ereport(ERROR, (errcode_for_file_access(), errmsg("could not write to file \"%s\": %s",
                                                                     tmppath, TRANSLATE_ERRNO)));
             }
             pgstat_report_waitevent(WAIT_EVENT_END);
@@ -4264,13 +4264,13 @@ static int XLogFileInitInternal(XLogSegNo logsegno, bool *use_existent, bool use
         int save_errno = errno;
         close(fd);
         errno = save_errno;
-        ereport(ERROR, (errcode_for_file_access(), errmsg("could not fsync file \"%s\": %s", 
+        ereport(ERROR, (errcode_for_file_access(), errmsg("could not fsync file \"%s\": %s",
                                                             tmppath, TRANSLATE_ERRNO)));
     }
     pgstat_report_waitevent(WAIT_EVENT_END);
 
     if (close(fd)) {
-        ereport(ERROR, (errcode_for_file_access(), errmsg("could not close file \"%s\": %s", 
+        ereport(ERROR, (errcode_for_file_access(), errmsg("could not close file \"%s\": %s",
                                                             tmppath, TRANSLATE_ERRNO)));
     }
 
@@ -4302,7 +4302,7 @@ static int XLogFileInitInternal(XLogSegNo logsegno, bool *use_existent, bool use
                        S_IRUSR | S_IWUSR);
     if (fd < 0) {
         ereport(ERROR, (errcode_for_file_access(), errmsg("could not open file \"%s\" (log segment %s): %s", path,
-                                                           XLogFileNameP(t_thrd.xlog_cxt.ThisTimeLineID, logsegno), 
+                                                           XLogFileNameP(t_thrd.xlog_cxt.ThisTimeLineID, logsegno),
                                                            TRANSLATE_ERRNO)));
     }
 
@@ -4504,9 +4504,9 @@ static void XLogFileTruncateInner(char *path, int fd, uint32 targetPageOff, char
         pgstat_report_waitevent(WAIT_EVENT_WAL_COPY_WRITE);
         if ((int)write(fd, buffer, bufLen) != bufLen) {
             close(fd);
-            ereport(ERROR, (errcode_for_file_access(), 
+            ereport(ERROR, (errcode_for_file_access(),
                 errmsg("could not write to file \"%s\": %s", path, TRANSLATE_ERRNO)));
-            
+
         }
         pgstat_report_waitevent(WAIT_EVENT_END);
         if (nbytes == startBytes) {
@@ -4517,7 +4517,7 @@ static void XLogFileTruncateInner(char *path, int fd, uint32 targetPageOff, char
     pgstat_report_waitevent(WAIT_EVENT_WAL_COPY_SYNC);
     if (pg_fsync(fd) != 0) {
         close(fd);
-        ereport(data_sync_elevel(ERROR), (errcode_for_file_access(), 
+        ereport(data_sync_elevel(ERROR), (errcode_for_file_access(),
             errmsg("could not fsync file \"%s\": %s", path, TRANSLATE_ERRNO)));
     }
     pgstat_report_waitevent(WAIT_EVENT_END);
@@ -4656,7 +4656,7 @@ static int XLogFileOpenInternal(XLogSegNo segno, const char *xlog_dir)
                        S_IRUSR | S_IWUSR);
     if (fd < 0) {
         ereport(PANIC, (errcode_for_file_access(), errmsg("could not open xlog file \"%s\" (log segment %s): %s", path,
-                                                          XLogFileNameP(t_thrd.xlog_cxt.ThisTimeLineID, segno), 
+                                                          XLogFileNameP(t_thrd.xlog_cxt.ThisTimeLineID, segno),
                                                           TRANSLATE_ERRNO)));
     }
 
@@ -4804,7 +4804,7 @@ int XLogFileReadAnyTLI(XLogSegNo segno, int emode, uint32 sources)
                          (uint32)((segno) % XLogSegmentsPerXLogId));
     securec_check_ss(errorno, "", "");
 
- 
+
     if (!SS_ONDEMAND_REALTIME_BUILD_NORMAL) {
         ereport(emode, (errcode_for_file_access(), errmsg("XLogFileReadAnyTLI: could not open file \"%s\" "
                 "(log segment: %s, fd: %d, sources: %u): %s", path,
@@ -4976,12 +4976,12 @@ static bool RestoreArchivedFile(char *path, const char *xlogfname, const char *r
      */
     if (stat(xlogpath, &stat_buf) != 0) {
         if (errno != ENOENT) {
-            ereport(FATAL, (errcode_for_file_access(), 
+            ereport(FATAL, (errcode_for_file_access(),
                 errmsg("could not stat file \"%s\": %s", xlogpath, TRANSLATE_ERRNO)));
         }
     } else {
         if (unlink(xlogpath) != 0) {
-            ereport(FATAL, (errcode_for_file_access(), 
+            ereport(FATAL, (errcode_for_file_access(),
                 errmsg("could not remove file \"%s\": %s", xlogpath, TRANSLATE_ERRNO)));
         }
     }
@@ -5443,7 +5443,7 @@ static void RemoveOldXlogFiles(XLogSegNo segno, XLogRecPtr endptr)
     xldir = AllocateDir(SS_XLOGDIR);
     if (xldir == NULL) {
         ereport(ERROR,
-                (errcode_for_file_access(), errmsg("could not open transaction log directory \"%s\": %s", 
+                (errcode_for_file_access(), errmsg("could not open transaction log directory \"%s\": %s",
                                                     SS_XLOGDIR, TRANSLATE_ERRNO)));
     }
 
@@ -5548,7 +5548,7 @@ static void RemoveXlogFile(const char *segname, XLogRecPtr endptr)
 
         if (rename(path, newpath) != 0) {
             ereport(LOG,
-                    (errcode_for_file_access(), errmsg("could not rename old transaction log file \"%s\": %s", 
+                    (errcode_for_file_access(), errmsg("could not rename old transaction log file \"%s\": %s",
                                                         path, TRANSLATE_ERRNO)));
             return;
         }
@@ -5558,7 +5558,7 @@ static void RemoveXlogFile(const char *segname, XLogRecPtr endptr)
 #endif
         if (rc != 0) {
             ereport(LOG,
-                    (errcode_for_file_access(), errmsg("could not remove old transaction log file \"%s\": %s", 
+                    (errcode_for_file_access(), errmsg("could not remove old transaction log file \"%s\": %s",
                                                         path, TRANSLATE_ERRNO)));
             return;
         }
@@ -6124,7 +6124,7 @@ void SSWriteInstanceControlFile(int fd, const char* buffer, int id, off_t wsize)
         ereport(PANIC, (errcode_for_file_access(), errmsg("could not write to control file: %s", TRANSLATE_ERRNO)));
     }
     pgstat_report_waitevent(WAIT_EVENT_END);
-    
+
     pgstat_report_waitevent((uint32)WAIT_EVENT_CONTROL_FILE_SYNC);
     if (pg_fsync(fd) != 0) {
         ereport(PANIC, (errcode_for_file_access(), errmsg("could not fsync control file: %s", TRANSLATE_ERRNO)));
@@ -6211,7 +6211,7 @@ STATIC void WriteControlFile(void)
     char current_absolute_path[MAX_SIZE] = {0};
     getcwd(current_absolute_path, MAX_SIZE);
 #endif
-    
+
     fd = BasicOpenFile(XLOG_CONTROL_FILE, O_RDWR | O_CREAT | O_EXCL | PG_BINARY, S_IRUSR | S_IWUSR);
     if (fd < 0) {
         ereport(PANIC,
@@ -7372,7 +7372,7 @@ static char *str_time(pg_time_t tnow)
 #ifdef ENABLE_NEON
 /*
  * Read neon.signal file to check if Neon recovery is requested.
- * 
+ *
  * If the file exists, set NeonRecoveryRequested to true and parse
  * the previous LSN value, which is used to skip checkpoint record
  * reading and start directly from the basebackup LSN.
@@ -7449,7 +7449,7 @@ static void readNeonSignalFile(void)
                 (errmsg("[NEON] found '%s' file. setting prev LSN to %X/%X",
                         NEON_SIGNAL_FILE,
                         (uint32)(neonLastRec >> 32), (uint32)neonLastRec)));
-        
+
         pfree(content);
     }
 }
@@ -7932,7 +7932,7 @@ void TruncateAndRemoveXLogForRoachRestore(XLogReaderState *record)
     xldir = AllocateDir(SS_XLOGDIR);
     if (xldir == NULL) {
         ereport(ERROR,
-            (errcode_for_file_access(), 
+            (errcode_for_file_access(),
                 errmsg("could not open transaction log directory \"%s\": %s", SS_XLOGDIR, TRANSLATE_ERRNO)));
     }
 
@@ -8087,7 +8087,7 @@ static bool recoveryStopsHere(XLogReaderState *record, bool *includeThis)
                     (errmsg("recovery stopping before WAL location (LSN) \"%X/%X\"",
                             (uint32)(t_thrd.xlog_cxt.recoveryStopLSN >> 32), (uint32)t_thrd.xlog_cxt.recoveryStopLSN)));
         }
-        
+
         return true;
     }
 
@@ -8430,15 +8430,15 @@ void KeepWalrecvAliveWhenRecoveryDelay(void)
         return;
     }
     lastTestWalrecvTime = now;
-    
+
     if (WalRcvInProgress()) {
         return;
     }
-    
+
     if (g_instance.pid_cxt.BarrierPreParsePID != 0) {
         return;
     }
-    
+
     /* wake up walrecv by pre-parse thread */
     g_instance.csn_barrier_cxt.pre_parse_started = false;
 }
@@ -8820,7 +8820,7 @@ void WriteRemainSegsFile(int fd, const char *buffer, uint32 usedLen)
             errno = ENOSPC;
         }
         ereport(PANIC,
-            (errcode_for_file_access(), 
+            (errcode_for_file_access(),
                 errmsg("could not write remain segs check start point to file: %s", TRANSLATE_ERRNO)));
     }
 
@@ -9351,11 +9351,11 @@ void init_extreme_rto_standby_read_first_snapshot(const XLogRecPtr checkpoint_lo
     if (!IsExtremeRedo()) {
         return;
     }
- 
+
     if (!g_instance.attr.attr_storage.EnableHotStandby) {
         return;
     }
- 
+
     g_instance.comm_cxt.predo_cxt.exrto_snapshot->gen_snap_time = 0;
     g_instance.comm_cxt.predo_cxt.exrto_snapshot->read_lsn = checkpoint_loc;
     g_instance.comm_cxt.predo_cxt.exrto_snapshot->snapshot_csn = t_thrd.xact_cxt.ShmemVariableCache->nextCommitSeqNo;
@@ -9373,15 +9373,15 @@ static bool hex_string_to_int(char* hex_string, uint32* result)
     char* temp = hex_string;
     uint32 c = 0;
     uint32 index = 0;
- 
+
     if (NULL == hex_string) {
         return false;
     }
- 
+
     while (*temp++ != '\0') {
         num++;
     }
- 
+
     while (num--) {
         if (hex_string[num] >= 'A' && hex_string[num] <= 'F') {
             c = (uint32)((hex_string[num] - 'A') + 10);
@@ -9390,21 +9390,21 @@ static bool hex_string_to_int(char* hex_string, uint32* result)
         } else {
             return false;
         }
- 
+
         *result += c << (index * 4);
         index++;
     }
- 
+
     return true;
 }
- 
+
 static inline void set_hot_standby_recycle_xid()
 {
     DIR *dir = NULL;
     struct dirent *ptr = NULL;
     uint32 segnum = 0;
     char *dir_name = "pg_clog";
- 
+
     if ((dir = opendir(dir_name)) == NULL) {
         return;
     }
@@ -10105,7 +10105,7 @@ void StartupXLOG(void)
                 int length = PG_TBLSPCS + strlen(ti->oid) + 1;
                 char *linkloc = (char *)palloc0(length);
                 if (ENABLE_DSS) {
-                    rc = snprintf_s(linkloc, length, length - 1, "%s/pg_tblspc/%s", 
+                    rc = snprintf_s(linkloc, length, length - 1, "%s/pg_tblspc/%s",
                             g_instance.attr.attr_storage.dss_attr.ss_dss_data_vg_name, ti->oid);
                 } else {
                     rc = snprintf_s(linkloc, length, length - 1, "pg_tblspc/%s", ti->oid);
@@ -10157,7 +10157,7 @@ void StartupXLOG(void)
         t_thrd.xlog_cxt.EndRecPtr = RecPtr;
         t_thrd.shemem_ptr_cxt.XLogCtl->lastReplayedEndRecPtr = RecPtr;
         t_thrd.shemem_ptr_cxt.XLogCtl->replayEndRecPtr = RecPtr;
-        
+
         /*
          * LastRec should point to the previous record (neonLastRec), not the redo point.
          * If neonLastRec is invalid or >= checkpoint.redo, this means we're starting
@@ -10325,7 +10325,7 @@ void StartupXLOG(void)
         g_instance.dms_cxt.dw_init = true;
     }
 
-    /* Recover meta of undo subsystem. 
+    /* Recover meta of undo subsystem.
      * Skip in Neon mode since we don't have undo meta files in basebackup
      */
 #ifdef ENABLE_NEON
@@ -10915,7 +10915,7 @@ void StartupXLOG(void)
             PublishStartupProcessInformation();
             EnableSyncRequestForwarding();
             SendPostmasterSignal(PMSIGNAL_RECOVERY_STARTED);
-            
+
             if (ENABLE_INCRE_CKPT) {
                 t_thrd.xlog_cxt.pagewriter_launched = true;
             } else {
@@ -10950,7 +10950,7 @@ void StartupXLOG(void)
          * checkPoint.redo is equel to RecPtr and checkPoint.redo is last record, so here record which
          * next read should be Startptr of checkPoint.redo, instead of Endptr of checkPoint.redo, which
          * could be NULL. Otherwise, the process will end in a loop of this function(ReadRecord).
-         * 
+         *
          * In Neon mode, we don't have local WAL files, so skip reading WAL records entirely.
          */
 #ifdef ENABLE_NEON
@@ -11166,12 +11166,12 @@ void StartupXLOG(void)
                     startPromotion = true;
                 }
 
-                if (g_instance.smb_cxt.use_smb && smb_recovery::IsSMBSafe(t_thrd.xlog_cxt.EndRecPtr)) {  
+                if (g_instance.smb_cxt.use_smb && smb_recovery::IsSMBSafe(t_thrd.xlog_cxt.EndRecPtr)) {
                     ereport(LOG,(errmsg("SMB start recovery from to %X/%08X.",
                                          static_cast<uint32>(t_thrd.xlog_cxt.EndRecPtr >> 32),
                                          static_cast<uint32>(t_thrd.xlog_cxt.EndRecPtr))));
                     if (IsExtremeRedo()) {
-                        ExtremeWaitAllReplayWorkerIdle();                      
+                        ExtremeWaitAllReplayWorkerIdle();
                     } else if (IsParallelRedo()) {
                         parallel_recovery::WaitAllPageWorkersQueueEmpty();
                     }
@@ -11344,11 +11344,11 @@ void StartupXLOG(void)
      * recovery, e.g., timeline history file) from archive or pg_xlog.
      */
     t_thrd.xlog_cxt.StandbyMode = false;
-    
+
     /*
      * Re-fetch the last valid or last applied record, so we can identify the
      * exact endpoint of what we consider the valid portion of WAL.
-     * 
+     *
      * When starting from a neon base backup, we don't have WAL. Initialize
      * the WAL page where we will start writing new records from scratch,
      * instead.
@@ -11394,7 +11394,7 @@ void StartupXLOG(void)
                 xlogPageHdr->xlp_info |= XLP_LONG_HEADER;
             }
 
-            ereport(LOG, (errmsg("Neon: Continue writing WAL at %X/%X", 
+            ereport(LOG, (errmsg("Neon: Continue writing WAL at %X/%X",
                                  (uint32)(RecPtr >> 32), (uint32)RecPtr)));
         }
         /* In Neon mode, EndOfLog is set to checkpoint.redo (already in RecPtr) */
@@ -11422,13 +11422,13 @@ void StartupXLOG(void)
         (void)XLogFileInit(endLogSegNo, &use_existent, true);
     }
     uint32 redoReadOff = t_thrd.xlog_cxt.readOff;
-    
+
     /* only primary mode can call getwritepermissionsharedstorage when dorado hyperreplication. */
     if (IS_SHARED_STORAGE_MODE) {
         GetWritePermissionSharedStorage();
-        CheckShareStorageCtlInfo(EndOfLog);   
+        CheckShareStorageCtlInfo(EndOfLog);
     }
-   
+
     /*
      * Complain if we did not roll forward far enough to render the backup
      * dump consistent.  Note: it is indeed okay to look at the local variable
@@ -11477,7 +11477,7 @@ void StartupXLOG(void)
      * was active, and make a writable copy of the last WAL segment. (Note
      * that we also have a copy of the last block of the old WAL in readBuf;
      * we will use that below.)
-     * 
+     *
      * NEON: Skip exitArchiveRecovery in Neon mode because it tries to copy
      * local WAL files which don't exist in Neon architecture.
      */
@@ -11537,7 +11537,7 @@ void StartupXLOG(void)
      * Tricky point here: readBuf contains the *last* block that the LastRec
      * record spans, not the one it starts in.  The last block is indeed the
      * one we want to use.
-     * 
+     *
      * In Neon mode, we don't have a readBuf to copy from, so skip the copy.
      */
     if (EndOfLog % XLOG_BLCKSZ != 0) {
@@ -11561,7 +11561,7 @@ void StartupXLOG(void)
         /* Copy the valid part of the last block, and zero the rest */
         page = &t_thrd.shemem_ptr_cxt.XLogCtl->pages[firstIdx * XLOG_BLCKSZ];
         len = EndOfLog % XLOG_BLCKSZ;
-        
+
 #ifdef ENABLE_NEON
         /* In Neon mode, skip copying from readBuf as we don't have one */
         if (!NeonRecoveryRequested) {
@@ -11641,7 +11641,7 @@ void StartupXLOG(void)
          */
         if (ENABLE_DMS && ENABLE_DSTORAGE && g_instance.dms_cxt.SSRecoveryInfo.disaster_cluster_promoting) {
             if(dss_reopen_specific_vg_handle(g_instance.attr.attr_storage.dss_attr.ss_dss_xlog_vg_name) != 0) {
-                ereport(ERROR, (errmsg("[SS reform] fail to reopen xlog file for failover.")));   
+                ereport(ERROR, (errmsg("[SS reform] fail to reopen xlog file for failover.")));
             }
             ereport(LOG, (errmsg("[SS reform] success to reopen xlog file for failover end.")));
         }
@@ -11762,8 +11762,8 @@ void StartupXLOG(void)
      * If we do checkpoint, nextxid record as a part of runningxacts, and
      * we may try to access according clog page during recovery.
      * Just extend it here to avoid this situation.
-     * 
-     * Standby node of standby cluster can not extend page in SS_DORADO_CLUSTER, 
+     *
+     * Standby node of standby cluster can not extend page in SS_DORADO_CLUSTER,
      * because a xlog record will be inserted for extending clog page.
      */
     if (!SS_DORADO_STANDBY_CLUSTER_STANDBY_NODE) {
@@ -12217,7 +12217,7 @@ void CheckRecoveryConsistency(void)
      * backupStartPoint may clear when XLOG_BACKUP_END redo
      */
     if (!XLogRecPtrIsInvalid(t_thrd.shemem_ptr_cxt.ControlFile->backupEndPoint) &&
-        (!t_thrd.shemem_ptr_cxt.ControlFile->backupEndRequired || 
+        (!t_thrd.shemem_ptr_cxt.ControlFile->backupEndRequired ||
          !XLogRecPtrIsInvalid(t_thrd.shemem_ptr_cxt.ControlFile->backupStartPoint)) &&
         XLByteLE(t_thrd.shemem_ptr_cxt.ControlFile->backupEndPoint, lastReplayedEndRecPtr)) {
         /*
@@ -12817,7 +12817,7 @@ void ShutdownXLOG(int code, Datum arg)
     g_instance.bgwriter_cxt.rel_one_fork_hashtbl_lock = NULL;
     undo::ResetUndoZoneLock();
 
-    if (ENABLE_DSS && IsInitdb && 
+    if (ENABLE_DSS && IsInitdb &&
         g_instance.dms_cxt.SSReformerControl.primaryInstId == INVALID_INSTANCEID) {
         SSReadReformerCtrl();
     }
@@ -13628,7 +13628,7 @@ void CreateCheckPoint(int flags)
  */
 static void CheckPointGuts(XLogRecPtr checkPointRedo, int flags, bool doFullCheckpoint)
 {
-    if (ENABLE_DSS && IsInitdb && 
+    if (ENABLE_DSS && IsInitdb &&
         g_instance.dms_cxt.SSReformerControl.primaryInstId == INVALID_INSTANCEID) {
         SSReadReformerCtrl();
     }
@@ -14392,7 +14392,7 @@ static void fill_keeper(XLogSegNo segno, int index, XlogKeeper *xlogkeeper)
 {
     if(!xlogkeeper)
         return;
-    
+
     if(segno <= 0)
         segno = 1;
     xlogkeeper[index].segno = segno;
@@ -14408,7 +14408,7 @@ static void search_archive_keeper(XlogKeeper *xlogkeeper)
 
     if(!XLogArchivingActive())
         return;
-    
+
 
     xldir = AllocateDir(ARCHIVEDIR);
     if (xldir == NULL) {
@@ -14451,7 +14451,7 @@ static void search_archive_keeper(XlogKeeper *xlogkeeper)
 XlogKeeper* generate_xlog_keepers(void)
 {
     XLogSegNo   logSegNoTemp = 0;
-    
+
     XlogKeeper  *result = NULL;
 
     if (RecoveryInProgress()) {
@@ -14888,7 +14888,7 @@ bool is_backup_end(const XLogRecParseState *parse_state)
 {
     uint8 info = parse_state->blockparse.blockhead.xl_info & (~XLR_INFO_MASK);
     RmgrId rmid = parse_state->blockparse.blockhead.xl_rmid;
- 
+
     return rmid == RM_XLOG_ID && (info == XLOG_BACKUP_END);
 }
 
@@ -15176,7 +15176,7 @@ void xlog_redo(XLogReaderState *record)
                     ereport(ERROR, (errcode(ERRCODE_CASE_NOT_FOUND),
                                     errmsg("unexpected XLogReadBufferForRedo result when restoring backup block, block id: %d", block_id)));
                 }
-                
+
                 UnlockReleaseBuffer(buffer.buf);
             }
         } else {
@@ -15212,7 +15212,7 @@ void xlog_redo(XLogReaderState *record)
                     ereport(ERROR, (errcode(ERRCODE_CASE_NOT_FOUND),
                                     errmsg("unexpected XLogReadBufferForRedo result when restoring backup block, block id: %d", block_id)));
                 }
-                
+
                 UnlockReleaseBuffer(buffer.buf);
             }
         } else {
@@ -16802,7 +16802,7 @@ void enable_delay_xlog_recycle(bool isRedo)
     fp = AllocateFile(DELAY_XLOG_RECYCLE_FILE, PG_BINARY_W);
     if (fp == NULL || fflush(fp) != 0 || pg_fsync(fileno(fp)) != 0 || ferror(fp) || FreeFile(fp)) {
         ereport(ERROR, (errcode_for_file_access(),
-                        errmsg("failed to touch %s file during enable xlog delay: %s", 
+                        errmsg("failed to touch %s file during enable xlog delay: %s",
                                 DELAY_XLOG_RECYCLE_FILE, TRANSLATE_ERRNO)));
     }
 
@@ -16849,7 +16849,7 @@ void startupInitDelayXlog(void)
             SetDelayXlogRecycle(true, true);
         }
     } else if (errno != ENOENT) {
-        ereport(ERROR, (errcode_for_file_access(), errmsg("failed to stat %s file:%s", 
+        ereport(ERROR, (errcode_for_file_access(), errmsg("failed to stat %s file:%s",
                                                         DELAY_XLOG_RECYCLE_FILE, TRANSLATE_ERRNO)));
     }
 }
@@ -16865,7 +16865,7 @@ char *getLastRewindTime()
     /* if the file is not there, return */
     if (stat(REWIND_LABLE_FILE, &st)) {
         if (errno != ENOENT) {
-            ereport(ERROR, (errcode_for_file_access(), 
+            ereport(ERROR, (errcode_for_file_access(),
                 errmsg("could not stat file \"%s\": %s", REWIND_LABLE_FILE, TRANSLATE_ERRNO)));
         }
         return "";
@@ -16916,7 +16916,7 @@ XLogRecPtr enable_delay_ddl_recycle(void)
     LWLockAcquire(DelayDDLLock, LW_EXCLUSIVE);
     if (!validate_parse_delay_ddl_file(&prevDelayRange)) {
         if (unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
-            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s", 
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s",
                                                                 DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
         }
 
@@ -16928,7 +16928,7 @@ XLogRecPtr enable_delay_ddl_recycle(void)
     if (!XLogRecPtrIsInvalid(prevDelayRange.startLSN) && XLByteLT(prevDelayRange.startLSN, prevDelayRange.endLSN)) {
         Assert(XLogRecPtrIsInvalid(globalDelayStartPtr));
         if (unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
-            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s", 
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s",
                                                                 DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
         }
 
@@ -17023,7 +17023,7 @@ void disable_delay_ddl_recycle(XLogRecPtr barrierLSN, bool isForce, XLogRecPtr *
     LWLockAcquire(DelayDDLLock, LW_EXCLUSIVE);
     if (!validate_parse_delay_ddl_file(&delayRange)) {
         if (unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
-            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s", 
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s",
                                                                 DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
         }
 
@@ -17052,7 +17052,7 @@ void disable_delay_ddl_recycle(XLogRecPtr barrierLSN, bool isForce, XLogRecPtr *
                         (uint32)(barrierLSN))));
 
         if (unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
-            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s", 
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s",
                                                                 DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
         }
 
@@ -17090,7 +17090,7 @@ void disable_delay_ddl_recycle(XLogRecPtr barrierLSN, bool isForce, XLogRecPtr *
     /* if there was no xlog record since enable-delay-ddl, just remove the delay file */
     if (XLByteEQ(delayRange.startLSN, delayRange.endLSN)) {
         if (unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
-            ereport(PANIC, (errcode_for_file_access(), errmsg("could not remove %s file: %s", 
+            ereport(PANIC, (errcode_for_file_access(), errmsg("could not remove %s file: %s",
                                                                 DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
         }
 
@@ -17292,7 +17292,7 @@ void startupInitDelayDDL(void)
 
     if (!validate_parse_delay_ddl_file(&delayRange) || !u_sess->attr.attr_storage.enable_cbm_tracking) {
         if (unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
-            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s", 
+            ereport(ERROR, (errcode_for_file_access(), errmsg("could not remove %s file: %s",
                                                                 DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
         }
     } else {
@@ -17312,7 +17312,7 @@ void startupInitDelayDDL(void)
                                  (uint32)(delayRange.endLSN >> 32), (uint32)(delayRange.endLSN))));
 
             if (unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
-                ereport(ERROR, (errcode_for_file_access(), 
+                ereport(ERROR, (errcode_for_file_access(),
                     errmsg("could not remove %s file: %s", DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
             }
         } else if (XLogRecPtrIsInvalid(delayRange.endLSN)) {
@@ -17342,7 +17342,7 @@ bool validate_parse_delay_ddl_file(DelayDDLRange *delayRange)
 
     fp = AllocateFile(DELAY_DDL_RECYCLE_FILE, PG_BINARY_R);
     if (SECUREC_UNLIKELY(fp == NULL)) {
-        ereport(LOG, (errcode_for_file_access(), 
+        ereport(LOG, (errcode_for_file_access(),
             errmsg("could not open existing file \"%s\": %s", DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
         return result;
     }
@@ -17372,7 +17372,7 @@ bool validate_parse_delay_ddl_file(DelayDDLRange *delayRange)
 
 END:
     if (FreeFile(fp)) {
-        ereport(LOG, (errcode_for_file_access(), 
+        ereport(LOG, (errcode_for_file_access(),
             errmsg("could not close file \"%s\": %s", DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
     }
     fp = NULL;
@@ -17400,7 +17400,7 @@ bool write_delay_ddl_file(const DelayDDLRange &delayRange, bool onErrDelete)
          */
         if (onErrDelete && unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
             ereport(PANIC, (errcode_for_file_access(),
-                            errmsg("could not remove %s file after write failure: %s", 
+                            errmsg("could not remove %s file after write failure: %s",
                                     DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
         }
 
@@ -17469,7 +17469,7 @@ void execDelayedDDL(XLogRecPtr startLSN, XLogRecPtr endLSN, bool ignoreCBMErr)
     if (unlink(DELAY_DDL_RECYCLE_FILE) < 0 && errno != ENOENT) {
         ereport(ERROR,
                 (errcode_for_file_access(),
-                 errmsg("could not remove %s file before unlink col relation files: %s", 
+                 errmsg("could not remove %s file before unlink col relation files: %s",
                             DELAY_DDL_RECYCLE_FILE, TRANSLATE_ERRNO)));
     }
 
@@ -17536,7 +17536,7 @@ void RedoSpeedDiag(XLogRecPtr readPtr, XLogRecPtr endPtr)
                                 "preEndPtr:%X/%X, readPtr:%X/%X, endPtr:%X/%X, "
                                 "speed:%lu KB/s, totalTime:%lu",
                                 INSTR_TIME_GET_MICROSEC(tmpTime), redoBytes,
-                                (uint32)(g_instance.comm_cxt.predo_cxt.redoPf.preEndPtr >> 32), 
+                                (uint32)(g_instance.comm_cxt.predo_cxt.redoPf.preEndPtr >> 32),
                                 (uint32)(g_instance.comm_cxt.predo_cxt.redoPf.preEndPtr),
                                 (uint32)(readPtr >> 32), (uint32)(readPtr),
                                 (uint32)(endPtr >> 32), (uint32)(endPtr),
@@ -17550,7 +17550,7 @@ void RedoSpeedDiag(XLogRecPtr readPtr, XLogRecPtr endPtr)
 
 void set_walrcv_reply_dueto_commit(bool need_reply)
 {
-    XLogCtlData *xlogctl = t_thrd.shemem_ptr_cxt.XLogCtl; 
+    XLogCtlData *xlogctl = t_thrd.shemem_ptr_cxt.XLogCtl;
 
     xlogctl->walrcv_reply_dueto_commit = need_reply;
 }
@@ -17808,7 +17808,7 @@ static bool read_backup_label(XLogRecPtr *checkPointLoc, bool *backupEndRequired
     lfp = AllocateFile(BACKUP_LABEL_FILE, "r");
     if (lfp == NULL) {
         if (errno != ENOENT) {
-            ereport(FATAL, (errcode_for_file_access(), 
+            ereport(FATAL, (errcode_for_file_access(),
                 errmsg("could not read file \"%s\": %s", BACKUP_LABEL_FILE, TRANSLATE_ERRNO)));
         }
         return false; /* it's not there, all is fine */
@@ -17852,7 +17852,7 @@ static bool read_backup_label(XLogRecPtr *checkPointLoc, bool *backupEndRequired
     }
 
     if (ferror(lfp) || FreeFile(lfp)) {
-        ereport(FATAL, (errcode_for_file_access(), 
+        ereport(FATAL, (errcode_for_file_access(),
             errmsg("could not read file \"%s\": %s", BACKUP_LABEL_FILE, TRANSLATE_ERRNO)));
     }
 
@@ -17885,7 +17885,7 @@ static bool read_tablespace_map(List **tablespaces)
     lfp = AllocateFile(TABLESPACE_MAP, "r");
     if (!lfp) {
         if (errno != ENOENT)
-            ereport(FATAL, (errcode_for_file_access(), 
+            ereport(FATAL, (errcode_for_file_access(),
                 errmsg("could not read file \"%s\": %s", TABLESPACE_MAP, TRANSLATE_ERRNO)));
         return false; /* it's not there, all is fine */
     }
@@ -17922,7 +17922,7 @@ static bool read_tablespace_map(List **tablespaces)
     }
 
     if (ferror(lfp) || FreeFile(lfp))
-        ereport(FATAL, (errcode_for_file_access(), 
+        ereport(FATAL, (errcode_for_file_access(),
             errmsg("could not read file \"%s\": %s", TABLESPACE_MAP, TRANSLATE_ERRNO)));
 
     return true;
@@ -19050,7 +19050,7 @@ bool CheckForFailoverTrigger(void)
         if (!SS_DISASTER_MAIN_STANDBY_NODE) {
             SendPostmasterSignal(PMSIGNAL_UPDATE_PROMOTING);
             ereport(LOG, (errmsg("send promoting request to pm")));
-        }  
+        }
         ret = true;
         goto exit;
     }
@@ -19596,7 +19596,7 @@ pg_crc32 GetXlogRecordCrc(XLogRecPtr RecPtr, bool &crcvalid, XLogPageReadCB page
     /* Set up XLOG reader facility */
     rc = memset_s(&readprivate, sizeof(XLogPageReadPrivate), 0, sizeof(XLogPageReadPrivate));
     securec_check(rc, "\0", "\0");
-    
+
     /* we need to read xlog from dss when dms and dss enabled */
     if (ENABLE_DMS && ENABLE_DSS) {
         xlogreader = SSXLogReaderAllocate(pagereadfunc, &readprivate, ALIGNOF_BUFFER);
@@ -20127,7 +20127,7 @@ XLogRecPtr mpfl_read_max_flush_lsn()
     fd = open(MAX_PAGE_FLUSH_LSN_FILE, MPFL_FILE_FLAG, MPFL_FILE_PERM);
     if (fd == -1) {
         ereport(WARNING, (errcode_for_file_access(), errmodule(MOD_DW),
-                          errmsg("mpfl could not open file \"%s\": %s", 
+                          errmsg("mpfl could not open file \"%s\": %s",
                                 MAX_PAGE_FLUSH_LSN_FILE, TRANSLATE_ERRNO)));
         return MAX_XLOG_REC_PTR;
     }
@@ -20503,7 +20503,7 @@ pg_crc32c CalShareStorageCtlInfoCrc(const ShareStorageXLogCtl *ctlInfo)
     if (IS_SHARED_STORAGE_MODE) {
         Assert(g_instance.xlog_cxt.shareStorageopCtl.isInit);
     }
-    
+
     pg_crc32c crc;
     INIT_CRC32C(crc);
     COMP_CRC32C(crc, (char*)ctlInfo, offsetof(ShareStorageXLogCtl, crc));
@@ -20556,14 +20556,14 @@ void UpdatePostgresqlFile(const char *optName, const char *gucLine)
 
     if (rename(gucBak, guc) != 0) {
         release_file_lock(&filelock);
-        ereport(FATAL, (errcode_for_file_access(), errmsg("could not rename \"%s\" to \"%s\": %s", 
+        ereport(FATAL, (errcode_for_file_access(), errmsg("could not rename \"%s\" to \"%s\": %s",
                                                             gucBak, guc, TRANSLATE_ERRNO)));
     }
 
     if (lstat(guc, &statbuf) != 0) {
         if (errno != ENOENT) {
             release_file_lock(&filelock);
-            ereport(PANIC, (errmsg("UpdatePostgresqlFile2:could not stat file \"%s\": %s", 
+            ereport(PANIC, (errmsg("UpdatePostgresqlFile2:could not stat file \"%s\": %s",
                                     guc, TRANSLATE_ERRNO)));
         }
     }
@@ -20869,7 +20869,7 @@ static int SSReadXLog(XLogReaderState *xlogreader, XLogRecPtr targetPagePtr, int
      * know the requested record is in it.
      */
     Assert(t_thrd.xlog_cxt.readFile != -1);
-    
+
     /* read size for XLOG_FROM_PG_XLOG */
     t_thrd.xlog_cxt.readLen = XLOG_BLCKSZ;
 
@@ -20991,7 +20991,7 @@ static int SSDoradoReadXLog(XLogReaderState *xlogreader, XLogRecPtr targetPagePt
 retry:
     /* See if we need to retrieve more data */
     /* In ss dorado replication, we don't start walrecwrite thread, so t_thrd.xlog_cxt.receivedUpto = 0 */
-    if (t_thrd.xlog_cxt.readFile < 0 || 
+    if (t_thrd.xlog_cxt.readFile < 0 ||
         (t_thrd.xlog_cxt.readSource == XLOG_FROM_STREAM && XLByteLT(t_thrd.xlog_cxt.receivedUpto, RecPtr))) {
         if (t_thrd.xlog_cxt.StandbyMode && t_thrd.xlog_cxt.startup_processing) {
             for (;;) {
@@ -21157,7 +21157,7 @@ retry:
                     xlogctl->IsRecoveryDone = true;
                     SpinLockRelease(&xlogctl->info_lck);
 
-                    /* condition enter, only t_thrd.xlog_cxt.failedSource = 0x011(XLOG_FROM_ARCHIVE | XLOG_FROM_PG_XLOG) 
+                    /* condition enter, only t_thrd.xlog_cxt.failedSource = 0x011(XLOG_FROM_ARCHIVE | XLOG_FROM_PG_XLOG)
                      * or 0x111(XLOG_FROM_STREAM | XLOG_FROM_ARCHIVE | XLOG_FROM_PG_XLOG) can enter.
                      * no xlog: due to read xlog is null > 10 times, set t_thrd.xlog_cxt.failedSource = readsource = 0x011
                      * if enter, it indicate that pg_xlog or arichive fail so switch to stream.
@@ -21305,7 +21305,7 @@ triggered:
     t_thrd.xlog_cxt.readLen = 0;
     t_thrd.xlog_cxt.readSource = 0;
     t_thrd.xlog_cxt.recoveryTriggered = true;
-    
+
     return -1;
 }
 
@@ -21357,7 +21357,7 @@ static int SSStreamReadXLog(XLogReaderState *xlogreader, XLogRecPtr targetPagePt
 retry:
     /* See if we need to retrieve more data */
     /* In ss dorado replication, we don't start walrecwrite thread, so t_thrd.xlog_cxt.receivedUpto = 0 */
-    if (t_thrd.xlog_cxt.readFile < 0 || 
+    if (t_thrd.xlog_cxt.readFile < 0 ||
         (t_thrd.xlog_cxt.readSource == XLOG_FROM_STREAM && XLByteLT(t_thrd.xlog_cxt.receivedUpto, RecPtr))) {
         if (t_thrd.xlog_cxt.startup_processing) {
             for (;;) {
@@ -21536,7 +21536,7 @@ retry:
                         SpinLockAcquire(&xlogctl->info_lck);
                         xlogctl->IsRecoveryDone = true;
                         SpinLockRelease(&xlogctl->info_lck);
-                        static uint64 printFrequency = 0;                        
+                        static uint64 printFrequency = 0;
                         knl_g_set_redo_finish_status(REDO_FINISH_STATUS_LOCAL | REDO_FINISH_STATUS_CM);
                         if ((printFrequency & 0xFF) == 0) {
                             ereport(LOG, (errmodule(MOD_REDO), errcode(ERRCODE_LOG),
@@ -21727,7 +21727,7 @@ triggered:
     t_thrd.xlog_cxt.readLen = 0;
     t_thrd.xlog_cxt.readSource = 0;
     t_thrd.xlog_cxt.recoveryTriggered = true;
-    
+
     return -1;
 }
 

@@ -624,7 +624,7 @@ void WalReceiverMain(void)
     if (SS_DISASTER_MAIN_STANDBY_NODE) {
         ereport(LOG, (errmsg("walreceiver thread started for main standby")));
     } else {
-        Assert(ENABLE_DSS == false);    
+        Assert(ENABLE_DSS == false);
     }
 
     t_thrd.walreceiver_cxt.last_sendfilereply_timestamp = GetCurrentTimestamp();
@@ -776,7 +776,7 @@ void WalReceiverMain(void)
     (void)gs_signal_unblock_sigusr2();
     if(walrcv->conn_target != REPCONNTARGET_OBS)
         SetWalRcvDummyStandbySyncPercent(0);
-    
+
     t_thrd.xlog_cxt.ThisTimeLineID = GetRecoveryTargetTLI();
     if (!g_instance.attr.attr_storage.dcf_attr.enable_dcf) {
         /* Establish the connection to the primary for XLOG streaming */
@@ -1077,7 +1077,7 @@ static void WalRcvDie(int code, Datum arg)
         SpinLockRelease(&walrcv->mutex);
         WalRcvClearSignalFlag();
         rcvAllXlog();
-        uint32 disableConnectionNode = 
+        uint32 disableConnectionNode =
             pg_atomic_read_u32(&g_instance.comm_cxt.localinfo_cxt.need_disable_connection_node);
         if (disableConnectionNode && !t_thrd.walreceiver_cxt.termChanged) {
             pg_atomic_write_u32(&t_thrd.walreceiverfuncs_cxt.WalRcv->rcvDoneFromShareStorage, true);
@@ -1100,7 +1100,7 @@ static void WalRcvDie(int code, Datum arg)
     KillWalRcvWriter();
 
     /* we have to set REDO_FINISH_STATUS_LOCAL to false here, or there will be problems in this case:
-       extremRTO is on, and DN received force finish signal, if cleanup is blocked, the force finish 
+       extremRTO is on, and DN received force finish signal, if cleanup is blocked, the force finish
        signal will be ignored!
     */
     if (t_thrd.walreceiver_cxt.hasReceiveNewData) {
@@ -1322,7 +1322,7 @@ static void XLogWalRcvProcessMsg(unsigned char type, char *buf, Size len)
             if (IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE || AM_HADR_WAL_RECEIVER
                 || SS_DISASTER_CLUSTER) {
 #else
-            if (IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE || AM_HADR_WAL_RECEIVER 
+            if (IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE || AM_HADR_WAL_RECEIVER
                 || SS_DISASTER_CLUSTER || AM_HADR_CN_WAL_RECEIVER) {
 #endif
                 break;
@@ -1365,14 +1365,14 @@ static void XLogWalRcvProcessMsg(unsigned char type, char *buf, Size len)
             break;
         }
         case 'S':
-        {   
+        {
             HadrSwitchoverMessage hadrSwithoverMessage;
             CHECK_MSG_SIZE(len, HadrSwitchoverMessage, "invalid HadrSwitchoverRequest message received from primary");
             /* memcpy is required here for alignment reasons */
             errorno = memcpy_s(&hadrSwithoverMessage, sizeof(HadrSwitchoverMessage), buf, sizeof(HadrSwitchoverMessage));
             securec_check(errorno, "\0", "\0");
             ProcessHadrSwitchoverRequest(&hadrSwithoverMessage);
-            break;    
+            break;
         }
         case 'D': {
             CompleteCleanSlotRequestMessage request_message;
@@ -1399,9 +1399,9 @@ void XLogWalRecordsPreProcess(char **buf, Size *len, WalDataMessageHeader *msghd
     /* memcpy is required here for alignment reasons */
     errorno = memcpy_s(msghdr, sizeof(WalDataMessageHeader), *buf, sizeof(WalDataMessageHeader));
     securec_check(errorno, "", "");
-    
+
     ProcessWalHeaderMessage(msghdr);
-    
+
     *buf += sizeof(WalDataMessageHeader);
     *len -= sizeof(WalDataMessageHeader);
 }
@@ -2034,7 +2034,7 @@ static void ProcessKeepaliveMessage(PrimaryKeepaliveMessage *keepalive)
     SpinLockAcquire(&walrcv->mutex);
     walrcv->peer_role = keepalive->peer_role;
     walrcv->peer_state = keepalive->peer_state;
-    
+
     bool uwal_update_lsn = (g_instance.attr.attr_storage.enable_uwal &&
                             walrcv->sender_sent_location < keepalive->walEnd && walrcv->flagAlreadyNotifyCatchup);
     if (uwal_update_lsn) {
@@ -2231,14 +2231,14 @@ const static int ARCHIVE_XLOG_DELAY = 10000;
 
 static void ProcessArchiveXlogMessage(const ArchiveXlogMessage* archive_xlog_message)
 {
-    ereport(LOG, (errmsg("get archive xlog message %s :%X/%X", archive_xlog_message->slot_name, 
+    ereport(LOG, (errmsg("get archive xlog message %s :%X/%X", archive_xlog_message->slot_name,
         (uint32)(archive_xlog_message->targetLsn >> 32), (uint32)(archive_xlog_message->targetLsn))));
     errno_t errorno = EOK;
     ArchiveTaskStatus *archive_task = find_archive_task_status(archive_xlog_message->slot_name);
     if (archive_task == NULL) {
         ereport(WARNING, (errmsg("get archive xlog message %s :%X/%X, but task slot not find",
-            archive_xlog_message->slot_name, 
-            (uint32)(archive_xlog_message->targetLsn >> 32), 
+            archive_xlog_message->slot_name,
+            (uint32)(archive_xlog_message->targetLsn >> 32),
             (uint32)(archive_xlog_message->targetLsn))));
         return;
     }
@@ -2248,7 +2248,7 @@ static void ProcessArchiveXlogMessage(const ArchiveXlogMessage* archive_xlog_mes
     }
     unsigned int expected = PITR_TASK_NONE;
     int failed_times = 0;
-    /* lock for archiver get PITR_TASK_GET flag, but works on old task . 
+    /* lock for archiver get PITR_TASK_GET flag, but works on old task .
     * if archiver works between set flag and set task details.
     */
     while (pg_atomic_compare_exchange_u32(pitr_task_status, &expected, PITR_TASK_GET) == false) {
@@ -2342,7 +2342,7 @@ static void WalRecvSendArchiveXlogResponse(ArchiveTaskStatus *archive_task)
     libpqrcv_send(buf, sizeof(ArchiveXlogResponseMessage) + 1);
 
     ereport(LOG,
-        (errmsg("WalRecvSendArchiveXlogResponse %s:%d %X/%X", reply.slot_name, reply.pitr_result, 
+        (errmsg("WalRecvSendArchiveXlogResponse %s:%d %X/%X", reply.slot_name, reply.pitr_result,
             (uint32)(reply.targetLsn >> 32), (uint32)(reply.targetLsn))));
     volatile unsigned int *pitr_task_status = &archive_task->pitr_task_status;
     pg_memory_barrier();
@@ -2730,7 +2730,7 @@ Datum gs_get_recv_locations(PG_FUNCTION_ARGS)
     MemoryContext oldcontext;
 
     volatile WalRcvData *walrcv = t_thrd.walreceiverfuncs_cxt.WalRcv;
-    
+
     char location[MAXFNAMELEN * 3] = {0};
 
     XLogRecPtr rcvRedo;
@@ -2743,7 +2743,7 @@ Datum gs_get_recv_locations(PG_FUNCTION_ARGS)
     uint32 localMaxLsnLen = 0;
     char maxLsnMsg[XLOG_READER_MAX_MSGLENTH] = {0};
     TimeLineID tli = 0;
-   
+
     Datum values[GS_STAT_GET_WAL_RECEIVER_COLS];
     bool nulls[GS_STAT_GET_WAL_RECEIVER_COLS];
     errno_t rc = EOK;
@@ -2777,7 +2777,7 @@ Datum gs_get_recv_locations(PG_FUNCTION_ARGS)
      load_server_mode();
     if (t_thrd.xlog_cxt.server_mode != STANDBY_MODE &&
         t_thrd.xlog_cxt.server_mode != CASCADE_STANDBY_MODE  &&
-        t_thrd.xlog_cxt.server_mode != MAIN_STANDBY_MODE 
+        t_thrd.xlog_cxt.server_mode != MAIN_STANDBY_MODE
        ) {
         return (Datum)0;
     }
@@ -2813,7 +2813,7 @@ Datum gs_get_recv_locations(PG_FUNCTION_ARGS)
              }else if (XLByteLT(localMaxLSN, rcvRedo)) {
                    localMaxLSN = rcvRedo;
              }
-           rcvReceived = localMaxLSN;  
+           rcvReceived = localMaxLSN;
         }
         rc = snprintf_s(location, sizeof(location), sizeof(location) - 1, "%X/%X", (uint32)(rcvReceived >> 32),
                         (uint32)rcvReceived);
@@ -2837,7 +2837,7 @@ Datum gs_get_recv_locations(PG_FUNCTION_ARGS)
                         (uint32)rcvFlush);
         securec_check_ss(rc, "\0", "\0");
         values[2] = CStringGetTextDatum(location);
-        
+
         rc = snprintf_s(location, sizeof(location), sizeof(location) - 1, "%X/%X", (uint32)(rcvRedo >> 32),
                         (uint32)rcvRedo);
         securec_check_ss(rc, "\0", "\0");
@@ -3201,7 +3201,7 @@ static void ProcessHadrSwitchoverRequest(HadrSwitchoverMessage *hadrSwitchoverMe
     walrcv->isMasterInstanceReady = hadrSwitchoverMessage->isMasterInstanceReady;
     SpinLockRelease(&walrcv->mutex);
 
-    if (g_instance.streaming_dr_cxt.isInSwitchover && 
+    if (g_instance.streaming_dr_cxt.isInSwitchover &&
         XLByteEQ(walrcv->targetSwitchoverBarrierLSN, walrcv->lastSwitchoverBarrierLSN) &&
         XLByteEQ(last_flush_location, last_replay_location) &&
         XLByteEQ(walrcv->targetSwitchoverBarrierLSN, last_replay_location)) {

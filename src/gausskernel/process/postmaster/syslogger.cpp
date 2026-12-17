@@ -316,7 +316,7 @@ NON_EXEC_STATIC void SysLoggerMain(int fd)
          * fd leaking maybe happens when syslogger thread is
          * restarted repeated by postmaster thread if exception occurs.
          * maybe include switch over case.
-         * if the thread restarted, the original memory context must be deleted and need not free the memory 
+         * if the thread restarted, the original memory context must be deleted and need not free the memory
          */
         logctl->now_file_name =
             logfile_getname(t_thrd.logger.first_syslogger_file_time, NULL, logctl->log_dir, logctl->filename_pattern);
@@ -334,9 +334,9 @@ NON_EXEC_STATIC void SysLoggerMain(int fd)
     currentLogFilename = pstrdup(u_sess->attr.attr_common.Log_filename);
     currentLogRotationAge = u_sess->attr.attr_common.Log_RotationAge;
 
-    /* 
+    /*
      * Set it to 1 more than the maximum possible LOG_MAX_SIZE to ensure that the initial value can stably trigger
-     * the RemoveOldestLog. In the RemoveOldestLog, the size of the latest log folder is obtained by traversing 
+     * the RemoveOldestLog. In the RemoveOldestLog, the size of the latest log folder is obtained by traversing
      * the log file.
      */
     t_thrd.logger.total_syslogs_size = LOG_SIZE_INIT;
@@ -425,7 +425,7 @@ NON_EXEC_STATIC void SysLoggerMain(int fd)
             now = (pg_time_t)time(NULL);
             if (now >= t_thrd.logger.next_rotation_time) {
                 t_thrd.logger.rotation_requested = time_based_rotation = true;
-                if (now - t_thrd.logger.next_rotation_time >= 
+                if (now - t_thrd.logger.next_rotation_time >=
                     u_sess->attr.attr_common.Log_RotationAge * SECS_PER_MINUTE) {
                     time_span_variation = true;
                 }
@@ -433,7 +433,7 @@ NON_EXEC_STATIC void SysLoggerMain(int fd)
                     /* share the same rotation age */
                     logctl->rotation_requested = true;
                 }
-            } else if (t_thrd.logger.next_rotation_time - now >= 
+            } else if (t_thrd.logger.next_rotation_time - now >=
                 u_sess->attr.attr_common.Log_RotationAge * SECS_PER_MINUTE) {
                 t_thrd.logger.rotation_requested = time_based_rotation = true;
                 time_span_variation = true;
@@ -446,7 +446,7 @@ NON_EXEC_STATIC void SysLoggerMain(int fd)
 
         if (!t_thrd.logger.rotation_requested && u_sess->attr.attr_common.Log_RotationSize > 0 &&
             !t_thrd.logger.rotation_disabled) {
-            
+
             /* Do a rotation if file is too big */
             if (ftell(t_thrd.logger.syslogFile) >= u_sess->attr.attr_common.Log_RotationSize * 1024L) {
                 t_thrd.logger.rotation_requested = true;
@@ -496,7 +496,7 @@ NON_EXEC_STATIC void SysLoggerMain(int fd)
                     LOG_DESTINATION_QUERYLOG | LOG_DESTINATION_ASPLOG;
             asp_logfile_rotate(time_based_rotation, size_rotation_for);
             slow_query_logfile_rotate(time_based_rotation, size_rotation_for);
-            
+
             /* only last one can recalculate next_rotation_time */
             logfile_rotate(time_based_rotation, size_rotation_for, time_span_variation);
         }
@@ -553,7 +553,7 @@ NON_EXEC_STATIC void SysLoggerMain(int fd)
                 continue;
             } else {
                 /*
-                 * ELSE branch is never executed forever in multi-thread mode 
+                 * ELSE branch is never executed forever in multi-thread mode
                  *
                  * Zero bytes read when select() is saying read-ready means
                  * EOF on the pipe: that is, there are no longer any processes
@@ -1261,7 +1261,7 @@ static void logfile_rotate(bool time_based_rotation, int size_rotation_for, bool
         if (u_sess->attr.attr_common.Log_truncate_on_rotation && time_based_rotation &&
             t_thrd.logger.last_file_name != NULL) {
             if (strcmp(filename, t_thrd.logger.last_file_name) != 0) {
-                /* 
+                /*
                  * This indicates that the log is switched to a new file for overwriting.
                  * Therefore, the size of the file being written must be added to the total size.
                  * If the file to be overwritten is an existing file, the size of the existing
@@ -1284,7 +1284,7 @@ static void logfile_rotate(bool time_based_rotation, int size_rotation_for, bool
             update_syslog_size += GetUpdateSize(t_thrd.logger.syslogFile, filename);
             fh = logfile_open(filename, "a", true);
         }
- 
+
         if (fh == NULL) {
             /*
              * ENFILE/EMFILE are not too surprising on a busy system; just
@@ -2290,7 +2290,7 @@ static void RemoveOldestLog(const char* path, int64* totalSize, int64 curSize)
 
     *totalSize -= curSize;
 
-    /* 
+    /*
      * Perform a secondary judgment on the total number of logs. If the latest log space size does not meet
      * the conditions for deleting logs, there is no need to delete them, which means there is no need to sort
      * the log files in chronological order

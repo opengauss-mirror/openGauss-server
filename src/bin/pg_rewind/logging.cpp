@@ -224,4 +224,3 @@ void progress_report(bool force)
         g_state.build_info.estimated_time = -1;
     UpdateDBStateFile(gaussdb_state_file, &g_state);
 }
-

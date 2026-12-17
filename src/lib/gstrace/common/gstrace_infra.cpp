@@ -994,12 +994,12 @@ static trace_msg_code dump_trace_buffer(int fd, const char* outPath)
     /* Write the remainder of the buffer */
     bytesToWrite = pTrcCxt->pTrcInfra->total_size - sizeof(trace_infra);
     while (bytesToWrite > 0) {
-        int64_t nbyte = write(fd, (void*)pBuf, bytesToWrite); 
+        int64_t nbyte = write(fd, (void*)pBuf, bytesToWrite);
         if (nbyte < 0) {
             break;
         }
         pBuf += nbyte;
-        bytesToWrite -= nbyte; 
+        bytesToWrite -= nbyte;
     }
 
     if (bytesToWrite != 0) {

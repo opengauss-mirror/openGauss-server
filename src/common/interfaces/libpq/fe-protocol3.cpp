@@ -513,7 +513,7 @@ static int getRowDescriptions(PGconn* conn, int msgLength)
         result->attDescs[i].tableid = tableid;
         result->attDescs[i].columnid = columnid;
         result->attDescs[i].format = format;
-        result->attDescs[i].typid = typid;        
+        result->attDescs[i].typid = typid;
 #ifdef HAVE_CE
         if (is_clientlogic_datatype(typid)) {
             if (tableid > 0 && columnid > 0) {
@@ -866,7 +866,7 @@ int pqGetErrorNotice3(PGconn* conn, bool isError)
     CLRefreshParams cl_refresh_params;
 #endif
     /* dbms_output */
-    
+
     /*
      * Since the fields might be pretty long, we create a temporary
      * PQExpBuffer rather than using conn->workBuffer.	workBuffer is intended
@@ -1365,7 +1365,7 @@ static int getCopyStart(PGconn* conn, ExecStatusType copytype)
         result->attDescs[i].format = format;
 #ifdef HAVE_CE
         /*
-         * if textual, then we do not change the format in the server and the format and 
+         * if textual, then we do not change the format in the server and the format and
          * the result->binary will also be zero
          * if binary, then we change the format of the specific column in the backend. In this case the format and the
          * result->binary will not match.
@@ -2087,7 +2087,7 @@ static bool add_startup_option(const char* optname, const char* optval, char* pa
         return true;
     }
 #ifndef WIN32
-    if (unlikely(nameLen >= PG_INT32_MAX || valLen >= PG_INT32_MAX || 
+    if (unlikely(nameLen >= PG_INT32_MAX || valLen >= PG_INT32_MAX ||
         *packet_len > (int64)PG_INT32_MAX - (int64)nameLen - (int64)valLen - 2)) {
         return false;
     }
@@ -2097,7 +2097,7 @@ static bool add_startup_option(const char* optname, const char* optval, char* pa
         return false;
     }
 #endif
-    
+
     if (packet != NULL) {
         check_strcpy_s(strcpy_s(packet + *packet_len, nameLen + 1, optname));
     }
@@ -2107,7 +2107,7 @@ static bool add_startup_option(const char* optname, const char* optval, char* pa
     }
     *packet_len += valLen + 1;
     return true;
-} 
+}
 
 static bool add_options_to_package(const PGconn* conn, char* packet, int *packet_len)
 {

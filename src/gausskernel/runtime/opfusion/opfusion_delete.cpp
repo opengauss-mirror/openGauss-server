@@ -120,7 +120,7 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
         }
 
         if (m_global->m_is_bucket_rel) {
-            Assert(((HeapTuple)oldtup)->t_bucketId == 
+            Assert(((HeapTuple)oldtup)->t_bucketId ==
                 computeTupleBucketId(resultRelInfo->ri_RelationDesc, (HeapTuple)oldtup));
             bucketid = ((HeapTuple)oldtup)->t_bucketId;
             bucket_rel = InitBucketRelation(bucketid, rel, part);
@@ -218,7 +218,7 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
                     m_c_local.m_estate->es_snapshot);
                 if (copyTuple == NULL) {
                     break;
-                } 
+                }
                 valuesfornew = (Datum*)palloc0(m_global->m_tupDesc->natts * sizeof(Datum));
                 isnullfornew = (bool*)palloc0(m_global->m_tupDesc->natts * sizeof(bool));
                 tableam_tops_deform_tuple(copyTuple, RelationGetDescr(rel), valuesfornew, isnullfornew);
@@ -233,7 +233,7 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
                 pfree(valuesfornew);
                 pfree(isnullfornew);
                 goto ldelete;
-                
+
             }
             break;
 
@@ -337,10 +337,10 @@ bool DeleteFusion::ResetReuseFusion(MemoryContext context, CachedPlanSource* psr
 
     m_local.m_tmpvals = NULL;
     m_local.m_tmpisnull = NULL;
-    
+
     m_local.m_receiver = NULL;
     m_local.m_isInsideRec = true;
-    
+
     m_c_local.m_estate->es_range_table = m_global->m_planstmt->rtable;
     m_c_local.m_estate->es_plannedstmt = m_global->m_planstmt;
 

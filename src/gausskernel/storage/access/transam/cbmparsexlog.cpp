@@ -88,7 +88,7 @@ static bool ParseXlogIntoCBMPages(TimeLineID timeLine, bool isRecEnd);
 static bool ParseXlogIntoCBMPagesByCBMReader(CBM_RECORD* cbmRecord, bool isLastCBMRecord);
 static int CBMXLogPageRead(XLogReaderState *xlogreader, XLogRecPtr targetPagePtr, int reqLen, XLogRecPtr targetRecPtr,
                            char *readBuf, TimeLineID *pageTLI, char* xlog_path = NULL);
-static int CBMXLogPageReadNormal(XLogReaderState *xlogreader, XLogRecPtr targetPagePtr, int reqLen, 
+static int CBMXLogPageReadNormal(XLogReaderState *xlogreader, XLogRecPtr targetPagePtr, int reqLen,
                                  XLogRecPtr targetRecPtr, char *readBuf, TimeLineID *pageTLI, char* xlog_path = NULL);
 static int CBMXLogPageReadSS(XLogReaderState *xlogreader, XLogRecPtr targetPagePtr, int reqLen, XLogRecPtr targetRecPtr,
                              char *readBuf, TimeLineID *pageTLI, char* xlog_path = NULL);
@@ -251,7 +251,7 @@ extern bool CheckCBMReaderWorkersStatus() {
 }
 
 /* Recourse reset function, reset memory context and data construct. */
-extern void ResetCBMReaderStatus(int threadIndex) 
+extern void ResetCBMReaderStatus(int threadIndex)
 {
     int rc;
 
@@ -265,7 +265,7 @@ extern void ResetCBMReaderStatus(int threadIndex)
     g_instance.comm_cxt.cbm_cxt.CBMThreadStatusList[threadIndex].xlogRead.logSegNo = 0;
     rc = memset_s(g_instance.comm_cxt.cbm_cxt.CBMThreadStatusList[threadIndex].xlogRead.filePath, MAXPGPATH, 0, MAXPGPATH);
     securec_check(rc, "\0", "\0");
-    
+
     /* Re-init the page list. */
     g_instance.comm_cxt.cbm_cxt.CBMThreadStatusList[threadIndex].parsePageFreeList = DLNewList();
     DLInitList(&g_instance.comm_cxt.cbm_cxt.CBMThreadStatusList[threadIndex].readerPageFreeList);
@@ -318,7 +318,7 @@ extern void WaitAndCheckCBMReaderWorkReboot(uint32 expectState, bool isSpecial, 
             if ((isSpecial && expectState == state) || (!isSpecial && expectState != state)) {
                 enableWork = true;
             } else {
-                ereport(LOG, (errmsg("The %d CBM Reader worker thread status ablnormal, state is %d.", i, 
+                ereport(LOG, (errmsg("The %d CBM Reader worker thread status ablnormal, state is %d.", i,
                                 pg_atomic_read_u32(&g_instance.comm_cxt.cbm_cxt.CBMThreadStatusList[i].workState))));
                 RebootCBMReader(i);
                 needWakeup = true;
@@ -833,7 +833,7 @@ extern void CBMReadAndParseXLog(void)
             pg_atomic_write_u32(&t_thrd.cbm_cxt.CBMReaderStatus->workState, CBM_THREAD_WORKING);
         }
         SpinLockRelease(&g_instance.comm_cxt.cbm_cxt.CBMTaskListSpinLock);
-        
+
         if (!needParse) {
             ereport(LOG, (errmsg("Thread %d have find nothing to parse.", t_thrd.cbm_cxt.CBMReaderIndex)));
             if (LWLockAcquireOrWait(g_instance.wal_cxt.cbmWaitTaskLock->l.lock, LW_EXCLUSIVE)) {
@@ -842,7 +842,7 @@ extern void CBMReadAndParseXLog(void)
             }
             continue;
         }
-        
+
         ereport(LOG, (errmsg("Thread %d have waken up for parse.", t_thrd.cbm_cxt.CBMReaderIndex)));
 
         if (needSkip) {
@@ -852,7 +852,7 @@ extern void CBMReadAndParseXLog(void)
         }
 
         /* Mark thread state into Wroking state, and CBM Record is in process. */
-        pg_atomic_write_u32(&queueNodePtr->CBMRecord.parseState, CBM_READ_PROCESSING); 
+        pg_atomic_write_u32(&queueNodePtr->CBMRecord.parseState, CBM_READ_PROCESSING);
 
         (void)LWLockAcquire(CBMFreeListLock, LW_EXCLUSIVE);
         /* Get page free list, to handle cbm page write. */
@@ -1008,11 +1008,11 @@ extern void CBMWriteAndFollowXlog(void)
                              "LSN %08X/%08X. Skip CBM track this time",
                              (uint32)(originStartLSN >> 32),
                              (uint32)originStartLSN)));
-        
+
         if (pg_atomic_read_u64(&t_thrd.cbm_cxt.XlogCbmSys->lastXlogParseResult) == CBM_PARSE_FAILED) {
             t_thrd.cbm_cxt.XlogCbmSys->needReset = true;
         } else {
-            t_thrd.cbm_cxt.XlogCbmSys->needReset = false; 
+            t_thrd.cbm_cxt.XlogCbmSys->needReset = false;
         }
         pg_atomic_write_u32(&g_instance.comm_cxt.cbm_cxt.skipIncomingRequest, CBM_ACCEPT_TASK);
         LWLockRelease(CBMParseXlogLock);
@@ -1086,7 +1086,7 @@ static bool CheckCBMWorkersStatus(int threadIndex) {
     }
 }
 
-extern void SignalCBMReaderWorker(int singal) 
+extern void SignalCBMReaderWorker(int singal)
 {
     for (int i = 0; i < t_thrd.cbm_cxt.XlogCbmSys->actualWorkerNum; i++) {
         signal_child(g_instance.comm_cxt.cbm_cxt.CBMThreadStatusList[i].thid, singal, -1);
@@ -1166,8 +1166,8 @@ static bool isNeedWaitInErrorProcess(uint32 readerStatus, uint32 threadId)
 /*
  * We can consider one condition.If a CBMReader conflict with CBMWriter, we can ensure:
  * 1. CBMWriter make currentQueueNode to NULL, CBMREADER find nothing when get lock.
- * 2. CBMReader get this node, and modify index in CBMRecord, so CBMWriter will find 
- *      thread index in CBMReader. 
+ * 2. CBMReader get this node, and modify index in CBMRecord, so CBMWriter will find
+ *      thread index in CBMReader.
  */
 static void CBMWriterErrorHandle()
 {
@@ -1197,7 +1197,7 @@ static bool ParseXlogIntoTaskFluent(bool isRecEnd) {
         readprivate.datadir = t_thrd.proc_cxt.DataDir;
     }
     readprivate.tli = timeLine;
-    
+
     xlogreader = XLogReaderAllocate(&CBMXLogPageRead, &readprivate);
     if (xlogreader == NULL) {
         ereport(WARNING, (errcode(ERRCODE_INSUFFICIENT_RESOURCES),
@@ -1210,7 +1210,7 @@ static bool ParseXlogIntoTaskFluent(bool isRecEnd) {
             /* If it is start position of xlog. */
             firstRecord = XLogFindNextRecord(xlogreader, startPoint);
             if (XLByteEQ(firstRecord, endPoint)) {
-                /* 
+                /*
                  * Attention: only enter here when the first record position
                  * is the endLsn, it mean we should not read any xlog record
                  * in this xlog file. And we will modify the last xlog record's
@@ -1263,7 +1263,7 @@ static bool ParseXlogIntoTaskFluent(bool isRecEnd) {
         uint32 state = pg_atomic_read_u32(&head->CBMRecord.parseState);
         if (isErrorInReadProcess || t_thrd.cbm_cxt.shutdown_requested) {
             if (t_thrd.cbm_cxt.shutdown_requested && isNeedToCut && !isErrorInReadProcess) {
-                /* 
+                /*
                  * We no need to enter this step in two conditions:
                  * 1. get shutdown request, and enter this in second time.
                  * 2. get shutdown and error in read both time.
@@ -1273,7 +1273,7 @@ static bool ParseXlogIntoTaskFluent(bool isRecEnd) {
             }
             uint32 threadId = pg_atomic_read_u32(&head->CBMRecord.threadIndex);
             if (threadId != INVAILD_CBM_THREAD_NUM) {
-                ereport(LOG, (errmsg("[CBMWriter]: Thread %d is no need to parse xlog file, skip forward.", 
+                ereport(LOG, (errmsg("[CBMWriter]: Thread %d is no need to parse xlog file, skip forward.",
                             threadId)));
             } else {
                 ereport(LOG, (errmsg("[CBMWriter]: This CBMRecord node is no need to parse, skip forward.")));
@@ -1291,7 +1291,7 @@ static bool ParseXlogIntoTaskFluent(bool isRecEnd) {
             /* By far, this thread must find nothing to do, just clean resource. */
             if (pg_atomic_read_u32(&head->CBMRecord.threadIndex) != INVAILD_CBM_THREAD_NUM) {
                 /* We can only reset the correct thread status record. */
-                ResetCBMReaderStatus(pg_atomic_read_u32(&head->CBMRecord.threadIndex)); 
+                ResetCBMReaderStatus(pg_atomic_read_u32(&head->CBMRecord.threadIndex));
             }
             CBMQueuePopFront();
             head = t_thrd.cbm_cxt.XlogCbmSys->headQueueNode->next;
@@ -1321,7 +1321,7 @@ static bool ParseXlogIntoTaskFluent(bool isRecEnd) {
                 (void)LWLockRelease(CBMFreeListLock);
                 t_thrd.cbm_cxt.XlogCbmSys->startLSN = head->CBMRecord.endPtr;
                 SetCBMTrackedLSN(t_thrd.cbm_cxt.XlogCbmSys->startLSN);
-            } 
+            }
             if (state == CBM_READ_FAIL || state == CBM_READ_RECEND) {
                 isErrorInReadProcess = true;
                 ereport(LOG, (errmsg("[CBMWriter]: Thread %d parse result abnormal, state is %d, "
@@ -1332,7 +1332,7 @@ static bool ParseXlogIntoTaskFluent(bool isRecEnd) {
             CBMQueuePopFront();
             head = t_thrd.cbm_cxt.XlogCbmSys->headQueueNode->next;
         } else if (state == CBM_READ_PROCESSING) {
-            /* 
+            /*
              * If this CMB Record is occupie, but CBM Reader is dead.
              * But it maybe never happen.
              */
@@ -1383,12 +1383,12 @@ static bool ParseXlogIntoCBMPagesByCBMReader(CBM_RECORD* cbmRecord, bool isLastC
         readprivate.datadir = t_thrd.proc_cxt.DataDir;
     }
     readprivate.tli = cbmRecord->timeLine;
-    
+
     if (ENABLE_DMS) {
         /* We use Pre-read to accelerate the reading speed. */
         xlogreader = SSXLogReaderAllocate(&CBMXLogPageReadSS, &readprivate, ALIGNOF_BUFFER);
     } else {
-        xlogreader = XLogReaderAllocate(&CBMXLogPageReadNormal, &readprivate);   
+        xlogreader = XLogReaderAllocate(&CBMXLogPageReadNormal, &readprivate);
     }
     if (xlogreader == NULL) {
         ereport(LOG, (errcode(ERRCODE_INSUFFICIENT_RESOURCES),
@@ -1413,20 +1413,20 @@ static bool ParseXlogIntoCBMPagesByCBMReader(CBM_RECORD* cbmRecord, bool isLastC
             skipStraightForward = true;
             parseSkip = true;
         } else {
-            ereport(LOG, (errmsg("CBM Reader thread : %d , seg begin at: %X/%X, first xlog begin at:  %X/%X", 
+            ereport(LOG, (errmsg("CBM Reader thread : %d , seg begin at: %X/%X, first xlog begin at:  %X/%X",
                                     t_thrd.cbm_cxt.CBMReaderIndex, (uint32)(startPoint >> 32), (uint32)(startPoint), (uint32)(firstRecord >> 32), (uint32)(firstRecord))));
             startPoint = firstRecord;
             cbmRecord->startPtr = startPoint;
         }
     } else {
-        ereport(LOG, (errmsg("CBM Reader thread : %d , seg begin at: %X/%X, no need to find first xlog", 
+        ereport(LOG, (errmsg("CBM Reader thread : %d , seg begin at: %X/%X, no need to find first xlog",
                 t_thrd.cbm_cxt.CBMReaderIndex, (uint32)(startPoint >> 32), (uint32)(startPoint))));
-        
+
     }
 
     while (!skipStraightForward) {
         record = XLogReadRecord(xlogreader, startPoint, &errormsg);
-        
+
         if (record == NULL) {
             XLogRecPtr errptr;
 
@@ -1454,19 +1454,19 @@ static bool ParseXlogIntoCBMPagesByCBMReader(CBM_RECORD* cbmRecord, bool isLastC
                     cbmRecord->hashPtr = t_thrd.cbm_cxt.cbmPageHash;
                     cbmRecord->totalPageNum = t_thrd.cbm_cxt.CBMReaderStatus->readerTotalPageNum;
                     t_thrd.cbm_cxt.cbmPageHash = NULL;
-                
-                    pg_atomic_write_u32(&cbmRecord->parseState, CBM_READ_RECEND); 
+
+                    pg_atomic_write_u32(&cbmRecord->parseState, CBM_READ_RECEND);
                     parseSkip = false;
                 } else {
                     t_thrd.cbm_cxt.cbmPageHash = NULL;
-                    pg_atomic_write_u32(&cbmRecord->parseState, CBM_READ_FAIL); 
+                    pg_atomic_write_u32(&cbmRecord->parseState, CBM_READ_FAIL);
                     parseSkip = true;
                 }
                 break;
             } else {
                 pg_atomic_write_u64(&t_thrd.cbm_cxt.XlogCbmSys->lastXlogParseResult, CBM_PARSE_FAILED);
                 t_thrd.cbm_cxt.cbmPageHash = NULL;
-                pg_atomic_write_u32(&cbmRecord->parseState, CBM_READ_FAIL); 
+                pg_atomic_write_u32(&cbmRecord->parseState, CBM_READ_FAIL);
                 if (errormsg != NULL)
                     ereport(LOG, (errcode(ERRCODE_DATA_EXCEPTION),
                                     errmsg("could not read WAL record at %08X/%08X: %s", (uint32)(errptr >> 32),
@@ -1482,7 +1482,7 @@ static bool ParseXlogIntoCBMPagesByCBMReader(CBM_RECORD* cbmRecord, bool isLastC
         TrackChangeBlock(xlogreader);
 
         advanceXlogPtrToNextPageIfNeeded(&(xlogreader->EndRecPtr));
-        
+
         if (XLByteLE(cbmRecord->endPtr, xlogreader->EndRecPtr)) {
             ereport(LOG, (errmsg("CBM Reader parse down. The next xlog record starts at %08X/%08X",
                                  (uint32)(xlogreader->EndRecPtr >> 32), (uint32)xlogreader->EndRecPtr)));
@@ -1501,7 +1501,7 @@ static bool ParseXlogIntoCBMPagesByCBMReader(CBM_RECORD* cbmRecord, bool isLastC
             cbmRecord->totalPageNum = t_thrd.cbm_cxt.CBMReaderStatus->readerTotalPageNum;
             cbmRecord->hashPtr = t_thrd.cbm_cxt.cbmPageHash;
             t_thrd.cbm_cxt.cbmPageHash = NULL;
-            pg_atomic_write_u32(&cbmRecord->parseState, CBM_READ_DONE); 
+            pg_atomic_write_u32(&cbmRecord->parseState, CBM_READ_DONE);
             parseSkip = false;
             break;
         }
@@ -1629,7 +1629,7 @@ static int CBMXLogPageReadSS(XLogReaderState *xlogreader, XLogRecPtr targetPageP
                         (uint32)((t_thrd.cbm_cxt.CBMReaderStatus->xlogRead.logSegNo) / XLogSegmentsPerXLogId),
                         (uint32)((t_thrd.cbm_cxt.CBMReaderStatus->xlogRead.logSegNo) % XLogSegmentsPerXLogId));
         securec_check_ss(rc, "", "");
-        
+
         rc = snprintf_s(t_thrd.cbm_cxt.CBMReaderStatus->xlogRead.filePath, MAXPGPATH, MAXPGPATH - 1,
                 "%s/" XLOGDIR "/%s", readprivate->datadir, xlogfname);
         securec_check_ss(rc, "\0", "\0");
@@ -1680,7 +1680,7 @@ next_record_is_invalid:
 }
 
 /* XLogreader callback function, to read a WAL page in normal cluster. */
-static int CBMXLogPageReadNormal(XLogReaderState *xlogreader, XLogRecPtr targetPagePtr, int reqLen, 
+static int CBMXLogPageReadNormal(XLogReaderState *xlogreader, XLogRecPtr targetPagePtr, int reqLen,
                                 XLogRecPtr targetRecPtr, char *readBuf, TimeLineID *pageTLI, char* xlog_path)
 {
     int cbmReaderIndex = t_thrd.cbm_cxt.CBMReaderIndex;
@@ -1712,7 +1712,7 @@ static int CBMXLogPageReadNormal(XLogReaderState *xlogreader, XLogRecPtr targetP
                         (uint32)((t_thrd.cbm_cxt.CBMReaderStatus->xlogRead.logSegNo) / XLogSegmentsPerXLogId),
                         (uint32)((t_thrd.cbm_cxt.CBMReaderStatus->xlogRead.logSegNo) % XLogSegmentsPerXLogId));
         securec_check_ss(rc, "", "");
-        
+
         rc = snprintf_s(t_thrd.cbm_cxt.CBMReaderStatus->xlogRead.filePath, MAXPGPATH, MAXPGPATH - 1,
                 "%s/" XLOGDIR "/%s", readprivate->datadir, xlogfname);
         securec_check_ss(rc, "\0", "\0");
@@ -1734,7 +1734,7 @@ static int CBMXLogPageReadNormal(XLogReaderState *xlogreader, XLogRecPtr targetP
 
     PGSTAT_INIT_TIME_RECORD();
     PGSTAT_START_TIME_RECORD();
-   
+
     if (pread(t_thrd.cbm_cxt.CBMReaderStatus->xlogRead.fd, readBuf, XLOG_BLCKSZ, (off_t)targetPageOff) != XLOG_BLCKSZ) {
         PGSTAT_END_TIME_RECORD(DATA_IO_TIME);
         ereport(WARNING, (errmsg("could not read page from file \"%s\" at page offset %u: %s",
@@ -1883,7 +1883,7 @@ static void TrackRelPageModification(XLogReaderState *record)
 
 static void TrackSegmentPageChange(XLogReaderState *record)
 {
-    /* 
+    /*
      * We only needs to consider XLOG_SEG_CREATE_EXTENT_GROUP, which creates the segment file.
      * Other segment-page meta-data modifications are recorded in "TrackRelPageModification"
      */
@@ -1892,7 +1892,7 @@ static void TrackSegmentPageChange(XLogReaderState *record)
         char *data = XLogRecGetData(record);
         RelFileNode *rnode = (RelFileNode *)data;
         ForkNumber *forknum = (ForkNumber *)(data + sizeof(RelFileNode));
-        
+
         RegisterBlockChangeExtended(*rnode, *forknum, InvalidBlockNumber, PAGETYPE_CREATE, InvalidBlockNumber);
         /* Modify map head */
         RegisterBlockChange(*rnode, *forknum, DF_MAP_HEAD_PAGE);
@@ -2013,7 +2013,7 @@ static void TrackRelStorageTruncate(XLogReaderState *record)
     if (IsSegmentFileNode(rnode)) {
         return;
     }
-    
+
     mainTruncBlkNo = xlrec->blkno;
     RegisterBlockChangeExtended(rnode, MAIN_FORKNUM, InvalidBlockNumber, PAGETYPE_TRUNCATE, mainTruncBlkNo);
 
@@ -2919,7 +2919,7 @@ static CbmFileName **GetCBMFileArray(XLogRecPtr startLSN, XLogRecPtr endLSN, int
     Dlelem *elt = NULL;
     CbmFileName **cbmFileNameArray = NULL;
     DIR *cbmdir = AllocateDir(t_thrd.cbm_cxt.XlogCbmSys->cbmFileHome);
-    
+
     if (cbmdir == NULL) {
         ereport(ERROR, (errcode_for_file_access(), errmsg("could not open CBM file directory \"%s\": %m",
                                                           t_thrd.cbm_cxt.XlogCbmSys->cbmFileHome)));
@@ -3337,7 +3337,7 @@ static void ValidateCBMPageHeader(cbmpageheader *cbmPageHeader)
                                cbmPageHeader->rNode.spcNode, cbmPageHeader->rNode.dbNode, cbmPageHeader->rNode.relNode,
                                cbmPageHeader->forkNum, cbmPageHeader->firstBlkNo, cbmPageHeader->pageType,
                                cbmPageHeader->truncBlkNo, (uint32)(cbmPageHeader->pageStartLsn >> 32),
-                               (uint32)cbmPageHeader->pageStartLsn, (uint32)(cbmPageHeader->pageEndLsn >> 32), 
+                               (uint32)cbmPageHeader->pageStartLsn, (uint32)(cbmPageHeader->pageEndLsn >> 32),
                                (uint32)cbmPageHeader->pageEndLsn)));
 }
 
@@ -4354,7 +4354,7 @@ static void DestoryCbmHashEntry(CbmHashEntry *cbmPageEntry, bool reuse, XlogBitm
                 } else {
                     pfree(DLE_VAL(eltPagelist));
                     DLFreeElem(eltPagelist);
-                } 
+                }
             }
             cbmPageEntry->pageNum--;
         }
@@ -4437,7 +4437,7 @@ timeout:
     /* mute the compiler */
     return;
 }
-                      
+
 static bool CBMQueueInsertAfter(XLogRecPtr startPtr, XLogRecPtr endPtr, TimeLineID timeLine, bool isRecEnd) {
     CBM_QUEUE_NODE* newNode = (CBM_QUEUE_NODE*)palloc0(sizeof(CBM_QUEUE_NODE));
     newNode->CBMRecord.startPtr = startPtr;
@@ -4480,4 +4480,4 @@ static void CBMQueuePopFront() {
     popNode->prev = NULL;
     pfree(popNode);
     SpinLockRelease(&g_instance.comm_cxt.cbm_cxt.CBMTaskListSpinLock);
-}             
+}

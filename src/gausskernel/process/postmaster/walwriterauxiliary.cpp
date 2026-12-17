@@ -76,7 +76,7 @@ void WalWriterAuxiliaryMain(void)
      *
      * We have no particular use for SIGINT at the moment, but seems
      * reasonable to treat like SIGTERM.
-     * 
+     *
      * Reset some signals that are accepted by postmaster but not here.
      */
     (void)gspqsignal(SIGHUP, WalwriterauxiliarySigHupHandler); /* set flag to read config file */

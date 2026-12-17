@@ -760,7 +760,7 @@ static bool _equalSetToDefault(const SetToDefault* a, const SetToDefault* b)
     COMPARE_SCALAR_FIELD(collation);
     COMPARE_LOCATION_FIELD(location);
     if (t_thrd.proc->workingVersionNum >= UNION_NULL_VERSION_NUM) {
-        COMPARE_SCALAR_FIELD(lrchild_unknown);        
+        COMPARE_SCALAR_FIELD(lrchild_unknown);
     }
 
     return true;
@@ -995,7 +995,7 @@ static bool _equalRightRefState(const RightRefState* a, const RightRefState* b)
     if (a == nullptr || b == nullptr) {
         return false;
     }
-    
+
     COMPARE_SCALAR_FIELD(isSupported);
     COMPARE_SCALAR_FIELD(isInsertHasRightRef);
     COMPARE_SCALAR_FIELD(explicitAttrLen);
@@ -1109,7 +1109,7 @@ static bool _equalQuery(const Query* a, const Query* b)
     if (!_equalRightRefState(a->rightRefState, b->rightRefState)) {
         return false;
     }
-    
+
     COMPARE_NODE_FIELD(indexhintList);
     if (t_thrd.proc->workingVersionNum >= SELECT_STMT_HAS_USERVAR) {
         COMPARE_SCALAR_FIELD(has_uservar);
@@ -2115,7 +2115,7 @@ static bool _equalCreateSeqStmt(const CreateSeqStmt* a, const CreateSeqStmt* b)
     COMPARE_NODE_FIELD(sequence);
     COMPARE_NODE_FIELD(options);
     COMPARE_SCALAR_FIELD(ownerId);
-    
+
 #ifdef PGXC
     COMPARE_SCALAR_FIELD(is_serial);
 #endif
@@ -2536,16 +2536,16 @@ _equalCreateEventTrigStmt(const CreateEventTrigStmt *a, const CreateEventTrigStm
     COMPARE_SCALAR_FIELD(eventname);
     COMPARE_NODE_FIELD(funcname);
     COMPARE_NODE_FIELD(whenclause);
- 
+
     return true;
 }
- 
+
 static bool
 _equalAlterEventTrigStmt(const AlterEventTrigStmt *a, const AlterEventTrigStmt *b)
 {
     COMPARE_STRING_FIELD(trigname);
     COMPARE_SCALAR_FIELD(tgenabled);
- 
+
     return true;
 }
 
@@ -2878,7 +2878,7 @@ static bool _equalColumnParam (const ClientLogicColumnParam* a, const ClientLogi
     COMPARE_SCALAR_FIELD(key);
     COMPARE_STRING_FIELD(value);
     COMPARE_SCALAR_FIELD(len);
-    COMPARE_LOCATION_FIELD(location); 
+    COMPARE_LOCATION_FIELD(location);
     return true;
 }
 static bool _equalGlobalParam (const ClientLogicGlobalParam* a, const ClientLogicGlobalParam* b)
@@ -2886,7 +2886,7 @@ static bool _equalGlobalParam (const ClientLogicGlobalParam* a, const ClientLogi
     COMPARE_SCALAR_FIELD(key);
     COMPARE_STRING_FIELD(value);
     COMPARE_SCALAR_FIELD(len);
-    COMPARE_LOCATION_FIELD(location); 
+    COMPARE_LOCATION_FIELD(location);
     return true;
 }
 static bool _equalGlobalSetting (const CreateClientLogicGlobal* a, const CreateClientLogicGlobal* b)
@@ -2905,9 +2905,9 @@ static bool _equalEncryptedColumn(const ClientLogicColumnRef *a, const ClientLog
 {
     COMPARE_NODE_FIELD(column_key_name);
     COMPARE_SCALAR_FIELD(columnEncryptionAlgorithmType);
-    COMPARE_NODE_FIELD(orig_typname);  
-    COMPARE_NODE_FIELD(dest_typname);  
-    COMPARE_LOCATION_FIELD(location); 
+    COMPARE_NODE_FIELD(orig_typname);
+    COMPARE_NODE_FIELD(dest_typname);
+    COMPARE_LOCATION_FIELD(location);
     return true;
 }
 
@@ -2945,7 +2945,7 @@ static bool _equalRotateInfo(const RotateClause* a, const RotateClause* b)
     return true;
 }
 
-static bool _equalUnrotateInfo(const UnrotateClause* a, const UnrotateClause* b) 
+static bool _equalUnrotateInfo(const UnrotateClause* a, const UnrotateClause* b)
 {
     COMPARE_SCALAR_FIELD(includeNull);
     COMPARE_NODE_FIELD(colNameList);

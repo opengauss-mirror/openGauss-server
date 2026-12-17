@@ -256,10 +256,10 @@ static void parse_subscription_options(const List *stmt_options, bits32 supporte
                         (errcode(ERRCODE_SYNTAX_ERROR),
                          errmsg("conflicting or redundant options")));
             }
-            
+
             opts->specified_opts |= SUBOPT_MATCHDDLOWNER;
             opts->matchddlowner = defGetBoolean(defel);
-               
+
         }  else if (IsSet(supported_opts, SUBOPT_SYNC_CONNINFO) && strcmp(defel->defname, "syncconninfo") == 0) {
             if (IsSet(opts->specified_opts, SUBOPT_SYNC_CONNINFO)) {
                 ereport(ERROR,
@@ -1354,7 +1354,7 @@ void DropSubscription(DropSubscriptionStmt *stmt, bool isTopLevel)
              * deleted after the SYNCDONE setting, so if the DropSubscription
              * is executed after the SYNCDONE and before the slot is deleted,
              * DropSubscription needs to clean up the remaining slot.
-             * 
+             *
              * For READY state, the slot may also remain after system crashed
              * and reovers.
              *

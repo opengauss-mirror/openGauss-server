@@ -26,7 +26,7 @@
 #include "../client_logic_cache/dataTypes.def"
 #define RESIZE_FACTOR 4
 
-CStringOidMap::CStringOidMap() : size(0), k_v_map(NULL) 
+CStringOidMap::CStringOidMap() : size(0), k_v_map(NULL)
 {
     fill_types_map();
 }
@@ -35,7 +35,7 @@ CStringOidMap::~CStringOidMap()
     clear();
 }
 
-void CStringOidMap::fill_types_map() 
+void CStringOidMap::fill_types_map()
 {
     set("bool", BOOLOID);
     set("bytea", BYTEAOID);

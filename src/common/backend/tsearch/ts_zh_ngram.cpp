@@ -821,4 +821,3 @@ Datum ngram_lextype(PG_FUNCTION_ARGS)
 
     PG_RETURN_POINTER(descr);
 }
-

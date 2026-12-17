@@ -166,7 +166,7 @@ static void CleanAllCacheCU()
         delete g_instance.imcstore_cxt.vacuum_queue;
         g_instance.imcstore_cxt.vacuum_queue = new MpmcBoundedQueue<IMCStoreVacuumTarget>(VACUUMQUEUE_SIZE);
     }
-    
+
     pthread_rwlock_wrlock(&g_instance.imcstore_cxt.context_mutex);
     g_instance.imcstore_cxt.should_clean = false;
     pfree_ext(g_instance.imcstore_cxt.dbname);
@@ -416,14 +416,14 @@ void IMCStoreVacuumWorkerMain(void)
         ResetLatch(&g_instance.imcstore_cxt.vacuum_latch);
         bool dbnameInited;
         char* dbnameCopy = NULL;
-        
+
         pthread_rwlock_rdlock(&g_instance.imcstore_cxt.context_mutex);
         dbnameInited = g_instance.imcstore_cxt.dbname != NULL;
         if (dbnameInited) {
             dbnameCopy = pstrdup(g_instance.imcstore_cxt.dbname);
         }
         pthread_rwlock_unlock(&g_instance.imcstore_cxt.context_mutex);
-        
+
         if (dbnameInited) {
             ereport(LOG, (errmsg("IMCStoreVacuum: Init DB name, current DB name: %s.", dbnameCopy)));
             t_thrd.proc_cxt.PostInit->SetDatabaseAndUser(dbnameCopy, InvalidOid, username);

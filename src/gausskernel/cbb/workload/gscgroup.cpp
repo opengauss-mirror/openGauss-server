@@ -82,7 +82,7 @@ static int gscgroup_parse_config_file(const char* ngname, gscgroup_grp_t** ngadd
         ereport(WARNING, (errmsg("environment variable $GAUSSHOME is not set!")));
         return -1;
     }
-    
+
     check_backend_env(real_exepath);
     if (!ngname) {
         cfgpath_len = strlen(real_exepath) + 1 + sizeof(GSCGROUP_CONF_DIR) + 1 + sizeof(GSCFG_PREFIX) + 1 +

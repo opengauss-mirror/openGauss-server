@@ -45,7 +45,7 @@
 float16 Float32ToFloat16(float f32)
 {
     uint32_t bits = *reinterpret_cast<uint32_t*>(&f32);
-    
+
     uint16_t sign = (bits >> FP32_SIGN_SHIFT) & FP16_SIGN_BIT_MASK;
     int32_t exponent = ((bits >> FP32_EXPONENT_SHIFT) & 0xFF) - EXPONENT_BIAS_ADJUSTMENT;
     uint16_t mantissa = (bits >> MANTISSA_SHIFT) & FP16_MANTISSA_MASK;
@@ -64,7 +64,7 @@ float Float16ToFloat32(float16 f16)
     uint32_t sign = (f16 & FP16_SIGN_BIT_MASK) << FP32_SIGN_SHIFT;
     uint32_t exponent = ((f16 >> FP16_EXPONENT_SHIFT) & FP16_EXPONENT_MAX) + EXPONENT_BIAS_ADJUSTMENT;
     uint32_t mantissa = (f16 & FP16_MANTISSA_MASK) << MANTISSA_SHIFT;
-    
+
     uint32_t bits = sign | (exponent << FP32_EXPONENT_SHIFT) | mantissa;
     return *reinterpret_cast<float*>(&bits);
 }

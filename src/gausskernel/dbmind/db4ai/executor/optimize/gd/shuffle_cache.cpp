@@ -218,7 +218,7 @@ static Matrix *cache_get(ShuffleGD *shuffle, Matrix **pdep_var)
                 matrix_init(dep_var, cache->batch_size);
                 cache->cache_dep_var[0] = dep_var;
             }
-            
+
             cache->cache_allocated++;
         } else {
             // reuse the batch, it has been already
@@ -380,7 +380,7 @@ ShuffleGD *gd_init_shuffle_cache(const GradientDescentState *gd_state, Hyperpara
     int batch_mem = matrix_expected_size(batch_size, gd_state->n_features); // features
     if (supervised)
         batch_mem += matrix_expected_size(gd_state->n_features); // dep var
-    
+
     if (batch_mem > avail_mem)
         ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             errmsg("batch size is too large for the available working memory")));

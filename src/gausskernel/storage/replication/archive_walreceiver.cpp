@@ -12,7 +12,7 @@
  * Portions Copyright (c) 2021, openGauss Contributors
  *
  * archive_walreceiver.cpp
- * 
+ *
  * Description: This file contains the obs-specific parts of walreceiver. It's
  * loaded as a dynamic module to avoid linking the main server binary with
  * obs.
@@ -147,9 +147,9 @@ void update_stop_barrier()
         char switchoverBarrier[MAX_BARRIER_ID_LENGTH] = {0};
 
         // The failover and switchover procedures cannot coexist.
-        hasFailoverBarrier = ArchiveReplicationReadFile(HADR_FAILOVER_BARRIER_ID_FILE, 
+        hasFailoverBarrier = ArchiveReplicationReadFile(HADR_FAILOVER_BARRIER_ID_FILE,
                                                         (char *)failoverBarrier, MAX_BARRIER_ID_LENGTH);
-        hasSwitchoverBarrier = ArchiveReplicationReadFile(HADR_SWITCHOVER_BARRIER_ID_FILE, 
+        hasSwitchoverBarrier = ArchiveReplicationReadFile(HADR_SWITCHOVER_BARRIER_ID_FILE,
                                                         (char *)switchoverBarrier, MAX_BARRIER_ID_LENGTH);
         if (hasFailoverBarrier == true && hasSwitchoverBarrier == true) {
             ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -924,7 +924,7 @@ int archive_replication_cleanup(XLogRecPtr recptr, ArchiveConfig *archive_config
     foreach (cell, object_list) {
         /* check interrupts */
         CHECK_FOR_INTERRUPTS();
- 
+
         gettimeofday(&curr_time, NULL);
         if (curr_time.tv_sec - start_time.tv_sec > timeout) {
             /* release result list */

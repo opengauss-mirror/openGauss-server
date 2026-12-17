@@ -805,7 +805,7 @@ bool create_toast_by_sid(Oid *toastOid)
     rc = snprintf_s(
         toast_idxname, sizeof(toast_idxname), sizeof(toast_idxname) - 1, "pg_temp_toast_%u_index", session_id);
     securec_check_ss(rc, "\0", "\0");
-    
+
     /* this is pretty painful...  need a tuple descriptor */
     tupdesc = CreateTemplateTupleDesc(3, false);
     TupleDescInitEntry(tupdesc, (AttrNumber)1, "chunk_id", OIDOID, -1, 0);

@@ -209,7 +209,7 @@ void CacheMgr::Init(int64 cache_size, uint32 each_block_size, MgrCacheType type,
     } else {
         rc = snprintf_s(hash_name, sizeof(hash_name), 127, "Cache Buffer Lookup Table(%d)", type);
     }
-    
+
     securec_check_ss(rc, "\0", "\0");
 
     /* BufferTag maps to Buffer */
@@ -1790,4 +1790,3 @@ bool CacheMgr::CompressLockHeldByMe(CacheSlotId_t slotId)
     Assert(slotId >= 0 && slotId <= m_CaccheSlotMax && slotId < m_CacheSlotsNum);
     return LWLockHeldByMe(m_CacheDesc[slotId].m_compress_lock);
 }
-

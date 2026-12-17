@@ -717,7 +717,7 @@ VecAggState* ExecInitVecAggregation(VecAgg* node, EState* estate, int eflags)
 #ifdef ENABLE_MULTIPLE_NODES
             if (OidIsValid(peraggstate->finalfn_oid)) {
 #else
-            if (OidIsValid(peraggstate->finalfn_oid) && aggstate->aggInfo[idx].vec_agg_cache[0] && 
+            if (OidIsValid(peraggstate->finalfn_oid) && aggstate->aggInfo[idx].vec_agg_cache[0] &&
                 aggstate->aggInfo[idx].vec_agg_final[0]) {
 #endif
                 InitFunctionCallInfoData(*aggstate->aggInfo[idx].vec_final_function,

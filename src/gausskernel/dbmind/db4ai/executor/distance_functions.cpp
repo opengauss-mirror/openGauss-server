@@ -284,7 +284,7 @@ static double l2_squared_128(double const * p, double const * q, uint32_t const 
 #else // aarch64
     sum = vpaddq_f64(sum, zero);
 #endif
-    
+
     /*
      * we extract the remaining term [x,0] to produce the final solution
      */
@@ -293,7 +293,7 @@ static double l2_squared_128(double const * p, double const * q, uint32_t const 
 #else // aarch64
     vst1q_f64(distance, sum);
 #endif
-    
+
     if (dimension_remainder > 0) {
         /* d[0] = d[0] + distance_first_terms */
         twoSum(distance[0], distance_first_terms, distance, &local_distance_correction);
@@ -408,11 +408,11 @@ static double linf_128(double const * p, double const * q, uint32_t const dimens
 #else // aarch64
     vst1q_f64(distance, max);
 #endif
-    
+
     double result = distance_first_terms;
     for (uint32_t m = 0; m < offset; ++m)
         result = distance[m] > result ? distance[m] : result;
-    
+
     return result;
 }
 

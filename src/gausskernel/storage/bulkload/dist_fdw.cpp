@@ -2239,4 +2239,3 @@ BlockNumber getPageCountForFt(void *additionalData)
 
     return totalPageCount;
 }
-

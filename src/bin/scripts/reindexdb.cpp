@@ -328,4 +328,3 @@ static void help(const char* progname_tem)
     printf(_("\nReport bugs to openGauss community by raising an issue.\n"));
 #endif
 }
-

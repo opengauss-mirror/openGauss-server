@@ -637,7 +637,7 @@ static void StrategyFuncMaxTimestamptz(ParallelFunctionState* state)
             break;
 
         tmp = DatumGetTimestampTz(tableam_tslot_getattr(slot, 1, &isnull));
-        if (!isnull && timestamp_cmp_internal(tmp, *result) > 0) 
+        if (!isnull && timestamp_cmp_internal(tmp, *result) > 0)
             *result = tmp;
 
         ExecClearTuple(slot);
@@ -1704,7 +1704,7 @@ static void ReadRemainSegsFileForFunc(RemainSegsCtx *remainSegsCtx)
     if (close(fd)) {
         pfree(remainSegsCtx->remainSegsBuf);
         remainSegsCtx->remainSegsBuf = NULL;
-        ereport(ERROR, (errcode_for_file_access(), errmsg("could not close remain segs file \"%s\": %m", 
+        ereport(ERROR, (errcode_for_file_access(), errmsg("could not close remain segs file \"%s\": %m",
                 XLOG_REMAIN_SEGS_FILE_PATH)));
     }
 }
@@ -1729,10 +1729,10 @@ Datum pg_stat_remain_segment_info(PG_FUNCTION_ARGS)
         RemainSegsCtx* remainSegsCtx = (RemainSegsCtx *)palloc(sizeof(RemainSegsCtx));
         remainSegsCtx->remainSegsBuf = NULL;
         remainSegsCtx->remainSegsNum = 0;
-        
+
         ReadRemainSegsFileForFunc(remainSegsCtx);
         funcctx->max_calls += remainSegsCtx->remainSegsNum;
-        
+
         funcctx->user_fctx = (void *)remainSegsCtx;
 
         MemoryContextSwitchTo(oldcontext);
@@ -1746,7 +1746,7 @@ Datum pg_stat_remain_segment_info(PG_FUNCTION_ARGS)
 
         Datum values[REMAIN_SEGS_INFO_COL_NUM];
         int i = 0;
-            
+
         values[i++] = ObjectIdGetDatum(remainSegsCtx->remainSegsBuf[idx].remainExtentHashTag.rnode.spcNode);
         values[i++] = ObjectIdGetDatum(remainSegsCtx->remainSegsBuf[idx].remainExtentHashTag.rnode.dbNode);
         values[i++] = ObjectIdGetDatum(remainSegsCtx->remainSegsBuf[idx].remainExtentHashTag.rnode.relNode);
@@ -1770,7 +1770,7 @@ Datum pg_stat_remain_segment_info(PG_FUNCTION_ARGS)
     }
     pfree(remainCtx);
     funcctx->user_fctx = NULL;
-    
+
     SRF_RETURN_DONE(funcctx);
 }
 
@@ -1860,7 +1860,7 @@ static void pgMakeUpRemainSegsContent(const RemainSegsCtx* remainSegsCtx, char* 
         securec_check(errc, "\0", "\0");
         usedLen += remainSegsCtx->remainSegsNum * sizeof(ExtentTag);
     }
-    
+
     errc = memcpy_s(contentBuffer + usedLen, sizeof(const uint32), &magicNum, sizeof(const uint32));
     securec_check(errc, "\0", "\0");
 }
@@ -1878,11 +1878,11 @@ static void pgOutputRemainInfoToFile(RemainSegsCtx* remainSegsCtx)
     COMP_CRC32C(crc, contentBuffer, contentLen);
     FIN_CRC32C(crc);
     *(pg_crc32c *)(contentBuffer + contentLen) = crc;
-    
+
     int fd = BasicOpenFile(XLOG_REMAIN_SEGS_FILE_PATH, O_RDWR | O_CREAT | O_TRUNC | PG_BINARY, S_IRUSR | S_IWUSR);
     if (fd < 0) {
         pfree_ext(contentBuffer);
-        ereport(ERROR, (errcode_for_file_access(), 
+        ereport(ERROR, (errcode_for_file_access(),
                 errmsg("could not create remain segs file \"%s\": %m", XLOG_REMAIN_SEGS_FILE_PATH)));
         return;
     }
@@ -1919,7 +1919,7 @@ Datum pg_free_remain_segment(PG_FUNCTION_ARGS)
     RemainSegsCtx* remainSegsCtx = (RemainSegsCtx *)palloc(sizeof(RemainSegsCtx));
     remainSegsCtx->remainSegsBuf = NULL;
     remainSegsCtx->remainSegsNum = 0;
-    
+
     ReadRemainSegsFileForFunc(remainSegsCtx);
 
     int segIdx = pgCheckRemainSegment(remainSegsCtx, (Oid)spaceId, (Oid)dbId, (Oid)segmentId);
@@ -3468,7 +3468,7 @@ static int Htoi(const char* str)
     return n;
 }
 
-static char** GetLocktag(const char* locktag) 
+static char** GetLocktag(const char* locktag)
 {
     int i = 0;
     int j = 0;
@@ -3575,7 +3575,7 @@ static char* GetLocktagDecode(const char* locktag)
             appendStringInfo(&tag, "database:%u, classid:%u, objid:%u, objsubid:%u", locktagField1, locktagField2,
                 locktagField3, locktagField4);
             break;
-    }  
+    }
 
     return tag.data;
 }
@@ -3607,7 +3607,7 @@ Datum pubddl_decode(PG_FUNCTION_ARGS)
         }
     }
     text *result = cstring_to_text(tmpbuf.data);
-    
+
     FreeStringInfo(&tmpbuf);
     PG_RETURN_TEXT_P(result);
 }
@@ -3779,7 +3779,7 @@ Datum pgxc_stat_get_status(PG_FUNCTION_ARGS)
     SRF_RETURN_DONE(funcctx);
 #else
     if (IS_PGXC_DATANODE && !IS_SINGLE_NODE) {
-        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("pgxc view cannot be executed on datanodes!")));
     }
     Assert(STATE_WAIT_NUM == sizeof(WaitStateDesc) / sizeof(WaitStateDesc[0]));
@@ -4419,7 +4419,7 @@ Datum pg_stat_get_backend_userid(PG_FUNCTION_ARGS)
     int32 beid = PG_GETARG_INT32(0);
     PgBackendStatus* beentry = NULL;
     Oid st_userid;
-    
+
     if ((beentry = gs_stat_fetch_stat_beentry(beid)) == NULL) {
         PG_RETURN_NULL();
     }
@@ -4575,7 +4575,7 @@ Datum pg_stat_get_backend_client_addr(PG_FUNCTION_ARGS)
 #endif
             break;
         default:
-            gs_stat_free_stat_beentry(beentry);          
+            gs_stat_free_stat_beentry(beentry);
             PG_RETURN_NULL();
             break;
     }
@@ -4625,8 +4625,8 @@ Datum pg_stat_get_backend_client_port(PG_FUNCTION_ARGS)
         case AF_INET6:
 #endif
             break;
-        case AF_UNIX:  
-            gs_stat_free_stat_beentry(beentry);          
+        case AF_UNIX:
+            gs_stat_free_stat_beentry(beentry);
             PG_RETURN_INT32(-1);
         default:
             gs_stat_free_stat_beentry(beentry);
@@ -4752,7 +4752,7 @@ Datum pg_stat_get_db_numbackends(PG_FUNCTION_ARGS)
             CHECK_FOR_INTERRUPTS();
         }
     }
-    
+
     PG_RETURN_INT32(result);
 }
 
@@ -6213,7 +6213,7 @@ Datum pg_stat_get_wlm_io_wait_status(PG_FUNCTION_ARGS)
 
         USE_AUTO_LWLOCK(WorkloadIOUtilLock, LW_SHARED);
         IoWaitStatGlobalInfo *io_global_info = (IoWaitStatGlobalInfo*)palloc0(sizeof(IoWaitStatGlobalInfo));
-        int rc = memcpy_s(io_global_info->device, MAX_DEVICE_DIR, 
+        int rc = memcpy_s(io_global_info->device, MAX_DEVICE_DIR,
             g_instance.wlm_cxt->io_context.WLMmonitorDeviceStat.device, MAX_DEVICE_DIR);
         securec_check_c(rc, "\0", "\0");
         io_global_info->rs = ceil(g_instance.wlm_cxt->io_context.WLMmonitorDeviceStat.rs);
@@ -6244,7 +6244,7 @@ Datum pg_stat_get_wlm_io_wait_status(PG_FUNCTION_ARGS)
         securec_check(rc, "\0", "\0");
 
         IoWaitStatGlobalInfo *info = (IoWaitStatGlobalInfo*)(funcctx->user_fctx);
-        
+
         /* fill in all attribute value */
         values[++i] = CStringGetTextDatum(g_instance.attr.attr_common.PGXCNodeName);
         values[++i] = CStringGetTextDatum(info->device);
@@ -7080,7 +7080,7 @@ static void GetStaticValInfo(Datum *values, ExplainGeneralInfo *statistics)
 Datum gs_stat_get_wlm_plan_operator_info(PG_FUNCTION_ARGS)
 {
 #ifdef ENABLE_MULTIPLE_NODES
-    ereport(ERROR, (errmodule(MOD_OPT_AI), 
+    ereport(ERROR, (errmodule(MOD_OPT_AI),
                     errmsg("This function is not available in multipule nodes mode")));
 #endif
     const static int operator_plan_info_attrnum = 17;
@@ -7566,8 +7566,8 @@ Datum pg_stat_get_wlm_user_resource_info(PG_FUNCTION_ARGS)
             values[++i] = Int64GetDatum(rsdata->read_counts);
             values[++i] = Int64GetDatum(rsdata->write_counts);
             values[++i] = Float8GetDatum(rsdata->read_speed);
-            values[++i] = Float8GetDatum(rsdata->write_speed);          
-        }else {     
+            values[++i] = Float8GetDatum(rsdata->write_speed);
+        }else {
             for (int j = 0; j < WLM_USER_RESOURCE_ATTRNUM; ++j) {
                 nulls[j] = true;
             }
@@ -9827,7 +9827,7 @@ Datum ss_buffer_ctrl(PG_FUNCTION_ARGS)
         values[9] = UInt64GetDatum(fctx->record[i].pblk_lsn);
         values[10] = UInt8GetDatum(fctx->record[i].seg_fileno);
         values[11] = UInt32GetDatum(fctx->record[i].seg_blockno);
-        
+
         /* Build and return the tuple. */
         tuple = heap_form_tuple(fctx->tupdesc, values, nulls);
         result = HeapTupleGetDatum(tuple);
@@ -10113,7 +10113,7 @@ Datum ss_transaction_sync_stat(PG_FUNCTION_ARGS)
 }
 
 /*
- * Whether the UB cache link is currently usable. 
+ * Whether the UB cache link is currently usable.
  */
 Datum ss_ub_link_available(PG_FUNCTION_ARGS)
 {
@@ -10327,7 +10327,7 @@ Datum ss_txnstatus_cache_stat(PG_FUNCTION_ARGS)
     values[i++] = Float8GetDatum(calcCacheHitRate());
     values[i++] = Int64GetDatum(g_instance.dms_cxt.SSDFxStats.txnstatus_total_evictions);
     values[i] = Float8GetDatum(avgref);
-    
+
     tuple = heap_form_tuple(tupdesc, values, nulls);
 
     PG_RETURN_DATUM(HeapTupleGetDatum(tuple));
@@ -10646,7 +10646,7 @@ Datum table_data_skewness(PG_FUNCTION_ARGS)
         PG_RETURN_INT16(attnum);
     }
 
-    if (u_sess->exec_cxt.global_bucket_map == NULL || 
+    if (u_sess->exec_cxt.global_bucket_map == NULL ||
         u_sess->exec_cxt.global_bucket_cnt == 0) {
         ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Bucketmap is NULL")));
     }
@@ -11018,7 +11018,7 @@ Datum gs_total_nodegroup_memory_detail(PG_FUNCTION_ARGS)
 
     /* stuff done on every call of the function */
     funcctx = SRF_PERCALL_SETUP();
-    
+
     ngmemsize_ptr = (PgStat_NgMemSize*)funcctx->user_fctx;
 
     while (ngmemsize_ptr != NULL && funcctx->call_cntr < ngmemsize_ptr->allcnt) {
@@ -11282,7 +11282,7 @@ Datum pg_stat_get_pooler_status(PG_FUNCTION_ARGS)
     FuncCallContext* funcctx = NULL;
     PoolConnectionInfo* conns_entry = NULL;
     const int ARG_NUMS = 12;
-    
+
     if (SRF_IS_FIRSTCALL()) {
         MemoryContext oldcontext = NULL;
         TupleDesc tupdesc = NULL;
@@ -11688,7 +11688,7 @@ Datum pg_comm_send_stream(PG_FUNCTION_ARGS)
 void init_pgxc_comm_get_send_stream(PG_FUNCTION_ARGS, FuncCallContext *funcctx, const int argNums)
 {
     TupleDesc    tupdesc;
-    
+
     /* build tupdesc for result tuples */
     tupdesc = CreateTemplateTupleDesc(argNums, false);
     TupleDescInitEntry(tupdesc, (AttrNumber) ARG_1, "node_name", TEXTOID, -1, 0);
@@ -11911,7 +11911,7 @@ Datum pg_comm_status(PG_FUNCTION_ARGS)
 {
     const int SEND_STREAM_TUPLE_NATTS = 13;
     FuncCallContext* funcctx = NULL;
-    
+
     if (SRF_IS_FIRSTCALL()) {
         init_pg_comm_status(fcinfo, funcctx, SEND_STREAM_TUPLE_NATTS);
         return set_pg_comm_status(fcinfo, funcctx, SEND_STREAM_TUPLE_NATTS);
@@ -12127,13 +12127,13 @@ void fill_callcxt_for_comm_check_connection_status(FuncCallContext *funcctx)
     return;
 }
 
-void fill_values_for_comm_check_connection_status(Datum *values, 
+void fill_values_for_comm_check_connection_status(Datum *values,
     FuncCallContext *funcctx, ConnectionStatus *conns_entry)
 {
     int att_idx = 0;
-    
+
     ConnectionStatus *poolCon = conns_entry + funcctx->call_cntr;
-    
+
     values[att_idx++]  = CStringGetTextDatum(g_instance.attr.attr_common.PGXCNodeName);
     values[att_idx++]  = CStringGetTextDatum(poolCon->remote_name);
     values[att_idx++] = CStringGetTextDatum(poolCon->remote_host);
@@ -14828,17 +14828,17 @@ static void gs_stat_read_dw_batch(Tuplestorestate *tupStore, TupleDesc tupDesc)
 
     for (i = 0; i < row_num; i++) {
         u_sess->stat_cxt.stat_file_id = i;
-	
+
         rc = memset_s(values, sizeof(values), 0, sizeof(values));
         securec_check(rc, "\0", "\0");
         rc = memset_s(nulls, sizeof(nulls), 1, sizeof(nulls));
         securec_check(rc, "\0", "\0");
-	
+
         for (j = 0; j < col_num; j++) {
             values[j] = g_dw_view_col_arr[j].get_data();
             nulls[j] = false;
         }
-		
+
         tuplestore_putvalues(tupStore, tupDesc, values, nulls);
     }
     u_sess->stat_cxt.stat_file_id = -1;
@@ -14851,9 +14851,9 @@ Datum local_double_write_stat(PG_FUNCTION_ARGS)
     TupleDesc tupdesc = NULL;
 
     ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
-	
+
     MemoryContext oldcontext = MemoryContextSwitchTo(rsinfo->econtext->ecxt_per_query_memory);
-	
+
     tupdesc = CreateTemplateTupleDesc(DW_VIEW_COL_NUM, false);
 
     for (i = 0; i < col_num; i++) {
@@ -14866,11 +14866,11 @@ Datum local_double_write_stat(PG_FUNCTION_ARGS)
     rsinfo->setDesc = BlessTupleDesc(tupdesc);
 
     (void)gs_stat_read_dw_batch(rsinfo->setResult, rsinfo->setDesc);
-	
+
     MemoryContextSwitchTo(oldcontext);
-	
+
     tuplestore_donestoring(rsinfo->setResult);
-	
+
     return (Datum) 0;
 }
 
@@ -16019,10 +16019,10 @@ Datum dss_io_stat(PG_FUNCTION_ARGS)
     values[i++] = UInt64GetDatum(read_bytes);
     values[i++] = UInt64GetDatum(write_bytes);
     values[i] =  UInt32GetDatum(io_count);
-    
+
     HeapTuple heap_tuple = heap_form_tuple(tupdesc, values, nulls);
     result = HeapTupleGetDatum(heap_tuple);
-    PG_RETURN_DATUM(result); 
+    PG_RETURN_DATUM(result);
 }
 
 
@@ -16098,12 +16098,12 @@ Datum get_realtime_build_log_ctrl_status(PG_FUNCTION_ARGS)
             tuplestore_putvalues(tupstore, tupdesc, values, nulls);
         }
     }
-    
+
     tuplestore_donestoring(tupstore);
     rsinfo->returnMode = SFRM_Materialize;
     rsinfo->setResult = tupstore;
     rsinfo->setDesc = tupdesc;
-    
+
     return (Datum)0;
 }
 
@@ -16422,7 +16422,7 @@ Datum query_node_reform_info(PG_FUNCTION_ARGS)
         funcctx->tuple_desc = create_query_node_reform_info_tupdesc();
         MemoryContextSwitchTo(oldcontext);
     }
-    
+
     funcctx = SRF_PERCALL_SETUP();
     reform_iterate_t *iterate = (reform_iterate_t *)funcctx->user_fctx;
     ss_reform_info_t reform_info = iterate->reform_info;
@@ -16503,9 +16503,9 @@ Datum query_node_reform_info(PG_FUNCTION_ARGS)
         } else if (iterate->stable_inst_list & (1 << i)) {
             sprintf_s(tmp_buf, MAX_BUF_SIZE, "stable");
         }
-        
+
         values[9] = CStringGetTextDatum(tmp_buf);
-        
+
         HeapTuple tuple = heap_form_tuple(funcctx->tuple_desc, values, nulls);
         if (tuple != NULL) {
             iterate->iterate_idx++;
@@ -16605,10 +16605,10 @@ Datum query_page_distribution_info_internal(text* relname, ForkNumber fork, Bloc
     unsigned char masterId = CM_INVALID_ID8;
     if (SRF_IS_FIRSTCALL()) {
         RelFileNode rnode = relname_get_relfilenode(relname);
-        
+
         BufferTag tag;
         INIT_BUFFERTAG(tag, rnode, fork, blockno);
-        
+
         stat_buf_info_t buf_info;
         buftag_get_buf_info(tag, &buf_info);
         char resid[DMS_PAGEID_SIZE];
@@ -16631,7 +16631,7 @@ Datum query_page_distribution_info_internal(text* relname, ForkNumber fork, Bloc
                     rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, rnode.opt, fork, blockno)));
         }
         int count = compute_copy_insts_count(drc_info->copy_insts);
-                
+
         dms_iterate_t *iterate = (dms_iterate_t*)palloc0(sizeof(dms_iterate_t));
         iterate->drc_info = drc_info;
         iterate->iterate_idx = 0;
@@ -16672,13 +16672,13 @@ Datum query_page_distribution_info_internal(text* relname, ForkNumber fork, Bloc
                 } else if (iterate->drc_info->buf_info[i].lock_mode == 2) {
                     values[4] = CStringGetTextDatum("Exclusive lock");
                 } else {
-                    values[4] = CStringGetTextDatum("No lock"); 
+                    values[4] = CStringGetTextDatum("No lock");
                 }
                 values[5] = UInt64GetDatum((uint64)iterate->drc_info->buf_info[i].mem_lsn);          // mem lsn
                 values[6] = UInt64GetDatum((uint64)iterate->drc_info->buf_info[i].lsn_on_disk);      // disk lsn
                 if (iterate->drc_info->buf_info[i].dirty_queue_loc != PG_UINT64_MAX &&               // is dirty?
                     iterate->drc_info->buf_info[i].dirty_queue_loc != 0) {
-                    values[7] = BoolGetDatum(true); 
+                    values[7] = BoolGetDatum(true);
                 } else {
                     values[7] = BoolGetDatum(false);
                 }

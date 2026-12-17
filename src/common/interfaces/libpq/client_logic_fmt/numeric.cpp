@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include "numeric.h"
 #include "client_logic_cache/icached_column_manager.h"
 #include "client_logic_common/client_logic_utils.h"

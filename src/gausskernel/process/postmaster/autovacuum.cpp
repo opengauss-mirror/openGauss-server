@@ -978,7 +978,7 @@ static Oid do_start_worker(void)
      * Choose a database to connect to.  We pick the database that was least
      * recently auto-vacuumed, or one that needs vacuuming to recycle clog.
      *
-     * Note that a database with no stats entry is not considered. The theory 
+     * Note that a database with no stats entry is not considered. The theory
      * is that if no one has ever connected to it since the stats were last
      * initialized, it doesn't need vacuuming.
      *
@@ -1750,11 +1750,11 @@ void relation_support_autoavac(HeapTuple tuple, bool* enable_analyze, bool* enab
 
     if (relopts != NULL)
         pfree_ext(relopts);
-        
+
     /*
      * 1. data in temp/unlogged is short-lived, so do nothing for temp/unlogged table
      * 2. foreign table dose not have stat info, so just support ordinary table
-     */    
+     */
     if (RELPERSISTENCE_PERMANENT != classForm->relpersistence || RELKIND_RELATION != classForm->relkind) {
         *enable_analyze = false;
         *is_internal_relation = false;
@@ -2010,7 +2010,7 @@ static void do_autovacuum(void)
         }
         LWLockRelease(instance->global_task_lock);
     }
-    
+
     /*
      * StartTransactionCommand and CommitTransactionCommand will automatically
      * switch to other contexts.  We need this one to keep the list of
@@ -2359,7 +2359,7 @@ static void do_autovacuum(void)
         tabentry = get_pgstat_tabentry_relid(partOid, false, partForm->parentid, shared, dbentry);
 
         /* Check if it needs vacuum or analyze */
-        partition_needs_vacanalyze(partOid, relopts, partForm, partTuple, ap_entry, tabentry, 
+        partition_needs_vacanalyze(partOid, relopts, partForm, partTuple, ap_entry, tabentry,
             false, &dovacuum, &doanalyze, &need_freeze);
         Assert(false == doanalyze);
         if (freeze_autovacuum) {
@@ -2395,7 +2395,7 @@ static void do_autovacuum(void)
                 at_entry->at_needfreeze = need_freeze;
                 at_entry->at_internal = false;
             }
-            /* 
+            /*
              * if we found map but parentid doesn't equal to partFrom->parentid
              * may be the reltoastrelid has been exchanged by some one,
              * (e.g. alter table exchange partition)
@@ -2468,7 +2468,7 @@ static void do_autovacuum(void)
         tabentry = get_pgstat_tabentry_relid(partOid, false, tableOid, shared, dbentry);
 
         /* Check if it needs vacuum or analyze */
-        partition_needs_vacanalyze(partOid, relopts, partForm, partTuple, ap_entry, tabentry, 
+        partition_needs_vacanalyze(partOid, relopts, partForm, partTuple, ap_entry, tabentry,
             false, &dovacuum, &doanalyze, &need_freeze);
         Assert(false == doanalyze);
         if (freeze_autovacuum) {
@@ -2504,7 +2504,7 @@ static void do_autovacuum(void)
                 at_entry->at_needfreeze = need_freeze;
                 at_entry->at_internal = false;
             }
-            /* 
+            /*
              * if we found map but parentid doesn't equal to partFrom->parentid
              * may be the reltoastrelid has been exchanged by some one,
              * (e.g. alter table exchange partition)
@@ -2584,7 +2584,7 @@ static void do_autovacuum(void)
         /* Fetch the pgstat entry for this table */
         tabentry = get_pgstat_tabentry_relid(relid, classForm->relisshared, InvalidOid, shared, dbentry);
         relation_support_autoavac(tuple, &enable_analyze, &enable_vacuum, &is_internal_relation);
-        relation_needs_vacanalyze(relid, relopts, rawRelopts, classForm, tuple, tabentry, enable_analyze, 
+        relation_needs_vacanalyze(relid, relopts, rawRelopts, classForm, tuple, tabentry, enable_analyze,
             enable_vacuum, true, &dovacuum, &doanalyze, &need_freeze);
 
         if (freeze_autovacuum) {
@@ -2841,7 +2841,7 @@ static void do_autovacuum(void)
             StartTransactionCommand();
             /* vacuum must hold RowExclusiveLock on db for a new transaction */
             LockSharedObject(DatabaseRelationId, u_sess->proc_cxt.MyDatabaseId, 0, RowExclusiveLock);
-            
+
             PushActiveSnapshot(GetTransactionSnapshot());
 
             (void)MemoryContextSwitchTo(t_thrd.mem_cxt.portal_mem_cxt);
@@ -3155,7 +3155,7 @@ static autovac_table* table_recheck_autovac(
     /* fetch the pgstat table entry */
     tabentry = get_pgstat_tabentry_relid(relid, classForm->relisshared, InvalidOid, shared, dbentry);
     relation_support_autoavac(classTup, &enable_analyze, &enable_vacuum, &is_internal_relation);
-    relation_needs_vacanalyze(relid, avopts, rawRelopts, classForm, classTup, tabentry, enable_analyze, 
+    relation_needs_vacanalyze(relid, avopts, rawRelopts, classForm, classTup, tabentry, enable_analyze,
         enable_vacuum, true, &dovacuum, &doanalyze, &need_freeze);
 
     /* ignore ANALYZE for toast tables */
@@ -3269,7 +3269,7 @@ static void determine_vacuum_params(float4& vac_scale_factor, int& vac_base_thre
  * value < 0 is substituted with the value of
  * autovacuum_vacuum_scale_factor GUC variable.  Ditto for analyze.
  */
-static void relation_needs_vacanalyze(Oid relid, AutoVacOpts* relopts, bytea* rawRelopts, Form_pg_class classForm, HeapTuple tuple, 
+static void relation_needs_vacanalyze(Oid relid, AutoVacOpts* relopts, bytea* rawRelopts, Form_pg_class classForm, HeapTuple tuple,
     PgStat_StatTabEntry* tabentry, bool allowAnalyze, bool allowVacuum, bool is_recheck,
     /* output params below */
     bool* dovacuum, bool* doanalyze, bool* need_freeze)
@@ -3702,7 +3702,7 @@ static void autovac_refresh_stats(void)
     pgstat_clear_snapshot();
 }
 
-static void partition_needs_vacanalyze(Oid partid, AutoVacOpts* relopts, Form_pg_partition partForm, HeapTuple partTuple, 
+static void partition_needs_vacanalyze(Oid partid, AutoVacOpts* relopts, Form_pg_partition partForm, HeapTuple partTuple,
     at_partitioned_table* ap_entry, PgStat_StatTabEntry* tabentry, bool is_recheck, bool* dovacuum,
     bool* doanalyze, bool* need_freeze)
 {
@@ -3798,7 +3798,7 @@ static void partition_needs_vacanalyze(Oid partid, AutoVacOpts* relopts, Form_pg
     }
 
 #ifndef ENABLE_MULTIPLE_NODES
-    if (!force_vacuum && !(ap_entry->at_allowvacuum && ap_entry->at_dovacuum)) { 
+    if (!force_vacuum && !(ap_entry->at_allowvacuum && ap_entry->at_dovacuum)) {
 #else
     if (!force_vacuum && (!ap_entry->at_allowvacuum || ap_entry->at_dovacuum)) {
 #endif

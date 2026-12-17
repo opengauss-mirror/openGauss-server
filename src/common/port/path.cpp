@@ -444,7 +444,7 @@ bool path_is_prefix_of_path(const char* path1, const char* path2)
 void get_top_path(char *path)
 {
     char *p = NULL;
-    
+
     if (path == NULL || path[0] == '\0') {
         return;
     }
@@ -660,7 +660,7 @@ void GetPythonhomePath(const char* myExecPath, char* retPath)
      */
     char pghome[MAXPGPATH];
     errno_t rc;
-    
+
     rc = strncpy_s(pghome, MAXPGPATH, myExecPath, MAXPGPATH);  /* PGHOME/bin/gaussdb */
     securec_check_c(rc, "\0", "\0");
     get_parent_directory(pghome);    /* PGHOME/bin/ */

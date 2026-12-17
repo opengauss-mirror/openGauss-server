@@ -10,10 +10,10 @@
  * See the Mulan PSL v2 for more details.
  *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * main.cpp
  *     main functions of license_checker
- * 
+ *
  * IDENTIFICATION
  *        src/bin/license_checker/main.cpp
  *

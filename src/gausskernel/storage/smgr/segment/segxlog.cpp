@@ -107,7 +107,7 @@ static void redo_unset_bitmap(Buffer buffer, const char *data)
                 (errmsg("MapPage's first_page is not consistent, it's %u on disk but should be %u according to xlog",
                         map_page->first_page, log_map_page->first_page)));
     }
-    
+
     if (DF_MAP_FREE(map_page->bitmap, bitid)) {
         ereport(PANIC, (errmsg("Try to unset bitmap which is free: %u", bitid)));
     }
@@ -319,15 +319,15 @@ static void redo_shrink_seghead_update(Buffer buffer, const char *data)
 struct HTAB* redo_create_remain_segs_htbl()
 {
     HASHCTL ctl;
-    
+
     errno_t errorno = memset_s(&ctl, sizeof(ctl), 0, sizeof(ctl));
     securec_check(errorno, "", "");
-    
+
     ctl.keysize = sizeof(RemainExtentHashTag);
     ctl.entrysize = sizeof(ExtentTag);
     ctl.hash = tag_hash;
     int flag = HASH_ELEM | HASH_FUNCTION;
-    
+
     return HeapMemInitHash("remain_segs", 1000, DF_MAP_GROUP_EXTENTS, &ctl, flag);
 }
 
@@ -337,7 +337,7 @@ static void redo_xlog_log_alloc_seg(Buffer buffer, TransactionId xid)
     remainSegsLock.lock();
 
     Assert(TransactionIdIsValid(xid));
-    
+
     if (t_thrd.xlog_cxt.remain_segs == NULL) {
         t_thrd.xlog_cxt.remain_segs = redo_create_remain_segs_htbl();
     }
@@ -348,7 +348,7 @@ static void redo_xlog_log_alloc_seg(Buffer buffer, TransactionId xid)
     remainExtentHashTag.rnode = bufDesc->tag.rnode;
     remainExtentHashTag.rnode.relNode = bufDesc->tag.blockNum;
     remainExtentHashTag.extentType = bufDesc->tag.rnode.relNode;
-    
+
     bool found = false;
     ExtentTag* extentTag = (ExtentTag *)hash_search(t_thrd.xlog_cxt.remain_segs, (void *)&remainExtentHashTag,
                                                     HASH_ENTER, &found);
@@ -361,7 +361,7 @@ static void redo_xlog_log_alloc_seg(Buffer buffer, TransactionId xid)
         extentTag->xid = xid;
         extentTag->forkNum = InvalidForkNumber;
         extentTag->lsn = InvalidXLogRecPtr;
-        
+
         ereport(DEBUG5, (errmodule(MOD_SEGMENT_PAGE), errmsg("Segment [%u, %u, %u, %d] is alloced, cur xid %lu.",
                 REL_NODE_FORMAT(remainExtentHashTag.rnode), xid)));
     }
@@ -384,7 +384,7 @@ static void redo_xlog_forget_alloc_seg(Buffer buffer, const char* data, int data
     remainExtentHashTag.rnode = bufDesc->tag.rnode;
     remainExtentHashTag.rnode.relNode = *blk_num;
     remainExtentHashTag.extentType = bufDesc->tag.rnode.relNode;
-    
+
     AutoMutexLock remain_segs_lock(&g_instance.xlog_cxt.remain_segs_lock);
     remain_segs_lock.lock();
     if (t_thrd.xlog_cxt.remain_segs == NULL) {
@@ -426,17 +426,17 @@ static void redo_xlog_log_shrink_extent(Buffer buffer, const char* data)
     remainExtentHashTag.rnode.bucketNode = SegmentBktId;
     /* extentType is calculated by extent id */
     remainExtentHashTag.extentType = EXTENT_SIZE_TO_TYPE(ExtentSizeByCount(xlog_data->extent_id));
-    
+
     ExtentTag* extentTag = (ExtentTag *)hash_search(t_thrd.xlog_cxt.remain_segs, (void *)&remainExtentHashTag,
                                                     HASH_ENTER, &found);
     if (found) {
-        ereport(WARNING, (errmsg("Segment [%u, %u, %u, %d] Extent %u should not be repeatedly founded, xid %lu," 
+        ereport(WARNING, (errmsg("Segment [%u, %u, %u, %d] Extent %u should not be repeatedly founded, xid %lu,"
                 "remainExtentType %u", REL_NODE_FORMAT(remainExtentHashTag.rnode), xlog_data->old_extent, extentTag->xid,
                 extentTag->remainExtentType)));
     } else {
         extentTag->remainExtentType = SHRINK_EXTENT;
         extentTag->forkNum = xlog_data->forknum;
-        
+
         extentTag->xid = InvalidTransactionId;
         extentTag->lsn = InvalidXLogRecPtr;
         ereport(DEBUG5, (errmodule(MOD_SEGMENT_PAGE), errmsg("Segment [%u, %u, %u, %d] Extent %u is replaced "
@@ -894,7 +894,7 @@ static void redo_new_page(XLogReaderState *record)
 
     seg_redo_new_page_copy_and_flush(&tag,
                                      (char *)XLogRecGetData(record) + sizeof(XLogCopyExtent),
-                                     record->ReadRecPtr, 
+                                     record->ReadRecPtr,
                                      record->EndRecPtr);
 }
 

@@ -357,7 +357,7 @@ static void do_field(const PQprintOpt* po, const PGresult* res, const int i, con
              * is still not bulletproof but it handles most cases.
              */
             if (*pval == 'E' || *pval == 'e' || !(ch >= '0' && ch <= '9')) {
-                fieldNotNum[j] = 1; 
+                fieldNotNum[j] = 1;
             }
         }
 

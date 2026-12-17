@@ -132,7 +132,7 @@ bool execCurrentOf(CurrentOfExpr *cexpr, ExprContext *econtext, Relation relatio
                 errmsg("cursor \"%s\" does not have a FOR UPDATE/SHARE reference to table \"%s\"", cursor_name,
                 RelationGetRelationName(relation))));
         }
-            
+
         /*
          * The cursor must have a current result row: per the SQL spec, it's
          * an error if not.

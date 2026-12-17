@@ -467,7 +467,7 @@ void comm_print_walsender_static()
 
 
 void comm_update_walrcvwriter_static(int type, int len)
-{    
+{
     int id = g_static_walrcvwriter_idx[type];
     if (type == WalRcvWriterExpectWrite) {
         id = g_static_walrcvwriter_idx[WalRcvWriterWrite];

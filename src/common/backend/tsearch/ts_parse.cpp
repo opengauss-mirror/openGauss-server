@@ -595,4 +595,3 @@ text* generateHeadline(HeadlineParsedText* prs)
     SET_VARSIZE(out, ptr - ((char*)out));
     return out;
 }
-

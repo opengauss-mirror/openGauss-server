@@ -106,12 +106,12 @@ void CreatePackageCommand(CreatePackageStmt* stmt, const char* queryString)
     namespaceId = QualifiedNameGetCreationNamespace(stmt->pkgname, &pkgname);
     if (!OidIsValid(namespaceId)) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_PACKAGE_DEFINITION),
-                    errmsg("Invalid namespace"))); 
+                    errmsg("Invalid namespace")));
     }
 
     if (u_sess->attr.attr_sql.sql_compatibility != A_FORMAT) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_PACKAGE_DEFINITION),
-                    errmsg("Package only allowed create in A compatibility"))); 
+                    errmsg("Package only allowed create in A compatibility")));
     }
     /*
      * isAlter is true, change the owner of the objects as the owner of the
@@ -168,7 +168,7 @@ void CreatePackageCommand(CreatePackageStmt* stmt, const char* queryString)
                 errmsg("package spec has error"),
                 errdetail("empty package spec is not allowed"),
                 errcause("debug mode"),
-                erraction("check package spec")));   
+                erraction("check package spec")));
     }
     if (u_sess->plsql_cxt.debug_query_string) {
         pfree_ext(u_sess->plsql_cxt.debug_query_string);
@@ -233,7 +233,7 @@ void CreatePackageBodyCommand(CreatePackageBodyStmt* stmt, const char* queryStri
                 errmsg("package body has error"),
                 errdetail("empty package body is not allowed"),
                 errcause("package body is null"),
-                erraction("check package body")));   
+                erraction("check package body")));
     }
     if (u_sess->plsql_cxt.debug_query_string) {
         pfree_ext(u_sess->plsql_cxt.debug_query_string);

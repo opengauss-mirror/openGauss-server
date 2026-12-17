@@ -585,7 +585,7 @@ void ClearPageRepairHashTbl(const RelFileNode &node, ForkNumber forknum, BlockNu
 }
 
 uint32 RecordRepairHashTablePageNum(bool addToHashTable)
-{ 
+{
     uint32 ret = 0;
     if (AmStartupProcess()) {
         /* Normal redo mod. */
@@ -786,24 +786,24 @@ void ClearBadFileHashTbl(const RelFileNode &node, ForkNumber forknum, uint32 seg
 }
 
 /* Check if standby repair is enabled */
-static bool IsStandbyRepairEnabled() 
+static bool IsStandbyRepairEnabled()
 {
     return g_instance.attr.attr_storage.isRepairCanInToNomralState && ENABLE_REPAIR;
 }
 
 /* We will initialize repair hash table if not already done */
-static void InitializeRepairHashTableIfNeeded() 
+static void InitializeRepairHashTableIfNeeded()
 {
     if (t_thrd.xlog_cxt.pageRpairedHashTable == NULL) {
         ThreadPageRepairedHashTableInit();
     }
 }
 
-/* 
+/*
  * If we need get older version for clean all invalid page,
  * we only get lsn to get page.
  */
-static XLogRecPtr DetermineComparisonLsn(XLogRecPtr lsn) 
+static XLogRecPtr DetermineComparisonLsn(XLogRecPtr lsn)
 {
     if (!XLByteEQ(lsn, InvalidXLogRecPtr)) {
         return lsn;
@@ -825,7 +825,7 @@ static bool isGetPageFromRemote(RepairBlockKey key, char* pageBuffer)
     return true;
 }
 
-static XLogRecPtr GetPageCommparedLSN(RepairBlockKey key, bool isPageFound, 
+static XLogRecPtr GetPageCommparedLSN(RepairBlockKey key, bool isPageFound,
                                         char* repairBuffer, bool& isSucess, RepairBlockEntry* hashEntry)
 {
     if (!isPageFound) {
@@ -840,7 +840,7 @@ static XLogRecPtr GetPageCommparedLSN(RepairBlockKey key, bool isPageFound,
     }
 }
 /* Main entry for the standby bad block repair */
-bool MainEntryForPageRepair(RepairBlockKey key, InvalidPageType invalidPageType, 
+bool MainEntryForPageRepair(RepairBlockKey key, InvalidPageType invalidPageType,
                          char* bufBlock, XLogRecPtr lastLsn, HTAB* invalidHashTable) {
     if (!IsStandbyRepairEnabled()) {
         return false;
@@ -865,14 +865,14 @@ bool MainEntryForPageRepair(RepairBlockKey key, InvalidPageType invalidPageType,
     }
     if (XLByteLT(pageLsn, comparisonLsn) && isPageFound) {
         /* If page is from hashtable, we should try to remote read again. */
-        forget_specified_invalid_pages(key, invalidHashTable);    
+        forget_specified_invalid_pages(key, invalidHashTable);
         pageLsn = GetPageCommparedLSN(key, false, repairBuffer, sucessFlag, NULL);
         if (!sucessFlag) {
             /* Repair false, just quit. */
             return false;
         }
-    } 
-    
+    }
+
     if (XLByteLT(pageLsn, comparisonLsn)) {
         repairResult = false;
     } else if (XLByteEQ(pageLsn, comparisonLsn) || IS_UNDO_RELFILENODE(key.relfilenode)) {
@@ -893,16 +893,16 @@ bool MainEntryForPageRepair(RepairBlockKey key, InvalidPageType invalidPageType,
         /* If we enter this function from normal read instead of need a specify version page. */
         bool addToHashTable = XLByteEQ(lastLsn, InvalidXLogRecPtr) && !isPageFound;
         if (addToHashTable) {
-            /* 
+            /*
              * Third Condition.
-             * We get a newer page from primary, just save, and reload hash table; 
+             * We get a newer page from primary, just save, and reload hash table;
             */
             hashEntry = (RepairBlockEntry*)hash_search(repairHashTable, &key, HASH_ENTER, &isPageFound);
             hashEntry->error_type = invalidPageType;
             hashEntry->page_new_lsn = pageLsn;
             rc = memcpy_s(hashEntry->page_content, BLCKSZ, repairBuffer, BLCKSZ);
             securec_check(rc, "", "");
-            
+
             ereport(LOG, (errmsg("[REPAIR] Cannot repair page this epoch,relation %u/%u/%u, blocknum:%u, "
                 "pageLsn:%X/%X, recptr:%X/%X, and there is %u pages in repairhashtable.",
                 key.relfilenode.spcNode, key.relfilenode.dbNode, key.relfilenode.relNode, key.blocknum,
@@ -917,7 +917,7 @@ bool MainEntryForPageRepair(RepairBlockKey key, InvalidPageType invalidPageType,
     }
     pfree(repairBuffer);
     return repairResult;
-}       
+}
 
 void RenameRepairFile(RepairFileKey *key, bool clear_entry)
 {

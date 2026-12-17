@@ -238,7 +238,7 @@ int GetRemoteConnInfo(char* remoteAddress, char* remoteReadConnInfo, int len)
 
 /**
  * get connection
- * @param remoteAddress ip@port 
+ * @param remoteAddress ip@port
  * @return connection if success or else nullptr
  */
 static PGconn* RemoteGetConnection(char* remoteAddress)

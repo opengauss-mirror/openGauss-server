@@ -462,7 +462,7 @@ static ObjectAddress AlterPgDirectoryOwner_internal(Relation rel, HeapTuple tupl
     /* Update owner dependency reference */
     changeDependencyOnOwner(PgDirectoryRelationId, HeapTupleGetOid(tuple), newOwnerId);
 
-    return address;    
+    return address;
 }
 
 /*
@@ -519,4 +519,3 @@ void AlterPgDirectoryOwner_oid(Oid dirOid, Oid newOwnerId)
     heap_freetuple(tup);
     heap_close(rel, NoLock);
 }
-

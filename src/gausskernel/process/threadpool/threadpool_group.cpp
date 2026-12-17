@@ -455,7 +455,7 @@ void ThreadPoolGroup::InitStreamSentry()
         pthread_cond_init(&m_streams[i].cond, NULL);
     }
 
-    m_freeStreamList = New(CurrentMemoryContext)DllistWithLock();    
+    m_freeStreamList = New(CurrentMemoryContext)DllistWithLock();
 }
 
 ThreadId ThreadPoolGroup::GetStreamFromPool(StreamProducer* producer)

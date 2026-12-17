@@ -282,7 +282,7 @@ SQLFunctionParseInfoPtr prepare_sql_fn_parse_info(HeapTuple procedure_tuple, Nod
     if (is_null) {
         pro_arg_modes = PointerGetDatum(NULL); /* just to be sure */
     }
-    
+
     n_arg_names = get_func_input_arg_names(pro_arg_names, pro_arg_modes, &p_info->argnames);
     /* Paranoia: ignore the result if too few array entries */
     if (n_arg_names < nargs) {
@@ -1886,7 +1886,7 @@ bool check_sql_fn_retval(Oid func_id, Oid ret_type, List* query_tree_list, bool*
             } else if (!IsBinaryCoercible(tle_type, att_type) &&
                 /*
                  * if the data type mismatch is because of it is client_logic, it's OK at this point
-                 * we just need to validate that it does not conflict with the original data type 
+                 * we just need to validate that it does not conflict with the original data type
                  */
                 !(IsClientLogicType(att_type) && IsBinaryCoercible(tle_type, attr->atttypmod))) {
                 ereport(ERROR,

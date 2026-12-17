@@ -1374,10 +1374,10 @@ bool ExecHashGetHashValue(HashJoinTable hashtable, ExprContext* econtext, List* 
     ListCell* hk = NULL;
     int i = 0;
     MemoryContext oldContext;
- 
+
     Assert(hashkeys_null);
     *hashkeys_null = true;
- 
+
     /*
      * We reset the eval context each time to reclaim any memory leaked in the
      * hashkey expressions.

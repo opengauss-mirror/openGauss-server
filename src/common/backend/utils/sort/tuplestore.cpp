@@ -116,7 +116,7 @@ typedef enum {
     TSHARE_READER
 } TSSharedStatus;
 #endif
- 
+
 /*
  * Private state of a Tuplestore operation.
  */
@@ -453,16 +453,16 @@ void tuplestore_set_eflags(Tuplestorestate* state, int eflags)
         ereport(ERROR,
             (errmodule(MOD_EXECUTOR),
             (errcode(ERRCODE_CHECK_VIOLATION), errmsg("too late to call tuplestore_set_eflags"))));
-    }        
+    }
 
     state->readptrs[0].eflags = eflags;
     if (state->readptrs[0].eflags < 0) {
-        ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), 
+        ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                         errmsg("number need be a positive number in bitwise operation")));
     }
     for (i = 1; i < state->readptrcount; i++) {
         if (state->readptrs[i].eflags < 0) {
-            ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), 
+            ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                             errmsg("number need be a positive number in bitwise operation")));
         }
         eflags = (unsigned int)eflags | (unsigned int)state->readptrs[i].eflags;
@@ -1566,15 +1566,15 @@ int tuplestore_get_memtupcount(Tuplestorestate* state)
  * immediately after tuplestore_begin_heap().
  */
 void tuplestore_make_shared(Tuplestorestate *state, SharedFileSet *fileset, const char *filename)
-{   
+{
     ResourceOwner oldowner;
-    
+
     Assert(state->status == TSS_INMEM);
     Assert(state->share_status == TSHARE_NOT_SHARED);
     state->share_status = TSHARE_WRITER;
     state->fileset = fileset;
     state->shared_filename = pstrdup(filename);
-    
+
     /*
      * Switch to tape-based operation, like in tuplestore_puttuple_common().
      * We could delay this until tuplestore_freeze(), but we know we'll have
@@ -1582,14 +1582,14 @@ void tuplestore_make_shared(Tuplestorestate *state, SharedFileSet *fileset, cons
      * buffering the tuples in the meanwhile.
      */
     PrepareTempTablespaces();
-    
+
     /* associate the file with the store's resource owner */
     oldowner = t_thrd.utils_cxt.CurrentResourceOwner;
     t_thrd.utils_cxt.CurrentResourceOwner = state->resowner;
-    
+
     state->myfile = BufFileCreateShared(fileset, filename);
     t_thrd.utils_cxt.CurrentResourceOwner = oldowner;
-    
+
     /*
      * For now, be conservative and always use trailing length words for
      * cross-process tuplestores. It's important that the writer and the
@@ -1599,12 +1599,12 @@ void tuplestore_make_shared(Tuplestorestate *state, SharedFileSet *fileset, cons
     state->backward = true;
     state->status = TSS_WRITEFILE;
 }
- 
+
 static void writetup_forbidden(Tuplestorestate *state, void *tup)
-{   
+{
     elog(ERROR, "cannot write to tuplestore, it is already frozen");
 }
- 
+
 /*
  * tuplestore_freeze
  *
@@ -1619,7 +1619,7 @@ void tuplestore_freeze(Tuplestorestate *state)
     BufFileExportShared(state->myfile);
     state->frozen = true;
 }
- 
+
 /*
  * tuplestore_open_shared
  *
@@ -1630,29 +1630,29 @@ Tuplestorestate *tuplestore_open_shared(SharedFileSet *fileset, const char *file
 {
     Tuplestorestate *state;
     int eflags;
- 
+
     eflags = EXEC_FLAG_BACKWARD | EXEC_FLAG_REWIND;
- 
+
     state = tuplestore_begin_common(eflags,
                                     false /* interXact, ignored because we open existing files */,
                                     10 /* no need for memory buffers */);
- 
+
     state->backward = true;
- 
+
     state->copytup = copytup_heap;
     state->writetup = writetup_forbidden;
     state->readtup = readtup_heap;
- 
+
     state->myfile = BufFileOpenShared(fileset, filename);
     state->readptrs[0].file = 0;
     state->readptrs[0].offset = 0L;
     state->status = TSS_READFILE;
- 
+
     state->share_status = TSHARE_READER;
     state->frozen = false;
     state->fileset = fileset;
     state->shared_filename = pstrdup(filename);
- 
+
     return state;
 }
 #endif

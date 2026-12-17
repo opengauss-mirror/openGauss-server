@@ -67,10 +67,10 @@ static bool NameMatchesRegExList(const std::string& name, const std::string& reg
     bool has_null = false;
 
     text* name_text = string_to_text(name);
-    
+
     std::string::size_type pos = 0;
     std::string::size_type nextPos = regExList.find(';');
-    
+
     pg_re_flags re_flags;
     re_flags.glob = true;
 #define DEFAULT_COLLATION 100

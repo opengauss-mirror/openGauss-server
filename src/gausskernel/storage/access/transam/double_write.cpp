@@ -1058,7 +1058,7 @@ void dw_recover_all_partial_write_batch(knl_g_dw_context *batch_cxt)
         dw_recover_partial_write_batch(batch_file_cxt);
         LWLockRelease(batch_file_cxt->flush_lock);
     }
-    
+
     ereport(LOG, (errmodule(MOD_DW), errmsg("DW batch flush file recovery finish.")));
 }
 
@@ -1588,7 +1588,7 @@ static void dw_file_cxt_init_batch(int id, dw_batch_file_context *batch_file_cxt
     (void)dw_recover_batch_file_head(batch_file_cxt);
 
     batch_file_cxt->buf = buf;
-    
+
 #ifdef ENABLE_BBOX
     if (BBOX_BLACKLIST_DW_BUFFER) {
         bbox_blacklist_add(DW_BUFFER, buf, buf_size - BLCKSZ - BLCKSZ);
@@ -1954,7 +1954,7 @@ void dw_remove_assist_file(const char* file_name)
 void dw_ext_assist_file_process(int assistFd)
 {
     Assert(assistFd != -1);
-    
+
     char *buf = (char *)palloc0(BLCKSZ + BLCKSZ); /* one more BLCKSZ for alignment */
     char *file_head = (char *)TYPEALIGN(BLCKSZ, buf);
 
@@ -2277,7 +2277,7 @@ static void dw_batch_flush(dw_batch_file_context *dw_cxt, XLogRecPtr latest_lsn,
     uint16 pages_to_write = 0;
     dw_file_head_t* file_head = NULL;
     errno_t rc;
-    
+
     /* used to block the io for snapshot feature */
     (void)LWLockAcquire(g_instance.ckpt_cxt_ctl->snapshotBlockLock, LW_SHARED);
 
@@ -2329,7 +2329,7 @@ void dw_blocked_for_snapshot()
     wait_all_single_dw_finish_flush(true);
     wait_all_single_dw_finish_flush(false);
     wait_all_dw_page_finish_flush();
-    
+
     /* sync all the flushed data to disk */
     RequestPgwrSync();
 

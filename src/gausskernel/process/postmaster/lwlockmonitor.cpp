@@ -806,4 +806,3 @@ static void LWLockMonitorShutdownHandler(SIGNAL_ARGS)
 
     errno = save_errno;
 }
-

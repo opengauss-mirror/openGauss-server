@@ -232,8 +232,8 @@ static int gs_srvtool_lock(const char *prefix_name, const char *log_dir, FILE **
         if (*fd == NULL) {
             printf(_("%s: can't create lock file \"%s\" : %s\n"), prefix_name, lockfile, gs_strerror(errno));
             exit(1);
-        } 
-        
+        }
+
         fildes = fileno(*fd);
         if (fchmod(fildes, S_IRUSR | S_IWUSR) == -1) {
             printf(_("%s: can't chmod lock file \"%s\" : %s\n"), prefix_name, lockfile, gs_strerror(errno));
@@ -762,7 +762,7 @@ static void report_command(FILE *fp, auditConfig *audit_cfg) {
     rc = strcat_s(command, maxSize, " ");
     securec_check_c(rc, "\0", "\0");
     cmdSize += (strlen(process_name) + strlen(" "));
-    
+
     bool is_pass = false;
     for (int i = 1; i<argc; i++) {
         if (!strcmp(argv[i], "-W") || !strcmp(argv[i], "--password")) {
@@ -854,7 +854,7 @@ static void get_log_dir(const char *process_name, char *log_dir) {
     check_env_value_c(gausslog_dir);
     if ((NULL == gausslog_dir) || ('\0' == gausslog_dir[0])) {
         return;
-    } 
+    }
     if (!is_absolute_path(gausslog_dir)) {
         printf(_("current path is not absolute path ,can't find the exec path.\n"));
         return;
@@ -881,7 +881,7 @@ static void audit_report() {
             printf(_("could not create directory %s: %m\n"), log_dir);
             return;
         }
-    }   
+    }
     // create audit file
     FILE *fp = create_audit_file("audit", log_dir);
     if (fp == NULL) {

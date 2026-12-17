@@ -440,4 +440,3 @@ Datum tid_hash_blocknum(PG_FUNCTION_ARGS)
     BlockNumber block_number = BlockIdGetBlockNumber(&(item_ptr->ip_blkid));
     return hash_uint32_tid(block_number);
 }
-

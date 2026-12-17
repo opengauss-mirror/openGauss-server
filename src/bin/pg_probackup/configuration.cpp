@@ -380,7 +380,7 @@ parse_pair(const char buffer[], char key[], char value[])
     /* skip blank buffer */
     if (end - start <= 0)
     {
-        if (*start == '=') { 
+        if (*start == '=') {
             elog(ERROR, "Syntax error in \"%s\"", buffer);
         }
         return false;
@@ -663,7 +663,7 @@ config_set_opt(ConfigOption options[], const void *var, OptionSource source)
                 return format_text(UINT64_FORMAT "%s", value_u, unit); \
             else \
                 return format_text(UINT64_FORMAT, *((uint64 *) opt->var)); \
-        } while(0)            
+        } while(0)
 /*
  * Return value of the function in the string representation. Result is
  * allocated string.
@@ -1164,7 +1164,7 @@ bool get_time(const char *value, int *hr, int *min, int *sec, char **cp)
         return false;
     if (*sec < 0 || *sec >= SECS_PER_MINUTE)
         return false;
-    
+
     return true;
 }
 
@@ -1235,7 +1235,7 @@ parse_time(const char *value, time_t *result, bool utc_default)
         {
             free(tmp);
             return false;
-        }            
+        }
         else
             value++;
     }
@@ -1309,7 +1309,7 @@ bool check_value(const char *value, const char **hintmsg, int64 val, char *endpt
             *hintmsg = "Value exceeds integer range.";
         return false;
     }
-    
+
     return true;
 }
 

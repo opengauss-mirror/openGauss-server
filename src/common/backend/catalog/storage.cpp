@@ -209,7 +209,7 @@ void RelationCreateStorageInternal(RelFileNode rnode, char relpersistence, Oid o
     bool needs_wal = false;
     bool found = false;
     HTAB *unlink_rel_hashtbl = g_instance.bgwriter_cxt.unlink_rel_hashtbl;
-   
+
     /*
      * Look up unlink_rel_hashtbl with target rnode, and if this key already exists in the hash table,
      * we must invalidate by oursevles
@@ -217,7 +217,7 @@ void RelationCreateStorageInternal(RelFileNode rnode, char relpersistence, Oid o
     LWLockAcquire(g_instance.bgwriter_cxt.rel_hashtbl_lock, LW_SHARED);
     (void)hash_search(unlink_rel_hashtbl, (void *)&rnode, HASH_FIND, &found);
     LWLockRelease(g_instance.bgwriter_cxt.rel_hashtbl_lock);
-    
+
     if (found) {
         drop_rel_all_forks_buffers();
     }
@@ -424,7 +424,7 @@ void DropPartStorage(
         if (result) {
             cudesc_valid_oids = lappend_oid(cudesc_valid_oids, cudesc_oid);
             cudesc_valid_part_id = lappend_oid(cudesc_valid_part_id, tscudesc.cudesc->cu_id);
-            ereport(DEBUG3, (errmsg("DropPartStorage, partition_oid=%u, cudesc oid=%d, part_id= %u", 
+            ereport(DEBUG3, (errmsg("DropPartStorage, partition_oid=%u, cudesc oid=%d, part_id= %u",
                 partition_id, cudesc_oid, tscudesc.cudesc->cu_id)));
         } else {
             ereport(WARNING, (errmsg("DropPartStorage failed, cudesc oid=%u", cudesc_oid)));
@@ -878,7 +878,7 @@ static inline bool smgrCheckPendingNumberOverHashThreshold(bool isCommit)
             }
         }
     }
-    
+
     return false;
 }
 
@@ -937,15 +937,15 @@ void smgrDoDropBufferUsingHashTbl(bool isCommit)
                             rnodes[rnode_len++] = pending->relnode;
                         }
                     }
-                } 
-            } 
+                }
+            }
         }
     }
 
     if (ENABLE_DMS && SS_PRIMARY_MODE && rnode_len > 0) {
         SSBCastDropRelAllBuffer(rnodes, rnode_len);
     }
-    
+
     /* At least one relnode founded */
     if (enter_cnt > 0) {
         DropRelFileNodeAllBuffersUsingHash(relfilenode_hashtbl);
@@ -977,7 +977,7 @@ static bool ContainsSegmentTable(bool isCommit)
             if (!IsValidColForkNum(pending->forknum) && IsSegmentFileNode(pending->relnode)) {
                 found = true;
                 return found;
-            } 
+            }
         }
     }
     return found;
@@ -1268,7 +1268,7 @@ void smgr_redo_create(RelFileNode rnode, ForkNumber forkNum, char *data)
     LWLockAcquire(g_instance.bgwriter_cxt.rel_hashtbl_lock, LW_SHARED);
     (void)hash_search(unlink_rel_hashtbl, (void *)&rnode, HASH_FIND, &found);
     LWLockRelease(g_instance.bgwriter_cxt.rel_hashtbl_lock);
-    
+
     if (found) {
         drop_rel_all_forks_buffers();
     }

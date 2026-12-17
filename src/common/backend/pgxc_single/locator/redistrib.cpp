@@ -973,7 +973,7 @@ void RemoveRedisRelOptionsFromList(List** reloptions)
 {
     ereport(DEBUG3, (errmsg("[%s()]: shouldn't run here", __FUNCTION__)));
     return;
-} 
+}
 
 /*
  * - Brief: Modify relation's redistribute options
@@ -1313,7 +1313,7 @@ Node* eval_redis_func_direct(Relation rel, bool is_func_get_start_ctid, int num_
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();
     return NULL;
 }
-ItemPointer eval_redis_func_direct_slice(ItemPointer start_ctid, ItemPointer end_ctid, bool is_func_get_start_ctid, 
+ItemPointer eval_redis_func_direct_slice(ItemPointer start_ctid, ItemPointer end_ctid, bool is_func_get_start_ctid,
          int num_of_slices, int slice_index)
 {
     Assert(false);
@@ -1321,7 +1321,7 @@ ItemPointer eval_redis_func_direct_slice(ItemPointer start_ctid, ItemPointer end
     return NULL;
 }
 
-void reset_merge_list_on_pgxc_class(Relation rel) 
+void reset_merge_list_on_pgxc_class(Relation rel)
 {
     Assert(false);
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();

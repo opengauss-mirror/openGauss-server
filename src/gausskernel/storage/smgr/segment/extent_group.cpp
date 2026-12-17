@@ -89,7 +89,7 @@ bool eg_df_valid(SegExtentGroup *seg)
     } else {
         pfree(buffer);
     }
-    
+
     return true;
 }
 
@@ -166,7 +166,7 @@ void eg_shrink_df(SegExtentGroup *seg, BlockNumber target)
 {
     AutoMutexLock lock(&seg->lock);
     lock.lock();
-    
+
     SegLogicFile *sf = seg->segfile;
     SegmentCheck(sf != NULL);
 
@@ -605,7 +605,7 @@ BlockNumber eg_try_alloc_extent(SegExtentGroup *seg, BlockNumber preassigned_blo
         SegmentCheck(map_group->free_page < map_group->page_count);
         for (int j = map_group->free_page; j < map_group->page_count; j++) {
             result = eg_alloc_extent_from_map(seg, curr_map_bno, target_file_size, i, j);
-            /* 
+            /*
              * eg_alloc_extent_from_map two condition returning InvalidBlockNumber
              * 1. map_page->free_bits == 0, need to find next map_page
              * 2. eg_alloc_extent_from_map find free map and free bit but target_file_size > 0, that is

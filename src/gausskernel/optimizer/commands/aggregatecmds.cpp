@@ -189,7 +189,7 @@ ObjectAddress DefineAggregate(List* name, List* args, bool oldstyle, List* param
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_FUNCTION_DEFINITION),
                     errmsg("basetype is redundant with aggregate input type specification")));
-        
+
         /* Given ordered set aggregate with no direct args, aggr_args variable is modified in gram.y.
            So the parse of aggr_args should be changed. See gram.y for detail. */
         numArgs = list_length((List*)linitial(args));
@@ -199,7 +199,7 @@ ObjectAddress DefineAggregate(List* name, List* args, bool oldstyle, List* param
 
             aggArgTypes[i++] = typenameTypeId(NULL, curTypeName);
         }
-        
+
         /* Set aggKind to AGGKIND_ORDERED_SET if second arg of aggr_args is 0. */
         if (intVal(lsecond(args)) == 0) {
             aggKind = AGGKIND_ORDERED_SET;

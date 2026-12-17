@@ -206,7 +206,7 @@ Datum pg_start_backup_v2(PG_FUNCTION_ARGS)
         RegisterPersistentAbortBackupHandler();
 
         startpoint = do_pg_start_backup(backupidstr, fast, &labelfile,dir, &tblspcmapfile, NULL,false,true);
-        
+
         if (u_sess->probackup_context == NULL) {
             u_sess->probackup_context = AllocSetContextCreate(u_sess->top_mem_cxt, "probackup context",
                                                               ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE,
@@ -1308,7 +1308,7 @@ Datum gs_set_obs_delete_location(PG_FUNCTION_ARGS)
 #endif
 }
 
-Datum gs_get_global_barrier_status(PG_FUNCTION_ARGS) 
+Datum gs_get_global_barrier_status(PG_FUNCTION_ARGS)
 {
 #ifndef ENABLE_LITE_MODE
 #define PG_GET_GLOBAL_BARRIER_STATUS_COLS 2
@@ -1374,7 +1374,7 @@ Datum gs_get_global_barrier_status(PG_FUNCTION_ARGS)
                         (errmsg("The Barrier ID file named %s cannot be found.", HADR_BARRIER_ID_FILE))));
             }
 
-            readLen = ArchiveRead(HADR_BARRIER_ID_FILE, 0, globalBarrierId, MAX_BARRIER_ID_LENGTH, 
+            readLen = ArchiveRead(HADR_BARRIER_ID_FILE, 0, globalBarrierId, MAX_BARRIER_ID_LENGTH,
                 &obsConfig);
             if (readLen == 0) {
                 ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND),
@@ -1406,9 +1406,9 @@ Datum gs_get_global_barrier_status(PG_FUNCTION_ARGS)
     FEATURE_ON_LITE_MODE_NOT_SUPPORTED();
     PG_RETURN_DATUM(0);
 #endif
-}    
+}
 
-Datum gs_get_global_barriers_status(PG_FUNCTION_ARGS) 
+Datum gs_get_global_barriers_status(PG_FUNCTION_ARGS)
 {
 #ifndef ENABLE_LITE_MODE
 #define PG_GET_GLOBAL_BARRIERS_STATUS_COLS 3
@@ -1416,7 +1416,7 @@ Datum gs_get_global_barriers_status(PG_FUNCTION_ARGS)
     char globalAchiveBarrierId[MAX_BARRIER_ID_LENGTH] = {0};
     Datum values[PG_GET_GLOBAL_BARRIERS_STATUS_COLS];
     bool isnull[PG_GET_GLOBAL_BARRIERS_STATUS_COLS];
-    
+
     ReturnSetInfo *rsinfo = (ReturnSetInfo *)fcinfo->resultinfo;
     TupleDesc tupdesc;
     Tuplestorestate *tupstore = NULL;
@@ -1500,7 +1500,7 @@ Datum gs_get_global_barriers_status(PG_FUNCTION_ARGS)
                         (errmsg("The Barrier ID file named %s cannot be found.", HADR_BARRIER_ID_FILE))));
             }
 
-            readLen = ArchiveRead(HADR_BARRIER_ID_FILE, 0, globalBarrierId, MAX_BARRIER_ID_LENGTH, 
+            readLen = ArchiveRead(HADR_BARRIER_ID_FILE, 0, globalBarrierId, MAX_BARRIER_ID_LENGTH,
                 &obsConfig);
             if (readLen == 0) {
                 ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND),
@@ -1535,9 +1535,9 @@ Datum gs_get_global_barriers_status(PG_FUNCTION_ARGS)
     FEATURE_ON_LITE_MODE_NOT_SUPPORTED();
 #endif
     PG_RETURN_DATUM(0);
-}    
+}
 
-Datum gs_get_local_barrier_status(PG_FUNCTION_ARGS) 
+Datum gs_get_local_barrier_status(PG_FUNCTION_ARGS)
 {
 #ifndef ENABLE_LITE_MODE
 #define PG_GET_LOCAL_BARRIER_STATUS_COLS 4
@@ -1559,8 +1559,8 @@ Datum gs_get_local_barrier_status(PG_FUNCTION_ARGS)
 
     // barrierID max barrierID
     // barrier_LSN max barrier LSN
-    // archive_LSN max archive xlog LSN 
-    // flush_LSN max flush xlog LSN 
+    // archive_LSN max archive xlog LSN
+    // flush_LSN max flush xlog LSN
 
     if (IS_OBS_DISASTER_RECOVER_MODE || IS_CN_OBS_DISASTER_RECOVER_MODE || IS_MULTI_DISASTER_RECOVER_MODE) {
         SpinLockAcquire(&walrcv->mutex);
@@ -1571,17 +1571,17 @@ Datum gs_get_local_barrier_status(PG_FUNCTION_ARGS)
         SpinLockRelease(&walrcv->mutex);
     }
 
-    rc = snprintf_s(barrierLocation, MAXFNAMELEN, MAXFNAMELEN - 1, 
+    rc = snprintf_s(barrierLocation, MAXFNAMELEN, MAXFNAMELEN - 1,
                     "%08X/%08X", (uint32)(barrierLsn >> 32), (uint32)(barrierLsn));
     securec_check_ss(rc, "\0", "\0");
 
     archiveLsn = 0;
-    rc = snprintf_s(archiveLocation, MAXFNAMELEN, MAXFNAMELEN - 1, 
+    rc = snprintf_s(archiveLocation, MAXFNAMELEN, MAXFNAMELEN - 1,
                     "%08X/%08X", (uint32)(archiveLsn >> 32), (uint32)(archiveLsn));
     securec_check_ss(rc, "\0", "\0");
 
     flushLsn = GetFlushRecPtr();
-    rc = snprintf_s(flushLocation, MAXFNAMELEN, MAXFNAMELEN - 1, 
+    rc = snprintf_s(flushLocation, MAXFNAMELEN, MAXFNAMELEN - 1,
                     "%08X/%08X", (uint32)(flushLsn >> 32), (uint32)(flushLsn));
     securec_check_ss(rc, "\0", "\0");
 
@@ -1651,7 +1651,7 @@ Datum gs_hadr_do_switchover(PG_FUNCTION_ARGS)
 
     // create switchover barrier
     barrier_index += 50;
-    ret = snprintf_s(barrier_name, MAX_BARRIER_ID_LENGTH, MAX_BARRIER_ID_LENGTH - 1, 
+    ret = snprintf_s(barrier_name, MAX_BARRIER_ID_LENGTH, MAX_BARRIER_ID_LENGTH - 1,
         "hadr_%020" PRIu64 "_%013ld", barrier_index, TIME_GET_MILLISEC(tv));
     securec_check_ss_c(ret, "\0", "\0");
     ereport(LOG, (errmsg("[switchover] creating switchover barrier %s", barrier_name)));
@@ -1701,8 +1701,8 @@ Datum gs_hadr_do_switchover(PG_FUNCTION_ARGS)
     }
     ereport(LOG, (errmsg("write switchover barrier id %s to obs", barrier_name)));
 
-    /* hadr_barrier_id is written by the BARRIER_ARCH thread. 
-       The switchover barrier is the target barrier. 
+    /* hadr_barrier_id is written by the BARRIER_ARCH thread.
+       The switchover barrier is the target barrier.
        When the global barrier reaches the switchover barrier, the archiving is complete. */
     obsWrite(HADR_SWITCHOVER_BARRIER_ID_FILE, barrier_name, MAX_BARRIER_ID_LENGTH - 1, &obsConfig);
 
@@ -1725,7 +1725,7 @@ Datum gs_hadr_has_barrier_creator(PG_FUNCTION_ARGS)
     if (IS_PGXC_COORDINATOR && IsFirstCn()) {
 #else
     if (IS_PGXC_DATANODE && g_instance.pid_cxt.BarrierCreatorPID != 0) {
-#endif        
+#endif
         PG_RETURN_BOOL(true);
     }
 #else
@@ -1735,7 +1735,7 @@ Datum gs_hadr_has_barrier_creator(PG_FUNCTION_ARGS)
 }
 
 /*
- * Used for cluster disaster recovery scenarios in switchover or failover process, 
+ * Used for cluster disaster recovery scenarios in switchover or failover process,
  * whether the disaster recovery cluster has completed the final recovery
  */
 Datum gs_hadr_in_recovery(PG_FUNCTION_ARGS)
@@ -1938,7 +1938,7 @@ Datum gs_set_obs_file_context(PG_FUNCTION_ARGS)
 #endif
 }
 
-Datum gs_get_hadr_key_cn(PG_FUNCTION_ARGS) 
+Datum gs_get_hadr_key_cn(PG_FUNCTION_ARGS)
 {
 #ifndef ENABLE_LITE_MODE
 #define GS_GET_HADR_KEY_CN_COLS 4
@@ -2142,13 +2142,13 @@ Datum gs_streaming_dr_get_switchover_barrier(PG_FUNCTION_ARGS)
             "target switchover Lsn is %X/%X, last_replay_location %X/%X, last_flush_location %X/%X, ServerMode:%d",
             t_thrd.xlog_cxt.is_hadr_main_standby,
             IS_PGXC_COORDINATOR,
-            (uint32)(walrcv->lastSwitchoverBarrierLSN >> 32), 
+            (uint32)(walrcv->lastSwitchoverBarrierLSN >> 32),
             (uint32)(walrcv->lastSwitchoverBarrierLSN),
-            (uint32)(walrcv->targetSwitchoverBarrierLSN >> 32), 
+            (uint32)(walrcv->targetSwitchoverBarrierLSN >> 32),
             (uint32)(walrcv->targetSwitchoverBarrierLSN),
-            (uint32)(last_replay_location >> 32), 
+            (uint32)(last_replay_location >> 32),
             (uint32)(last_replay_location),
-            (uint32)(last_flush_location >> 32), 
+            (uint32)(last_flush_location >> 32),
             (uint32)(last_flush_location), t_thrd.xlog_cxt.server_mode)));
 
     if (t_thrd.xlog_cxt.server_mode != STANDBY_MODE) {
@@ -2161,7 +2161,7 @@ Datum gs_streaming_dr_get_switchover_barrier(PG_FUNCTION_ARGS)
         if (g_instance.streaming_dr_cxt.isInteractionCompleted) {
             PG_RETURN_BOOL(true);
         }
-    } 
+    }
     else {
         if (XLByteEQ(walrcv->lastSwitchoverBarrierLSN, last_replay_location)) {
             PG_RETURN_BOOL(true);
@@ -2312,7 +2312,7 @@ Datum gs_pitr_clean_history_global_barriers(PG_FUNCTION_ARGS)
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 (errmsg("Must input linux timestamp for gs_pitr_clean_history_global_barriers."))));
     }
-    
+
     errno = 0;
     long barrierTimestamp = strtol(stopBarrierTimestamp, NULL, 10);
     if (errno == ERANGE) {
@@ -2674,7 +2674,7 @@ Datum gs_xlog_keepers(PG_FUNCTION_ARGS)
     if (SRF_IS_FIRSTCALL()) {
         MemoryContext       oldcontext = NULL;
         TupleDesc           resultTupleDesc = NULL;
-        
+
         funcctx = SRF_FIRSTCALL_INIT();
 
         oldcontext = MemoryContextSwitchTo(funcctx->multi_call_memory_ctx);
@@ -2707,9 +2707,9 @@ Datum gs_xlog_keepers(PG_FUNCTION_ARGS)
             if(1 != xlogkeeper[loop].segno)
                 XLogFileName(xlogFile, MAXFNAMELEN, t_thrd.shemem_ptr_cxt.ControlFile->checkPointCopy.ThisTimeLineID, xlogkeeper[loop].segno);
             else {
-                int nRet = 0;                   
+                int nRet = 0;
                 nRet = snprintf_s(xlogFile, MAXFNAMELEN, MAXFNAMELEN - 1, "ALL");
-                securec_check_ss(nRet, "\0", "\0"); 
+                securec_check_ss(nRet, "\0", "\0");
             }
             values = (char**)palloc(PG_GET_XLOG_KEEPERS_COLS * sizeof(char*));
             values[0] = wkdesc[loop].keeper_name;

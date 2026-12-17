@@ -155,7 +155,7 @@ void btree_xlog_insert_posting_operator_page(RedoBufferInfo* buffer, void* recor
     Assert(posting_off > 0);
     IndexTuple newitem = CopyIndexTuple((IndexTuple) datapos);
     IndexTuple new_posting = btree_dedup_swap_posting(newitem, orig_posting, posting_off);
-    
+
     size_t posting_size = MAXALIGN(IndexTupleSize(new_posting));
     errno_t rc = memcpy_s(orig_posting, posting_size, new_posting, posting_size);
     securec_check(rc, "\0", "\0");
@@ -967,7 +967,7 @@ static void btree_xlog_dedup_operator_page(RedoBufferInfo* buffer, void* recordd
         if (PageAddItem(newpage, (Item) item, itemsz, P_HIKEY, false, false) == InvalidOffsetNumber) {
             elog(ERROR, "rto redo & deduplication failed to add highkey");
         }
-                
+
     }
 
     intervals = (BTDedupInterval)data_pos;
@@ -1022,7 +1022,7 @@ static void btree_xlog_dedup_block(XLogBlockHead *blockhead, XLogBlockDataParse 
             char *maindata = XLogBlockDataGetMainData(datadecode, NULL);
 
             btree_xlog_dedup_operator_page(bufferinfo, (void *)maindata, (void *)blkdata, blkdatalen);
-            
+
             MakeRedoBufferDirty(bufferinfo);
         }
     }
@@ -1078,7 +1078,7 @@ static void BtreeXlogSplitBlock(XLogBlockHead *blockhead, XLogBlockDataParse *bl
 
 static void btree_xlog_vacuum_posting_operator_page(RedoBufferInfo *buffer, void *recorddata, void *data, Size datalen,
                                                     Size *deldatalen)
-{   
+{
     xl_btree_vacuum_posting *xlrec = (xl_btree_vacuum_posting *)recorddata;
     Page page = buffer->pageinfo.page;
     char *data_pos = (char *)data;

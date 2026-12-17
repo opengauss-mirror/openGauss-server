@@ -950,7 +950,7 @@ RabitQConfig *IvfInitRbqConfigOnDisk(Relation index, bool *enableRabitQ, int dim
                           otherNblk, otherSize);
         (void)MemoryContextSwitchTo(oldcxt);
     }
- 
+
     RabitQConfig *rbqConfig = (RabitQConfig *)palloc(sizeof(RabitQConfig));
     rbqConfig->FHT = useFHT;
     rbqConfig->reOffset = reOffset;

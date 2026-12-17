@@ -28,11 +28,11 @@
  */
 #ifdef USE_SPQ
 #include "postgres.h"
- 
+
 #include "executor/node/nodeSequence.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
- 
+
 SequenceState *ExecInitSequence(Sequence *node, EState *estate, int eflags)
 {
     SequenceState *sequenceState;
@@ -79,7 +79,7 @@ SequenceState *ExecInitSequence(Sequence *node, EState *estate, int eflags)
 
     return sequenceState;
 }
- 
+
 /*
  * completeSubplan
  *   Execute a given subplan to completion.
@@ -91,7 +91,7 @@ static void completeSubplan(PlanState *subplan)
     while (ExecProcNode(subplan) != NULL) {
     }
 }
- 
+
 TupleTableSlot *ExecSequence(PlanState *state)
 {
     SequenceState *node = castNode(SequenceState, state);
@@ -125,7 +125,7 @@ TupleTableSlot *ExecSequence(PlanState *state)
      */
     return result;
 }
- 
+
 void ExecEndSequence(SequenceState *node)
 {
     int no = 0;
@@ -136,7 +136,7 @@ void ExecEndSequence(SequenceState *node)
         ExecEndNode(node->subplans[no]);
     }
 }
- 
+
 void ExecReScanSequence(SequenceState *node)
 {
     int i = 0;

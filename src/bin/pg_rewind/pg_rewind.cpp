@@ -370,7 +370,7 @@ BuildErrorCode gs_increment_build(const char* pgdata, const char* connstr, char*
         pg_fatal("start log streamer failed: %s\n", strerror(errno));
         return BUILD_FATAL;
     }
-    
+
     /* Create build_complete.start file first */
     canonicalize_path(start_file);
     if ((fd = open(start_file, O_WRONLY | O_CREAT | O_EXCL, 0600)) < 0) {
@@ -407,7 +407,7 @@ BuildErrorCode gs_increment_build(const char* pgdata, const char* connstr, char*
      * minRecoveryPoint is set to the current WAL insert location in the
      * source server. Like in an online backup, it's important that we recover
      * all the WAL that was generated while we copied the files over.
-     * 
+     *
      * But for primary-standby-dummystandby deployment, max lsn of local xlogs
      * is set so as to prevent from unavailable circumstances when primary is
      * down at this moment.
@@ -532,7 +532,7 @@ BuildErrorCode gs_increment_build(const char* pgdata, const char* connstr, char*
         datadir_target = NULL;
     }
 
-    pg_log(PG_PROGRESS, "dn %s build completed.\n", 
+    pg_log(PG_PROGRESS, "dn %s build completed.\n",
         (build_mode == CROSS_CLUSTER_INC_BUILD? "cross_cluster_incremental" : "incremental"));
     return BUILD_SUCCESS;
 }

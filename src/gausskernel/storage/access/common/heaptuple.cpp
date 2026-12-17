@@ -419,7 +419,7 @@ Datum nocachegetattr(HeapTuple tuple, uint32 attnum, TupleDesc tupleDesc)
      * See the comments in heap_deform_tuple() for more information.
      */
     slow = heapToUHeap;
-    
+
     /* ----------------
      *	 Three cases:
      *

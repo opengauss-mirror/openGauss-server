@@ -288,7 +288,7 @@ bool launch_agent(void)
         SYS_CHECK(close(infd[1]));  /* These are being used by the child */
         SYS_CHECK(close(outfd[0]));
         SYS_CHECK(close(errfd[1]));
-        
+
 
         fio_redirect(infd[0], outfd[1], errfd[0]); /* write to stdout */
     }

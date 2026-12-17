@@ -1736,7 +1736,7 @@ static DIR *CheckSnapDir(const char *basedirpath, const char *snsdirpath)
     if (!(snap_dir == NULL && errno == ENOENT)) {
         return snap_dir;
     }
-    
+
     /* create dir if not exist */
     if (mkdir(snsdirpath, S_IRWXU) < 0) {
         if (errno == ENOENT) {

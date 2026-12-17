@@ -290,7 +290,7 @@ void twophase_default_error_emit(void)
  */
 bool distribute_test_stub_activator(const char* name, on_add_stub_callback function)
 {
-    
+
     if (g_instance.distribute_test_param_instance == NULL) {
         return false;
     }

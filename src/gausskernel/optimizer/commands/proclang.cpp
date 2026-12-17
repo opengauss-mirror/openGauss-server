@@ -606,12 +606,12 @@ static void AlterLanguageOwner_internal(HeapTuple tup, Relation rel, Oid newOwne
 
         /* Must be able to become new owner */
         check_is_member_of_role(GetUserId(), newOwnerId);
-        
+
         errno_t rc =  memset_s(repl_null, sizeof(repl_null), false, sizeof(repl_null));
         securec_check(rc, "\0", "\0");
         rc = memset_s(repl_repl, sizeof(repl_repl), false, sizeof(repl_repl));
         securec_check(rc, "\0", "\0");
-        
+
         repl_repl[Anum_pg_language_lanowner - 1] = true;
         repl_val[Anum_pg_language_lanowner - 1] = ObjectIdGetDatum(newOwnerId);
 
@@ -668,7 +668,7 @@ char* get_language_name(Oid languageOid)
                 errmsg("language with OID \"%d\" does not exist", languageOid)));
     }
     languageName = (char*)palloc0(sizeof(char) * languageLength);
-    errno_t rc = memcpy_s(languageName, languageLength, 
+    errno_t rc = memcpy_s(languageName, languageLength,
         (((Form_pg_language)GETSTRUCT(tup))->lanname).data, strlen((((Form_pg_language)GETSTRUCT(tup))->lanname).data));
     securec_check(rc, "\0", "\0");
     heap_close(rel, NoLock);

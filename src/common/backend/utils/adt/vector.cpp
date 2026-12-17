@@ -844,7 +844,7 @@ VectorInnerProduct(int dim, float *ax, float *bx)
     for (; i + batch_num <= dim; i += batch_num) {
         float32x4x4_t packdata_a = vld1q_f32_x4(pta);
         float32x4x4_t packdata_b = vld1q_f32_x4(ptb);
-        
+
         sum0 = vmlaq_f32(sum0, packdata_a.val[0], packdata_b.val[0]);
         sum1 = vmlaq_f32(sum1, packdata_a.val[1], packdata_b.val[1]);
         sum2 = vmlaq_f32(sum2, packdata_a.val[2], packdata_b.val[2]);

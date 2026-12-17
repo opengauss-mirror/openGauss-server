@@ -157,7 +157,7 @@ static XLogRecParseState *segpage_redo_parse_extent_group(XLogReaderState *recor
     char *data = XLogRecGetData(record);
     RelFileNode *rnode = (RelFileNode *)data;
     ForkNumber forknum = *(ForkNumber *)(data + sizeof(RelFileNode));
-    
+
     XLogRecParseState *recordstatehead = NULL;
 
     (*blocknum)++;
@@ -574,4 +574,3 @@ void ProcSegPageCommonRedo(XLogRecParseState *parseState)
             break;
     }
 }
-

@@ -363,7 +363,7 @@ static void flagInhTables(TableInfo* ptblinfo, int inumTables, InhInfo* inhinfo,
 
     for (i = 0; i < inumTables; i++) {
         /* Sequences, contqueries and views never have parents */
-        if (RELKIND_IS_SEQUENCE(ptblinfo[i].relkind) || ptblinfo[i].relkind == RELKIND_VIEW || 
+        if (RELKIND_IS_SEQUENCE(ptblinfo[i].relkind) || ptblinfo[i].relkind == RELKIND_VIEW ||
             ptblinfo[i].relkind == RELKIND_CONTQUERY)
             continue;
 
@@ -404,7 +404,7 @@ static void flagInhAttrs(TableInfo* ptblinfo, int inumTables)
         TableInfo** parents;
 
         /* Sequences, contqueries and views never have parents */
-        if (RELKIND_IS_SEQUENCE(tbinfo->relkind) || tbinfo->relkind == RELKIND_VIEW || 
+        if (RELKIND_IS_SEQUENCE(tbinfo->relkind) || tbinfo->relkind == RELKIND_VIEW ||
             tbinfo->relkind == RELKIND_MATVIEW || tbinfo->relkind == RELKIND_CONTQUERY)
             continue;
 

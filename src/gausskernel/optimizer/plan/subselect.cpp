@@ -104,20 +104,20 @@ typedef struct {
     /* winmagic intermediate components */
     List* pullup_tlist;     /* the targetlist for new query (rewritten query) */
     List* subquery_tlist;   /* the targetlist for new subquery (from original query) */
- 
+
     Index resno;            /* resno tracker */
     Index winresno;         /* resno of winagg */
- 
+
     List* outer_vars;       /* vars from new query (rewritten query) */
     List* inner_vars;       /* vars from new subquery (from original query) */
- 
+
     WindowClause* winclause;    /* winagg clause */
- 
+
     /* saved components of old sublink */
     List* orig_target_vars;     /* vars from original sublink's targetlist */
     List* orig_qual_vars;       /* vars from original sublink's qual */
     TargetEntry* subtle;        /* subquery's expression targetlist entry */
- 
+
     /* lambda wrappers */
     List* (*pull_varlist)(List*, Node*);
     Node* (*replace_nodes)(Node*, Node*, Node*);
@@ -3286,7 +3286,7 @@ static Bitmapset* finalize_plan(PlannerInfo* root, Plan* plan, Bitmapset* valid_
             (void)finalize_primnode((Node*)((Join*)plan)->joinqual, &context);
             (void)finalize_primnode((Node*)((MergeJoin*)plan)->mergeclauses, &context);
             break;
-        
+
         case T_AsofJoin:
             (void)finalize_primnode((Node*)((Join*)plan)->joinqual, &context);
             (void)finalize_primnode((Node*)((AsofJoin*)plan)->hashclauses, &context);
@@ -4152,15 +4152,15 @@ static bool pull_aggref_clause_walker(Node* node, pull_node_clause* context)
     if (node == NULL) {
         return false;
     }
- 
+
     if (IsA(node, Aggref)) {
         context->nodeList = lappend(context->nodeList, node);
         return false;
     }
- 
+
     return expression_tree_walker(node, (bool (*)())pull_aggref_clause_walker, (void*)context);
 }
- 
+
 /*
  * @Description: Get all aggrefs.
  * @in node - source node.
@@ -4169,12 +4169,12 @@ static bool pull_aggref_clause_walker(Node* node, pull_node_clause* context)
 List* pull_aggref(Node* node)
 {
     pull_node_clause context;
- 
+
     context.nodeList = NIL;
     context.flag = PE_AGGREF;
- 
+
     (void)pull_aggref_clause_walker(node, &context);
- 
+
     return context.nodeList;
 }
 
@@ -4350,15 +4350,15 @@ static bool safe_convert_EXPR(PlannerInfo *root, Node *clause, SubLink* sublink,
         estLimit = eval_const_expressions(NULL, subQuery->limitCount);
         if (estLimit && IsA(estLimit, Const)) {
             limitCnt = (((Const *) estLimit)->constisnull) ? 0 :
-    
+
                 DatumGetInt64(((Const *) estLimit)->constvalue);
         } else {
             limitCnt = 0;
         }
-    
+
         if (limitCnt != 1) {
             ereport(DEBUG2, (errmodule(MOD_OPT_REWRITE),
-    
+
                 (errmsg("[Expr sublink pull up failure reason]: limit count of subquery is't equal to 1."))));
             return false;
         } else {
@@ -4478,7 +4478,7 @@ static bool safe_convert_EXPR(PlannerInfo *root, Node *clause, SubLink* sublink,
      * these scenarios don't need stream operator, so we can use index plan to accelerate the executor.
      * Notice : We don't know whether have index or whether in TP scenario ,so we use rewrite_rule to control.
      */
-    if ((((unsigned int)u_sess->attr.attr_sql.rewrite_rule & SUBLINK_PULLUP_DISABLE_REPLICATED) && 
+    if ((((unsigned int)u_sess->attr.attr_sql.rewrite_rule & SUBLINK_PULLUP_DISABLE_REPLICATED) &&
             permit_from_rewrite_hint(root, SUBLINK_PULLUP_DISABLE_REPLICATED)) &&
         (IS_PGXC_DATANODE || (IS_STREAM_PLAN && all_replicate_table(subQuery)))) {
         ereport(DEBUG2,
@@ -4657,7 +4657,7 @@ static bool get_pullUp_equal_expr(Node* node, List** pullUpQual, bool paramAllow
  */
 static bool cannot_covert_ANY(PlannerInfo *root, Query* sub_select)
 {
-    if ((((unsigned int)u_sess->attr.attr_sql.rewrite_rule & SUBLINK_PULLUP_DISABLE_REPLICATED) && 
+    if ((((unsigned int)u_sess->attr.attr_sql.rewrite_rule & SUBLINK_PULLUP_DISABLE_REPLICATED) &&
             permit_from_rewrite_hint(root, SUBLINK_PULLUP_DISABLE_REPLICATED)) &&
         (IS_PGXC_DATANODE || (IS_STREAM_PLAN && all_replicate_table(sub_select)))) {
         return true;
@@ -4830,7 +4830,7 @@ static bool safe_convert_EXISTS(PlannerInfo *root, SubLink* sublink, Relids avai
      * these scenarios don't need stream operator, so we can use index plan to accelerate the executor.
      * Notice : We don't know whether have index or whether in TP scenario ,so we use rewrite_rule to control.
      */
-    if ((((unsigned int)u_sess->attr.attr_sql.rewrite_rule & SUBLINK_PULLUP_DISABLE_REPLICATED) && 
+    if ((((unsigned int)u_sess->attr.attr_sql.rewrite_rule & SUBLINK_PULLUP_DISABLE_REPLICATED) &&
             permit_from_rewrite_hint(root, SUBLINK_PULLUP_DISABLE_REPLICATED)) &&
         (IS_PGXC_DATANODE || (IS_STREAM_PLAN && all_replicate_table(subselect))))  {
         ereport(DEBUG2, (errmodule(MOD_OPT_REWRITE),
@@ -4955,7 +4955,7 @@ append_target_and_windowClause(PlannerInfo *root, Query *subQuery, Node *node, b
         windowClause->winref = 1;
         subQuery->windowClause = lappend(subQuery->windowClause, windowClause);
         subQuery->hasWindowFuncs = true;
-        
+
     } else {
         windowClause = (WindowClause *) linitial(subQuery->windowClause);
     }
@@ -4968,7 +4968,7 @@ append_target_and_windowClause(PlannerInfo *root, Query *subQuery, Node *node, b
         bool hashable = false;
         int len = list_length(subQuery->targetList) + 1;
         bool find = false;
-        
+
         if (ENABLE_PRED_PUSH_ALL(root)) {
             lc = NULL;
             int pos = 1;
@@ -4984,7 +4984,7 @@ append_target_and_windowClause(PlannerInfo *root, Query *subQuery, Node *node, b
                 pos++;
             }
         }
-        
+
         if (!find)
         {
             tle = makeTargetEntry((Expr*)node, len, pstrdup("?column?"), false);
@@ -5022,7 +5022,7 @@ append_target_and_windowClause(PlannerInfo *root, Query *subQuery, Node *node, b
             subQueryOrderNode = (Node *)copyObject(sortGroupNode);
             windowClause->orderClause = lappend(windowClause->orderClause, subQueryOrderNode);
         }
-        subQuery->sortClause = NULL;        
+        subQuery->sortClause = NULL;
     }
 }
 
@@ -5100,7 +5100,7 @@ static Node* transform_equal_expr(PlannerInfo* root,
             Node* node = (Node*)lfirst(cell);
 
             if (contain_vars_of_level(node, 0)) {
-                
+
                 if (ENABLE_PRED_PUSH_ALL(root)) {
                     int pos = get_target_idx(subQuery->targetList, node);
                     if (pos != -1) {
@@ -5123,7 +5123,7 @@ static Node* transform_equal_expr(PlannerInfo* root,
                 } else {
                     append_target_and_group(root, subQuery, (Node*)copyObject(node));
                 }
-                
+
                 if(quals && (*quals) == NULL) {
                     NullTestType nullType = isnull ? IS_NULL : IS_NOT_NULL;
                     *quals = (Node*)makeNullTest(nullType, (Expr*)copyObject(var));
@@ -5140,7 +5140,7 @@ static Node* transform_equal_expr(PlannerInfo* root,
     if (isLimit) {
         append_target_and_windowClause(root, subQuery, NULL, true);
 
-        /* The value of SortGroupRef is incorrect because the junk column is obtained. 
+        /* The value of SortGroupRef is incorrect because the junk column is obtained.
          * After the junk column is added, the size of SortGroupRef needs to be adjusted.
          */
         int len = list_length(targetList_with_resjunk);
@@ -5378,11 +5378,11 @@ static SubLink* build_any_sublink(PlannerInfo* root, List* qual_list, int relid,
  *      filtering condition needs to be generated according to the targetlist.
  *      For example :
  *      select * from t1 where t1.a = (select count(*) from t2 where t1.b = t2.b);
- *      
+ *
  *      Rewritten form :
  *      select t1.* from t1 left join (select count(t2.a) as cnt, b from t2 group by t2.b)
  *      as tt on tt.b = t1.b where t1.a = coalesce(tt.cnt,0);.
- *      
+ *
  *      This function is used to generate 't1.a = coalesce(tt.cnt, 0)' based on count(*),
  *      other similar.
  * @in root - PlannerInfo.
@@ -5420,7 +5420,7 @@ generate_filter_on_opexpr_sublink(PlannerInfo *root,
             ListCell * innerLc = NULL;
             foreach(innerLc , aggFuncList) {
                 Node *aggFuncNode = (Node *) lfirst(innerLc);
-                
+
                 Assert(IsA(aggFuncNode, Aggref));
                 if (((Aggref *) tNode)->aggfnoid == ((Aggref *) aggFuncNode)->aggfnoid &&
                     equal(((Aggref *) tNode)->args, ((Aggref *) aggFuncNode)->args)) {
@@ -5433,20 +5433,20 @@ generate_filter_on_opexpr_sublink(PlannerInfo *root,
                 aggFuncList = lappend(aggFuncList, tNode);
             }
         }
-        
+
         exists = false;
     }
 
     list_free_ext(varClauseList);
 
     if (aggFuncList == NIL) {
-        return (Node *)makeVar(rtIndex, 1, 
-                        exprType((Node *) targetExpr), 
-                        exprTypmod((Node *) targetExpr), 
+        return (Node *)makeVar(rtIndex, 1,
+                        exprType((Node *) targetExpr),
+                        exprTypmod((Node *) targetExpr),
                         exprCollation((Node *) targetExpr),
                         0);
     }
-    
+
     foreach(lc, aggFuncList) {
         ListCell *innerLc = NULL;
         Node *aggFuncNode = (Node *) lfirst(lc);
@@ -5466,7 +5466,7 @@ generate_filter_on_opexpr_sublink(PlannerInfo *root,
                 break;
             }
         }
-        
+
         /* If not found, add a new targetEntry. */
         if (innerLc == NULL) {
             aggTargetEntry = makeTargetEntry((Expr *) aggFuncNode,
@@ -5491,7 +5491,7 @@ generate_filter_on_opexpr_sublink(PlannerInfo *root,
             decoratedConstraints = (Node *) aggVar;
         }
 
-        filterExpr = replace_node_clause((Node *) filterExpr, 
+        filterExpr = replace_node_clause((Node *) filterExpr,
                                         (Node *) aggFuncNode,
                                         (Node *) decoratedConstraints,
                                         RNC_COPY_NON_LEAF_NODES);
@@ -5615,7 +5615,7 @@ convert_EXPR_sublink_to_join(PlannerInfo *root,
         return inout_quals;
     }
 
-    /* 
+    /*
      * Situation 1: limit 1
      * For example:
      * select * from t1 where t1.a = (select t2.a from t2 where t2.b = t1.b limit 1)
@@ -5673,7 +5673,7 @@ static TargetEntry* getRowNumberTargetEntry(const List *subList)
  *      For example:
  *      select * from t1 where t1.a = (select t2.a from t2 where t2.b = t1.b
  *      order by t2.a limit 1)
- *      
+ *
  * @in root - PlannerInfo.
  * @in currJoinLink - Current join link.
  * @in sublink - Sublink which will be pulled up.
@@ -5711,7 +5711,7 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
         }
     }
 
-    /* 
+    /*
      * Check whether the conditions of the sublink meet the requirements
      * of the pull. The conditions are met only when the conditions are
      * all equal.
@@ -5743,7 +5743,7 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
             subQuery->jointree->quals = make_and_qual(subQuery->jointree->quals, push_quals);
             subQuery->hasSubLinks = true;
         }
-        
+
         newSubquery = makeNode(Query);
         newSubquery->commandType = CMD_SELECT;
         newSubquery->can_push = true;
@@ -5764,7 +5764,7 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
         }
         newSubquery->rtable = list_make1(rte);
         newSubquery->targetList = NIL;
-        
+
         int tleIdx = 1;
         foreach(lc, subQuery->targetList)
         {
@@ -5803,7 +5803,7 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
                             (Node *) sublink,
                             (Node *) replaceSublinkVar,
                             RNC_RECURSE_AGGREF | RNC_COPY_NON_LEAF_NODES);
-    
+
         /* Add new subquery to root->ratble */
         rte = addRangeTableEntryForSubquery(NULL,
                                             newSubquery,
@@ -5812,22 +5812,22 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
                                             false,
                                             true);
         root->parse->rtable = lappend(root->parse->rtable, rte);
-        
-        /* 
-         * This qual of include sublink need be pull up, we will it replace with true here. 
+
+        /*
+         * This qual of include sublink need be pull up, we will it replace with true here.
          * For example:
          * select * from t1 inner join t2 on t2.a = (select avg(t3.a) from t3 where t3.b = t2.b);
          */
         if (IsA(*currJoinLink, JoinExpr)) {
-            
-            ((JoinExpr*)*currJoinLink)->quals = replace_node_clause(((JoinExpr*)*currJoinLink)->quals, 
-                                    tmpExprQual, 
+
+            ((JoinExpr*)*currJoinLink)->quals = replace_node_clause(((JoinExpr*)*currJoinLink)->quals,
+                                    tmpExprQual,
                                     makeBoolConst(true, false),
                                     RNC_RECURSE_AGGREF | RNC_COPY_NON_LEAF_NODES);
-            
+
         } else if (IsA(*currJoinLink, FromExpr)) {
-            ((FromExpr*)*currJoinLink)->quals = replace_node_clause(((FromExpr*)*currJoinLink)->quals, 
-                                    tmpExprQual, 
+            ((FromExpr*)*currJoinLink)->quals = replace_node_clause(((FromExpr*)*currJoinLink)->quals,
+                                    tmpExprQual,
                                     makeBoolConst(true, false),
                                     RNC_RECURSE_AGGREF | RNC_COPY_NON_LEAF_NODES);
         }
@@ -5835,7 +5835,7 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
         /* Make new RangeTblEntry, refference to the newSubquery created. */
         rtr = (RangeTblRef *) makeNode(RangeTblRef);
         rtr->rtindex = list_length(root->parse->rtable);
-        
+
         /* Make JoinExpr of left join. */
         JoinExpr *result = NULL;
         result = (JoinExpr *) makeNode(JoinExpr);
@@ -5844,7 +5844,7 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
         result->larg = *currJoinLink;
         result->rarg = (Node *) rtr;
 
-        /* 
+        /*
          * Add JoinExpr to rangetableentry. In subsequent processing, the left
          * external connection may be converted into an internal connection.
          */
@@ -5855,7 +5855,7 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
                                         result->alias,
                                         true);
         root->parse->rtable = lappend(root->parse->rtable, rte);
-        
+
         *currJoinLink = (Node *) result;
 
         /* Mark query's can_push */
@@ -5876,10 +5876,10 @@ convert_expr_sublink_with_limit_clause(PlannerInfo *root,
 }
 
 /*
- * @Description: Convert expr-sublink which targetlist contains agg function. 
+ * @Description: Convert expr-sublink which targetlist contains agg function.
  *      For example:
  *      select * from t1 where t1.a = (select avg(t2.a) from t2 where t2.b = t1.b);
- *      
+ *
  * @in root - PlannerInfo.
  * @in jtlink1 - Current join link.
  * @in inout_quals - Condition expression that contains sublink.
@@ -5897,7 +5897,7 @@ convert_expr_subink_with_agg_targetlist(PlannerInfo *root,
                                         Node *all_quals, const char *refname)
 {
     int         rtindex = 0;
-    List        *pullUpEqualExpr = NIL; 
+    List        *pullUpEqualExpr = NIL;
     Query       *subQuery = NULL;
     Node        *joinQual = NULL;
     Node        *push_quals = NULL;
@@ -5912,12 +5912,12 @@ convert_expr_subink_with_agg_targetlist(PlannerInfo *root,
     /*
      * Judge this sublink if all quals is 'equal' and it is connected by 'and', and equal expr
      * one size include level up var other not include if so it can pull up or else not, and
-     * append need pull up equal expr in sublink to list. sublink can be pulled up where 
+     * append need pull up equal expr in sublink to list. sublink can be pulled up where
      * get_pullUp_equal_expr return true and pullUpEqualExpr is not null.
      */
     if (!((get_pullUp_equal_expr((Node*)subQuery->jointree, &pullUpEqualExpr, true) && pullUpEqualExpr &&
          !inner_pullup_correlated) || pullupUnCorrelated)) {
-        list_free_ext(pullUpEqualExpr); 
+        list_free_ext(pullUpEqualExpr);
 
         ereport(DEBUG2, (errmodule(MOD_OPT_REWRITE),
         (errmsg("[Sublink pull up failure reason]: Sublink need 'equal' with suitable level vars and can only combined with 'and'."))));
@@ -5927,16 +5927,16 @@ convert_expr_subink_with_agg_targetlist(PlannerInfo *root,
 
      /* Mark unique_check flag of subquery */
     subQuery->unique_check = !subQuery->hasAggs;
- 
+
     /* Rollback to don't pull up sublink when cannot hash or in upgrade. */
     if (subQuery->unique_check &&
         (!CanExprHashable(pullUpEqualExpr) || t_thrd.proc->workingVersionNum < SUBLINKPULLUP_VERSION_NUM)) {
         subQuery->unique_check = false;
         list_free_ext(pullUpEqualExpr);
- 
+
         ereport(DEBUG2, (errmodule(MOD_OPT_REWRITE),
                 (errmsg("[Expr sublink pull up failure reason]: Only support unique check for hashable scenario."))));
- 
+
         return inout_quals;
     }
 
@@ -5994,7 +5994,7 @@ convert_expr_subink_with_agg_targetlist(PlannerInfo *root,
         inout_quals = replace_node_clause(inout_quals, (Node*) sublink,
                         decoratedConstraints, RNC_RECURSE_AGGREF | RNC_COPY_NON_LEAF_NODES);
     }
-    
+
     /*
         * Upper-level vars in subquery will now be one level closer to their
         * parent than before; in particular, anything that had been level 1
@@ -6202,7 +6202,7 @@ static void add_targetlist_to_group(Query* query)
 
 /**
  * @Description remove the targetentry in targetlist whose resjunk is true.
- * 
+ *
  * @in query - query.
  */
 static void remove_target_not_in_final(Query *query)
@@ -6337,10 +6337,10 @@ void convert_ORANY_to_join(
  * @return - not null expr this expr will replace op_expr.
  */
 Node*
-convert_OREXPR_to_join(PlannerInfo *root, BoolExpr *or_clause, 
+convert_OREXPR_to_join(PlannerInfo *root, BoolExpr *or_clause,
                                 Node *clause,
-                                SubLink *expr_sublink, 
-                                Node **jtlink1, 
+                                SubLink *expr_sublink,
+                                Node **jtlink1,
                                 Relids *available_rels,
                                 bool replace)
 {
@@ -6351,7 +6351,7 @@ convert_OREXPR_to_join(PlannerInfo *root, BoolExpr *or_clause,
     RangeTblEntry   *rte = NULL;
     RangeTblRef     *rtr = NULL;
     int             rtindex = 0;
-    
+
     /* Judge this sublink if can pull up.*/
     if (!safe_convert_ORCLAUSE(root, clause, expr_sublink, *available_rels)) {
         return NULL;
@@ -6362,10 +6362,10 @@ convert_OREXPR_to_join(PlannerInfo *root, BoolExpr *or_clause,
         return NULL;
     }
     expr_sublink->subselect = (Node *)subQuery;
-    
+
     if (get_pullUp_equal_expr((Node*)subQuery->jointree, &EqualExprList) && EqualExprList) {
         joinQual = transform_equal_expr(root, subQuery, EqualExprList, NULL, false, false);
-        
+
         /*
          * Upper-level vars in subquery will now be one level closer to their
          * parent than before; in particular, anything that had been level 1
@@ -6377,8 +6377,8 @@ convert_OREXPR_to_join(PlannerInfo *root, BoolExpr *or_clause,
         rtindex = list_length(root->parse->rtable) + 1;
         *available_rels = bms_add_member(*available_rels, rtindex);
 
-        /* 
-         * Now, This sublink will be replaced by var which is come from new rtable, 
+        /*
+         * Now, This sublink will be replaced by var which is come from new rtable,
          * and this op_expr will as join quals.
          */
         Node *decoratedConstraints = NULL;
@@ -6401,7 +6401,7 @@ convert_OREXPR_to_join(PlannerInfo *root, BoolExpr *or_clause,
         root->parse->rtable = lappend(root->parse->rtable, rte);
         rtr = makeNode(RangeTblRef);
         rtr->rtindex = rtindex;
-        
+
         result = makeNode(JoinExpr);
         result->jointype = JOIN_LEFT;
         result->quals = joinQual;
@@ -6416,8 +6416,8 @@ convert_OREXPR_to_join(PlannerInfo *root, BoolExpr *or_clause,
 
             JoinExpr *join_expr = (JoinExpr*)(*jtlink1);
 
-            join_expr->quals = replace_node_clause((Node *)join_expr->quals, 
-                                        clause, 
+            join_expr->quals = replace_node_clause((Node *)join_expr->quals,
+                                        clause,
                                         makeBoolConst(true, false),
                                         RNC_RECURSE_AGGREF);
         }
@@ -6635,50 +6635,50 @@ void push_down_one_query(PlannerInfo* root, Query** subquery)
     ListCell* lc = NULL;
     AttrNumber attnum = 1;
     errno_t rc = EOK;
- 
+
     /* Wrapper only applies on SELECT query */
     Assert(subquery != NULL);
     AssertEreport(parse->commandType == CMD_SELECT, MOD_OPT_REWRITE,
         "Cannot create SELECT wrapper on any queries other than a SELECT query.");
- 
+
     *subquery = makeNode(Query);
     rc = memcpy_s((void*)(*subquery), sizeof(Query), parse, sizeof(Query));
     securec_check_c(rc, "\0", "\0");
     rc = memset_s((void*)parse, sizeof(Query), 0, sizeof(Query));
     securec_check_c(rc, "\0", "\0");
- 
+
     /* Get simple subquery RTE */
     rte = addRangeTableEntryForSubquery(NULL, *subquery, makeAlias("inner_subquery", NIL),
                                                    false, true);
- 
+
     /* Get range table reference */
     rtr = makeNode(RangeTblRef);
     rtr->rtindex = 1;
- 
+
     /* Get simple wrapper targetlist */
     foreach(lc, (*subquery)->targetList) {
         TargetEntry* tle = lfirst_node(TargetEntry, lc);
         TargetEntry* tmp_tle = NULL;
         Var* tmp_var = NULL;
         char* attname = NULL;
- 
+
         if (tle->resjunk) {
             continue;
         }
- 
+
         if (tle->resname != NULL) {
             attname = pstrdup(tle->resname);
         }
- 
+
         tmp_var = makeVarFromTargetEntry((Index)1, tle);
         tmp_tle = makeTargetEntry((Expr*)tmp_var, attnum, attname, false);
         tmp_tle->resorigtbl = tle->resorigtbl;
         tmp_tle->resorigcol = tle->resorigcol;
- 
+
         targetlist = lappend(targetlist, tmp_tle);
         attnum++;
     }
- 
+
     /* Create wrapper body, apply all components */
     parse->type = T_Query;
     parse->commandType = CMD_SELECT;
@@ -6688,13 +6688,13 @@ void push_down_one_query(PlannerInfo* root, Query** subquery)
     parse->can_push = (*subquery)->can_push;
     parse->canSetTag = (*subquery)->canSetTag;
     parse->hasSubLinks = (*subquery)->hasSubLinks;
- 
+
     /* The query string is remain unchanged, but it need to be copied */
     if ((*subquery)->sql_statement != NULL) {
         parse->sql_statement = pstrdup((*subquery)->sql_statement);
     }
 }
- 
+
 /*
  * @brief pull_up_sort_limit_clause
  *  Pull up sort and limit clauses from subquery.
@@ -6707,19 +6707,19 @@ void pull_up_sort_limit_clause(Query* query, Query* subquery, bool set_refs)
     ListCell* lc = NULL;
     List* sortreflist = NIL;
     List* groupreflist = NIL;
- 
+
     query->sortClause = subquery->sortClause;
- 
+
     /* Pull up limit & offset */
     query->limitCount = subquery->limitCount;
     query->limitOffset = subquery->limitOffset;
- 
+
     /* Set Sort Group Refs on wrapper */
     foreach(lc, subquery->sortClause) {
         SortGroupClause* sgc = lfirst_node(SortGroupClause, lc);
         TargetEntry* tle_in = NULL;
         TargetEntry* tle = NULL;
- 
+
         tle_in = get_sortgroupclause_tle(sgc, subquery->targetList, set_refs);
         if (tle_in == NULL) {
             continue;
@@ -6733,7 +6733,7 @@ void pull_up_sort_limit_clause(Query* query, Query* subquery, bool set_refs)
         tle->ressortgroupref = tle_in->ressortgroupref;
         sortreflist = lappend(sortreflist, tle_in);
     }
- 
+
     if (set_refs) {
         /* Unset Sort Group Refs on inner query */
         foreach(lc, subquery->groupClause) {
@@ -6741,21 +6741,21 @@ void pull_up_sort_limit_clause(Query* query, Query* subquery, bool set_refs)
             TargetEntry* tle = get_sortgroupclause_tle(sgc, subquery->targetList);
             groupreflist = lappend(groupreflist, tle);
         }
- 
+
         sortreflist = list_union(sortreflist, groupreflist);
         sortreflist = list_difference(sortreflist, groupreflist);
- 
+
         foreach(lc, sortreflist) {
             TargetEntry* tle = lfirst_node(TargetEntry, lc);
             tle->ressortgroupref = 0;
         }
     }
- 
+
     /* Clear inner query clauses */
     subquery->sortClause = NIL;
     subquery->limitCount = NULL;
     subquery->limitOffset = NULL;
- 
+
     /* Free temp lists */
     list_free_ext(sortreflist);
     list_free_ext(groupreflist);
@@ -6785,7 +6785,7 @@ static bool safe_pullup_uncorrelated_sublink_where(Node* inout_quals, Query* sub
     }
     return safe_pullup_op_expr_sublink((OpExpr*)inout_quals);
 }
- 
+
 bool safe_pullup_op_expr_sublink(OpExpr* expr)
 {
     bool hasSublink = false;
@@ -6793,7 +6793,7 @@ bool safe_pullup_op_expr_sublink(OpExpr* expr)
     ListCell *lc = NULL;
     SubLink* sublink = NULL;
     List* sublinkList = NULL;
- 
+
     foreach(lc, expr->args)
     {
         node = (Node*)lfirst(lc);
@@ -6809,7 +6809,7 @@ bool safe_pullup_op_expr_sublink(OpExpr* expr)
     if (!hasSublink) {
         return false;
     }
- 
+
     // sublink should be only one
     sublinkList = pull_sublink((Node*)expr, 0, false, false);
     if (sublinkList == NULL || list_length(sublinkList) != 1) {
@@ -6835,14 +6835,14 @@ bool safe_apply_winmagic(PlannerInfo* root, Node* sublink_qual, SubLink* sublink
     List* aggreflist = NIL;
     Relids level_up_varnos = NULL;
     OpExpr* expr = NULL;
- 
+
     if (query->hasWindowFuncs ||
         query->hasDistinctOn ||
         subquery->hasWindowFuncs ||
         subquery->hasDistinctOn) {
         return false;
     }
- 
+
     if (query->groupClause != NIL ||
         query->groupingSets != NIL ||
         subquery->groupClause != NIL ||
@@ -6850,16 +6850,16 @@ bool safe_apply_winmagic(PlannerInfo* root, Node* sublink_qual, SubLink* sublink
         subquery->sortClause != NIL) {
         return false;
     }
- 
+
     if (subquery->limitOffset != NULL ||
         subquery->limitCount != NULL) {
         return false;
     }
- 
+
     if (subquery->havingQual != NULL) {
         return false;
     }
- 
+
     /*
      * Check if it is correlated.
      */
@@ -6867,16 +6867,16 @@ bool safe_apply_winmagic(PlannerInfo* root, Node* sublink_qual, SubLink* sublink
     if (bms_is_empty(level_up_varnos) || !bms_is_subset(level_up_varnos, *available_rels)) {
         return false;
     }
- 
+
     /* Check num of correlation operations */
     if (bms_num_members(level_up_varnos) > 1) {
         return false;
     }
- 
+
     if (list_length(query->rtable) != list_length(subquery->rtable) + 1) {
         return false;
     }
- 
+
     ListCell* lc = NULL;
     ListCell* lc_sub = NULL;
     Bitmapset* bms = NULL;
@@ -6891,7 +6891,7 @@ bool safe_apply_winmagic(PlannerInfo* root, Node* sublink_qual, SubLink* sublink
             return false;
         }
     }
- 
+
     foreach(lc_sub, subquery->rtable) {
         RangeTblEntry* rte_sub = (RangeTblEntry*)lfirst(lc_sub);
         if (rte_sub->rtekind == RTE_RELATION &&
@@ -6902,17 +6902,17 @@ bool safe_apply_winmagic(PlannerInfo* root, Node* sublink_qual, SubLink* sublink
             return false;
         }
     }
- 
+
     if (!bms_is_subset(bms_sub, bms) ||
         !bms_nonempty_difference(bms, bms_sub) ||
         bms_num_members(bms_difference(bms, bms_sub)) != 1) {
         return false;
     }
- 
+
     if (!quals_are_contained(subquery, query)) {
         return false;
     }
- 
+
     /* Check expr sublink */
     if (!IsA(sublink_qual, OpExpr)) {
         return false;
@@ -6921,7 +6921,7 @@ bool safe_apply_winmagic(PlannerInfo* root, Node* sublink_qual, SubLink* sublink
     if (!safe_pullup_op_expr_sublink(expr)) {
         return false;
     }
- 
+
     /* Check number of aggs in subquery targetist */
     aggreflist = pull_aggref((Node*)subquery->targetList);
     if (list_length(aggreflist) != 1) {
@@ -6929,10 +6929,10 @@ bool safe_apply_winmagic(PlannerInfo* root, Node* sublink_qual, SubLink* sublink
         return false;
     }
     list_free_ext(aggreflist);
- 
+
     return true;
 }
- 
+
 static bool parent_contains(Query *query,
                             Oid left_rel,
                             AttrNumber left_attno,
@@ -6940,51 +6940,51 @@ static bool parent_contains(Query *query,
                             AttrNumber right_attno)
 {
     ListCell *lc = NULL;
- 
+
     List *list_quals = generate_quals_list(query->jointree->quals);
- 
+
     if (list_quals == NIL) {
         return false;
     }
- 
+
     foreach(lc, list_quals) {
         OpExpr* op = (OpExpr*)lfirst(lc);
         if (list_length(op->args) != WITH_TWO_ARGS) {
             continue;
         }
- 
+
         Node *left_node = (Node*)linitial(op->args);
         Node *right_node = (Node*)lsecond(op->args);
-        
+
         if (IsA(left_node, RelabelType)) {
             left_node = (Node*)(((RelabelType*)left_node)->arg);
         }
-        
+
         if (IsA(right_node, RelabelType)) {
             right_node = (Node*)(((RelabelType*)right_node)->arg);
         }
-        
+
         if (!IsA(left_node, Var) || !IsA(right_node, Var)) {
             continue;
         }
- 
+
         if (!op_hashjoinable(op->opno, ((Var*)left_node)->vartype)) {
             continue;
         }
- 
+
         Var *var_first = (Var*)left_node;
         Var *var_second = (Var*)right_node;
- 
+
         if (var_first->varlevelsup != 0 || var_second->varlevelsup != 0) {
             continue;
         }
- 
+
         RangeTblEntry *rte_first = rt_fetch(var_first->varno, query->rtable);
         RangeTblEntry *rte_second = rt_fetch(var_second->varno, query->rtable);
- 
+
         if (rte_first->relid == rte_second->relid)
             continue;
- 
+
         if (rte_first->relid == left_rel &&
             var_first->varattno == left_attno) {
             if (rte_second->relid == right_rel && var_second->varattno == right_attno) {
@@ -6993,7 +6993,7 @@ static bool parent_contains(Query *query,
                 continue;
             }
         }
- 
+
         if (rte_first->relid == right_rel &&
             var_first->varattno == right_attno) {
             if (rte_second->relid == left_rel && var_second->varattno == left_attno) {
@@ -7003,10 +7003,10 @@ static bool parent_contains(Query *query,
             }
         }
     }
- 
+
     return false;
 }
- 
+
 static bool parent_contains(Query *query,
                             Oid left_rel,
                             AttrNumber left_attno,
@@ -7015,30 +7015,30 @@ static bool parent_contains(Query *query,
     ListCell *lc = NULL;
     Var *left_var = NULL;
     Const *right_const = NULL;
- 
+
     List *list_quals = generate_quals_list(query->jointree->quals);
- 
+
     if (list_quals == NIL) {
         return false;
     }
- 
+
     foreach(lc, list_quals) {
         OpExpr* op = (OpExpr*)lfirst(lc);
         if (list_length(op->args) != WITH_TWO_ARGS) {
             continue;
         }
- 
+
         Node *left_node = (Node*)linitial(op->args);
         Node *right_node = (Node*)lsecond(op->args);
-        
+
         if (IsA(left_node, RelabelType)) {
             left_node = (Node*)(((RelabelType*)left_node)->arg);
         }
- 
+
         if (IsA(right_node, RelabelType)) {
             right_node = (Node*)(((RelabelType*)right_node)->arg);
         }
- 
+
         if (IsA(left_node, Var) && IsA(right_node, Const)) {
             left_var = (Var*)left_node;
             right_const = (Const*)right_node;
@@ -7048,35 +7048,35 @@ static bool parent_contains(Query *query,
         } else {
             continue;
         }
- 
+
         if (!op_hashjoinable(op->opno, left_var->vartype)) {
             continue;
         }
- 
+
         if (left_var->varlevelsup != 0) {
             continue;
         }
- 
+
         RangeTblEntry *left_rte = rt_fetch(left_var->varno, query->rtable);
- 
+
         if (left_rte->relid == left_rel &&
             left_var->varattno == left_attno &&
             equal(right_const, op_const)) {
             return true;
         }
     }
- 
+
     return false;
 }
- 
- 
+
+
 static bool quals_are_contained(Query* subquery, Query* query)
 {
     if (!IsA(subquery->jointree->quals, OpExpr) &&
         !IsA(subquery->jointree->quals, BoolExpr)) {
         return false;
     }
- 
+
     Oid left_rel = InvalidOid;
     Oid right_rel = InvalidOid;
     AttrNumber left_attno = InvalidAttrNumber;
@@ -7088,36 +7088,36 @@ static bool quals_are_contained(Query* subquery, Query* query)
     RangeTblEntry* rte_sub = NULL;
     List* list_quals_sub = NIL;
     bool corr = false;
- 
+
     list_quals_sub = generate_quals_list(subquery->jointree->quals);
     if (list_quals_sub == NIL) {
         return false;
     }
- 
+
     foreach(lc_op, list_quals_sub) {
         op_sub = (OpExpr*)(lfirst(lc_op));
         if (list_length(op_sub->args) != WITH_TWO_ARGS) {
             return false;
         }
- 
+
         Node *left_node = (Node*)linitial(op_sub->args);
         Node *right_node = (Node*)lsecond(op_sub->args);
- 
+
         if (IsA(left_node, RelabelType)) {
             left_node = (Node*)(((RelabelType*)left_node)->arg);
         }
- 
+
         if (IsA(right_node, RelabelType)) {
             right_node = (Node*)(((RelabelType*)right_node)->arg);
         }
- 
+
         if (IsA(left_node, Var) && IsA(right_node, Var)) {
             if (!op_hashjoinable(op_sub->opno, ((Var*)left_node)->vartype)) {
                 return false;
             }
- 
+
             left_var = (Var*)left_node;
- 
+
             if (left_var->varlevelsup == 1) {
                 /* only support one corr-condition */
                 if (corr) {
@@ -7129,12 +7129,12 @@ static bool quals_are_contained(Query* subquery, Query* query)
             } else {
                 rte_sub = rt_fetch(left_var->varno, subquery->rtable);
             }
- 
+
             left_rel = rte_sub->relid;
             left_attno = left_var->varattno;
- 
+
             right_var = (Var*)right_node;
- 
+
             if (right_var->varlevelsup == 1) {
                 /* only support one corr-condition */
                 if (corr) {
@@ -7142,16 +7142,16 @@ static bool quals_are_contained(Query* subquery, Query* query)
                 } else {
                     corr = true;
                 }
- 
+
                 rte_sub = rt_fetch(right_var->varno, query->rtable);
             } else {
                 rte_sub = rt_fetch(right_var->varno, subquery->rtable);
             }
             Assert (rte_sub->relid != InvalidOid);
- 
+
             right_rel = rte_sub->relid;
             right_attno = right_var->varattno;
- 
+
             if (!parent_contains(query, left_rel, left_attno, right_rel, right_attno)) {
                 return false;
             }
@@ -7161,7 +7161,7 @@ static bool quals_are_contained(Query* subquery, Query* query)
             if (left_var->varlevelsup != 0) {
                 return false;
             }
- 
+
             rte_sub = rt_fetch(left_var->varno, subquery->rtable);
             if (!parent_contains(query, rte_sub->relid, left_var->varattno, right_const)) {
                 return false;
@@ -7172,39 +7172,39 @@ static bool quals_are_contained(Query* subquery, Query* query)
             if (right_var->varlevelsup != 0) {
                 return false;
             }
- 
+
             rte_sub = rt_fetch(right_var->varno, subquery->rtable);
             if (!parent_contains(query, rte_sub->relid, right_var->varattno, left_const)) {
                 return false;
             }
         }
     }
- 
+
     return true;
 }
- 
+
 static List* generate_quals_list(Node* quals)
 {
     List* list_quals = NIL;
     ListCell* lc = NULL;
- 
+
     if (IsA(quals, OpExpr)) {
         list_quals = lappend(list_quals, quals);
     } else {
         BoolExpr* bool_sub = (BoolExpr*)(quals);
         list_quals = pull_ands(bool_sub->args);
     }
- 
+
     foreach(lc, list_quals) {
         Node* and_arg = (Node*)lfirst(lc);
         if (!IsA(and_arg, OpExpr)) {
             return NIL;
         }
     }
- 
+
     return list_quals;
 }
- 
+
 /*
  * winmagic context initializer
  */
@@ -7212,19 +7212,19 @@ static void init_winmagic_context(WinmagicContext* wminfo)
 {
     wminfo->pullup_tlist = NIL;
     wminfo->subquery_tlist = NIL;
- 
+
     wminfo->resno = 1;
     wminfo->winresno = 1;
- 
+
     wminfo->outer_vars = NIL;
     wminfo->inner_vars = NIL;
- 
+
     wminfo->winclause = NULL;
- 
+
     wminfo->orig_target_vars = NIL;
     wminfo->orig_qual_vars = NIL;
     wminfo->subtle = NULL;
- 
+
     /*
      * pull vars lambda wrapper
      * @param list  list to append
@@ -7239,7 +7239,7 @@ static void init_winmagic_context(WinmagicContext* wminfo)
                                         PVC_RECURSE_SPECIAL_EXPR,
                                         true, false));
         };
- 
+
     /*
      * replace nodes lamdba wrapper
      * @param node      the search space clause
@@ -7252,7 +7252,7 @@ static void init_winmagic_context(WinmagicContext* wminfo)
                                        RNC_RECURSE_AGGREF);
         };
 }
- 
+
 /*
  * Winmagic expr sublink sublink pullup
  *
@@ -7270,43 +7270,43 @@ Node* convert_expr_sublink_with_winmagic(PlannerInfo* root, Node** jtlink1, Node
     Query* subquery = castNode(Query, sublink->subselect);
     Query* query = NULL;        /* new subquery */
     TargetEntry* winreftle;     /* targetlist entry referencing the winagg */
- 
+
     /* Winmagic context */
     WinmagicContext wminfo;
     init_winmagic_context(&wminfo);
- 
+
     /* Fill winmagic context values */
     wminfo.orig_target_vars = \
         wminfo.pull_varlist(NIL, (Node*)subquery->targetList);
     wminfo.orig_qual_vars = \
         wminfo.pull_varlist(NIL, subquery->jointree->quals);
     wminfo.subtle = linitial_node(TargetEntry, subquery->targetList);
- 
+
     /* Expand original query targetlist */
     winmagic_build_targetlist(root, sublink_qual, &wminfo);
- 
+
     /* Replace the entire operator with the filter with condition "true" */
     root->parse->jointree->quals = \
         wminfo.replace_nodes(root->parse->jointree->quals,
                              sublink_qual,
                              makeBoolConst(true, false));
- 
+
     /* Fix subquery vars */
     winmagic_replace_varlist_varno(root->parse, subquery, &wminfo);
     IncrementVarSublevelsUp((Node*)wminfo.orig_qual_vars, -1, 1);
- 
+
     /* Set targetlist */
     root->parse->targetList = wminfo.subquery_tlist;
- 
+
     /* Change query structure */
     push_down_one_query(root, &query);
- 
+
     /* Keep the sort and limit */
     pull_up_sort_limit_clause(root->parse, query, false);
- 
+
     /* Set target list for the modified query */
     root->parse->targetList = wminfo.pullup_tlist;
- 
+
     /* Set flags, might improve later */
     query->hasWindowFuncs = true;
     if (pull_aggref((Node*)root->parse->targetList) != NIL) {
@@ -7314,7 +7314,7 @@ Node* convert_expr_sublink_with_winmagic(PlannerInfo* root, Node** jtlink1, Node
     }
     query->hasAggs = false;
     query->hasSubLinks = false;
- 
+
     /* Add sublink qual */
     winreftle = get_tle_by_resno(query->targetList, wminfo.winresno);
     sublink_qual = wminfo.replace_nodes((Node*)sublink_qual,
@@ -7322,19 +7322,19 @@ Node* convert_expr_sublink_with_winmagic(PlannerInfo* root, Node** jtlink1, Node
                                         (Node*)wminfo.outer_vars);
     root->parse->jointree->quals = winmagic_get_sublink_qual(root, sublink, (Node*)wminfo.subtle->expr,
                                                              sublink_qual, winreftle);
- 
+
     /* Add winclause */
     query->windowClause = list_make1(wminfo.winclause);
- 
+
     /* Redo parameter values hack */
     bms_free_ext(*available_rels);
     *available_rels = bms_make_singleton(1);
- 
+
     *jtlink1 = castNode(Node, root->parse->jointree);
- 
+
     return NULL;
 }
- 
+
 /*
  * Winmagic build targetlist for the original query
  *
@@ -7353,7 +7353,7 @@ static void winmagic_build_targetlist(PlannerInfo* root,
     List* rtable = root->parse->rtable;
     List* wintarget = NIL;
     Aggref* aggref = NULL;
- 
+
     /*
      * Collect original query's vars
      * Those vars will be replaced by outer vars after
@@ -7361,7 +7361,7 @@ static void winmagic_build_targetlist(PlannerInfo* root,
      */
     wminfo->inner_vars = wminfo->pull_varlist(NIL, (Node*)root->parse->targetList);
     wminfo->inner_vars = wminfo->pull_varlist(wminfo->inner_vars, sublink_qual);
- 
+
     /*
      * Build outer vars & plain targetlist out of inner vars
      */
@@ -7371,36 +7371,36 @@ static void winmagic_build_targetlist(PlannerInfo* root,
         char* resname = NULL;
         TargetEntry* tle = NULL;
         RangeTblEntry* rte = rt_fetch(var->varno, rtable);
- 
+
         /* Get new target list */
         resname = get_rte_attribute_name(rte, var->varattno);
         tle = makeTargetEntry((Expr*)var, wminfo->resno, resname, false);
- 
+
         /* Get old target replacement Vars */
         outer_var = makeVarFromTargetEntry((Index)1, tle);
- 
+
         wminfo->outer_vars = lappend(wminfo->outer_vars, outer_var);
         wminfo->subquery_tlist = lappend(wminfo->subquery_tlist, tle);
         wminfo->resno++;
     }
- 
+
     /*
      * Build & append window func target
      */
     aggref = linitial_node(Aggref, pull_aggref((Node*)wminfo->subtle->expr));
- 
+
     wintarget = make_wintarget_with_aggref(aggref, wminfo);
- 
+
     wminfo->subquery_tlist = list_concat(wminfo->subquery_tlist, wintarget);
     wminfo->resno++;
- 
+
     /* Update pull up target list with new vars */
     wminfo->pullup_tlist = root->parse->targetList;
     wminfo->pullup_tlist = (List*)wminfo->replace_nodes((Node*)wminfo->pullup_tlist,
                                                         (Node*)wminfo->inner_vars,
                                                         (Node*)wminfo->outer_vars);
 }
- 
+
 /*
  * make window func target entries & window clause
  *
@@ -7416,10 +7416,10 @@ static List* make_wintarget_with_aggref(Aggref* aggref, WinmagicContext* wminfo)
     List* part_by_list = NULL;
     List* varlist = NULL;
     ListCell* lc = NULL;
- 
+
     /* Get vars from aggref */
     varlist = wminfo->pull_varlist(varlist, (Node*)aggref);
- 
+
     /* Make window func & and the target entry */
     winfunc = makeNode(WindowFunc);
     winfunc->winfnoid = aggref->aggfnoid;
@@ -7427,7 +7427,7 @@ static List* make_wintarget_with_aggref(Aggref* aggref, WinmagicContext* wminfo)
     winfunc->winref = 1; /* this is arbitrary, might improve later */
     winfunc->winagg = true;
     winfunc->args = varlist;
- 
+
     wintle = makeTargetEntry((Expr*)winfunc,
                                     wminfo->resno,
                                     pstrdup(wminfo->subtle->resname),
@@ -7435,7 +7435,7 @@ static List* make_wintarget_with_aggref(Aggref* aggref, WinmagicContext* wminfo)
     wintarget = lappend(wintarget, wintle);
     wminfo->winresno = wintle->resno;
     wminfo->resno++;
- 
+
     /* Create list of ref targets */
     foreach(lc, wminfo->orig_qual_vars) {
         Var* var = lfirst_node(Var, lc);
@@ -7445,11 +7445,11 @@ static List* make_wintarget_with_aggref(Aggref* aggref, WinmagicContext* wminfo)
         Oid sortop = InvalidOid;
         Oid eqop = InvalidOid;
         bool hashable = false;
-        
+
         if (var->varlevelsup != 1) {
             continue;
         }
-        
+
         /* Make partition by clause */
         get_sort_group_operators(exprType(expr),
                                        true, true, false,
@@ -7461,22 +7461,22 @@ static List* make_wintarget_with_aggref(Aggref* aggref, WinmagicContext* wminfo)
         part_by->eqop = eqop;
         part_by->hashable = hashable;
         part_by_list = lappend(part_by_list, part_by);
- 
+
         /* Make target entry */
         tle = makeTargetEntry((Expr*)expr, wminfo->resno, NULL, true);
         tle->ressortgroupref = wminfo->resno;
         wintarget = lappend(wintarget, tle);
         wminfo->resno++;
     }
- 
+
     wminfo->winclause = makeNode(WindowClause);
     wminfo->winclause->partitionClause = part_by_list;
     wminfo->winclause->frameOptions = FRAMEOPTION_DEFAULTS;
     wminfo->winclause->winref = winfunc->winref;
- 
+
     return wintarget;
 }
- 
+
 /*
  * Winmagic, get sublink qual
  *
@@ -7493,7 +7493,7 @@ static Node* winmagic_get_sublink_qual(PlannerInfo* root,
     Node* sublink_filter = NULL;
     List* winrefvars = NIL;
     List* filtervars = NIL;
- 
+
     sublink_filter = generate_filter_on_opexpr_sublink(root,
                                                        (Index)1,
                                                        sublink_expr,
@@ -7503,7 +7503,7 @@ static Node* winmagic_get_sublink_qual(PlannerInfo* root,
                                          PVC_REJECT_PLACEHOLDERS,
                                          PVC_RECURSE_SPECIAL_EXPR);
     winrefvars = list_make1(makeVarFromTargetEntry((Index)1, winreftle));
- 
+
     /* Replace sublink from sublink qual with proper filter */
     if (sublink_filter != NULL) {
         sublink_filter = replace_node_clause(sublink_filter,
@@ -7515,10 +7515,10 @@ static Node* winmagic_get_sublink_qual(PlannerInfo* root,
                                                    (Node*)sublink_filter,
                                                    RNC_RECURSE_AGGREF | RNC_COPY_NON_LEAF_NODES);
     }
- 
+
     return sublink_qual;
 }
- 
+
 /*
  * Winmagic replace Vars' varno in subquery
  *
@@ -7534,23 +7534,23 @@ static void winmagic_replace_varlist_varno(Query* dest_qry,
     Index src_index = 0;
     Index* varno_map = NULL;
     int src_table_num = list_length(src_qry->rtable);
- 
+
     /* Allocate varno_map with len(rtable)+1 elements */
     varno_map = (Index*)palloc0((src_table_num + 1) * sizeof(Index));
- 
+
     /* Fill varno_map */
     foreach(lc, src_qry->rtable) {
         RangeTblEntry* rte = lfirst_node(RangeTblEntry, lc);
         ListCell* qlc = NULL;
         Oid relid = InvalidOid;
         Index dest_index = 0;
- 
+
         src_index++;
         relid = rte->relid;
- 
+
         foreach(qlc, dest_qry->rtable) {
             RangeTblEntry* qrte = lfirst_node(RangeTblEntry, qlc);
- 
+
             dest_index++;
             if (qrte->relid == relid) {
                 varno_map[src_index] = dest_index;
@@ -7559,7 +7559,7 @@ static void winmagic_replace_varlist_varno(Query* dest_qry,
         }
     }
     lc = NULL;
- 
+
     /* Create dest var list with mapped src vars */
     foreach(lc, wminfo->orig_qual_vars) {
         Var* src_var = lfirst_node(Var, lc);
@@ -7568,7 +7568,7 @@ static void winmagic_replace_varlist_varno(Query* dest_qry,
         }
         src_var->varno = varno_map[src_var->varno];
     }
- 
+
     foreach(lc, wminfo->orig_target_vars) {
         Var* src_var = lfirst_node(Var, lc);
         if (src_var->varlevelsup > 0) {
@@ -7576,6 +7576,6 @@ static void winmagic_replace_varlist_varno(Query* dest_qry,
         }
         src_var->varno = varno_map[src_var->varno];
     }
- 
+
     pfree_ext(varno_map);
 }

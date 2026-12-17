@@ -810,9 +810,9 @@ bool PreCommit_Portals(bool isPrepare, bool STP_commit)
             if(owner && STP_commit) {
                 ResourceOwnerDecrementNsnapshots(owner, portal->queryDesc);
             }
-              
+
             /*
-             * if we are in commit within stored procedure need to keep resowner and it will be used to 
+             * if we are in commit within stored procedure need to keep resowner and it will be used to
              * connect new local resources. OTherwise it will cause leak snapshots reference warning, beasue the
              * the new snapshtos does not have owner.
              */
@@ -960,7 +960,7 @@ void AtAbort_Portals(bool STP_rollback)
          * Any resources belonging to the portal will be released in the
          * upcoming transaction-wide cleanup; they will be gone before we run
          * PortalDrop. Can not reset resonwer to NUll if
-         * we are in STP_rollback, because the Portal is still alive. If we set 
+         * we are in STP_rollback, because the Portal is still alive. If we set
          * resowner to NUll it will cause leak snapshots reference error, because
          * the new snapshots does not have owner.
          */

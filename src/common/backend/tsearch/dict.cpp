@@ -93,4 +93,3 @@ Datum ts_lexize(PG_FUNCTION_ARGS)
 
     PG_RETURN_POINTER(a);
 }
-

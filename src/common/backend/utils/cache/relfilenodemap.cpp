@@ -417,7 +417,7 @@ Oid PartitionRelidByRelfilenodeCache(Oid reltablespace, Oid relfilenode, Oid &pa
      */
     PartfilenodeMapEntry *entry =
         (PartfilenodeMapEntry*)hash_search(relmap_cxt->PartfilenodeMapHash, (void*)&key, HASH_FIND, &found);
- 
+
     if (found) {
         partationReltoastrelid = entry->reltoastrelid;
         return entry->relid;
@@ -567,4 +567,3 @@ Oid HeapGetRelid(Oid reltablespace, Oid relfilenode, Oid &partationReltoastrelid
     }
     return reloid;
 }
-

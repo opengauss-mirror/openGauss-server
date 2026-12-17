@@ -1516,4 +1516,3 @@ void CheckGttTableInUse(Relation rel)
         }
     }
 }
-

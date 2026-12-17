@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include "postgres.h"
 
 #include <limits.h>
@@ -141,7 +141,7 @@ static StringInfo makeStringAggState(FunctionCallInfo fcinfo);
  * ereport(ERROR, ...) if bad form.
  *
  * BUGS: The input is scanned twice and the error checking of input is minimal.
- * 
+ *
  */
 const bool checkColumnSettingId(const Oid cek)
 {
@@ -190,7 +190,7 @@ const void check_cek_oid(const char *inputText)
 }
 
 Datum
-byteawithoutordercolin(PG_FUNCTION_ARGS) 
+byteawithoutordercolin(PG_FUNCTION_ARGS)
 {
     char *inputText = PG_GETARG_CSTRING(0);
     size_t len = strlen(inputText);

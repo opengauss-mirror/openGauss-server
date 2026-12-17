@@ -21,7 +21,7 @@
  * src/gausskernel/optimizer/path/streampath_single.cpp
  *
  * -------------------------------------------------------------------------
- */ 
+ */
 #include "postgres.h"
 #include "knl/knl_variable.h"
 
@@ -340,4 +340,3 @@ const bool JoinPathGen::setJoinDistributeKeys(JoinPath* joinpath, List* desired_
 
     return is_path_valid;
 }
-

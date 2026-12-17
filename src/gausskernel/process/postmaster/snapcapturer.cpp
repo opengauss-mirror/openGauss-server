@@ -98,7 +98,7 @@ void TxnSnapCapShmemInit(void)
 /*
  * signal handle functions
  */
- 
+
 /* SIGHUP: set flag to re-read config file at next convenient time */
 static void TxnSnapSighupHandler(SIGNAL_ARGS)
 {
@@ -145,21 +145,21 @@ static GTM_Timeline TxnSnapParseTimelineFromText(const char* prefix, char** s)
 
     if (strncmp(ptr, prefix, prefixlen) != 0) {
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     }
 
     ptr += prefixlen;
     if (sscanf_s(ptr, "%u", &val) != 1) {
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     }
 
     ptr = strchr(ptr, '\n');
     if (ptr == NULL) {
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     }
 
@@ -175,21 +175,21 @@ static TransactionId TxnSnapParseXidFromText(const char* prefix, char** s)
 
     if (strncmp(ptr, prefix, prefixlen) != 0) {
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     }
 
     ptr += prefixlen;
     if (sscanf_s(ptr, XID_FMT, &val) != 1) {
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     }
 
     ptr = strchr(ptr, '\n');
     if (ptr == NULL) {
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     }
 
@@ -205,17 +205,17 @@ static int TxnSnapParseIntFromText(const char* prefix, char** s)
 
     if (strncmp(ptr, prefix, prefixlen) != 0)
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     ptr += prefixlen;
     if (sscanf_s(ptr, "%d", &val) != 1)
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     ptr = strchr(ptr, '\n');
     if (ptr == NULL)
         ereport(ERROR,
-            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION), 
+            (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid snapshot data in gs_txn_snapshot")));
     *s = ptr + 1;
     return val;
@@ -453,7 +453,7 @@ NON_EXEC_STATIC void TxnSnapWorkerMain()
     gs_signal_setmask(&t_thrd.libpq_cxt.UnBlockSig, NULL);
     (void)gs_signal_unblock_sigusr2();
 
-    t_thrd.proc_cxt.PostInit->SetDatabaseAndUser((char*)pstrdup(NameStr(workInfo->dbName)), InvalidOid, NULL); 
+    t_thrd.proc_cxt.PostInit->SetDatabaseAndUser((char*)pstrdup(NameStr(workInfo->dbName)), InvalidOid, NULL);
     t_thrd.proc_cxt.PostInit->InitTxnSnapWorker();
 
     SetProcessingMode(NormalProcessing);
@@ -622,7 +622,7 @@ static List* TxnGetDatabaseList(void)
 
     while ((tup = systable_getnext(sd)) != NULL) {
         Form_pg_database pgdatabase = (Form_pg_database)GETSTRUCT(tup);
-        if (strcmp(NameStr(pgdatabase->datname), "template0") == 0 || 
+        if (strcmp(NameStr(pgdatabase->datname), "template0") == 0 ||
             strcmp(NameStr(pgdatabase->datname), "template1") == 0) {
             continue;
         }
@@ -686,18 +686,18 @@ static void TxnSnapCapImpl(void)
 
             /* Wait latch for a maximum of 10ms for a snapworker done. */
             int rc = WaitLatch(&workInfo->latch,
-                WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH, 
+                WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH,
                 snapcapIntervalMs);
 
             TxnSnapCapProcInterrupts(rc);
 
             /*
              * We raise an ERROR if txnsnapworker not started as soon during to
-             * unexcepted error or hang in initialization. 
+             * unexcepted error or hang in initialization.
              */
-            if (*(volatile TxnWorkerStatus *)&workInfo->status < TXNWORKER_STARTED && 
+            if (*(volatile TxnWorkerStatus *)&workInfo->status < TXNWORKER_STARTED &&
                 TimestampDifferenceExceeds(launchTime, GetCurrentTimestamp(), snapcapStartThreshMs)) {
-                ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), 
+                ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
                     errmsg("txnsnapworker took too long to start over 30 seconds.")));
                 break;
             }
@@ -796,7 +796,7 @@ NON_EXEC_STATIC void TxnSnapCapturerMain()
     gs_signal_setmask(&t_thrd.libpq_cxt.UnBlockSig, NULL);
     (void)gs_signal_unblock_sigusr2();
 
-    t_thrd.proc_cxt.PostInit->SetDatabaseAndUser((char*)pstrdup(DEFAULT_DATABASE), InvalidOid, NULL); 
+    t_thrd.proc_cxt.PostInit->SetDatabaseAndUser((char*)pstrdup(DEFAULT_DATABASE), InvalidOid, NULL);
     t_thrd.proc_cxt.PostInit->InitTxnSnapCapturer();
 
     SetProcessingMode(NormalProcessing);
@@ -912,4 +912,3 @@ shutdown:
     ereport(LOG, (errmodule(MOD_TIMECAPSULE), errmsg("txnsnapcapturer shutting down")));
     proc_exit(0);
 }
-

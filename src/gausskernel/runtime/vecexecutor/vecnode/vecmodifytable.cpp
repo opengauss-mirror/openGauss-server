@@ -427,7 +427,7 @@ static void RecordDataForDeleteDelta(
     }
 }
 
-void CheckTsOperation(const Relation relation, const VecModifyTableState* node) 
+void CheckTsOperation(const Relation relation, const VecModifyTableState* node)
 {
     /* only check timeseries table */
     if (!RelationIsTsStore(relation)) {
@@ -443,8 +443,8 @@ void CheckTsOperation(const Relation relation, const VecModifyTableState* node)
 #ifdef ENABLE_MULTIPLE_NODES
     /* If operation is DELETE, get LWLOCK in datanode to block compaction producer and consumer workers */
     if (node->operation == CMD_DELETE) {
-        ereport(LOG, (errmodule(MOD_TIMESERIES), errcode(ERRCODE_LOG), 
-                errmsg("Set delete query id(%lu)", u_sess->debug_query_id)));           
+        ereport(LOG, (errmodule(MOD_TIMESERIES), errcode(ERRCODE_LOG),
+                errmsg("Set delete query id(%lu)", u_sess->debug_query_id)));
         Tsdb::TableStatus::GetInstance().add_query(u_sess->debug_query_id);
         // add a level 5 lock to relation for compaciton Concurrency control
         LockRelationOid(relation->rd_id, ShareLock);
@@ -453,8 +453,8 @@ void CheckTsOperation(const Relation relation, const VecModifyTableState* node)
         Snapshot tsDerleteSnapshot = GetTransactionSnapshot();
         PushActiveSnapshot(tsDerleteSnapshot);
     }
-#endif   /* ENABLE_MULTIPLE_NODES */    
-    return;  
+#endif   /* ENABLE_MULTIPLE_NODES */
+    return;
 }
 
 /* ----------------------------------------------------------------
@@ -646,7 +646,7 @@ VectorBatch* ExecVecModifyTable(VecModifyTableState* node)
 #ifdef ENABLE_MULTIPLE_NODES
                 } else if (RelationIsTsStore(result_rel_desc)) {
                     (reinterpret_cast<Tsdb::TsStoreDelete*>(batch_opt))->put_delete_batch(batch, junk_filter);
-#endif   /* ENABLE_MULTIPLE_NODES */                    
+#endif   /* ENABLE_MULTIPLE_NODES */
                 } else {
                     Assert(false);
                     ereport(ERROR,
@@ -704,7 +704,7 @@ VectorBatch* ExecVecModifyTable(VecModifyTableState* node)
     switch (operation) {
         case CMD_INSERT: {
             if (is_partitioned) {
-                
+
 #ifdef ENABLE_MULTIPLE_NODES
             if (RelationIsTsStore(result_rel_desc))
                 FLUSH_DATA_TSDB(batch_opt, Tsdb::TsStoreInsert);
@@ -732,7 +732,7 @@ VectorBatch* ExecVecModifyTable(VecModifyTableState* node)
             } else if (RelationIsTsStore(result_rel_desc)) {
                 ExecVecDelete<Tsdb::TsStoreDelete>(node, reinterpret_cast<Tsdb::TsStoreDelete*>(batch_opt), estate, node->canSetTag);
                 DELETE_EX_TYPE(batch_opt, Tsdb::TsStoreDelete);
-#endif   /* ENABLE_MULTIPLE_NODES */                  
+#endif   /* ENABLE_MULTIPLE_NODES */
             } else {
                 Assert(false);
                 ereport(ERROR,
@@ -861,7 +861,7 @@ void* CreateOperatorObject(CmdType operation, bool is_partitioned, Relation resu
                 batch_opt = New(CurrentMemoryContext) Tsdb::TsStoreDelete(result_rel_desc, estate, false, node->ps.plan, NULL);
                 (reinterpret_cast<Tsdb::TsStoreDelete *>(batch_opt))->init_mem_arg(node->ps.plan, NULL);
                 (reinterpret_cast<Tsdb::TsStoreDelete *>(batch_opt))->init_sort_state();
-#endif   /* ENABLE_MULTIPLE_NODES */                  
+#endif   /* ENABLE_MULTIPLE_NODES */
             } else {
                 Assert(false);
                 ereport(ERROR,

@@ -125,10 +125,10 @@ static void auditExecPLpgSQLFunction(PLpgSQL_function* func, AuditResult result)
     errno_t rcs = EOK;
 
     if (unlikely(func == NULL)) {
-        char message[MAXSTRLEN]; 
+        char message[MAXSTRLEN];
         sprintf_s(message, MAXSTRLEN, "function should not be null");
         InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc, true);
-        ereport(ERROR, 
+        ereport(ERROR,
             (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
                 errmsg("function should not be null")));
     }
@@ -145,7 +145,7 @@ static void auditExecPLpgSQLFunction(PLpgSQL_function* func, AuditResult result)
  * because the private function can only called by the function which in the same
  * package
  */
-extern Oid saveCallFromPkgOid(Oid pkgOid) 
+extern Oid saveCallFromPkgOid(Oid pkgOid)
 {
     Oid oldValue = u_sess->plsql_cxt.running_pkg_oid;
     u_sess->plsql_cxt.running_pkg_oid = pkgOid;
@@ -156,7 +156,7 @@ extern Oid saveCallFromPkgOid(Oid pkgOid)
  * restore the runing_pkg_oid value to the old value
  */
 
-extern void restoreCallFromPkgOid(Oid pkgOid) 
+extern void restoreCallFromPkgOid(Oid pkgOid)
 {
     u_sess->plsql_cxt.running_pkg_oid = pkgOid;
 }
@@ -265,19 +265,19 @@ void InsertGsSource(Oid objId, Oid nspid, const char* name, const char* type, bo
         nspid, tmp, type);
     if (!u_sess->attr.attr_common.plsql_show_all_error || status)  {
         appendStringInfo(&str,
-            "delete from DBE_PLDEVELOPER.gs_errors where " 
+            "delete from DBE_PLDEVELOPER.gs_errors where "
             "nspid=%u and name=\'%s\' and type = \'%s\';\n",
             nspid, tmp, type);
         if (!strcmp(type, "package")) {
             appendStringInfo(&str,
-                "delete from DBE_PLDEVELOPER.gs_errors where " 
+                "delete from DBE_PLDEVELOPER.gs_errors where "
                 "nspid=%u and name=\'%s\' and type = \'package body\';\n",
                 nspid, tmp);
         }
     }
     if (status && !strcmp(type, "package")) {
         appendStringInfo(&str,
-            "delete from DBE_PLDEVELOPER.gs_source where " 
+            "delete from DBE_PLDEVELOPER.gs_source where "
             "nspid=%u and name=\'%s\' and type = \'package body\';\n",
             nspid, tmp);
     }
@@ -558,8 +558,8 @@ static void auditExecAnonymousBlock(const PLpgSQL_function* func)
     errno_t rc = EOK;
 
     if (unlikely(func == NULL)) {
-        ereport(ERROR, 
-            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+        ereport(ERROR,
+            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
                 errmsg("function should not be null")));
     }
 
@@ -879,7 +879,7 @@ Datum plpgsql_call_handler(PG_FUNCTION_ARGS)
     Oid saveCallerOid = InvalidOid;
     Oid savaCallerParentOid = InvalidOid;
     bool is_pkg_func = false;
-    
+
     /* Check if type body exists if using type method */
     HeapTuple proc_tup = NULL;
     bool isnull = false;
@@ -1048,11 +1048,11 @@ Datum plpgsql_call_handler(PG_FUNCTION_ARGS)
             }
         }
         saveCallerOid = func->fn_oid;
-        
+
         if (func->fn_readonly) {
             stp_disable_xact_and_set_err_msg(&savedisAllowCommitRollback, STP_XACT_IMMUTABLE);
         }
-        
+
         bool guc_changed = ((u_sess->utils_cxt.behavior_compat_flags & OPT_PROC_OUTPARAM_OVERRIDE) !=
                            (func->guc_stat & OPT_PROC_OUTPARAM_OVERRIDE));
         if (guc_changed) {
@@ -1677,7 +1677,7 @@ Datum plpgsql_validator(PG_FUNCTION_ARGS)
     Oid savaCallerParentOid = InvalidOid;
     Oid saveRunningFuncOid = u_sess->plsql_cxt.running_func_oid;
     bool is_pkg_func = false;
-    
+
     int i;
     /*
      * 3 means the number of arguments of function plpgsql_validator, while 'is_place' is the third one,
@@ -1710,9 +1710,9 @@ Datum plpgsql_validator(PG_FUNCTION_ARGS)
     if (functyptype == TYPTYPE_PSEUDO) {
         /* we assume OPAQUE with no arguments means a trigger */
         if (proc->prorettype == TRIGGEROID || (proc->prorettype == OPAQUEOID && proc->pronargs == 0)) {
-            is_dml_trigger = true;                
-        } else if (proc->prorettype == EVTTRIGGEROID) { 
-            is_event_trigger = true;    
+            is_dml_trigger = true;
+        } else if (proc->prorettype == EVTTRIGGEROID) {
+            is_event_trigger = true;
         } else if (proc->prorettype != RECORDOID && proc->prorettype != VOIDOID && !IsPolymorphicType(proc->prorettype)) {
             ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -1962,7 +1962,7 @@ PLpgSQL_package* plpgsql_package_validator(Oid packageOid, bool isSpec, bool isC
         u_sess->plsql_cxt.procedure_first_line = 0;
         u_sess->plsql_cxt.procedure_start_line = 0;
         u_sess->plsql_cxt.package_first_line = 0;
-        u_sess->plsql_cxt.package_as_line = 0;   
+        u_sess->plsql_cxt.package_as_line = 0;
         u_sess->parser_cxt.in_package_function_compile = false;
         u_sess->misc_cxt.Pseudo_CurrentUserId = savedPseudoCurrentUserId;
         MemoryContextSwitchTo(oldcxt);
@@ -1989,7 +1989,7 @@ PLpgSQL_package* plpgsql_package_validator(Oid packageOid, bool isSpec, bool isC
  * compile the package function, and record the result in compiled function list
  * ----------
  */
-void FunctionInPackageCompile(PLpgSQL_package* pkg) 
+void FunctionInPackageCompile(PLpgSQL_package* pkg)
 {
     HeapTuple oldtup;
 
@@ -1998,8 +1998,8 @@ void FunctionInPackageCompile(PLpgSQL_package* pkg)
     Relation pg_proc_rel = heap_open(ProcedureRelationId, RowExclusiveLock);
     SysScanDesc scan = systable_beginscan(pg_proc_rel, InvalidOid, false, NULL, 1, &entry);
     /*
-     * do we need job status not run, we can change the owner, 
-     * now only check if have the permission to change the owner, if after change, the running job may 
+     * do we need job status not run, we can change the owner,
+     * now only check if have the permission to change the owner, if after change, the running job may
      * failed in check permission
      */
     while ((oldtup = systable_getnext(scan)) != NULL) {
@@ -2028,13 +2028,13 @@ void FunctionInPackageCompile(PLpgSQL_package* pkg)
                         errmsg("cache lookup failed for relid %u", funcOid)));
             }
         } else {
-            ereport(ERROR, 
+            ereport(ERROR,
                     (errcode(ERRCODE_CACHE_LOOKUP_FAILED),
                     errmodule(MOD_PLSQL),
                     errmsg("cache lookup failed")));
         }
         heap_freetuple(proctup);
-    }    
+    }
     systable_endscan(scan);
     heap_close(pg_proc_rel, RowExclusiveLock);
 }
@@ -2046,7 +2046,7 @@ void FunctionInPackageCompile(PLpgSQL_package* pkg)
  * ----------
  */
 #ifndef ENABLE_MULTIPLE_NODES
-void PackageInit(PLpgSQL_package* pkg, bool isCreate, bool isSpec, bool isNeedCompileFunc) 
+void PackageInit(PLpgSQL_package* pkg, bool isCreate, bool isSpec, bool isNeedCompileFunc)
 {
     if (likely(pkg != NULL)) {
         if (likely(pkg->isInit)) {
@@ -2063,7 +2063,7 @@ void PackageInit(PLpgSQL_package* pkg, bool isCreate, bool isSpec, bool isNeedCo
     ListCell* cell = NULL;
     int oldCompileStatus = getCompileStatus();
     CompileStatusSwtichTo(COMPILIE_PKG);
-    
+
     PLpgSQL_compile_context* curr_compile = createCompileContext("PL/pgSQL package context");
     SPI_NESTCOMPILE_LOG(curr_compile->compile_cxt);
     MemoryContext temp = NULL;
@@ -2375,7 +2375,7 @@ static void init_do_stmt(PLpgSQL_package *pkg, bool isCreate, ListCell *cell, in
                     }
                     if (!doStmt->isSpec) {
                         pkg->isInit = true;
-                        
+
                     }
                     free_func_tableof_index();
                     u_sess->plsql_cxt.func_tableof_index = temp_tableof_index;
@@ -2455,7 +2455,7 @@ static void get_proc_coverage(Oid func_oid, int* coverage)
         uint32 rows;
         int headerLines;
         CodeLine* infoCode = debug_show_code_worker(func_oid, &rows, &headerLines);
-        
+
         initStringInfo(&pro_querys);
         initStringInfo(&pro_canbreak);
         initStringInfo(&pro_coverage);

@@ -1166,7 +1166,7 @@ static bool list_member_strip(const List* list, Expr* datum)
  * opfamily has a negator operator, the negator behaves as <> for the opfamily.
  * (This convention is also known to get_op_btree_interpretation().)
  *
- * The interpretation 
+ * The interpretation
  * of:        test_op = BT_implic_table[given_op-1][target_op-1]
  *
  * where test_op, given_op and target_op are strategy numbers (from 1 to 6)

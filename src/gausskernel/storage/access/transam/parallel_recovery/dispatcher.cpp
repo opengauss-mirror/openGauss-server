@@ -224,13 +224,13 @@ static const RmgrDispatchData g_dispatchTable[RM_MAX_ID + 1] = {
     { DispatchUHeapRecord, RmgrRecordInfoValid, RM_UHEAP_ID, XLOG_UHEAP_INSERT, XLOG_UHEAP_NEW_PAGE },
     { DispatchUHeap2Record, RmgrRecordInfoValid, RM_UHEAP2_ID, XLOG_UHEAP2_BASE_SHIFT, XLOG_UHEAP2_LOCK },
     { DispatchUHeapUndoRecord, RmgrRecordInfoValid, RM_UNDOLOG_ID, XLOG_UNDO_EXTEND, XLOG_UNDO_DISCARD },
-    { DispatchUndoActionRecord, RmgrRecordInfoValid, RM_UHEAPUNDO_ID, 
+    { DispatchUndoActionRecord, RmgrRecordInfoValid, RM_UHEAPUNDO_ID,
         XLOG_UHEAPUNDO_PAGE, XLOG_UHEAPUNDO_ABORT_SPECINSERT },
     { DispatchRollbackFinishRecord, RmgrRecordInfoValid, RM_UNDOACTION_ID, XLOG_ROLLBACK_FINISH, XLOG_ROLLBACK_FINISH },
     { DispatchUBTreeRecord, RmgrRecordInfoValid, RM_UBTREE_ID, XLOG_UBTREE_INSERT_LEAF, XLOG_UBTREE_PRUNE_PAGE},
     { DispatchUBTree2Record, RmgrRecordInfoValid, RM_UBTREE2_ID, XLOG_UBTREE2_SHIFT_BASE,
         XLOG_UBTREE2_FREEZE },
-    { DispatchSegpageSmgrRecord, RmgrRecordInfoValid, RM_SEGPAGE_ID, XLOG_SEG_ATOMIC_OPERATION, 
+    { DispatchSegpageSmgrRecord, RmgrRecordInfoValid, RM_SEGPAGE_ID, XLOG_SEG_ATOMIC_OPERATION,
         XLOG_SEG_NEW_PAGE },
     { DispatchRepOriginRecord, RmgrRecordInfoValid, RM_REPLORIGIN_ID, XLOG_REPLORIGIN_SET, XLOG_REPLORIGIN_DROP },
     { DispatchCompresseShrinkRecord, RmgrRecordInfoValid, RM_COMPRESSION_REL_ID, XLOG_CFS_SHRINK_OPERATION,
@@ -648,7 +648,7 @@ static bool timeoutForDispatch(void)
     TimestampTz dispatch_limit_time = 0;
 
     current_time = GetCurrentTimestamp();
-    
+
     parallel_recovery_timeout = g_instance.attr.attr_storage.parallel_recovery_timeout;
     dispatch_limit_time = TimestampTzPlusMilliseconds(g_dispatcher->lastDispatchTime,
                                                             parallel_recovery_timeout);
@@ -1295,7 +1295,7 @@ static void DispatchSegTruncate(XLogReaderState* record, List* expectedTLIs, Tim
             AddWorkerToSet(i);
         }
     }
-    
+
     DispatchSyncTxnRecord(record, expectedTLIs, recordXTime, ALL_WORKER);
 }
 
@@ -1324,8 +1324,8 @@ static void DispatchNblocksRecord(XLogReaderState* record, List* expectedTLIs)
  * Current Transaction manager replays XLog that requires full sync too slowly, because it generates LSN markers,
  * pushes LSN markers to all page workers, makes all page workers update their local lastReplayedEndRecPtr, and
  * itself repeatly reads all workers' lastReplayedEndRecPtr to wait the xlog is sychronized. There are too many
- * cache ping-pong leading to poor performance. 
- * 
+ * cache ping-pong leading to poor performance.
+ *
  * Unfortunately, DDL on segment-page relations will generate a lot XLogs. If the xlog is a synchronization point,
  * we do not push it to Transaction Manager. Instead, we waiting all page workers' queues being empty, and replay
  * the xlog immediately. If the xlog can be delayed, we push it to the Transaction Manager and replayed by the
@@ -1361,7 +1361,7 @@ static void DealWithSegpageSyncRecord(XLogReaderState* record, List* expectedTLI
 static bool DispatchSegpageSmgrRecord(XLogReaderState* record, List* expectedTLIs, TimestampTz recordXTime)
 {
     bool isNeedFullSync = false;
-    
+
     uint8 info = (XLogRecGetInfo(record) & (~XLR_INFO_MASK));
 
     if (info == XLOG_SEG_ATOMIC_OPERATION || info == XLOG_SEG_CREATE_EXTENT_GROUP || info == XLOG_SEG_INIT_MAPPAGE ||
@@ -2255,7 +2255,7 @@ void GetReplayedRecPtrFromUndoWorkers(XLogRecPtr *readPtr, XLogRecPtr *endPtr)
 {
     XLogRecPtr minRead = MAX_XLOG_REC_PTR;
     XLogRecPtr minEnd = MAX_XLOG_REC_PTR;
-    uint32 workerCount = GetPageWorkerCount(); 
+    uint32 workerCount = GetPageWorkerCount();
     uint32 undoZidWorkersNum = get_recovery_undozidworkers_num();
     int firstUndoLogWorker = (workerCount - undoZidWorkersNum);
 
@@ -2581,7 +2581,7 @@ static char *ReachXlUndoHeaderEnd(XlUndoHeader *xlundohdr)
 {
     char *currLogPtr = ((char *)xlundohdr + SizeOfXLUndoHeader);
     if ((xlundohdr->flag & XLOG_UNDO_HEADER_HAS_SUB_XACT) != 0) {
-        currLogPtr += sizeof(bool); 
+        currLogPtr += sizeof(bool);
     }
     if ((xlundohdr->flag & XLOG_UNDO_HEADER_HAS_BLK_PREV) != 0) {
         currLogPtr += sizeof(UndoRecPtr);

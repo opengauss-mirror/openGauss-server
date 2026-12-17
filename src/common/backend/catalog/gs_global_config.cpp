@@ -135,4 +135,3 @@ void DropGlobalConfig(DropGlobalConfigStmt *stmt)
         }
     }
 }
-

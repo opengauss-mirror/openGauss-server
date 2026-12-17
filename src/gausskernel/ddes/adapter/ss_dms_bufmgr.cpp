@@ -78,7 +78,7 @@ void InitDmsBufContext(dms_context_t* dmsBufCxt, BufferTag buftag)
 {
     int32 ret = memset_sp(dmsBufCxt, sizeof(dms_context_t), 0, sizeof(dms_context_t));
     securec_check(ret, "", "");
-    
+
     InitDmsContext(dmsBufCxt);
     dmsBufCxt->len   = DMS_PAGEID_SIZE;
     dmsBufCxt->type = (unsigned char)DRC_RES_PAGE_TYPE;
@@ -198,7 +198,7 @@ bool StartReadPage(BufferDesc *buf_desc, LWLockMode mode)
 }
 
 void SegPageCheckDiskLSNForRelease(BufferDesc *buf_desc)
-{   
+{
     if (SS_DISASTER_STANDBY_CLUSTER) {
         return;
     }
@@ -211,7 +211,7 @@ void SegPageCheckDiskLSNForRelease(BufferDesc *buf_desc)
                 buf_desc->tag.rnode.spcNode, buf_desc->tag.rnode.dbNode, buf_desc->tag.rnode.relNode,
                 (int)buf_desc->tag.rnode.bucketNode, (int)buf_desc->tag.rnode.opt, buf_desc->tag.forkNum,
                 buf_desc->tag.blockNum, (unsigned long long)lsn_on_mem, (unsigned long long)buf_ctrl->lsn_on_disk)));
-    }    
+    }
 }
 
 #ifdef USE_ASSERT_CHECKING
@@ -930,7 +930,7 @@ bool SSTryFlushBuffer(BufferDesc *buf)
         }
         LWLockRelease(buf->content_lock);
         ScheduleBufferTagForWriteback(t_thrd.storage_cxt.BackendWritebackContext, &buf->tag);
-        return true;    
+        return true;
     }
     return false;
 }
@@ -947,14 +947,14 @@ bool SSTrySegFlushBuffer(BufferDesc* buf)
         LWLockRelease(buf->content_lock);
         ScheduleBufferTagForWriteback(t_thrd.storage_cxt.BackendWritebackContext, &buf->tag);
         return true;
-    } 
+    }
     return false;
 }
 
 /** true :1)this buffer dms think need flush, and flush success
-*         2) no need flush 
-*   false: this flush dms think need flush, but cannot flush 
-*/ 
+*         2) no need flush
+*   false: this flush dms think need flush, but cannot flush
+*/
 bool SSHelpFlushBufferIfNeed(BufferDesc* buf_desc)
 {
     if (!ENABLE_DMS || IsInitdb) {
@@ -977,8 +977,8 @@ bool SSHelpFlushBufferIfNeed(BufferDesc* buf_desc)
             ereport(PANIC,
                 (errmsg("[SS][%u/%u/%u/%d %d-%u] this buffer should not exist with BUF_DIRTY_NEED_FLUSH "
                 "but not in reform, page lsn (0x%llx), seg info:%u-%u",
-                buf_desc->tag.rnode.spcNode, buf_desc->tag.rnode.dbNode, buf_desc->tag.rnode.relNode, 
-                buf_desc->tag.rnode.bucketNode, buf_desc->tag.forkNum, buf_desc->tag.blockNum, 
+                buf_desc->tag.rnode.spcNode, buf_desc->tag.rnode.dbNode, buf_desc->tag.rnode.relNode,
+                buf_desc->tag.rnode.bucketNode, buf_desc->tag.forkNum, buf_desc->tag.blockNum,
                 (unsigned long long)pagelsn, (unsigned int)buf_desc->extra->seg_fileno,
                 buf_desc->extra->seg_blockno)));
         }
@@ -987,8 +987,8 @@ bool SSHelpFlushBufferIfNeed(BufferDesc* buf_desc)
         ereport(LOG,
             (errmsg("[SS][%u/%u/%u/%d %d-%u] flush copy: ready to flush buffer with need flush, "
              "page lsn (0x%llx), seg info:%u-%u, reform phase is in flush_copy:%d, in recovery:%d ",
-             buf_desc->tag.rnode.spcNode, buf_desc->tag.rnode.dbNode, buf_desc->tag.rnode.relNode, 
-             buf_desc->tag.rnode.bucketNode, buf_desc->tag.forkNum, buf_desc->tag.blockNum, 
+             buf_desc->tag.rnode.spcNode, buf_desc->tag.rnode.dbNode, buf_desc->tag.rnode.relNode,
+             buf_desc->tag.rnode.bucketNode, buf_desc->tag.forkNum, buf_desc->tag.blockNum,
              (unsigned long long)pagelsn, (unsigned int)buf_desc->extra->seg_fileno, buf_desc->extra->seg_blockno,
              in_flush_copy, in_recovery)));
         if (IsSegmentBufferID(buf_desc->buf_id)) {
@@ -1012,7 +1012,7 @@ void SSMarkBufferDirtyForERTO(RedoBufferInfo* bufferinfo)
         BufferDesc *bufDesc = GetBufferDescriptor(bufferinfo->buf - 1);
         if (buf_ctrl->state & BUF_ERTO_NEED_MARK_DIRTY) {
             MakeRedoBufferDirty(bufferinfo);
-        } else if ((buf_ctrl->state & BUF_DIRTY_NEED_FLUSH) || 
+        } else if ((buf_ctrl->state & BUF_DIRTY_NEED_FLUSH) ||
                 CheckPageNeedSkipInRecovery(bufferinfo->buf, bufferinfo->lsn) ||
                 XLogRecPtrIsInvalid(bufDesc->extra->lsn_on_disk)) {
             buf_ctrl->state |= BUF_ERTO_NEED_MARK_DIRTY;

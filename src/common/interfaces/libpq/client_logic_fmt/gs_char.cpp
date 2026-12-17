@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #define ereport(a, b) return NULL;
 #include "gs_char.h"
 #include "varlena.h"

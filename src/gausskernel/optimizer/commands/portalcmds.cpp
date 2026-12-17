@@ -476,7 +476,7 @@ void PersistHoldablePortal(Portal portal, bool is_rollback)
         /* GetUserIdAndSecContext is cheap enough that no harm in a wasted call */
         GetUserIdAndSecContext(&saveUserid, &saveSecContext);
         SetOldUserId(saveUserid, false);
-        SetUserIdAndSecContext(portal->cursorHoldUserId, 
+        SetUserIdAndSecContext(portal->cursorHoldUserId,
             portal->cursorHoldSecRestrictionCxt | SECURITY_LOCAL_USERID_CHANGE | SENDER_LOCAL_USERID_CHANGE);
     }
     PG_TRY();
@@ -562,7 +562,7 @@ void PersistHoldablePortal(Portal portal, bool is_rollback)
 
         /*
          * This code, previously used only in cursor hold mode, is reused when we add commit/rollback features;
-         * distributed or single nodes will call tuplestore_rescan to rewind the active read pointer to start, 
+         * distributed or single nodes will call tuplestore_rescan to rewind the active read pointer to start,
          * but singlenode needs to call tuplestore_advance separately to mark the data that has been read before the
          * deletion
          */

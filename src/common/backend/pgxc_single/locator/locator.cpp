@@ -1069,7 +1069,7 @@ RelationLocInfo* GetRelationLocInfo(Oid relid)
      * It may not be the most efficient solution, the idea way is to invalidate all relcache
      * in pgxc_pool_reload(), -- will improve later.
      */
-    if (ret_loc_info && (RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind 
+    if (ret_loc_info && (RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind
         || RELKIND_STREAM == rel->rd_rel->relkind)) {
         ExecNodes* exec_nodes = RelidGetExecNodes(relid, false);
 

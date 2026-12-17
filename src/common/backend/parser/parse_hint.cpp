@@ -376,7 +376,7 @@ static void SetHintDesc(SetHint* hint, StringInfo buf)
     if (hint->name != NULL) {
         appendStringInfo(buf, "%s", hint->name);
     }
-    
+
     if (hint->value != NULL) {
         appendStringInfo(buf, " %s", hint->value);
     }
@@ -918,7 +918,7 @@ static void LeadingHintDelete(LeadingHint* hint)
     }
 
     HINT_FREE_RELNAMES(hint);
-    
+
     pfree_ext(hint);
 }
 
@@ -2231,7 +2231,7 @@ static void drop_duplicate_scan_hint(PlannerInfo* root, HintState* hstate)
                                 list_free(diff);
                             }
                         }
-                        
+
                         if (dup_hint != NULL) {
                             dup_hint->base.state = HINT_STATE_DUPLICATION;
                             hasError = true;
@@ -3470,7 +3470,7 @@ static void transform_rewrite_hint(PlannerInfo* root, Query* parse, List* rewrit
 {
     if (rewrite_hint_list == NULL)
         return;
-    
+
     ListCell* lc = NULL;
     foreach (lc, rewrite_hint_list) {
         RewriteHint* rewrite_hint = (RewriteHint*)lfirst(lc);
@@ -3549,7 +3549,7 @@ bool permit_from_rewrite_hint(PlannerInfo *root, unsigned int params)
 
         if (rewrite_hint->param_bits == 0)
             bits = get_rewrite_rule_bits(rewrite_hint);
-        else 
+        else
             bits = rewrite_hint->param_bits;
 
         if (bits & params) {

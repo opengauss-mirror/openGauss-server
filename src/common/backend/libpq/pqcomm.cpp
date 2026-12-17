@@ -727,7 +727,7 @@ int StreamServerPort(int family, char* hostName, unsigned short portNumber, cons
                     errmsg("could not create %s socket: %m", familyDesc)));
             goto errhandle;
         }
-        
+
         /*
          * save unix domain sock,
          * thus we will know when
@@ -1265,7 +1265,7 @@ static int pq_recvbuf(void)
             t_thrd.libpq_cxt.PqRecvBuffer + t_thrd.libpq_cxt.PqRecvLength,
             PQ_RECV_BUFFER_SIZE - t_thrd.libpq_cxt.PqRecvLength);
         t_thrd.libpq_cxt.WorkerRecvStartupPacket = false;
-        
+
         (void)pgstat_report_waitstatus(oldStatus);
 
         if (r < 0) {
@@ -1523,8 +1523,8 @@ int pq_getstring(StringInfo s)
  *		is removed.  Also, s->cursor is initialized to zero for convenience
  *		in scanning the message contents.
  *
- *		If maxlen is greater than zero, it is an upper limit on the length 
- *		of the message we are willing to accept.  We abort the connection 
+ *		If maxlen is greater than zero, it is an upper limit on the length
+ *		of the message we are willing to accept.  We abort the connection
  *		(by returning EOF) if client tries to send more than that.
  *
  *		returns 0 if OK, EOF if trouble
@@ -1752,8 +1752,8 @@ static void SetConnectionLostFlag()
 int internal_flush(void)
 {
     return internal_flush_buffer(
-        t_thrd.libpq_cxt.PqSendBuffer, 
-        &t_thrd.libpq_cxt.PqSendStart, 
+        t_thrd.libpq_cxt.PqSendBuffer,
+        &t_thrd.libpq_cxt.PqSendStart,
         &t_thrd.libpq_cxt.PqSendPointer
     );
 }
@@ -2592,7 +2592,7 @@ void pq_resize_recvbuffer(int size)
         THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_COMMUNICATION), size);
     if (t_thrd.libpq_cxt.PqRecvBuffer != NULL) {
         /* since MemoryContextAlloc may fail, so alloc new memory first, then free old memory */
-        pfree(t_thrd.libpq_cxt.PqRecvBuffer); 
+        pfree(t_thrd.libpq_cxt.PqRecvBuffer);
         t_thrd.libpq_cxt.PqRecvBuffer = NULL;
     }
     t_thrd.libpq_cxt.PqRecvBuffer = enlarged_buffer;

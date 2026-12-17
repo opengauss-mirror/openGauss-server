@@ -117,7 +117,7 @@ static bool OgaiLauncherGetWork(OgaiWorkInfo work, int *idx)
 
     for (int j = 0; j < actualOgaiWorkers; j++) {
         Oid candidate_dboid = t_thrd.ogailauncher_cxt.ogaiWorkerShmem->target_dbs[j];
-        
+
         if (!OidIsValid(candidate_dboid)) {
             continue;
         }

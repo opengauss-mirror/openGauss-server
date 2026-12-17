@@ -108,7 +108,7 @@ CmkemErrCode set_global_env_value()
 
     rc = strcpy_s(g_env_value, PATH_MAX, tmp_env_val);
     securec_check_c(rc, "", "");
-    
+
     return CMKEM_SUCCEED;
 }
 
@@ -162,7 +162,7 @@ static CmkemErrCode create_file_and_write(const char *real_path, const unsigned 
             return CMKEM_WRITE_FILE_ERR;
         }
     }
-    
+
     written = write(fd, content, content_len);
     if (written < 0 || (size_t)written != content_len) {
         cmkem_errmsg("failed to write content to file '%s'.\n", real_path);
@@ -189,7 +189,7 @@ void get_file_path_from_cmk_id(const char *cmk_id_str, LocalkmsFileType file_typ
 {
     error_t rc = 0;
     const char *file_extension = NULL;
-    
+
     switch (file_type) {
         case PUB_KEY_FILE:
             file_extension = ".pub";
@@ -401,7 +401,7 @@ CmkemErrCode read_and_decrypt_cmk(const char *key_path, AsymmetricKeyType key_ty
     } else {
         get_file_path_from_cmk_id(key_path, PRIV_KEY_FILE, key_file_path, PATH_MAX);
     }
-    
+
     ret_key_plain = malloc_cmkem_ustr(MAX_ASYMM_KEY_BUF_LEN);
     if (ret_key_plain == NULL) {
         return CMKEM_MALLOC_MEM_ERR;

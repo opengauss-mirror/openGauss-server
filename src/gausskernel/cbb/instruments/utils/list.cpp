@@ -12,7 +12,7 @@
  * ---------------------------------------------------------------------------------------
  * list.cpp
  *        Used in CPU/Memroy TOP 5 DNs
- * 
+ *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/instruments/utils/list.cpp
  *

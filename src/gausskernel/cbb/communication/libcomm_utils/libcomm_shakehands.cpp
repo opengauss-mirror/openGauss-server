@@ -968,4 +968,3 @@ void gs_senders_flow_handle_stop_query_request(FCMSG_T* fcmsgr)
     }
     LIBCOMM_PTHREAD_MUTEX_UNLOCK(&pmailbox->sinfo_lock);
 }
-

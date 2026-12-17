@@ -13,7 +13,7 @@
  *
  * gs_policy_audit.cpp
  *    grammer for create/update/delete auding policy informations into catalog
- * 
+ *
  * IDENTIFICATION
  *    src/gausskernel/security/gs_policy/gs_policy_audit.cpp
  *
@@ -63,13 +63,13 @@ static const char* access_type[] = {"copy", "deallocate", "delete", "execute", "
 /* reserve for masking with function name get_option_type */
 /* reserver for maksing with function name construct_resource_name */
 
-/* 
- * @Description : Adds specified access / privilege to label 
+/*
+ * @Description : Adds specified access / privilege to label
  * @is_access : true means ACCESS; false means PRIVILEGES
  * @action_type : specified access / privilege
  * @target_name_s : label name
  * @relation : relation to add configuration
- * @policyOid : policy id 
+ * @policyOid : policy id
  */
 static void add_action_type(bool is_access, const char *action_type, const gs_stl::gs_string target_name_s,
     Relation relation, Oid policyOid)
@@ -99,7 +99,7 @@ static void add_action_type(bool is_access, const char *action_type, const gs_st
 }
 
 /*
- * Handle 'all' syntax in auding access expression operations; 
+ * Handle 'all' syntax in auding access expression operations;
  */
 static void handle_add_remove_all_types(int opt_type, privileges_access_set *add_actions,
     privileges_access_set *rem_actions, const privileges_access_set *exist_actions, bool is_add, long long polID,
@@ -140,17 +140,17 @@ static void handle_add_remove_all_types(int opt_type, privileges_access_set *add
 }
 
 /**
- * Adds all possible access / priviliges to label 
+ * Adds all possible access / priviliges to label
  * @is_access - true means ACCESS; false means PRIVILEGES
  * @target_name_s - label name
  * @relation - relation to add configuration
- * @policyOid - policy id 
+ * @policyOid - policy id
  */
-static inline void add_all_supported_types(bool is_access, const gs_stl::gs_string target_name_s, 
+static inline void add_all_supported_types(bool is_access, const gs_stl::gs_string target_name_s,
                                         Relation relation, Oid policyOid)
 {
     /* add all supported types */
-    int array_size = is_access ? (sizeof(access_type) / sizeof(access_type[0])) : 
+    int array_size = is_access ? (sizeof(access_type) / sizeof(access_type[0])) :
         (sizeof(privileges_type) / sizeof(privileges_type[0]));
     for (int i = 0; i < array_size; ++i) {
         const char *action_type = is_access ? access_type[i] : privileges_type[i];
@@ -211,7 +211,7 @@ static void add_labels_to_policy(bool is_access, const char *action_type, DefEle
 }
 
 /**
- * Update labels for access or privileges infomation and insert into catalog, since each policy 
+ * Update labels for access or privileges infomation and insert into catalog, since each policy
  * is only for access or privileges, flag is needed to distinct.
  * @is_access : Mask if this is for access syntax.
  * @actions : actual DDL operations that can be audited.
@@ -225,11 +225,11 @@ static void add_labels_to_privileges_access(bool is_access, const privileges_acc
         HeapTuple   policy_htup = NULL;
         const char *action_type = it->m_type.c_str();
         gs_stl::gs_string target_name_s = it->m_label_name;
-        Oid policyOid = policy->m_id; 
+        Oid policyOid = policy->m_id;
         if (verify_label_hook) {
             if (!verify_label_hook(target_name_s.c_str())) {
                 heap_close(relation, RowExclusiveLock);
-                ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), 
+                ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                     errmsg("[%s] no such label found", target_name_s.c_str())));
             }
         }
@@ -259,7 +259,7 @@ static void add_labels_to_privileges_access(bool is_access, const privileges_acc
     }
 }
 
-static bool remove_labels_from_privileges_access(bool is_access, const privileges_access_set *actions, 
+static bool remove_labels_from_privileges_access(bool is_access, const privileges_access_set *actions,
     privileges_access_set *existing_actions, Relation relation, gs_stl::gs_string *err_msg)
 {
     bool is_deleted = false;
@@ -327,7 +327,7 @@ static void update_filters(const filters_set *filters_to_update, Relation policy
             ObjectIdGetDatum(it->m_policy_oid));
 
         /* Search tuple by index */
-        SysScanDesc scanDesc = systable_beginscan(policy_filters_relation, GsAuditingPolicyFiltersPolicyOidIndexId, 
+        SysScanDesc scanDesc = systable_beginscan(policy_filters_relation, GsAuditingPolicyFiltersPolicyOidIndexId,
                                                   true, NULL, 1, scanKey);
 
         HeapTuple auditingPolicyTuple = systable_getnext(scanDesc);
@@ -544,7 +544,7 @@ void create_audit_policy(CreateAuditPolicyStmt *stmt)
     const char *policy_type = stmt->policy_type;
     const char *policy_name = stmt->policy_name;
     bool        policy_enabled = stmt->policy_enabled;
-    Datum       curtime; 
+    Datum       curtime;
     ListCell   *policy_target_item = NULL;
 
     errno_t     rc;
@@ -729,7 +729,7 @@ static void update_audit_policy_actions(privileges_access_set& privs_to_add, pri
             /* add privileges */
             if (privs_to_add.size() > 0) {
                 add_labels_to_privileges_access(false, &privs_to_add, &cur_policy, priv_relation);
-            } else if (!remove_labels_from_privileges_access(false, &privs_to_remove, &existing_privileges, 
+            } else if (!remove_labels_from_privileges_access(false, &privs_to_remove, &existing_privileges,
                                                              priv_relation,
                                                              &err_msg)) { /* remove privileges */
                 heap_close(priv_relation, RowExclusiveLock);
@@ -846,12 +846,12 @@ void alter_audit_policy(AlterAuditPolicyStmt *stmt)
             ereport(ERROR,
                     (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                      errmsg("%s", err_msg.c_str())));
-            return;        
+            return;
         }
     }
     heap_close(policy_relation, RowExclusiveLock);
 
-    labels_relation = heap_open(GsPolicyLabelRelationId, RowExclusiveLock); 
+    labels_relation = heap_open(GsPolicyLabelRelationId, RowExclusiveLock);
     load_existing_labels(labels_relation, &existing_labels);
     heap_close(labels_relation, RowExclusiveLock);
 
@@ -966,4 +966,3 @@ void drop_audit_policy(DropAuditPolicyStmt *stmt)
         load_policy_filter_hook(false);
     }
 }
-

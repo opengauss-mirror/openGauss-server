@@ -601,7 +601,7 @@ void ThreadPoolSessControl::calculateClientInfo(
     const int COLUMN_NUM = 2;
     Datum values[COLUMN_NUM] = {0};
     bool nulls[COLUMN_NUM] = {false};
- 
+
     values[0] = Int64GetDatum(sess->session_id);
     if (sess->plsql_cxt.client_info != NULL) {
         values[1] = CStringGetTextDatum(sess->plsql_cxt.client_info);
@@ -610,22 +610,22 @@ void ThreadPoolSessControl::calculateClientInfo(
     }
     tuplestore_putvalues(tupStore, tupDesc, values, nulls);
 }
- 
+
 void ThreadPoolSessControl::getSessionClientInfo(Tuplestorestate* tupStore, TupleDesc tupDesc)
 {
     AutoMutexLock alock(&m_sessCtrlock);
     knl_sess_control* ctrl = NULL;
     Dlelem* elem = NULL;
     knl_sess_control* sess = NULL;
- 
+
     PG_TRY();
     {
         HOLD_INTERRUPTS();
         alock.lock();
- 
+
         /* collect all the Memory Context status, put in data */
         elem = DLGetHead(&m_activelist);
- 
+
         while (elem != NULL) {
             ctrl = (knl_sess_control*)DLE_VAL(elem);
             sess = ctrl;
@@ -638,7 +638,7 @@ void ThreadPoolSessControl::getSessionClientInfo(Tuplestorestate* tupStore, Tupl
         }
         alock.unLock();
         sess = NULL;
- 
+
         RESUME_INTERRUPTS();
     }
     PG_CATCH();
@@ -945,7 +945,7 @@ void ThreadPoolSessControl::GetSessionPreparedStatements(Tuplestorestate* tupSto
         while (elem != NULL) {
             ctrl = (knl_sess_control*)DLE_VAL(elem);
             session = ctrl->sess;
-                       
+
             if ((session->session_id == sessionId || sessionId == 0) &&
                 (session->misc_cxt.CurrentUserName != NULL)) {
                 char userName[NAMEDATALEN];
@@ -960,7 +960,7 @@ void ThreadPoolSessControl::GetSessionPreparedStatements(Tuplestorestate* tupSto
                     (void)syscalllockRelease(&session->pcache_cxt.pstmt_htbl_lock);
                 }
             }
-            
+
             elem = DLGetSucc(elem);
         }
         alock.unLock();

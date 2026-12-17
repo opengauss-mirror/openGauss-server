@@ -523,7 +523,7 @@ void cgconf_update_backend_percent(void)
     for (i = BACKENDCG_START_ID; i <= BACKENDCG_END_ID; i++) {
         if (cgutil_vaddr[i]->used) {
             percent += cgutil_vaddr[i]->ginfo.cls.percent;
-        }	
+        }
     }
 
     /* update the percent of each backend */

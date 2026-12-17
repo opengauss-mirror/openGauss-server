@@ -701,7 +701,7 @@ static void setScanPlanBucketId(Plan* plan, ParamListInfo params, MemoryContext 
         list_free(scan->bucketInfo->buckets);
         scan->bucketInfo->buckets = NIL;
     }
-    
+
     /* try runtime purning */
     int bucketid = GetExecBucketId(plan->exec_nodes, params);
     if (bucketid != INVALID_BUCKET_ID) {

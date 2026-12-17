@@ -1373,7 +1373,7 @@ Datum dpow(PG_FUNCTION_ARGS)
      * divide-by-zero error code for 0 ^ -1.
      */
     if (arg1 == 0 && arg2 < 0) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
             errmsg("zero raised to a negative power is undefined")));
     }
 
@@ -2878,8 +2878,8 @@ Datum to_binary_float_text(PG_FUNCTION_ARGS)
     /*
      * IF str1 is NULL, return NULL, expect with default and str2 convert error.
      */
-    if (str1_null && with_default && !str2_null && err2) 
-        ereport(ERROR, 
+    if (str1_null && with_default && !str2_null && err2)
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
             errmsg("invalid input syntax for type real")));
 
@@ -2893,13 +2893,13 @@ Datum to_binary_float_text(PG_FUNCTION_ARGS)
             PG_RETURN_NULL();
 
         if (err2)
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid input syntax for type real")));
-        else 
+        else
             result = r2;
     } else {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
             errmsg("invalid input syntax for type real")));
     }
@@ -2917,7 +2917,7 @@ Datum to_binary_float_number(PG_FUNCTION_ARGS)
     }
 
     double val = PG_GETARG_FLOAT8(0);
-    
+
     PG_RETURN_FLOAT4(static_cast<float>(val));
 }
 
@@ -2950,7 +2950,7 @@ Datum to_binary_float_text_number(PG_FUNCTION_ARGS)
     }
 
     if (err) {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
             errmsg("invalid input syntax for type real")));
     }

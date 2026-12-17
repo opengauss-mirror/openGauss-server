@@ -220,7 +220,7 @@ void NotifySyncWaiters(XLogRecPtr newPos)
     (void)AtomicUpdateIfGreater(&walsndctl->lsn[SYNC_REP_WAIT_RECEIVE], newPos, &updateResult);
     (void)AtomicUpdateIfGreater(&walsndctl->lsn[SYNC_REP_WAIT_WRITE], newPos, &updateResult);
     (void)AtomicUpdateIfGreater(&walsndctl->lsn[SYNC_REP_WAIT_FLUSH], newPos, &updateResult);
-    
+
     /*
      * Wake Backend if lsn array is updated.
      */
@@ -1144,4 +1144,3 @@ bool UnlockNasWriteFile(int fd)
     ereport(WARNING, (errcode_for_file_access(), errmsg("could not unlock lock file : %m")));
     return false;
 }
-

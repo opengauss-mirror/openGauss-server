@@ -488,7 +488,7 @@ static void ResolveRecoveryConflictWithLock(const LOCKTAG* locktag)
         }
 
         retry_count++;
-        ResolveRecoveryConflictWithVirtualXIDs(backends, NULL, PROCSIG_RECOVERY_CONFLICT_LOCK, 
+        ResolveRecoveryConflictWithVirtualXIDs(backends, NULL, PROCSIG_RECOVERY_CONFLICT_LOCK,
             waitStart, retry_count);
 
         if (LockAcquireExtended(locktag, AccessExclusiveLock, true, true, false) != LOCKACQUIRE_NOT_AVAIL) {
@@ -1353,7 +1353,7 @@ static void RecordCommittingCsnInfo(TransactionId xid)
 bool RemoveCommittedCsnInfo(TransactionId xid)
 {
     ListCell* l = NULL;
-    
+
     foreach (l, t_thrd.xlog_cxt.committing_csn_list) {
         TransactionId* action = (TransactionId*)lfirst(l);
 

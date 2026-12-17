@@ -1993,4 +1993,3 @@ List* find_skew_join_distribute_keys(Plan* plan)
 
     return NIL;
 }
-

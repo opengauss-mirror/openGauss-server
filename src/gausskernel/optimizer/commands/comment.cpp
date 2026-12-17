@@ -187,7 +187,7 @@ ObjectAddress CommentObject(CommentStmt* stmt)
              * failures.
              */
             if (relation != NULL) {
-                if (relation->rd_rel->relkind != RELKIND_RELATION && 
+                if (relation->rd_rel->relkind != RELKIND_RELATION &&
                     relation->rd_rel->relkind != RELKIND_VIEW &&
                     relation->rd_rel->relkind != RELKIND_CONTQUERY &&
                     relation->rd_rel->relkind != RELKIND_MATVIEW &&

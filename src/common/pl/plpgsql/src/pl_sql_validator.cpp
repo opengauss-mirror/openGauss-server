@@ -231,7 +231,7 @@ void pl_validate_function_sql(PLpgSQL_function* func, bool is_replace)
     }
 
     PG_CATCH();
-    {   
+    {
         if (HeapTupleIsValid(tuple)) {
             ReleaseSysCache(tuple);
             tuple = NULL;
@@ -411,7 +411,7 @@ void pl_validate_stmt(PLpgSQL_stmt* stmt, PLpgSQL_function* func, SQLFunctionPar
             pl_validate_expression(((PLpgSQL_stmt_open*)stmt)->dynquery, func, pinfo, plan);
             pl_validate_expression(((PLpgSQL_stmt_open*)stmt)->argquery, func, pinfo, plan);
             break;
-            
+
         case PLPGSQL_STMT_PIPE_ROW:
             pl_validate_expression(((PLpgSQL_stmt_pipe_row*)stmt)->expr, func, pinfo, plan);
             break;
@@ -434,4 +434,3 @@ void pl_validate_stmts(List* stmts, PLpgSQL_function* func, SQLFunctionParseInfo
         pl_validate_stmt(stmt, func, pinfo, plan, dynexec_list);
     }
 }
-

@@ -309,7 +309,7 @@ void SetSecurityLabel(const ObjectAddress* object, const char* provider, const c
     errno_t rc = memset_s(nulls, sizeof(nulls), false, sizeof(nulls));
     securec_check(rc, "\0", "\0");
     rc = memset_s(replaces, sizeof(replaces), false, sizeof(replaces));
-    securec_check(rc, "\0", "\0");   
+    securec_check(rc, "\0", "\0");
     values[Anum_pg_seclabel_objoid - 1] = ObjectIdGetDatum(object->objectId);
     values[Anum_pg_seclabel_classoid - 1] = ObjectIdGetDatum(object->classId);
     values[Anum_pg_seclabel_objsubid - 1] = Int32GetDatum(object->objectSubId);

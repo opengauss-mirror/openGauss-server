@@ -818,15 +818,15 @@ void ExecInitPartitionForAnnIndexScan(AnnIndexScanState* index_state, EState* es
         lock = (relisTarget ? RowExclusiveLock : AccessShareLock);
         index_state->ss.lockMode = lock;
         index_state->lockMode = lock;
-        
+
         PruningResult* resultPlan = NULL;
-        
+
         if (plan->scan.pruningInfo->expr != NULL) {
             resultPlan = GetPartitionInfo(plan->scan.pruningInfo, estate, current_relation);
         } else {
             resultPlan = plan->scan.pruningInfo;
         }
-        
+
         if (resultPlan->ls_rangeSelectedPartitions != NULL) {
             index_state->ss.part_id = resultPlan->ls_rangeSelectedPartitions->length;
         } else {

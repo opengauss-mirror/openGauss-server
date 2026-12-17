@@ -274,7 +274,7 @@ OffsetNumber UBTPCRPageAddItem(Page page, Item item, Size size,
     if (lower > upper) {
         return InvalidOffsetNumber;
     }
-    
+
     /*
      * OK to insert the item.  First, shuffle the existing pointers if needed.
      */

@@ -407,7 +407,7 @@ const char *key_adpt_get_err(KeyAdpt *kadpt)
     if (kadpt == NULL) {
         return "key adaptor is null.";
     }
-    
+
     if (strlen(kadpt->err->buf) != 0) {
         return kadpt->err->buf;
     }

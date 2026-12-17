@@ -50,7 +50,7 @@ void km_aksk_format_reqhdr(AkSkPara *para, char *buf, size_t bufsz)
     size_t j;
     size_t bufuse = 0;
     const char *hdr;
-    
+
     for (i = 0; i < para->hdrcnt; i++) {
         hdr = para->reqhdrs[i];
         for (; hdr[0] == ' '; hdr++) {};

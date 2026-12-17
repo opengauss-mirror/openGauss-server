@@ -249,7 +249,7 @@ bool createStmtProcessor::run_pre_create_statement(const CreateStmt * const stmt
                     !check_distributeby(stmt->distributeby, column->colname, statement_data)) {
                     return false;
                 }
-                if (!process_column_defintion(column, element, &expr_vec, &cached_columns, 
+                if (!process_column_defintion(column, element, &expr_vec, &cached_columns,
                     &cached_columns_for_defaults, statement_data)) {
                     return false;
                 }
@@ -264,7 +264,7 @@ bool createStmtProcessor::run_pre_create_statement(const CreateStmt * const stmt
                         char *ikname = strVal(lfirst(ixcell));
                         for (size_t i = 0; i < cached_columns.size(); i++) {
                             if (strcmp((cached_columns.at(i))->get_col_name(), ikname) == 0 && !check_constraint(
-                                constraint, cached_columns.at(i)->get_data_type(), 
+                                constraint, cached_columns.at(i)->get_data_type(),
                                 ikname, &cached_columns, statement_data)) {
                                 return false;
                             }
@@ -341,7 +341,7 @@ bool createStmtProcessor::process_column_defintion(ColumnDef *column, Node *elem
         statement_data->GetCacheManager()->load_cache(statement_data->conn);
         object_fqdn_size = statement_data->GetCacheManager()->get_object_fqdn(column_key_name, false, object_fqdn);
         if (object_fqdn_size == 0) {
-            printfPQExpBuffer(&(statement_data->conn->errorMessage), 
+            printfPQExpBuffer(&(statement_data->conn->errorMessage),
                 libpq_gettext("ERROR(CLIENT):error while trying to retrieve column encryption key from cache\n"));
             return false;
         }

@@ -257,4 +257,3 @@ bool RS_execute(Regis* r, char* str)
 
     return true;
 }
-

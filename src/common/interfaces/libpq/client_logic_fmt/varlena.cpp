@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #define ereport(a, b) return NULL;
 #include <string>
 #include "postgres_fe.h"
@@ -54,7 +54,7 @@ THR_LOCAL int fe_bytea_output = BYTEA_OUTPUT_HEX; /* ByteaOutputType, but int fo
  * ereport(ERROR, ...) if bad form.
  *
  * BUGS: The input is scanned twice and the error checking of input is minimal.
- * 
+ *
  */
 unsigned char *byteain(const char *inputText, size_t *binary_size, char *err_msg)
 {

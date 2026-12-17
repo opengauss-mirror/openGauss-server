@@ -73,7 +73,7 @@ Datum cbtreebuild(PG_FUNCTION_ARGS)
         heapScanAttrNumbers[i] = indexInfo->ii_KeyAttrNumbers[i];
         if (heapScanAttrNumbers[i] < 1) {
             ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                    (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                      errmsg("Invalid index column, attribute column index is %d", heapScanAttrNumbers[i])));
         }
         transferFuncs[i] = GetTransferFuncByTypeOid(heapRel->rd_att->attrs[heapScanAttrNumbers[i] - 1].atttypid);

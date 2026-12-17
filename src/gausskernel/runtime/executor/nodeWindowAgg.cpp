@@ -128,7 +128,7 @@ void updateAggregateState(WindowStatePerAgg peraggstate, Datum *values, bool *is
 {
     for (int i = 0; i < peraggstate->numKeepCols; i++) {
         KeepRank *keep_data = &peraggstate->keepRank[i];
-        
+
         if (!keep_data->keeptypeByVal && DatumGetPointer(values[i]) != DatumGetPointer(keep_data->keepValue)
             && !keep_data->keepValueIsNull) {
             pfree(DatumGetPointer(keep_data->keepValue));
@@ -150,7 +150,7 @@ void initialize_peraggstate(WindowStatePerAgg peraggstate)
         peraggstate->transValue =
             datumCopy(peraggstate->initValue, peraggstate->transtypeByVal, peraggstate->transtypeLen);
     }
-    
+
     peraggstate->transValueIsNull = peraggstate->initValueIsNull;
     peraggstate->noTransValue = peraggstate->initValueIsNull;
 }
@@ -1120,7 +1120,7 @@ static TupleTableSlot* ExecWindowAgg(PlanState* state)
     int numfuncs;
 
     CHECK_FOR_INTERRUPTS();
-    
+
     if (winstate->all_done)
         return NULL;
 
@@ -1636,7 +1636,7 @@ void ExecReScanWindowAgg(WindowAggState* node)
  *
  * Almost same as in nodeAgg.c, except we don't support DISTINCT currently.
  */
-WindowStatePerAggData* initialize_peragg(WindowAggState* winstate, WindowFunc* wfunc, 
+WindowStatePerAggData* initialize_peragg(WindowAggState* winstate, WindowFunc* wfunc,
     WindowStatePerAgg peraggstate)
 {
     Oid input_types[FUNC_MAX_ARGS];

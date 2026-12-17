@@ -507,4 +507,3 @@ static int trackitem_compare_lexemes(const void* e1, const void* e2)
 
     return lexeme_compare(&(*t1)->key, &(*t2)->key);
 }
-

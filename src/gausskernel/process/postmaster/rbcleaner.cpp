@@ -113,7 +113,7 @@ static void RbCleanerAlive()
             break;
         }
         if (ntries >= maxtries) {
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errmsg("rbcleaner not running")));
         }
         elog(LOG, "retry to wait rbcleaner started");
@@ -205,7 +205,7 @@ static void RbCltCancel(uint64 id)
 void RbCltProcInterrupts(int rc, uint64 id)
 {
     if (((unsigned int)rc) & WL_POSTMASTER_DEATH) {
-        ereport(LOG, 
+        ereport(LOG,
             (errmsg("terminating connection due to postmaster death.")));
         proc_exit(1);
     }
@@ -213,7 +213,7 @@ void RbCltProcInterrupts(int rc, uint64 id)
     if (t_thrd.int_cxt.ProcDiePending || t_thrd.proc_cxt.proc_exit_inprogress) {
         RbCltCancel(id);
         ereport(FATAL,
-            (errcode(ERRCODE_ADMIN_SHUTDOWN), 
+            (errcode(ERRCODE_ADMIN_SHUTDOWN),
                 errmsg("canceling the wait for rbcleaner response and "
                     "terminating connection due to administrator command")));
     }
@@ -255,7 +255,7 @@ static void RbCltWaitMsg(uint64 id, PurgeMsg *localMsg)
         /* Break if rbcleaner not response in a maximum of 300 seconds. */
         if (retryNums > totalTimes) {
             RbCltCancel(id);
-            RbMsgSetStatusErrLocal(&localMsg->res, PURGE_MSG_STATUS_ERROR, 
+            RbMsgSetStatusErrLocal(&localMsg->res, PURGE_MSG_STATUS_ERROR,
                 ERRCODE_INTERNAL_ERROR, "wait response from rbcleaner timeout over 300 seconds");
             break;
         }
@@ -292,9 +292,9 @@ static void RbErrReportLockConflict(const PurgeMsgRes *res)
     const char *rbErrFormatLockConflict = "autopurge failed due to lock conflict: %s. "
         "DETAIL: %d objects purged, %d objects lock conflicted, "
         "%d objects not exist.";
-    ereport(ERROR, 
-        (errcode(ERRCODE_RBIN_LOCK_NOT_AVAILABLE), 
-            errmsg(rbErrFormatLockConflict, res->errMsg, res->purgedNum, 
+    ereport(ERROR,
+        (errcode(ERRCODE_RBIN_LOCK_NOT_AVAILABLE),
+            errmsg(rbErrFormatLockConflict, res->errMsg, res->purgedNum,
                 res->skippedNum, res->undefinedNum)));
 }
 
@@ -303,8 +303,8 @@ static void RbErrReport(PurgeMsgRes *res)
     const char *rbErrFormatError = "autopurge failed due to unexpected error: %s. "
         "DETAIL: %d objects purged, %d objects lock conflicted, "
         "%d objects not exist.";
-    ereport(ERROR, 
-        (errcode(res->errCode), 
+    ereport(ERROR,
+        (errcode(res->errCode),
             errmsg(rbErrFormatError, res->errMsg, res->purgedNum,
                 res->skippedNum, res->undefinedNum)));
 }
@@ -482,8 +482,8 @@ static void RbCancelRbworker()
     RbWorkerInfo *workInfo = RbGetWorkerInfo();
     ThreadId rbworkerPid = pg_atomic_read_u64(&workInfo->rbworkerPid);
     if (rbworkerPid != 0 && gs_signal_send(rbworkerPid, SIGINT)) {
-        ereport(ERROR, 
-            (errmsg("could not send SIGINT signal to rbworker %lu: %m", 
+        ereport(ERROR,
+            (errmsg("could not send SIGINT signal to rbworker %lu: %m",
                 rbworkerPid)));
     }
 
@@ -535,7 +535,7 @@ void RbSigintHandler(SIGNAL_ARGS)
 
     errno = saveErrno;
 }
- 
+
 /* SIGTERM: time to die */
 static void RbSigtermHander(SIGNAL_ARGS)
 {
@@ -551,7 +551,7 @@ static void RbSigtermHander(SIGNAL_ARGS)
 }
 
 static void RbSigquitHandler(SIGNAL_ARGS)
-{   
+{
     sigaddset(&t_thrd.libpq_cxt.BlockSig, SIGQUIT); /* prevent nested calls */
     gs_signal_setmask(&t_thrd.libpq_cxt.BlockSig, NULL);
 
@@ -565,7 +565,7 @@ static void RbSigquitHandler(SIGNAL_ARGS)
 /*
  * signal handle functions
  */
- 
+
 /* SIGUSR2: there is some message to purge the tablespace */
 static void RbSigusr2Hander(SIGNAL_ARGS)
 {
@@ -630,7 +630,7 @@ static void RbCleanerPurgeFinal(uint64 id)
 {
     int errCode = *(volatile int *)&RbMsg(id)->res.errCode;
 
-    PurgeMsgStatus status = RbResIsError(errCode) ? 
+    PurgeMsgStatus status = RbResIsError(errCode) ?
         PURGE_MSG_STATUS_ERROR : PURGE_MSG_STATUS_SUCCESS;
 
     RbMsgSetStatus(id, status, true);
@@ -667,7 +667,7 @@ static void RbCleanerProcInterrupts(int rc, uint64 id = RB_INVALID_MSGID)
     if (((unsigned int)rc) & WL_POSTMASTER_DEATH) {
         proc_exit(1);
     }
-    
+
     /* the normal shutdown case */
     if (t_thrd.worker_sig_flags.got_SIGTERM) {
         elog(LOG, "rbcleaner is shutting down.");
@@ -732,17 +732,17 @@ static void RbCleanerPurgeImpl(uint64 id)
 
             /* Wait latch for a maximum of 1 sec for a rbworker response. */
             rc = WaitLatch(&workerInfo->latch,
-                WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH, 
+                WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH,
                 rbCleanerPurgeIntervalMs);
 
             RbCleanerProcInterrupts(rc, id);
 
             /*
              * We raise an ERROR if rbworker not enter PURGE_MSG_STATUS_STEPIN as soon,
-             * unexcepted error or hang in rbworker initialization always induce the state. 
+             * unexcepted error or hang in rbworker initialization always induce the state.
              */
             if (!RbMsgStepIn(id) && RbStartWorkerTimeout(launchTime)) {
-                RbMsgSetStatusErr(id, PURGE_MSG_STATUS_STEPDONE, 
+                RbMsgSetStatusErr(id, PURGE_MSG_STATUS_STEPDONE,
                     ERRCODE_INTERNAL_ERROR, "rbworker took too long to start over 30 seconds.");
                 break;
             }
@@ -774,7 +774,7 @@ static void RbCleanerPurge()
         }
         PG_CATCH();
         {
-            RbMsgSetStatusErr(id, PURGE_MSG_STATUS_ERROR, 
+            RbMsgSetStatusErr(id, PURGE_MSG_STATUS_ERROR,
                 geterrcode(), Geterrmsg(), true);
             RbQueuePop(msqQue);
             PG_RE_THROW();
@@ -861,7 +861,7 @@ NON_EXEC_STATIC void RbCleanerMain()
     gs_signal_setmask(&t_thrd.libpq_cxt.UnBlockSig, NULL);
     (void)gs_signal_unblock_sigusr2();
 
-    t_thrd.proc_cxt.PostInit->SetDatabaseAndUser((char*)pstrdup(DEFAULT_DATABASE), InvalidOid, NULL); 
+    t_thrd.proc_cxt.PostInit->SetDatabaseAndUser((char*)pstrdup(DEFAULT_DATABASE), InvalidOid, NULL);
     t_thrd.proc_cxt.PostInit->InitRbCleaner();
 
     SetProcessingMode(NormalProcessing);
@@ -952,11 +952,11 @@ NON_EXEC_STATIC void RbCleanerMain()
          * Wait until 3s naptime expires or we get some type of signal (all the
          * signal handlers will wake us by calling SetLatch).
          *
-         * Note: If an error occurred during the last message processing, we will 
+         * Note: If an error occurred during the last message processing, we will
          *     wait less time 10ms to continue the next process message quickly.
          */
         rc = WaitLatch(&t_thrd.proc->procLatch,
-            WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH, 
+            WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH,
             lastError ? RBCLEANER_INTERVAL_QUICK_MS : RBCLEANER_INTERVAL_MS);
         lastError = false;
 
@@ -993,7 +993,7 @@ bool IsRbWorkerProcess(void)
 }
 
 static void RbWorkerSigquitHandler(SIGNAL_ARGS)
-{    
+{
     sigaddset(&t_thrd.libpq_cxt.BlockSig, SIGQUIT); /* prevent nested calls */
     gs_signal_setmask(&t_thrd.libpq_cxt.BlockSig, NULL);
 
@@ -1108,7 +1108,7 @@ NON_EXEC_STATIC void RbWorkerMain()
     gs_signal_setmask(&t_thrd.libpq_cxt.UnBlockSig, NULL);
     (void)gs_signal_unblock_sigusr2();
 
-    t_thrd.proc_cxt.PostInit->SetDatabaseAndUser((char*)pstrdup(NameStr(workInfo->dbName)), InvalidOid, NULL); 
+    t_thrd.proc_cxt.PostInit->SetDatabaseAndUser((char*)pstrdup(NameStr(workInfo->dbName)), InvalidOid, NULL);
     t_thrd.proc_cxt.PostInit->InitRbWorker();
 
     SetProcessingMode(NormalProcessing);
@@ -1153,7 +1153,7 @@ NON_EXEC_STATIC void RbWorkerMain()
         AtEOXact_SysDBCache(false);
 
         /* Report the error to rbcleaner */
-        RbMsgSetStatusErr(workInfo->id, PURGE_MSG_STATUS_STEPDONE, 
+        RbMsgSetStatusErr(workInfo->id, PURGE_MSG_STATUS_STEPDONE,
             geterrcode(), Geterrmsg());
         SetLatch(&t_thrd.rbcleaner_cxt.RbCleanerShmem->workerInfo.latch);
 
@@ -1197,4 +1197,3 @@ shutdown:
 
     proc_exit(0);
 }
-

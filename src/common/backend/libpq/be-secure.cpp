@@ -460,7 +460,7 @@ readloop:
     }
 #endif
 
-    /*  
+    /*
      * Process interrupts that happened while (or before) receiving.
      */
     process_client_read_interrupt(false);
@@ -588,7 +588,7 @@ ssize_t old_secure_write(Port* port, void* ptr, size_t len)
         n = comm_send(port->sock, ptr, len, 0);
         PGSTAT_END_TIME_RECORD(NET_SEND_TIME);
         END_NET_SEND_INFO_DUPLICATE(n);
-        
+
         /* for log printing, send message */
         IPC_PERFORMANCE_LOG_COLLECT(port->msgLog, ptr, n, port->remote_hostname, NULL, SECURE_WRITE);
     }
@@ -678,7 +678,7 @@ retry:
     if (!StreamThreadAmI() && !port->is_logic_conn && n < 0 && !port->noblock &&
         (errno == EWOULDBLOCK || errno == EAGAIN) && t_thrd.proc) {
         int w;
-        if (!waitfor) {   
+        if (!waitfor) {
             StreamTimeSendEnd(t_thrd.pgxc_cxt.GlobalNetInstr);
             ereport(COMMERROR, (errmsg("wait event should not be zero")));
             return n;
@@ -701,13 +701,13 @@ retry:
         goto retry;
     }
 #ifdef USE_SSL
-    if (!StreamThreadAmI() && !port->is_logic_conn && n <0 && !port->noblock && 
+    if (!StreamThreadAmI() && !port->is_logic_conn && n <0 && !port->noblock &&
         (errno == EWOULDBLOCK || errno == EAGAIN) && !t_thrd.proc) {
         goto retry;
     }
 #endif
 
-    /*  
+    /*
      * Process interrupts that happened while (or before) sending. Note that
      * we signal that we're not blocking, which will prevent some types of
      * interrupts from being processed.
@@ -776,7 +776,7 @@ int be_verify_cb(int ok, X509_STORE_CTX* ctx)
         return ok;
     }
 
-    /* 
+    /*
     * When the CRL is abnormal, it won't be used to check whether the certificate is revoked,
     * and the services shouldn't be affected due to the CRL exception.
     */
@@ -1028,7 +1028,7 @@ static void initialize_SSL(void)
 
         /* set the default password for certificate/private key loading */
         init_server_ssl_passwd(u_sess->libpq_cxt.SSL_server_context, false);
-        
+
         /* Load and verify server's certificate and private key*/
         if (SSL_CTX_use_certificate_chain_file(
                 u_sess->libpq_cxt.SSL_server_context, g_instance.attr.attr_security.ssl_cert_file) != 1) {
@@ -1096,7 +1096,7 @@ static void initialize_SSL(void)
         {
             /* set the default password for certificate/private key loading */
             init_server_ssl_passwd(u_sess->libpq_cxt.SSL_server_context, true);
-            
+
             if (SSL_CTX_use_certificate_chain_file(
                 u_sess->libpq_cxt.SSL_server_context, g_instance.attr.attr_security.ssl_enc_cert_file) != 1) {
                 ereport(FATAL,
@@ -1121,7 +1121,7 @@ static void initialize_SSL(void)
             if (stat(g_instance.attr.attr_security.ssl_enc_key_file, &buf) != 0) {
                 ereport(FATAL,
                     (errcode_for_file_access(),
-                        errmsg("could not access encryption private key file \"%s\": %m", 
+                        errmsg("could not access encryption private key file \"%s\": %m",
                             g_instance.attr.attr_security.ssl_enc_key_file)));
             }
 
@@ -1178,7 +1178,7 @@ static void initialize_SSL(void)
         ereport(WARNING, (errmsg("The server certificate contain a Low-intensity signature algorithm")));
     }
     /* Check the certificate expires time.*/
-    long leftspan = check_certificate_time(u_sess->libpq_cxt.SSL_server_context, 
+    long leftspan = check_certificate_time(u_sess->libpq_cxt.SSL_server_context,
         u_sess->attr.attr_security.ssl_cert_notify_time);
     if (leftspan > 0) {
         int leftdays = (leftspan / 86400 > 0) ? (leftspan / 86400) : 1;
@@ -1426,15 +1426,15 @@ static void init_server_ssl_passwd(SSL_CTX* pstContext, bool enc)
         keyfile = g_instance.attr.attr_security.ssl_enc_key_file;
     }
     else {
-        keyfile = g_instance.attr.attr_security.ssl_key_file;  
+        keyfile = g_instance.attr.attr_security.ssl_key_file;
     }
 #else
-    keyfile = g_instance.attr.attr_security.ssl_key_file;  
+    keyfile = g_instance.attr.attr_security.ssl_key_file;
 #endif
-  
+
     if (is_absolute_path(keyfile)) {
         parentdir = pstrdup(keyfile);
-        get_parent_directory(parentdir); 
+        get_parent_directory(parentdir);
     } else {
         parentdir = pstrdup(t_thrd.proc_cxt.DataDir);
     }

@@ -1324,7 +1324,7 @@ static PGPing test_postmaster_connection(pgpid_t pm_pid, bool do_checkpoint, str
                         beforeStat = afterStat;
                     }
                 }
-            }   
+            }
         }
 #else
         if (WaitForSingleObject(postmasterProcess, 0) == WAIT_OBJECT_0)
@@ -2766,7 +2766,7 @@ static void do_switchover(uint32 term)
         return;
     } else {
         if (g_dcfEnabled) {
-            /* 
+            /*
              * Write timout into timeout_file so that timeout can be read in DCF mode.
              * dcf_promote_leader take this timeout as its param.
              */
@@ -4235,7 +4235,7 @@ static void do_build_stop(pgpid_t pid)
     }
 
     do_wait = true;
-    if (build_mode == FULL_BUILD || build_mode == CROSS_CLUSTER_FULL_BUILD || 
+    if (build_mode == FULL_BUILD || build_mode == CROSS_CLUSTER_FULL_BUILD ||
         build_mode == STANDBY_FULL_BUILD || build_mode == CROSS_CLUSTER_STANDBY_FULL_BUILD) {
         shutdown_mode = IMMEDIATE_MODE;
         sig = SIGQUIT;
@@ -4359,7 +4359,7 @@ static bool DoAutoBuild(uint32 term)
             return buildSuccess;
         }
         if (g_inc_fail_reason == VERIFY_COMMIT_LSN_FAIL) {
-            pg_log(PG_WARNING, 
+            pg_log(PG_WARNING,
                 _("inc build failed due to we find some commited transaction different from primary, "
                   "and you specify '--verify-commit'.\n"));
             return buildSuccess;
@@ -4844,7 +4844,7 @@ static void find_nested_pgconf(const char** optlines, char* opt_name)
               "Please move out the nested config files from %s and comment the 'include' config in postgresql.conf.\n"
               "You can add option '-q' to disable autostart during build and restore the change manually "
               "before starting gaussdb.\n"),
-              p, 
+              p,
               pg_data);
         exit(1);
     }
@@ -4929,7 +4929,7 @@ bool build_check_main(uint32 term)
     CheckBuildParameter();
     check_nested_pgconf();
 
-    /* 
+    /*
      * Save connection info from command line or openGauss file.
      */
     get_conninfo(pg_conf_file);
@@ -4988,7 +4988,7 @@ bool build_check_main(uint32 term)
         sysidentifier = NULL;
     }
 
-    return (status == BUILD_SUCCESS); 
+    return (status == BUILD_SUCCESS);
 }
 
 /*
@@ -5007,7 +5007,7 @@ static bool DoBuildCheck(uint32 term)
     pg_log(PG_WARNING, _("current workdir is (%s).\n"), cwd);
 
     check_nested_pgconf();
-    
+
     replconn_num = get_replconn_number(pg_conf_file);
 
     buildSuccess = build_check_main(term);
@@ -5042,7 +5042,7 @@ static bool do_incremental_build(uint32 term)
 
     check_nested_pgconf();
 
-    /* 
+    /*
      * Save connection info from command line or openGauss file.
      */
     get_conninfo(pg_conf_file);
@@ -5254,7 +5254,7 @@ static bool do_actual_build(uint32 term)
     pg_log(PG_WARNING, _("current workdir is (%s).\n"), cwd);
 
     check_nested_pgconf();
-    
+
     replconn_num = get_replconn_number(pg_conf_file);
 
     tnRet = memset_s(&state, sizeof(state), 0, sizeof(state));
@@ -6246,8 +6246,8 @@ void do_add_member(void)
     nodeInfo.port = new_node_port;
     nodeInfo.role = 4;
     nodeInfo.wait_timeout_ms = 1000;
-    pg_log(PG_WARNING, 
-           _("Start adding a new member with node id %u ip %s port %u role %u timeout %u.\n"), 
+    pg_log(PG_WARNING,
+           _("Start adding a new member with node id %u ip %s port %u role %u timeout %u.\n"),
            nodeInfo.node_id, nodeInfo.ip, nodeInfo.port, nodeInfo.role, nodeInfo.wait_timeout_ms);
     if (!WriteFileInfo(add_member_file, &nodeInfo, sizeof(nodeInfo))) {
         RemoveFileIfExist(add_member_file);
@@ -6390,14 +6390,14 @@ void do_set_run_mode(void)
         pg_log(PG_WARNING, _("Was invalid xmode provided?\n"));
         exit(1);
     }
-    /* 
+    /*
      * Vote num should be greater than 0 when start minority.
-     * The replication number of data in minority force start mode 
+     * The replication number of data in minority force start mode
      * is equal to vote num.
-     * This gs_ctl command should be called on every alive DN node 
+     * This gs_ctl command should be called on every alive DN node
      * to achieve minority start mode, there xmode is set to 1.
-     * When the majority recover, this gs_ctl command should be called 
-     * on every alive DN node to switch to normal mode, there xmode is 
+     * When the majority recover, this gs_ctl command should be called
+     * on every alive DN node to switch to normal mode, there xmode is
      * set to 0.
      */
     if (xmode == 1 && vote_num == 0) {
@@ -7045,7 +7045,7 @@ int main(int argc, char** argv)
                         pg_log(PG_WARNING, _("max path length is exceeded\n"));
                         goto Error;
                     }
-                    
+
                     FREE_AND_RESET(vgname);
                     FREE_AND_RESET(vgdata);
                     FREE_AND_RESET(vglog);
@@ -7074,7 +7074,7 @@ int main(int argc, char** argv)
                         pg_log(PG_WARNING, _("max path length is exceeded\n"));
                         goto Error;
                     }
-                    
+
                     FREE_AND_RESET(ss_nodedatainfo);
                     securec_check_c(ret, ss_nodedatainfo, "\0");
                     ss_nodedatainfo = xstrdup(optarg);
@@ -7276,14 +7276,14 @@ int main(int argc, char** argv)
         }
         rc = strcpy_s(g_datadir.dss_log, strlen(ss_instance_config.dss.vglog) + 1, ss_instance_config.dss.vglog);
         securec_check_c(rc, "\0", "\0");
-        
+
         /* The default of XLogSegmentSize was set 16M during configure, we reassign 1G to XLogSegmentSize
            when dss enable */
         XLogSegmentSize = DSS_XLOG_SEG_SIZE;
     }
 
     initDataPathStruct(ss_instance_config.dss.enable_dss);
-    
+
     SetConfigFilePath();
 
     pg_host = getenv("PGHOST");

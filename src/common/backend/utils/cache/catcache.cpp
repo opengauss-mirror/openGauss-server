@@ -2986,7 +2986,7 @@ static CatCTup* CatalogCacheCreateEntry(
             bool isnull = false;
 
             atp = heap_getattr(&ct->tuple, cache->cc_keyno[i], cache->cc_tupdesc, &isnull);
-            Assert(!isnull); 
+            Assert(!isnull);
             ct->keys[i] = atp;
         }
     } else {
@@ -3253,7 +3253,7 @@ static uint32 CatalogCacheComputeTupleHashValueForProcAllArgs(
 
     v3 = fastgetattr(tuple, cc_keyno[2], cc_tupdesc, &isNull);
     Assert(!isNull);
-   
+
     v4 = fastgetattr(tuple, cc_keyno[3], cc_tupdesc, &isNull);
     Assert(!isNull);
 

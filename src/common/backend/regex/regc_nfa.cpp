@@ -2774,4 +2774,3 @@ static void dumpcstate(int st, struct cnfa* cnfa, FILE* f)
 }
 
 #endif /* REG_DEBUG */
-

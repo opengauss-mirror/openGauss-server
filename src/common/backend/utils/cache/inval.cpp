@@ -1285,7 +1285,7 @@ void CommandEndInvalidationMessages(void)
         &inval_cxt->transInvalInfo->CurrentCmdInvalidMsgs, GlobalExecuteSharedInvalidMessages);
     ProcessInvalidationMessages(
         &inval_cxt->transInvalInfo->CurrentCmdInvalidMsgs, LocalExecuteThreadAndSessionInvalidationMessage);
-    
+
     /* WAL Log per-command invalidation messages for wal_level=logical */
     if (XLogLogicalInfoActive()) {
         LogLogicalInvalidations();

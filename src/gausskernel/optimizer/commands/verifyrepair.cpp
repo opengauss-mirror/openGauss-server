@@ -404,7 +404,7 @@ bool tryRepairPage(BlockNumber blocknum, bool is_segment, RelFileNode *relnode, 
     }
 
     SMgrRelation smgr = smgropen(*relnode, InvalidBackendId, GetColumnNum(forknum));
-    
+
     /* we need check the pca header page first if the relation is compression relation,
        and we need to try our best to repair this pca header page and the whole extent */
     if (IS_COMPRESSED_RNODE(*relnode, MAIN_FORKNUM)) {
@@ -692,7 +692,7 @@ bool CheckRelDataFilePath(const char* path)
             return false;
         }
     }
-    
+
     return true;
 }
 
@@ -858,7 +858,7 @@ bool isNeedRepairPageByMem(char* disk_page_res, BlockNumber blockNum, char* mem_
     pfree(buffer);
     return is_repair;
 }
-    
+
 /* the extent is in compression relation,  */
 void gs_tryrepair_compress_extent(SMgrRelation reln, BlockNumber logicBlockNumber)
 {
@@ -945,7 +945,7 @@ Datum gs_verify_and_tryrepair_page(PG_FUNCTION_ARGS)
     char* pca_page_res = (char*)palloc0(ERR_MSG_LEN);
     bool is_repair = false;
     int j = 1;
-  
+
     /* build tupdesc for result tuples */
     tupdesc = CreateTemplateTupleDesc(REPAIR_BLOCK_STAT_NATTS, false);
     TupleDescInitEntry(tupdesc, (AttrNumber)j++, "node_name", TEXTOID, -1, 0);
@@ -975,7 +975,7 @@ Datum gs_verify_and_tryrepair_page(PG_FUNCTION_ARGS)
     }
 
     SMgrRelation smgr = smgropen(relnode, InvalidBackendId, GetColumnNum(MAIN_FORKNUM));
-    
+
     /* we need check the pca header page first if the relation is compression relation,
        and we need to try our best to repair this pca header page and the whole extent */
     if (IS_COMPRESSED_RNODE(relnode, MAIN_FORKNUM)) {
@@ -1288,7 +1288,7 @@ List* getTableBadFiles(List* badFileItems, Oid relOid, Form_pg_class classForm, 
         CopyCompressedPath(dst, path);
         openFilePath = dst;
     }
-    
+
     struct stat statBuf;
     if (stat(openFilePath, &statBuf) < 0) {
         /* Skip to appendBadFileItems where pmState in archive recovery mode or hot standby mode */

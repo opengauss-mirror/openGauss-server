@@ -250,7 +250,7 @@ void add_paths_to_joinrel(PlannerInfo* root, RelOptInfo* joinrel, RelOptInfo* ou
     /* Obtain the set of all rels in the inner join. */
     Relids total_available = bms_difference(root->all_baserels, temp_relids);
     /*
-     * Try our best to obtain the optimal set of param_source_rels with 
+     * Try our best to obtain the optimal set of param_source_rels with
      * the GUC PARAM_PATH_GEN on.
      */
     if (ENABLE_SQL_BETA_FEATURE(PARAM_PATH_GEN)) {
@@ -572,7 +572,7 @@ static bool add_path_hintcheck(
     return false;
 }
 
-DistrbutionPreferenceType get_join_distribution_perference_type(RelOptInfo* joinRel, Path* innerPath, Path* outerPath) 
+DistrbutionPreferenceType get_join_distribution_perference_type(RelOptInfo* joinRel, Path* innerPath, Path* outerPath)
 {
     if (!u_sess->attr.attr_sql.enable_dngather || !u_sess->opt_cxt.is_dngather_support) {
         return DPT_SHUFFLE;
@@ -1006,7 +1006,7 @@ static void try_nestloop_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType j
                  * group
                  */
                 List* candidate_distribution_list =
-                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated, 
+                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated,
                          get_join_distribution_perference_type(joinrel, inner_path, outer_path));
 
                 /*
@@ -1219,7 +1219,7 @@ static void try_mergejoin_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType 
                  * group
                  */
                 List* candidate_distribution_list =
-                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated, 
+                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated,
                          get_join_distribution_perference_type(joinrel, inner_path, outer_path));
 
                 /*
@@ -1423,7 +1423,7 @@ static void try_hashjoin_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType j
                  * group
                  */
                 List* candidate_distribution_list =
-                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated, 
+                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated,
                          get_join_distribution_perference_type(joinrel, inner_path, outer_path));
 
                 /*
@@ -2715,7 +2715,7 @@ static bool checkJoinColumnForPWJ(PlannerInfo* root, Index varno, AttrNumber var
 
     /* Must be a partitioned table */
     AssertEreport(RELATION_IS_PARTITIONED(relation), MOD_OPT_JOIN, "Relation is not partitioned");
-    if (relation->partMap->type == PART_TYPE_LIST || 
+    if (relation->partMap->type == PART_TYPE_LIST ||
         relation->partMap->type == PART_TYPE_HASH) {
         heap_close(relation, NoLock);
         return false;
@@ -3587,4 +3587,3 @@ static void asof_inner_and_outer(PlannerInfo *root, RelOptInfo *joinrel, RelOptI
     }
     pfree_ext(join_used);
 }
-

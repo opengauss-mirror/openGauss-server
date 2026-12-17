@@ -133,7 +133,7 @@ void CheckAggregateCreatePrivilege(Oid aggNamespace, const char* aggName)
  * AggregateCreate
  * aggKind, aggregation function kind, 'n' for normal aggregation, 'o' for ordered set aggregation.
  */
-ObjectAddress AggregateCreate(const char* aggName, Oid aggNamespace, char aggKind, Oid* aggArgTypes, int numArgs, 
+ObjectAddress AggregateCreate(const char* aggName, Oid aggNamespace, char aggKind, Oid* aggArgTypes, int numArgs,
                      List* aggtransfnName,
 #ifdef PGXC
     List* aggcollectfnName,
@@ -548,7 +548,7 @@ static Oid lookup_agg_function(List* fnName, int nargs, Oid* input_types, Oid* r
         ereport(ERROR,
             (errcode(ERRCODE_UNDEFINED_FUNCTION),
                 errmsg("function %s does not exist", func_signature_string(fnName, nargs, NIL, input_types))));
-   
+
     if (retset)
         ereport(ERROR,
             (errcode(ERRCODE_DATATYPE_MISMATCH),

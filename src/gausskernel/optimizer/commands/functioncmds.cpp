@@ -387,7 +387,7 @@ void examine_parameter_list(List* parameters, Oid languageOid, const char* query
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("argument type '%s' must be in installation group", TypeNameToString(t))));
         }
-        
+
         if (enable_plpgsql_gsdependency() && UndefineTypeTup == typ_tup_status) {
             if (OidIsValid(toid)) {
                 gsplsql_delete_unrefer_depend_obj_oid((*type_depend_extend)[i].undefDependObjOid, false);
@@ -510,10 +510,10 @@ void examine_parameter_list(List* parameters, Oid languageOid, const char* query
             paramNames[i] = CStringGetTextDatum(fp->name);
             have_names = true;
         }
-		
+
         if (fp->defexpr) {
 #ifndef ENABLE_MULTIPLE_NODES
-            if (u_sess->attr.attr_sql.sql_compatibility == A_FORMAT 
+            if (u_sess->attr.attr_sql.sql_compatibility == A_FORMAT
                 && fp->mode == FUNC_PARAM_OUT && enable_out_param_override()) {
                 ereport(ERROR,
                     (errcode(ERRCODE_INVALID_FUNCTION_DEFINITION),
@@ -872,7 +872,7 @@ List* compute_attributes_sql_style(const List* options, List** as, char** langua
             ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("ROWS must be positive")));
     }
 
-    if (strcmp(*language, "c") != 0 && strcmp(*language, "java") != 0 && 
+    if (strcmp(*language, "c") != 0 && strcmp(*language, "java") != 0 &&
             strncmp(*language, "plpython", strlen("plpython")) != 0) {
         if (fencedItem == NULL) {
             *fenced = false;
@@ -1233,7 +1233,7 @@ ObjectAddress CreateFunction(CreateFunctionStmt* stmt, const char* queryString, 
         }
         ReleaseSysCache(tuple);
     }
-    
+
     CheckCreateFunctionPrivilege(namespaceId, func_oid, funcname);
     bool anyResult = CheckCreatePrivilegeInNamespace(namespaceId, GetUserId(), CREATE_ANY_FUNCTION);
 
@@ -1281,7 +1281,7 @@ ObjectAddress CreateFunction(CreateFunctionStmt* stmt, const char* queryString, 
                                                          &isPipelined, &partInfo, &resultCache);
 
     pipelined_function_sanity_check(stmt, isPipelined);
-    
+
     if (OidIsValid(pkg_oid) || OidIsValid(func_oid)) {
         package = true;
     }
@@ -1680,7 +1680,7 @@ static bool IsTypeMatch(Oid oid1, Oid oid2)
 
     ReleaseSysCache(tuple1);
     ReleaseSysCache(tuple2);
-    
+
     return isMatch;
 }
 
@@ -1879,7 +1879,7 @@ void RemoveFunctionById(Oid funcOid)
     if (funcOid != InvalidOid) {
         DeletePgObject(funcOid, OBJECT_TYPE_PROC);
     }
-    DropErrorByOid(PLPGSQL_PROC, funcOid); 
+    DropErrorByOid(PLPGSQL_PROC, funcOid);
         ce_cache_refresh_type |= 0x20; /* refresh proc cache */
 
 #ifdef ENABLE_MOT
@@ -1969,7 +1969,7 @@ void RemovePackageById(Oid pkgOid, bool isBody)
         /*
             if replace package specification,delete all function in this package first.
         */
-        DropErrorByOid(PLPGSQL_PACKAGE, pkgOid); 
+        DropErrorByOid(PLPGSQL_PACKAGE, pkgOid);
         simple_heap_delete(relation, &pkgtup->t_self);
     } else {
         bool isNull = false;
@@ -1993,7 +1993,7 @@ void RemovePackageById(Oid pkgOid, bool isBody)
         replaces[Anum_gs_package_pkgbodydeclsrc - 1] = true;
         nulls[Anum_gs_package_pkgbodydeclsrc - 1] = true;
         HeapTuple newtup = heap_modify_tuple(pkgtup, RelationGetDescr(relation), values, nulls, replaces);
-        DropErrorByOid(PLPGSQL_PACKAGE_BODY, pkgOid); 
+        DropErrorByOid(PLPGSQL_PACKAGE_BODY, pkgOid);
         simple_heap_update(relation, &newtup->t_self, newtup);
         CatalogUpdateIndexes(relation, newtup);
     }
@@ -2055,7 +2055,7 @@ void DeleteFunctionByFuncTuple(HeapTuple proctup)
     RemoveFunctionById(funcOid);
 }
 
-void DeleteFunctionByPackageOid(Oid package_oid) 
+void DeleteFunctionByPackageOid(Oid package_oid)
 {
     if (!OidIsValid(package_oid)) {
         return;
@@ -2070,7 +2070,7 @@ void DeleteFunctionByPackageOid(Oid package_oid)
         HeapTuple proctup = heap_copytuple(oldtup);
         DeleteFunctionByFuncTuple(proctup);
         heap_freetuple(proctup);
-    }    
+    }
     systable_endscan(scan);
     heap_close(pg_proc_rel, RowExclusiveLock);
 }
@@ -2134,7 +2134,7 @@ ObjectAddress RenameFunction(List* name, List* argtypes, const char* newname)
                     get_namespace_name(namespaceOid))));
     }
 #else
-    /* 
+    /*
      * Check function name to ensure that it doesn't conflict with existing synonym.
      */
     if (!IsInitdb && GetSynonymOid(newname, namespaceOid, true) != InvalidOid) {
@@ -2172,7 +2172,7 @@ ObjectAddress RenameFunction(List* name, List* argtypes, const char* newname)
                     get_namespace_name(namespaceOid))));
         }
 
-    } 
+    }
 #endif
     /* Must be owner or have alter privilege of the target object. */
     aclresult = pg_proc_aclcheck(procOid, GetUserId(), ACL_ALTER);
@@ -2886,7 +2886,7 @@ ObjectAddress AlterFunction(AlterFunctionStmt* stmt)
         ereport(ERROR,
                 (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                     errmsg("\"%s\" is a function in package.", NameListToString(stmt->func->funcname)),
-                    errhint("Use ALTER PACKAGE to alter functions.")));               
+                    errhint("Use ALTER PACKAGE to alter functions.")));
     }
     if (!HeapTupleIsValid(tup)) /* should not happen */
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for function %u", funcOid)));
@@ -2949,7 +2949,7 @@ ObjectAddress AlterFunction(AlterFunctionStmt* stmt)
         procForm->provolatile = interpret_func_volatility(volatility_item);
     if (strict_item != NULL)
         procForm->proisstrict = intVal(strict_item->arg);
-        
+
     /* we can only set security definer by initialuser or user */
     if (security_def_item != NULL && intVal(security_def_item->arg)) {
         if (initialuser() || procForm->proowner == GetUserId()) {
@@ -3066,7 +3066,7 @@ ObjectAddress AlterFunction(AlterFunctionStmt* stmt)
     }
 
     /*
-     * Send invalid message for for relation holding replaced function as trigger if 
+     * Send invalid message for for relation holding replaced function as trigger if
      * volatality or shippability changes.
      */
     if (shippable_item != NULL || volatility_item != NULL) {
@@ -3588,7 +3588,7 @@ Oid AlterFunctionNamespace_oid(Oid procOid, Oid nspOid)
     /* disallow move objects into public schemas for non-admin user */
     if ((nspOid == PG_PUBLIC_NAMESPACE || nspOid == PG_DB4AI_NAMESPACE) && !isRelSuperuser()) {
         ereport(ERROR,
-                (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), 
+                (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
                  errmsg("permission denied to move objects into public schema"),
                  errhint("must be %s to move objects into %s schema.",
                          g_instance.attr.attr_security.enablePrivilegesSeparate ? "initial user" : "sysadmin",
@@ -3606,9 +3606,9 @@ Oid AlterFunctionNamespace_oid(Oid procOid, Oid nspOid)
                 errmsg("function \"%s\" already exists in schema \"%s\"",
                     NameStr(proc->proname),
                     get_namespace_name(nspOid))));
-    }    
+    }
 #else
-    /* 
+    /*
      * Check function name to ensure that it doesn't conflict with existing synonym.
      */
     if (!IsInitdb && GetSynonymOid(NameStr(proc->proname), nspOid, true) != InvalidOid) {
@@ -3616,7 +3616,7 @@ Oid AlterFunctionNamespace_oid(Oid procOid, Oid nspOid)
                 (errmsg("function name is already used by an existing synonym in schema \"%s\"",
                     get_namespace_name(nspOid))));
     }
-    if (t_thrd.proc->workingVersionNum < 92470) { 
+    if (t_thrd.proc->workingVersionNum < 92470) {
         if (SearchSysCacheExists3(PROCNAMEARGSNSP,
                 CStringGetDatum(NameStr(proc->proname)),
                 PointerGetDatum(&proc->proargtypes),
@@ -3626,7 +3626,7 @@ Oid AlterFunctionNamespace_oid(Oid procOid, Oid nspOid)
                     errmsg("function \"%s\" already exists in schema \"%s\"",
                         NameStr(proc->proname),
                         get_namespace_name(nspOid))));
-        }    
+        }
     } else {
         Datum packageOidDatum;
         Oid packageOid = InvalidOid;
@@ -3635,7 +3635,7 @@ Oid AlterFunctionNamespace_oid(Oid procOid, Oid nspOid)
         packageOid = ObjectIdGetDatum(packageOidDatum);
         if (!OidIsValid(packageOid)) {
             packageOidDatum = ObjectIdGetDatum(InvalidOid);
-        }    
+        }
 
         Datum allargtypes = ProcedureGetAllArgTypes(tup, &isNull);
         Datum argmodes = SysCacheGetAttr(PROCOID, tup, Anum_pg_proc_proargmodes, &isNull);
@@ -3651,7 +3651,7 @@ Oid AlterFunctionNamespace_oid(Oid procOid, Oid nspOid)
                     NameStr(proc->proname),
                     get_namespace_name(nspOid))));
         }
-    }    
+    }
 #endif
     if (enable_plpgsql_gsdependency_guc()) {
         const char* old_func_format = format_procedure_no_visible(procOid);
@@ -3916,7 +3916,7 @@ Oid GetFunctionNodeGroup(CreateFunctionStmt* stmt, bool* multi_group)
         if (OidIsValid(typeForm->typrelid)) {
             char relkind = get_rel_relkind(typeForm->typrelid);
             bool flag = RELKIND_VIEW != relkind && RELKIND_CONTQUERY != relkind;
-            if (flag) { 
+            if (flag) {
                 goid = ng_get_baserel_groupoid(typeForm->typrelid, relkind);
                 if (OidIsValid(goid)) {
                     if (groupoid == InvalidOid)

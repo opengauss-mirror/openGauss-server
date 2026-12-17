@@ -2586,7 +2586,7 @@ struct varlena* HeapInternalToastFetchDatumSlice(struct varatt_external toastPoi
     HeapTuple ttup;
     TupleDesc toast_tup_desc;
     struct varlena* result = NULL;
- 
+
    /*
      * It's nonsense to fetch slices of a compressed datum -- this isn't lo_*
      * we can't return a compressed datum which is meaningful to toast later
@@ -2627,22 +2627,22 @@ struct varlena* HeapInternalToastFetchDatumSlice(struct varatt_external toastPoi
      * three depending on the number of chunks.
      */
     ScanKeyInit(
-        &toastkey[0], (AttrNumber)ATTR_FIRST, 
+        &toastkey[0], (AttrNumber)ATTR_FIRST,
         BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(toastPointer.va_valueid));
 
     /*
      * Use equality condition for one chunk, a range condition otherwise:
      */
     if (numchunks == 1) {
-        ScanKeyInit(&toastkey[1], (AttrNumber)ATTR_SECOND, 
+        ScanKeyInit(&toastkey[1], (AttrNumber)ATTR_SECOND,
                     BTEqualStrategyNumber, F_INT4EQ, Int32GetDatum(startchunk));
-        
+
         nscankeys = ATTR_SECOND;
     } else {
-        ScanKeyInit(&toastkey[1], (AttrNumber)ATTR_SECOND, 
+        ScanKeyInit(&toastkey[1], (AttrNumber)ATTR_SECOND,
                     BTGreaterEqualStrategyNumber, F_INT4GE, Int32GetDatum(startchunk));
-        
-        ScanKeyInit(&toastkey[2], (AttrNumber)ATTR_SECOND, 
+
+        ScanKeyInit(&toastkey[2], (AttrNumber)ATTR_SECOND,
                     BTLessEqualStrategyNumber, F_INT4LE, Int32GetDatum(endchunk));
         nscankeys = ATTR_THIRD;
     }
@@ -2789,7 +2789,7 @@ struct varlena* toast_fetch_datum(struct varlena* attr)
      */
     toastrel = heap_open(toast_pointer.va_toastrelid, AccessShareLock, bucketid);
     toastidx = index_open(toastrel->rd_rel->reltoastidxid, AccessShareLock, bucketid);
-    
+
     if (RelationIsUstoreFormat(toastrel)) {
         result = UHeapInternalToastFetchDatum(toast_pointer, toastrel, toastidx);
     } else {
@@ -3035,19 +3035,19 @@ HeapTuple ctid_get_tuple(Relation relation, ItemPointer tid)
     HeapTuple tuple = NULL;
     HeapTuple new_tuple = NULL;
     TM_Result result;
-  
+
     /* alloc memory for old tuple and set tuple id */
     tuple = (HeapTupleData *)heaptup_alloc(BLCKSZ);
     tuple->t_data = (HeapTupleHeader)((char *)tuple + HEAPTUPLESIZE);
     Assert(tid != NULL);
     tuple->t_self = *tid;
-    
+
     if (tableam_tuple_fetch(relation, SnapshotAny, tuple, &user_buf, false, NULL)) {
         result = HeapTupleSatisfiesUpdate(tuple, GetCurrentCommandId(true), user_buf, false);
         if (result != TM_Ok) {
             ereport(ERROR, (errcode(ERRCODE_SYSTEM_ERROR), errmsg("The tuple is updated, please use 'for update'.")));
         }
-        
+
         new_tuple = heapCopyTuple((HeapTuple)tuple, relation->rd_att, NULL);
         ReleaseBuffer(user_buf);
     } else {

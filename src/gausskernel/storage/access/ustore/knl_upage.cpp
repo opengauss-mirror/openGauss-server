@@ -665,7 +665,7 @@ bool VerifyPageHeader(Page page)
     if (page == NULL) {
         return false;
     }
-    
+
     PageHeader phdr = (PageHeader)page;
     uint16 pdLower = phdr->pd_lower;
     uint16 pdUpper = phdr->pd_upper;
@@ -730,13 +730,13 @@ void UpageVerify(UHeapPageHeader header, XLogRecPtr lastRedo, TupleDesc tupDesc,
         RelFileNode invalidRelFileNode = {InvalidOid, InvalidOid, InvalidOid};
         rNode = &invalidRelFileNode;
     }
-    
+
     CHECK_VERIFY_LEVEL(USTORE_VERIFY_FAST);
     uint8 curMask = mask & USTORE_VERIFY_UPAGE_MASK;
     if ((curMask & USTORE_VERIFY_UPAGE_HEADER) > 0) {
         UpageVerifyHeader(header, lastRedo, rNode, blkno, isRedo);
     }
-    
+
     if (num != InvalidOffsetNumber) {
         if ((curMask & USTORE_VERIFY_UPAGE_ROW) > 0) {
             RowPtr *rowptr = UPageGetRowPtr(header, num);
@@ -771,8 +771,8 @@ void UpageVerifyHeader(UHeapPageHeader header, XLogRecPtr lastRedo, RelFileNode*
             rNode->spcNode, rNode->dbNode, rNode->relNode, blkno)));
     }
 
-    if (unlikely(header->pd_lower < (SizeOfUHeapPageHeaderData + SizeOfUHeapTDData(header)) || 
-        header->pd_lower > header->pd_upper || header->pd_upper > header->pd_special || 
+    if (unlikely(header->pd_lower < (SizeOfUHeapPageHeaderData + SizeOfUHeapTDData(header)) ||
+        header->pd_lower > header->pd_upper || header->pd_upper > header->pd_special ||
         header->potential_freespace > BLCKSZ ||  header->pd_special != BLCKSZ)) {
         ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED),
             errmsg("[UPAGE_VERIFY|HEADER] lower = %u, upper = %u, special = %u, potential = %u,"
@@ -785,7 +785,7 @@ void UpageVerifyHeader(UHeapPageHeader header, XLogRecPtr lastRedo, RelFileNode*
             errmsg("[UPAGE_VERIFY|HEADER] tdcount invalid: tdcount = %u, rnode[%u,%u,%u], block %u.",
             header->td_count, rNode->spcNode, rNode->dbNode, rNode->relNode, blkno)));
     }
- 
+
     if (TransactionIdFollows(header->pd_prune_xid, t_thrd.xact_cxt.ShmemVariableCache->nextXid)) {
         ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED),
             errmsg("[UPAGE_VERIFY|HEADER] prune_xid invalid: prune_xid = %lu, nextxid = %lu."
@@ -810,7 +810,7 @@ static void UpageVerifyTuple(UHeapPageHeader header, OffsetNumber offnum, TupleD
         tdSlot = UHeapTupleHeaderGetTDSlot(diskTuple);
         hasInvalidXact = UHeapTupleHasInvalidXact(diskTuple->flag);
         tupXid = UDiskTupleGetModifiedXid(diskTuple, (Page)header);
- 
+
         td_info.td_slot = tdSlot;
         if ((tdSlot != UHEAPTUP_SLOT_FROZEN)) {
             if (tdSlot < 1 || tdSlot > header->td_count) {
@@ -827,7 +827,7 @@ static void UpageVerifyTuple(UHeapPageHeader header, OffsetNumber offnum, TupleD
             td_info.cid = InvalidCommandId;
             td_info.urec_add = this_trans->undo_record_ptr;
             td_info.xid = this_trans->xactid;
-        
+
             TransactionId xid = this_trans->xactid;
             if (TransactionIdFollows(xid, t_thrd.xact_cxt.ShmemVariableCache->nextXid)) {
                 ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED),
@@ -854,7 +854,7 @@ static void UpageVerifyTuple(UHeapPageHeader header, OffsetNumber offnum, TupleD
                 rNode->spcNode, rNode->dbNode, rNode->relNode, blkno, offnum)));
             return;
         }
- 
+
         CHECK_VERIFY_LEVEL(USTORE_VERIFY_COMPLETE)
         int tupSize = (rel == NULL) ? 0 : CalTupSize(rel, diskTuple, tupDesc);
         if (tupSize > (int)RowPtrGetLen(rp) || (diskTuple->reserved != 0 &&
@@ -904,7 +904,7 @@ static void UpageVerifyRowptr(RowPtr *rowPtr, Page page, OffsetNumber offnum, Re
     UHeapPageTDData *tdPtr = (UHeapPageTDData *)PageGetTDPointer(page);
 
     if (!RowPtrIsNormal(rowPtr)) {
-        ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED), 
+        ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED),
             errmsg("[UPAGE_VERIFY|ROWPTR] Rowptr is abnormal (flags:%d, offset %d, len %d), "
             "rnode[%u,%u,%u], block %u, offnum %u.", rowPtr->flags, offset, len, rNode->spcNode,
             rNode->dbNode, rNode->relNode, blkno, offnum)));
@@ -912,7 +912,7 @@ static void UpageVerifyRowptr(RowPtr *rowPtr, Page page, OffsetNumber offnum, Re
     }
 
     if (tdSlot < 1 || tdSlot > phdr->td_count) {
-        ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED), 
+        ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED),
             errmsg("[UPAGE_VERIFY|ROWPTR] Invalid tdSlot %d, td count of page is %d, "
             "rnode[%u,%u,%u], block %u, offnum %u.",
             tdSlot, phdr->td_count, rNode->spcNode, rNode->dbNode, rNode->relNode, blkno, offnum)));
@@ -924,7 +924,7 @@ static void UpageVerifyRowptr(RowPtr *rowPtr, Page page, OffsetNumber offnum, Re
     TransactionId tdXid = thistrans->xactid;
     if (UHEAP_XID_IS_LOCK(diskTuple->flag)) {
         if (!TransactionIdEquals(locker, topXid)) {
-            ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED), 
+            ereport(defence_errlevel(), (errcode(ERRCODE_DATA_CORRUPTED),
                 errmsg("[UPAGE_VERIFY|ROWPTR] locker invalid: locker %lu, topxid %lu, "
                 "rnode[%u,%u,%u], block %u, offnum %u.",
                 locker, topXid, rNode->spcNode, rNode->dbNode, rNode->relNode, blkno, offnum)));
@@ -1025,16 +1025,16 @@ static void UpageVerifyAllRowptr(UHeapPageHeader header, RelFileNode* rNode, Blo
             }
         }
     }
- 
+
     nstorage = sortPtr - rowptrs;
- 
+
     CHECK_VERIFY_LEVEL(USTORE_VERIFY_COMPLETE)
     if (nstorage <= 1) {
         return;
     }
- 
+
     qsort((char *)rowptrs, nstorage, sizeof(RpSortData), RpCompare);
- 
+
     for (i = 0; i < nstorage - 1; i++) {
         RpSort temp_ptr1 = &rowptrs[i];
         RpSort temp_ptr2 = &rowptrs[i + 1];

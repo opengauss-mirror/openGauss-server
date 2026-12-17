@@ -794,7 +794,7 @@ size_t CfsWritePage(SMgrRelation reln, const RelFileNode &relNode, int fd, int e
             break;
         }
     }
-    
+
     Assert (cfsExtentHeader->nblocks > location.extentOffset);
 
     /* free compressed buffer */

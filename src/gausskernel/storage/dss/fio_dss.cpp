@@ -382,7 +382,7 @@ ssize_t dss_align_read(int handle, void *buf, size_t size, off_t offset, bool us
     bool address_align = false;
     int ret = DSS_ERROR;
     int r_size = 0;
-    
+
     if ((((uint64)buf) % ALIGNOF_BUFFER) == 0) {
         address_align = true;
     }

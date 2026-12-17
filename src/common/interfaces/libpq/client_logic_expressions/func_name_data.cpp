@@ -12,7 +12,7 @@
  * -------------------------------------------------------------------------
  *
  * func_name_data.cpp
- *	
+ *
  * IDENTIFICATION
  *	  src\common\interfaces\libpq\client_logic_expressions\func_name_data.cpp
  *

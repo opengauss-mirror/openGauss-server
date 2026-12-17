@@ -1494,7 +1494,7 @@ Buffer UBTreeGetNewPage(Relation rel, UBTRecycleQueueAddress* addr)
 restart:
     if (stats) {
         stats->restartCount++;
-        startTime = GetCurrentTimestamp(); 
+        startTime = GetCurrentTimestamp();
     }
     Buffer buf = UBTreeGetAvailablePage(rel, RECYCLE_FREED_FORK, addr, stats);
     UBTreeRecordGetNewPageCost(stats, GET_PAGE, startTime);

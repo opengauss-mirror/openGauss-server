@@ -382,7 +382,7 @@ recheck:
             PLpgSQL_compile_context* package_compile_context = GetCompileContextByPkgOid(packageOid);
             ListCell* l = NULL;
             if (pkg == NULL) {
-                ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), 
+                ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION),
                     errmsg("not found package %u", packageOid)));
             }
             foreach(l, pkg->proc_compiled_list) {
@@ -397,7 +397,7 @@ recheck:
                     fcinfo, proc_tup, &hashkey, &hashkey_valid, for_validator, package_compile_context, old_value};
                 return CompilePackageFunction(&compile_info);
             }
-            ereport(NOTICE, (errcode(ERRCODE_UNDEFINED_FUNCTION), 
+            ereport(NOTICE, (errcode(ERRCODE_UNDEFINED_FUNCTION),
                 errmsg("not found function %u in package", fcinfo->flinfo->fn_oid)));
         }
     }
@@ -572,14 +572,14 @@ MemoryContext getCompileContext(char* const context_name)
 {
     switch (u_sess->plsql_cxt.compile_status) {
         case COMPILIE_ANON_BLOCK: {
-            return AllocSetContextCreate(CurrentMemoryContext, context_name, 
+            return AllocSetContextCreate(CurrentMemoryContext, context_name,
                 ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
         } break;
         case COMPILIE_PKG: {
-            return AllocSetContextCreate(u_sess->top_mem_cxt, context_name, 
+            return AllocSetContextCreate(u_sess->top_mem_cxt, context_name,
                 ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
         } break;
-        case COMPILIE_PKG_ANON_BLOCK: 
+        case COMPILIE_PKG_ANON_BLOCK:
         case COMPILIE_PKG_FUNC: {
             if (u_sess->plsql_cxt.curr_compile_context == NULL ||
                 u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package == NULL) {
@@ -598,11 +598,11 @@ MemoryContext getCompileContext(char* const context_name)
                         errdetail("N/A"), errcause("nested compilation swtich context error"),
                         erraction("check logic of compilation")));
             }
-            return AllocSetContextCreate(u_sess->top_mem_cxt, context_name, 
+            return AllocSetContextCreate(u_sess->top_mem_cxt, context_name,
                 ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
         } break;
         case COMPILIE_PKG_ANON_BLOCK_FUNC: {
-            return AllocSetContextCreate(u_sess->top_mem_cxt, context_name, 
+            return AllocSetContextCreate(u_sess->top_mem_cxt, context_name,
                 ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
         } break;
         default: {
@@ -649,9 +649,9 @@ static void initCompileContext(PLpgSQL_compile_context* compile_cxt, MemoryConte
     compile_cxt->compile_cxt = cxt;
 
     switch (u_sess->plsql_cxt.compile_status) {
-        case COMPILIE_PKG_ANON_BLOCK: 
+        case COMPILIE_PKG_ANON_BLOCK:
         case COMPILIE_PKG_FUNC:
-            compile_cxt->plpgsql_curr_compile_package = 
+            compile_cxt->plpgsql_curr_compile_package =
                 u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package;
             break;
         default:
@@ -691,7 +691,7 @@ void clearCompileContextList(const int saveLength)
 PLpgSQL_compile_context* createCompileContext(char* const context_name)
 {
     MemoryContext cxt = getCompileContext(context_name);
-    
+
     PLpgSQL_compile_context* compile_cxt = (PLpgSQL_compile_context*)MemoryContextAllocZero(
         cxt, sizeof(PLpgSQL_compile_context));
     initCompileContext(compile_cxt, cxt);
@@ -703,7 +703,7 @@ void pushCompileContext()
 {
     if (u_sess->plsql_cxt.curr_compile_context != NULL) {
         MemoryContext oldcontext = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_OPTIMIZER));
-        u_sess->plsql_cxt.compile_context_list = lcons(u_sess->plsql_cxt.curr_compile_context, 
+        u_sess->plsql_cxt.compile_context_list = lcons(u_sess->plsql_cxt.curr_compile_context,
             u_sess->plsql_cxt.compile_context_list);
         MemoryContextSwitchTo(oldcontext);
     }
@@ -804,7 +804,7 @@ static bool CheckPipelinedResIsTuple(Form_pg_type type_struct) {
                         errcause("Wrong return type"),
                         erraction("Please check return type of the pipelined function")));
     }
-    
+
     /* check res is tuple */
     bool pipelinedResIsTuple = false;
     Oid subType = SearchSubTypeByType(type_struct, NULL);
@@ -896,7 +896,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
     Oid parent_oid = InvalidOid;
     PLpgSQL_compile_context* parent_func_context = NULL;
     PLpgSQL_function* parent_func = NULL;
-    
+
     Oid* saved_pseudo_current_userId = NULL;
     char* signature = NULL;
 
@@ -918,7 +918,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
                 errmsg("The definition of the function is null"),
                 errhint("Check whether the definition of the function is complete in the pg_proc system table.")));
     }
-    
+
     char* proc_source = TextDatumGetCString(prosrcdatum);
     bool ispackage = SysCacheGetAttr(PROCOID, proc_tup, Anum_pg_proc_package, &isnull);
     Datum pkgoiddatum = SysCacheGetAttr(PROCOID, proc_tup, Anum_pg_proc_packageid, &isnull);
@@ -939,8 +939,8 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
         isFunc = true;
     }
     bool is_pipelined = !isnull && PROC_IS_PIPELINED(DatumGetChar(prokindDatum));
-    
-    
+
+
     Datum pronamespaceDatum = SysCacheGetAttr(PROCOID, proc_tup, Anum_pg_proc_pronamespace, &isnull);
     namespaceOid = DatumGetObjectId(pronamespaceDatum);
     /*
@@ -1118,9 +1118,9 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
              * then u_sess->catalog_cxt.baseSearchPath doesn't
              * contain currentUser schema.currenUser schema will be added in
              * PushOverrideSearchPath.
-             * 
+             *
              * It can happen executing following statements.
-             * 
+             *
              * create temp table t1(a int);
              * \d t1                     --(get schema pg_temp_xxx)
              * drop table t1;
@@ -1172,7 +1172,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
     Oid base_oid = InvalidOid;
     bool isHaveTableOfIndexArgs = false;
     bool isHaveOutRefCursorArgs = false;
-    switch (func->fn_is_trigger) {        
+    switch (func->fn_is_trigger) {
         case PLPGSQL_NOT_TRIGGER:
 
             /*
@@ -1249,12 +1249,12 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
                 }
 
                 /* Remember arguments in appropriate arrays */
-                if (arg_mode == PROARGMODE_IN || arg_mode == PROARGMODE_INOUT 
+                if (arg_mode == PROARGMODE_IN || arg_mode == PROARGMODE_INOUT
                     || arg_mode == PROARGMODE_VARIADIC) {
                     in_arg_varnos[num_in_args++] = argvariable->dno;
                 }
 
-                if (arg_mode == PROARGMODE_OUT || arg_mode == PROARGMODE_INOUT 
+                if (arg_mode == PROARGMODE_OUT || arg_mode == PROARGMODE_INOUT
                     || arg_mode == PROARGMODE_TABLE) {
                     out_arg_variables[num_out_args++] = argvariable;
                 }
@@ -1336,7 +1336,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
             /*
              * Normal function has a defined returntype
              */
-            
+
             func->fn_retset = proc_struct->proretset;
 
             /*
@@ -1388,7 +1388,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
             ReleaseSysCache(type_tup);
             break;
 
-        case PLPGSQL_DML_TRIGGER:    
+        case PLPGSQL_DML_TRIGGER:
             /* Trigger procedure's return type is unknown yet */
             func->fn_rettype = InvalidOid;
             func->fn_retbyval = false;
@@ -1459,13 +1459,13 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
             func->fn_retbyval = false;
             func->fn_retistuple = true;
             func->fn_retset = false;
- 
+
             /* shouldn't be any declared arguments */
             if (proc_struct->pronargs != 0)
                 ereport(ERROR,
                         (errcode(ERRCODE_INVALID_FUNCTION_DEFINITION),
                          errmsg("event trigger functions cannot have declared arguments")));
-                                     
+
             /* Add the variable tg_event */
             var = plpgsql_build_variable("tg_event", 0,
                                          plpgsql_build_datatype(TEXTOID,
@@ -1473,7 +1473,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
                                                func->fn_input_collation),
                                          true);
             func->tg_event_varno = var->dno;
- 
+
             /* Add the variable tg_tag */
             var = plpgsql_build_variable("tg_tag", 0,
                                          plpgsql_build_datatype(TEXTOID,
@@ -1481,8 +1481,8 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
                                                func->fn_input_collation),
                                          true);
             func->tg_tag_varno = var->dno;
- 
-            break;  
+
+            break;
 
         default:
             ereport(ERROR, (errmodule(MOD_PLSQL), errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
@@ -1629,7 +1629,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
                 errmsg("Debug mod,create procedure has error."),
                 errdetail("N/A"),
                 errcause("compile procedure error."),
-                erraction("check procedure error and redefine procedure")));  
+                erraction("check procedure error and redefine procedure")));
     }
 #endif
     u_sess->plsql_cxt.have_error = saved_flag;
@@ -1734,7 +1734,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
     if (func->is_pipelined && !func->is_autonomous) {
         func->fn_readonly = true;
     }
-    
+
     /*
      * Complete the function's info
      */
@@ -1755,7 +1755,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
     if (curr_compile->plpgsql_DumpExecTree) {
         plpgsql_dumptree(func);
     }
-        
+
     if (enable_plpgsql_gsdependency_guc()) {
         bool curr_compile_status = GetCurrCompilePgObjStatus();
         if (curr_compile_status) {
@@ -1801,7 +1801,7 @@ static PLpgSQL_function* do_compile(FunctionCallInfo fcinfo, HeapTuple proc_tup,
         func->fn_cxt == curr_compile->plpgsql_curr_compile_package->pkg_cxt) {
         List* proc_compiled_list = curr_compile->plpgsql_curr_compile_package->proc_compiled_list;
         curr_compile->plpgsql_curr_compile_package->proc_compiled_list = lappend(proc_compiled_list, func);
-    }    
+    }
     MemoryContextSwitchTo(curr_compile->compile_tmp_cxt);
     CompileStatusSwtichTo(save_compile_status);
     if (curr_compile->plpgsql_curr_compile_package == NULL)
@@ -2008,7 +2008,7 @@ PLpgSQL_function* plpgsql_compile_inline(char* proc_source)
      */
     t_thrd.log_cxt.error_context_stack = pl_err_context.previous;
     curr_compile->plpgsql_error_funcname = NULL;
-    curr_compile->plpgsql_curr_compile = NULL; 
+    curr_compile->plpgsql_curr_compile = NULL;
     curr_compile->plpgsql_check_syntax = false;
 
     MemoryContextSwitchTo(curr_compile->compile_tmp_cxt);
@@ -2568,7 +2568,7 @@ static Node* make_datum_param(PLpgSQL_expr* expr, int dno, int location, char* n
             cnst->constbyval = attr->attbyval;
             cnst->location = -1; /* "unknown" */
             cnst->ismaxvalue = false;
-            
+
             param->args = lappend(param->args, cnst);
         }
     } else {
@@ -2863,7 +2863,7 @@ bool plpgsql_parse_word(char* word1, const char* yytxt, PLwdatum* wdatum, PLword
                         wdatum->idents = NIL;
                         wdatum->dno = ns->itemno;
                         return true;
-                    } 
+                    }
                 } else if (var != NULL && var->datatype && var->datatype->typinput.fn_oid == F_DOMAIN_IN) {
                     HeapTuple type_tuple = SearchSysCache1(TYPEOID, ObjectIdGetDatum(var->datatype->typoid));
                     if (HeapTupleIsValid(type_tuple)) {
@@ -3911,7 +3911,7 @@ PLpgSQL_type* plpgsql_parse_wordrowtype(char* ident)
     Oid typ_oid = InvalidOid;
     TypeDependExtend* dependExtend = NULL;
     if (!OidIsValid(class_oid)) {
-        char message[MAXSTRLEN]; 
+        char message[MAXSTRLEN];
         errno_t rc = 0;
         rc = sprintf_s(message, MAXSTRLEN, "relation \"%s\" does not exist when parse word.", ident);
         securec_check_ss(rc, "", "");
@@ -3934,7 +3934,7 @@ PLpgSQL_type* plpgsql_parse_wordrowtype(char* ident)
                 ereport(ERROR,
                     (errmodule(MOD_PLSQL),
                         errcode(ERRCODE_UNDEFINED_TABLE),
-                        errmsg("relation \"%s\" does not exist when parse word.", ident)));               
+                        errmsg("relation \"%s\" does not exist when parse word.", ident)));
             }
         } else {
             ereport(ERROR,
@@ -3970,7 +3970,7 @@ PLpgSQL_type* plpgsql_parse_cwordrowtype(List* idents)
         break;
     case 2:
         relvar = makeRangeVar(strVal(linitial(idents)), strVal(lsecond(idents)), -1);
-        break; 
+        break;
     case 3:
         relvar = makeRangeVar(strVal(lsecond(idents)), strVal(lthird(idents)), -1);
         relvar->catalogname = strVal(linitial(idents));
@@ -4012,7 +4012,7 @@ PLpgSQL_type* plpgsql_parse_cwordrowtype(List* idents)
                     errmsg("relation does not exist when parse word.")));
         }
     }
-    
+
 
     MemoryContextSwitchTo(old_cxt);
 
@@ -4238,7 +4238,7 @@ PLpgSQL_variable* plpgsql_build_variable(const char* refname, int lineno, PLpgSQ
     int varno;
     char* pkgname = NULL;
     if (u_sess->plsql_cxt.curr_compile_context != NULL &&
-        u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL && 
+        u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile == NULL) {
         pkgname = u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package->pkg_signature;
     }
@@ -4452,7 +4452,7 @@ PLpgSQL_variable* plpgsql_build_varrayType(const char* refname, int lineno, PLpg
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile == NULL) {
         var->dtype = PLPGSQL_DTYPE_VARRAY;
     }
-    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL && 
+    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile != NULL) {
         var->pkg = u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package;
         var->pkg_oid = var->pkg->pkg_oid;
@@ -4485,11 +4485,11 @@ PLpgSQL_variable* plpgsql_build_tableType(const char* refname, int lineno, PLpgS
     if (add2namespace) {
         plpgsql_ns_additem(PLPGSQL_NSTYPE_TABLE, varno, var->refname);
     }
-    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL && 
+    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile == NULL) {
         var->dtype = PLPGSQL_DTYPE_TABLE;
     }
-    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL && 
+    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile != NULL) {
         var->pkg = u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package;
     }
@@ -4513,7 +4513,7 @@ PLpgSQL_rec* plpgsql_build_record(const char* refname, int lineno, bool add2name
     rec->freetup = false;
     varno = plpgsql_adddatum((PLpgSQL_datum*)rec);
     char* pkgname = NULL;
-    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL && 
+    if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package != NULL &&
         u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile == NULL) {
         pkgname = u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile_package->pkg_signature;
     }
@@ -4638,7 +4638,7 @@ void plpgsql_build_synonym(char* typname, char* basetypname)
     if (!OidIsValid(NamespaceOid)) {
         NamespaceOid = getCurrentNamespace();
     }
-    
+
     if (curr_package) {
         lc = (Node*)makeString(curr_package->pkg_signature);
         synList = lappend(synList, lc);
@@ -4646,7 +4646,7 @@ void plpgsql_build_synonym(char* typname, char* basetypname)
 
     lc = (Node*)makeString(typname);
     synList = lappend(synList, lc);
-    
+
     lc = (Node*)makeString(basetypname);
     objList = lappend(objList, lc);
 
@@ -4766,7 +4766,7 @@ PLpgSQL_row* build_row_from_class(Oid class_oid, PLpgSQL_expr** defaultvalues)
              * the variables due to entering a block at execution time. Thus
              * we ignore this information for now.
              */
-            var = plpgsql_build_variable(refname, 0, plpgsql_build_datatype(attr_struct->atttypid, 
+            var = plpgsql_build_variable(refname, 0, plpgsql_build_datatype(attr_struct->atttypid,
                                         attr_struct->atttypmod, attr_struct->attcollation), false);
 
             if (defaultvalues != NULL && defaultvalues[i] != NULL) {
@@ -4815,7 +4815,7 @@ static PLpgSQL_row* build_row_from_vars(PLpgSQL_variable** vars, int numvars)
     row->varnos = (int*)palloc(numvars * sizeof(int));
     row->default_val = NULL;
     row->atomically_null_object = false;
-    
+
     for (int i = 0; i < numvars; i++) {
         PLpgSQL_variable* var = vars[i];
         Oid typoid = RECORDOID;
@@ -4859,7 +4859,7 @@ static PLpgSQL_row* build_row_from_vars(PLpgSQL_variable** vars, int numvars)
     return row;
 }
 
-PLpgSQL_row* build_row_from_tuple_desc(const char* rowname, int lineno, TupleDesc desc) 
+PLpgSQL_row* build_row_from_tuple_desc(const char* rowname, int lineno, TupleDesc desc)
 {
     PLpgSQL_row* row = (PLpgSQL_row*)palloc0(sizeof(PLpgSQL_row));
     row->dtype = PLPGSQL_DTYPE_RECORD;
@@ -4881,7 +4881,7 @@ PLpgSQL_row* build_row_from_tuple_desc(const char* rowname, int lineno, TupleDes
                         errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                         errmsg("The %dth column in %s record variable does't have alias.", (i + 1), rowname)));
         }
-		
+
         StringInfoData info;
         initStringInfo(&info);
         appendStringInfo(&info, "%s.%s", rowname, att_name);
@@ -5147,7 +5147,7 @@ int plpgsql_adddatum(PLpgSQL_datum* newm, bool isChange)
         curr_compile->plpgsql_Datums[curr_compile->plpgsql_nDatums] = newm;
         curr_compile->datum_need_free[curr_compile->plpgsql_nDatums] = isChange;
         curr_compile->plpgsql_nDatums++;
-        return curr_compile->plpgsql_nDatums - 1;     
+        return curr_compile->plpgsql_nDatums - 1;
     }
 }
 #ifndef ENABLE_MULTIPLE_NODES
@@ -5284,7 +5284,7 @@ int plpgsql_recognize_err_condition(const char* condname, bool allow_sqlstate)
             return exception_label_map[i].sqlerrstate;
         }
     }
-    char message[MAXSTRLEN]; 
+    char message[MAXSTRLEN];
     errno_t rc = 0;
     rc = sprintf_s(message, MAXSTRLEN, "unrecognized exception condition \"%s\"", condname);
     securec_check_ss(rc, "", "");
@@ -5351,7 +5351,7 @@ PLpgSQL_condition* plpgsql_parse_err_condition(char* condname)
             }
         }
         if (prev == NULL) {
-            char message[MAXSTRLEN]; 
+            char message[MAXSTRLEN];
             errno_t rc = 0;
             rc = sprintf_s(message, MAXSTRLEN, "unrecognized exception condition \"%s\"", condname);
             securec_check_ss(rc, "", "");
@@ -5393,7 +5393,7 @@ PLpgSQL_condition* plpgsql_parse_err_condition_b_signal(const char* condname)
         }
     }
     if (prev == NULL) {
-        char message[MAXSTRLEN]; 
+        char message[MAXSTRLEN];
         errno_t rc = 0;
         rc = sprintf_s(message, MAXSTRLEN, "unrecognized exception condition \"%s\"", condname);
         securec_check_ss(rc, "", "");
@@ -5469,7 +5469,7 @@ PLpgSQL_condition* plpgsql_parse_err_condition_b(const char* condname)
     if (prev == NULL) {
         prev = plpgsql_parse_err_condition_b_signal(condname);
     }
-    
+
     return prev;
 }
 
@@ -5949,7 +5949,7 @@ TupleDesc getCursorTupleDesc(PLpgSQL_expr* expr, bool isOnlySelect, bool isOnlyP
         return NULL;
     }
     if (u_sess->plsql_cxt.curr_compile_context->plpgsql_curr_compile == NULL) {
-        /* 
+        /*
          * because while compile a package, don't have struct function yet.
          * but make_datum_param needs it, so we should palloc a func.
          */
@@ -6006,7 +6006,7 @@ TupleDesc getCursorTupleDesc(PLpgSQL_expr* expr, bool isOnlySelect, bool isOnlyP
                     PG_TRY_RETURN(NULL);
                 }
             }
-            queryList = pg_analyze_and_rewrite_params(parsetree, expr->query, 
+            queryList = pg_analyze_and_rewrite_params(parsetree, expr->query,
                 (ParserSetupHook)plpgsql_parser_setup, (void*)expr);
         }
         if (queryList == NULL) {
@@ -6340,7 +6340,7 @@ static bool isObjectTypeMethod(char* compWord, char* firstWord, char* secondWord
             return true;
         }
     }
-    
+
     return ret;
 }
 

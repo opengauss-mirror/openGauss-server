@@ -837,12 +837,12 @@ static void process_startup_options(Port* port, bool am_superuser)
     /* sanity check for inner maintenance tools */
     if (u_sess->proc_cxt.IsInnerMaintenanceTools) {
         /* check 1 -- forbid outer-cluster connections, except for resizing and replace with gs_ctl build */
-        if (((IS_PGXC_COORDINATOR && !is_cluster_internal_connection(port)) || 
+        if (((IS_PGXC_COORDINATOR && !is_cluster_internal_connection(port)) ||
             (IS_SINGLE_NODE && !is_node_internal_connection(port))) &&
             !(u_sess->proc_cxt.clientIsGsCtl && AM_WAL_SENDER)) {
-            /* 
+            /*
              * Database Security: Support database audit Audit user login
-             * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+             * it's unsafe to deal with plugins hooks as dynamic lib may be released
              */
             if (!(g_instance.status > NoShutdown) && user_login_hook) {
                 user_login_hook(port->database_name, port->user_name, false, true);
@@ -2095,7 +2095,7 @@ void PostgresInitializer::InitWAL()
 
     LoadSysCache();
 
-    InitDatabase();    
+    InitDatabase();
 
     InitPGXCPort();
 
@@ -2287,7 +2287,7 @@ void PostgresInitializer::InitLoadLocalSysCache(Oid db_oid, const char *db_name)
         Assert(t_thrd.lsc_cxt.lsc != NULL);
         /* this function is called by threadworker, since we have inited u_sess, we can find the db_id */
         Assert(u_sess->proc_cxt.MyDatabaseId != InvalidOid);
-        
+
         t_thrd.lsc_cxt.lsc->tabdefcache.Init();
         t_thrd.lsc_cxt.lsc->tabdefcache.InitPhase2();
 
@@ -2599,7 +2599,7 @@ void PostgresInitializer::CheckConnLimitation()
     if (u_sess->libpq_cxt.IsConnFromCmAgent) {
         if (currentCMAConn >= NUM_CMAGENT_PROCS) {
             tooManyConn = true;
-        } 
+        }
     } else {
          if (currentConn >= maxConn) {
              if (AM_WAL_SENDER || u_sess->proc_cxt.IsInnerMaintenanceTools) {
@@ -2685,7 +2685,7 @@ void PostgresInitializer::SetFencedMasterDatabase()
     u_sess->utils_cxt.RecentGlobalXmin = FirstNormalTransactionId;
     Assert(!u_sess->proc_cxt.DatabasePath);
     if (EnableLocalSysCache()) {
-        t_thrd.lsc_cxt.lsc->InitSessionDatabase(u_sess->proc_cxt.MyDatabaseId, 
+        t_thrd.lsc_cxt.lsc->InitSessionDatabase(u_sess->proc_cxt.MyDatabaseId,
             NULL, u_sess->proc_cxt.MyDatabaseTableSpace);
         t_thrd.lsc_cxt.lsc->InitDatabasePath(m_fullpath);
     }
@@ -2734,7 +2734,7 @@ void PostgresInitializer::SetDatabaseByName()
         ereport(elevel, (errcode(ERRCODE_UNDEFINED_DATABASE), errmsg("database \"%s\" does not exist", m_indbname)));
     }
     dbform = (Form_pg_database)GETSTRUCT(tuple);
-    // Do not set u_sess->proc_cxt.MyDatabaseId before LockDatabase. 
+    // Do not set u_sess->proc_cxt.MyDatabaseId before LockDatabase.
     // Other processes will assume that the session is connected to this database.
     m_dboid = HeapTupleGetOid(tuple);
     u_sess->proc_cxt.MyDatabaseTableSpace = dbform->dattablespace;
@@ -2763,7 +2763,7 @@ void PostgresInitializer::SetDatabaseByOid()
         ereport(FATAL, (errcode(ERRCODE_UNDEFINED_DATABASE), errmsg("database %u does not exist", m_dboid)));
     }
     dbform = (Form_pg_database)GETSTRUCT(tuple);
-    // Do not set u_sess->proc_cxt.MyDatabaseId before LockDatabase. 
+    // Do not set u_sess->proc_cxt.MyDatabaseId before LockDatabase.
     // Other processes will assume that the session is connected to this database.
     u_sess->proc_cxt.MyDatabaseTableSpace = dbform->dattablespace;
     strlcpy(m_dbname, NameStr(dbform->datname), sizeof(m_dbname));
@@ -2797,7 +2797,7 @@ void PostgresInitializer::LockDatabase()
      */
 
     LockSharedObject(DatabaseRelationId, m_dboid, 0, RowExclusiveLock);
-    // Set u_sess->proc_cxt.MyDatabaseId here. It's safe. 
+    // Set u_sess->proc_cxt.MyDatabaseId here. It's safe.
     u_sess->proc_cxt.MyDatabaseId = m_dboid;
     /*
      * Now we can mark our PGPROC entry with the database ID.
@@ -2980,7 +2980,7 @@ void PostgresInitializer::InitExtensionVariable()
     libraryLock.RdLock();
 
     for (file_scanner = file_list; file_scanner != NULL; file_scanner = file_scanner->next) {
-        /* 
+        /*
         * If the library has a init_session_vars() function, call it for
         * initializing extension session variables.
         */
@@ -2990,8 +2990,8 @@ void PostgresInitializer::InitExtensionVariable()
     }
 
     libraryLock.UnLock();
-    
-    /* check whether the extension has been created 
+
+    /* check whether the extension has been created
     *  at most one will be true.
     */
 #if (!defined(ENABLE_MULTIPLE_NODES)) && (!defined(ENABLE_PRIVATEGAUSS))
@@ -3030,9 +3030,9 @@ void PostgresInitializer::FinishInit()
 void PostgresInitializer::AuditUserLogin()
 {
     if (NULL != m_username) {
-        /* 
-         * Audit user login 
-         * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+        /*
+         * Audit user login
+         * it's unsafe to deal with plugins hooks as dynamic lib may be released
          */
         if (!(g_instance.status > NoShutdown) && user_login_hook) {
             /* audit policy need databaseid to store policy info */
@@ -3116,7 +3116,7 @@ void PostgresInitializer::InitBarrierCreator()
     SetProcessExitCallback();
 
     StartXact();
-    
+
     SetSuperUserAndDatabase();
 
     SetDatabase();

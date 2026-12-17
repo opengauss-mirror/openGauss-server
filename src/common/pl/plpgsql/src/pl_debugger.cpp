@@ -27,7 +27,7 @@
 #include "nodes/readfuncs.h"
 #include "utils/plpgsql.h"
 #include "utils/pl_debug.h"
-#include "utils/memutils.h" 
+#include "utils/memutils.h"
 #include "utils/syscache.h"
 #include "utils/builtins.h"
 #include <sys/time.h>
@@ -176,7 +176,7 @@ void check_debug(PLpgSQL_function* func, PLpgSQL_execstate* estate)
         if (func->debug == NULL) {
             init_debug_server(func, socketIdx, stackIdx, estate);
         }
-        
+
         if (stackIdx > 0) {
             func->debug->comm = outer_debug->comm;
             func->debug->bp_list = outer_debug->bp_list;
@@ -432,7 +432,7 @@ void server_pass_upper_debug_opt(DebugInfo* debug)
                     erraction("Contact Huawei Engineer.")));
         }
         outer_debug->cur_opt = debug->cur_opt;
-        if (debug->cur_opt == DEBUG_FINISH_HEADER_AFTER || debug->cur_opt == GMS_DEBUG_FINISH_HEADER_AFTER) { 
+        if (debug->cur_opt == DEBUG_FINISH_HEADER_AFTER || debug->cur_opt == GMS_DEBUG_FINISH_HEADER_AFTER) {
             outer_debug->stop_next_stmt = true;
         }
     }
@@ -569,7 +569,7 @@ PLDebug_variable* get_debug_variable_var(PLpgSQL_var* node, const char* target)
     } else {
         var->pkgname = pstrdup("");
     }
-    
+
     var->isconst = node->isconst;
     ReleaseSysCache(tuple);
     return var;
@@ -1109,7 +1109,7 @@ static void debug_server_add_breakpoint(DebugInfo* debug)
 {
     /* Validity of the parameter are checked on client side */
     MemoryContext old_context = MemoryContextSwitchTo(debug->debug_cxt);
-    
+
     /* Received buffer will be in the form of <func_oid:lineno> */
     char* psave = NULL;
     char* fir = strtok_r(debug->comm->rec_buffer, ":", &psave);
@@ -1668,9 +1668,9 @@ void WaitSendMsg(int commIdx, bool isClient, char** destBuffer, int* destLen)
             debug_comm->IsServerWaited = true;
             while (debug_comm->hasClientFlushed == false) {
                 /*
-                 * The PlDebugger Server has acquired the lock while waiting. 
-                 * When it receives the database stop signal, it exits the thread in the processing interrupt. 
-                 * This will call PlDebuggerCleanUp() to clean up, and it will acquire mutex again, 
+                 * The PlDebugger Server has acquired the lock while waiting.
+                 * When it receives the database stop signal, it exits the thread in the processing interrupt.
+                 * This will call PlDebuggerCleanUp() to clean up, and it will acquire mutex again,
                  * which will lead to dead waiting.
                  * So when need to handle interrupt, need to release the lock before calling CHECK_FOR_INTERRUPTS().
                  */
@@ -2001,7 +2001,7 @@ static void debug_server_info_code(DebugInfo* debug)
     if (top == NULL) {
         ereport(ERROR, (errmodule(MOD_PLDEBUGGER), errmsg("There is no anonymous block in debugging")));
     }
-    
+
     List* debug_body = top->func->action->body;
     List* breakables = collect_breakable_line(debug->func);
     ListCell *cell = NULL;
@@ -2081,7 +2081,7 @@ static void gms_debug_server_add_breakpoint(DebugInfo* debug)
 {
     /* Validity of the parameter are checked on client side */
     MemoryContext old_context = MemoryContextSwitchTo(debug->debug_cxt);
-    
+
     /* Received buffer will be in the form of <func_oid:lineno> */
     char* psave = NULL;
     char* fir = strtok_r(debug->comm->rec_buffer, ":", &psave);

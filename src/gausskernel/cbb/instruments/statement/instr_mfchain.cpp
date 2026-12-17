@@ -121,7 +121,7 @@ static int CmpMemFileBlockId(const void *a, const void *b)
     const MemFileBlock* block1 = *((const MemFileBlock**)a);
     const MemFileBlock* block2 = *((const MemFileBlock**)b);
 
-    if (block1->id < block2->id) 
+    if (block1->id < block2->id)
         return 1;
     else if (block1->id == block2->id)
         return 0;
@@ -284,7 +284,7 @@ static BlockActionState CompleteBlockBuffHeader(MemFileBlock* block)
     bheader->createTime = block->createTime;
     bheader->flushTime = block->flushTime;
     bheader->firstItem = MFBLOCK_GET_FIRSTITEM_O(block->buff, block->firstItem);
-    
+
     bheader->sDesc.natts = block->parent->sDesc->natts;
     for (int i = 0; i < bheader->sDesc.natts; i++) {
         bheader->sDesc.attrs[i] = block->parent->sDesc->attrs[i];
@@ -418,7 +418,7 @@ static MemFileBlock* CreateBlock(MemFileChain* parent, uint32 id, char* filename
         bheader->flushTime < oldestTime) {
         return NULL;
     }
-    
+
     MemFileBlock* block = (MemFileBlock*)palloc(sizeof(MemFileBlock));
     block->parent = parent;
     block->state = MFBLOCK_IN_FILE;
@@ -600,7 +600,7 @@ static bool GetBlockFileAndPrecheck(const char* name, const char* path, char* ou
 
     errno_t rc = snprintf_s(outFullname, MAXPGPATH, MAXPGPATH - 1, "%s/%s", path, name);
     securec_check_ss(rc, "\0", "\0");
-    
+
     struct stat fst;
     if (stat(outFullname, &fst) < 0 ||
         S_ISDIR(fst.st_mode) ||
@@ -695,7 +695,7 @@ static List* ReloadOrCleanOldBlockFile(MemFileChain* mfchain, int* len)
 
 static inline bool ChainNeedTrimOldest(MemFileChain* mfchain)
 {
-    return (mfchain->chainTail->state != MFBLOCK_IN_MEMORY && 
+    return (mfchain->chainTail->state != MFBLOCK_IN_MEMORY &&
         (GetCurrentTimestamp() - mfchain->chainTail->flushTime) / USECS_PER_SEC > mfchain->retentionTime);
 }
 
@@ -719,7 +719,7 @@ static void ChainTrimBlock(MemFileChain* mfchain, int maxBlockNumM, int maxBlock
     }
 
     TimestampTz currTime = GetCurrentTimestamp();
-    while (mfchain->chainTail->state != MFBLOCK_IN_MEMORY && 
+    while (mfchain->chainTail->state != MFBLOCK_IN_MEMORY &&
            (currTime - mfchain->chainTail->flushTime) / USECS_PER_SEC > retentionTime) {
         MemFileBlock* tmp = mfchain->chainTail;
         mfchain->chainTail = mfchain->chainTail->prev;
@@ -779,7 +779,7 @@ static ChainActionState CreateMFChainSize(MemFileChain* mfchain, MemFileChainCre
         mfchain->retentionTime = param->retentionTime;
         return CHAIN_ACTION_SUCCESS;
     }
-    return CHAIN_CREATE_SIZEPARAM_ERR;   
+    return CHAIN_CREATE_SIZEPARAM_ERR;
 }
 
 static ChainActionState CreateMFChainBlocks(MemFileChain* mfchain, MemFileChainCreateParam* param)
@@ -795,7 +795,7 @@ static ChainActionState CreateMFChainBlocks(MemFileChain* mfchain, MemFileChainC
         len = list_length(blocksList);
         blocks = ReconstructOldBlockFile(mfchain, blocksList, &newId);
         list_free(blocksList);
- 
+
         if (blocks == NULL) {
             return CHAIN_LOAD_FILE_ERR;
         }
@@ -842,7 +842,7 @@ static ChainActionState ReCreateMFChainSDesc(MemFileChain* mfchain, Oid oid, Rel
 
     ChainActionState res = CHAIN_ACTION_SUCCESS;
     TupleDesc desc = RelationGetDescr(rel);
-    SimpleTupleDesc *sDesc = (SimpleTupleDesc*)MemoryContextAlloc(mfchain->memCxt, 
+    SimpleTupleDesc *sDesc = (SimpleTupleDesc*)MemoryContextAlloc(mfchain->memCxt,
                                                                   sizeof(int) + sizeof(Oid) * desc->natts);
     sDesc->natts = desc->natts;
     for (int i = 0; i < desc->natts; i++) {
@@ -930,7 +930,7 @@ static ChainActionState AdvanceChain(MemFileChain* mfchain)
     if (newBlock == NULL) {
         return CHAIN_CREATE_BLOCK_ERR;
     }
- 
+
     /* 2. AdvanceBlock */
     /* 2.1, flush header node into disk */
     BlockAdvanceResult res = AdvanceBlock(mfchain->chainHead);
@@ -939,7 +939,7 @@ static ChainActionState AdvanceChain(MemFileChain* mfchain)
             DestoryBlock(newBlock, false);
             return CHAIN_CREATE_BLOCK_ERR;
         }
- 
+
         Assert(res.state == BLOCK_FLUSH_DISK_ERR);
         // disk is full, so try to trim 1/3 of chain and retry, if still failed,
         // report and turn off the chain.
@@ -994,7 +994,7 @@ static ChainActionState ResetChain(MemFileChain* mfchain)
  * CHAIN interface
  * ------------------------------------------------
  * Create, Destory, Insert, Regulate
- * 
+ *
  * notice: the mfchain struct is provide by caller.
  */
 MemFileChain* MemFileChainCreate(MemFileChainCreateParam* param)
@@ -1025,7 +1025,7 @@ MemFileChain* MemFileChainCreate(MemFileChainCreateParam* param)
 
     CreateMFChainStep steps[] = {
         CreateMFChainLock,              // step 1. bind lock
-        CreateMFChainLocation,          // step 2. check and complete path and  
+        CreateMFChainLocation,          // step 2. check and complete path and
         CreateMFChainSize,              // step 3. assign param size
         CreateMFChainSDesc,             // step 4. create simple Desc
         CreateMFChainBlocks,            // step 5. init chain of mem file block. keep it last

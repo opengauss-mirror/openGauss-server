@@ -53,7 +53,7 @@ char g_acBboxStrTabInfo[BBOX_SH_STR_TAB_SIZE];       /* record string symbol tab
 static int BBOX_SkipDeviceAndNodeField(struct BBOX_READ_FILE_IO* pstReadIO)
 {
     int iCount = -1;
-    int iGetChar = -1; 
+    int iGetChar = -1;
 
     if (NULL == pstReadIO) {
 
@@ -482,7 +482,7 @@ static char BBOX_FillMappingAddress(struct BBOX_READ_FILE_IO* pstReadIO, struct 
         return RET_ERR;
     }
 
-    /* read characters from file and convert it to interger until get '-'. 
+    /* read characters from file and convert it to interger until get '-'.
 	   This is start address and then ready to read end address. */
     iGetChar = BBOX_StringSwitchInt(pstReadIO, &(pstSegmentMapping->uiStartAddress));
     if ('-' == iGetChar) {
@@ -887,7 +887,7 @@ static int BBOX_CheakVDSOEhdr(BBOX_EHDR* pstVDSOEhdr, size_t uiStartAddress, siz
         }
 
         /* VDSOPhdr is not aligned properly. */
-        if (pstVDSOPhdr[0].p_vaddr & (sizeof(size_t) - 1)) {            
+        if (pstVDSOPhdr[0].p_vaddr & (sizeof(size_t) - 1)) {
             bbox_print(PRINT_ERR, "VDSO Phdr is invalid: VDSOPhdr is not aligned properly.\n");
             return RET_BBOX_VDSO_INVALID;
         }
@@ -1365,7 +1365,7 @@ static int BBOX_FillPrPsStatusRegs(Frame* pFrame, struct BBOX_ELF_NOTE_INFO* pst
 
 /*
  * get user data structure information.
- * in       : struct BBOX_CORE_USER *pstCoreUser - pointer to strcuture that store user data. 
+ * in       : struct BBOX_CORE_USER *pstCoreUser - pointer to strcuture that store user data.
  *            struct CPURegs *pstThreadRegs - struct pointer that store parent process register information.
  *            pid_t *ptPids - pointer to process id array.
  * return RET_OK or RET_ERR.

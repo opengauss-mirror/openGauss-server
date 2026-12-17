@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include <stdio.h>
 #include <iostream>
 
@@ -137,7 +137,7 @@ bool cached_hmac(unsigned long algo_type, const unsigned char *key, int key_len,
     if (!HMAC_CTX_copy(cached_ctx_group->ctx_worker, cached_ctx_group->ctx_template)) {
         goto err;
     }
-    
+
     /* run std lib func to calculate hmac */
     if (result == NULL) {
         result = result_container;

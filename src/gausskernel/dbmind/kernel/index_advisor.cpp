@@ -315,7 +315,7 @@ SuggestedIndex *suggest_index(const char *query_string, _out_ int *len)
         g_drived_tables = NIL;
     }
     if (g_table_list == NIL) {
-        ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR),
             errmsg("can not advise for the query because can not recognize involved tables.")));
     }
 
@@ -354,7 +354,7 @@ SuggestedIndex *suggest_index(const char *query_string, _out_ int *len)
         } else {
             ListCell *cur_index = NULL;
             foreach (cur_index, index_list) {
-                rc = strcpy_s((array + i)->schema, NAMEDATALEN, cur_table->schema_name);  
+                rc = strcpy_s((array + i)->schema, NAMEDATALEN, cur_table->schema_name);
                 securec_check(rc, "\0", "\0");
                 rc = strcpy_s((array + i)->table, NAMEDATALEN, cur_table->table_name);
                 securec_check(rc, "\0", "\0");
@@ -365,14 +365,14 @@ SuggestedIndex *suggest_index(const char *query_string, _out_ int *len)
                 i++;
             }
         }
-        
+
         list_free_deep(index_list);
     }
 
     // Release allocated resources.
-    // Actually, even though we did not free the resources, 
-    // the database kernel will automatically delete the memory context we allocated 
-    // after the function is completed. 
+    // Actually, even though we did not free the resources,
+    // the database kernel will automatically delete the memory context we allocated
+    // after the function is completed.
     list_free_deep(parse_tree_list);
     free_global_resource();
 
@@ -401,7 +401,7 @@ void extract_info_from_plan(Node* parse_tree, const char *query_string)
 {
     PlannedStmt* plan_tree = NULL;
     ListCell* lc = NULL;
-    
+
     u_sess->adv_cxt.getPlanInfoFunc = (void*)adv_get_info_from_plan_hook;
 
     List* query_tree_list = pg_analyze_and_rewrite(parse_tree, query_string, NULL, 0);
@@ -570,8 +570,8 @@ void free_global_resource()
     g_driver_table = NULL;
 }
 
-/* Search the oid of all indexes created on the table through the oid of the table, 
- * and return the index oid list. 
+/* Search the oid of all indexes created on the table through the oid of the table,
+ * and return the index oid list.
  */
 List *get_table_indexes(Oid oid)
 {
@@ -581,8 +581,8 @@ List *get_table_indexes(Oid oid)
     return indexes;
 }
 
-/* Search attribute name (column name) by the oid of the table 
- * and the serial number of the column. 
+/* Search attribute name (column name) by the oid of the table
+ * and the serial number of the column.
  */
 char *search_table_attname(Oid attrelid, int2 attnum)
 {
@@ -712,8 +712,8 @@ StmtResult *execute_stmt(const char *query_string, bool need_result, ParamListIn
 /* create_stmt_receiver
  *
  * The existing code cannot store the execution results of SQL statements to the list structure.
- * Therefore, this routine implements the preceding function through a customized data structure -- StmtResult. 
- * The following routines: receive, startup, shutdown and destroy are the methods of StmtResult.  
+ * Therefore, this routine implements the preceding function through a customized data structure -- StmtResult.
+ * The following routines: receive, startup, shutdown and destroy are the methods of StmtResult.
  *
  */
 DestReceiver *create_stmt_receiver()
@@ -754,7 +754,7 @@ void receive(TupleTableSlot *slot, DestReceiver *self)
     if (result->atttypids == NULL) {
         result->atttypids = (Oid *)pg_malloc(natts * sizeof(Oid));
     }
-    
+
     MemoryContext oldcontext = MemoryContextSwitchTo(result->mxct);
 
     for (int i = 0; i < natts; ++i) {
@@ -764,7 +764,7 @@ void receive(TupleTableSlot *slot, DestReceiver *self)
             result->collids[i] = typeinfo->attrs[i].attcollation;
             continue;
         }
-        
+
         result->isnulls[i] = false;
         getTypeOutputInfo(typeinfo->attrs[i].atttypid, &typoutput, &typisvarlena);
 
@@ -790,11 +790,11 @@ void receive(TupleTableSlot *slot, DestReceiver *self)
 }
 
 void startup(DestReceiver *self, int operation, TupleDesc typeinfo) {
-    /* nothing */ 
+    /* nothing */
 }
 
 void shutdown(DestReceiver *self) {
-    /* nothing */ 
+    /* nothing */
 }
 
 /* Release resources */
@@ -891,7 +891,7 @@ static void extract_stmt_from_clause(const List *from_list, StmtCell *stmt_cell)
             }
             if (rarg && IsA(rarg, RangeSubselect)) {
                 find_select_stmt(((RangeSubselect *)rarg)->subquery, stmt_cell);
-            }                                
+            }
         }
     }
 }
@@ -978,7 +978,7 @@ void get_partition_index_type(IndexPrint *suggested_index, TableCell *table)
  *     partition table is divided into local and global.
  *
  * The table in each subquery is preferentially selected for matching.
- * The same table is repeated in different partition states in the whole query, 
+ * The same table is repeated in different partition states in the whole query,
 .* resulting in an incorrect index type.
  */
 IndexPrint *generat_index_print(TableCell *table, char *index_print)
@@ -1299,7 +1299,7 @@ void parse_join_tree(JoinExpr *join_tree)
 
     if (join_tree->isNatural == true) {
         return;
-    } 
+    }
 
     if (join_tree->usingClause) {
         parse_join_expr(join_tree);
@@ -1388,8 +1388,8 @@ void parse_join_expr(JoinExpr *join_tree)
 
     /* The left and right nodes of the join condition may be a sub-query (T_RangeSubselect),
      * especially the sub-query involving aliases.
-     * The parsing process will be very complicated, 
-     * so skip it directly and analyze it by the method based on the execution plan later. 
+     * The parsing process will be very complicated,
+     * so skip it directly and analyze it by the method based on the execution plan later.
      */
     if (nodeTag(join_tree->larg) != T_RangeVar ||
         nodeTag(join_tree->rarg) != T_RangeVar) {
@@ -1453,7 +1453,7 @@ void parse_field_expr(List *field, List *op, List *lfield_values)
 {
     char *schema_name = NULL, *table_name = NULL, *col_name = NULL;
     split_field_list(field, &schema_name, &table_name, &col_name);
-    
+
     if (!schema_name || !table_name || !col_name) {
         return;
     }
@@ -1737,7 +1737,7 @@ bool check_relation_type_valid(Oid relid)
             ORIENTATION_ROW;
         if (pg_strcasecmp(format, ORIENTATION_ROW) == 0) {
             result = true;
-        }          
+        }
     }
 
     heap_close(relation, AccessShareLock);
@@ -1800,7 +1800,7 @@ TableCell *find_or_create_tblcell(char *table_name, char *alias_name, char *sche
                 char *cur_alias_name = (char *)lfirst(sub_item);
                 if (IsSameRel(cur_schema_name, cur_alias_name, schema_name, table_name)) {
                     return cur_table;
-                }           
+                }
             }
         }
     }
@@ -1808,8 +1808,8 @@ TableCell *find_or_create_tblcell(char *table_name, char *alias_name, char *sche
     RangeVar* rtable = makeRangeVar(schema_name, table_name, -1);
     Oid table_oid = RangeVarGetRelid(rtable, NoLock, true);
     if (table_oid == InvalidOid || check_relation_type_valid(table_oid) == false) {
-        ereport(WARNING, (errmsg("can not advise for table %s due to invalid oid or irregular table.", table_name))); 
-        return NULL;                                                                
+        ereport(WARNING, (errmsg("can not advise for table %s due to invalid oid or irregular table.", table_name)));
+        return NULL;
     }
 
     // create a new table
@@ -2003,7 +2003,7 @@ void add_index_from_join(TableCell *table, char *index_name)
     if (index_name == NULL) {
         return;
     }
-    
+
     ListCell *item = NULL;
 
     foreach (item, table->index) {

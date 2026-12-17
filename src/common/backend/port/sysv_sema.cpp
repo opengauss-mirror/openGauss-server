@@ -425,7 +425,7 @@ void PGSemaphoreLock(PGSemaphore sema, bool interruptOK)
         ereport(FATAL, (errmsg("semop(id=%d) failed: %m", sema->semId)));
     }
 
-    /* ENABLE_THREAD_CHECK only, Must acquire vector clock info from other 
+    /* ENABLE_THREAD_CHECK only, Must acquire vector clock info from other
      * thread after got the lock */
     TsAnnotateHappensAfter(sema);
 }
@@ -500,7 +500,7 @@ bool PGSemaphoreTryLock(PGSemaphore sema)
         ereport(FATAL, (errmsg("semop(id=%d) failed: %m", sema->semId)));
     }
 
-    /* ENABLE_THREAD_CHECK only, Must acquire vector clock info from 
+    /* ENABLE_THREAD_CHECK only, Must acquire vector clock info from
      * other thread after got the lock */
     TsAnnotateHappensAfter(sema);
 

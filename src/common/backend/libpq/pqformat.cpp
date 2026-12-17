@@ -531,7 +531,7 @@ int128 pq_getmsgint128(StringInfo msg)
     uint32 h32;
     uint32 l32;
     uint32 ll32;
-    
+
     pq_copymsgbytes(msg, (char*)&hh32, int128bytes);
     pq_copymsgbytes(msg, (char*)&h32, int128bytes);
     pq_copymsgbytes(msg, (char*)&l32, int128bytes);

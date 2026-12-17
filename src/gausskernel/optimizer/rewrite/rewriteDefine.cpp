@@ -264,7 +264,7 @@ ObjectAddress DefineQueryRewrite(
      */
     if (event_relation->rd_rel->relkind != RELKIND_RELATION &&
         event_relation->rd_rel->relkind != RELKIND_VIEW &&
-        event_relation->rd_rel->relkind != RELKIND_MATVIEW && 
+        event_relation->rd_rel->relkind != RELKIND_MATVIEW &&
         event_relation->rd_rel->relkind != RELKIND_CONTQUERY)
         ereport(ERROR,
             (errcode(ERRCODE_WRONG_OBJECT_TYPE),
@@ -422,7 +422,7 @@ ObjectAddress DefineQueryRewrite(
          * business of converting relations to views is just a kluge to allow
          * loading ancient pg_dump files.)
          */
-        if (event_relation->rd_rel->relkind != RELKIND_VIEW && event_relation->rd_rel->relkind != RELKIND_MATVIEW 
+        if (event_relation->rd_rel->relkind != RELKIND_VIEW && event_relation->rd_rel->relkind != RELKIND_MATVIEW
             && event_relation->rd_rel->relkind != RELKIND_CONTQUERY) {
             TableScanDesc scanDesc;
             if (RELATION_IS_PARTITIONED(event_relation)) {
@@ -634,10 +634,10 @@ ObjectAddress DefineQueryRewrite(
 
         tableam_tops_free_tuple(nctup);
         tableam_tops_free_tuple(classTup);
-        
+
         /* change pg_object */
         updatePgObjectType(event_relid, originRelKind, newObjectType);
-        
+
         heap_close(relationRelation, RowExclusiveLock);
 
 #ifdef ENABLE_MULTIPLE_NODES
@@ -670,14 +670,14 @@ static bool checkWhetherForbiddenRule(Oid relId)
 {
     Relation rel = heap_open(relId, NoLock);
     Oid namespaceId = RelationGetNamespace(rel);
-    
+
     /* Currently, there is only one schema in the blacklist. */
     /* Therefore, we can make a simple judgment by using the following method. */
     bool forbidden = false;
     if (namespaceId == PG_DB4AI_NAMESPACE && !strcmp(RelationGetRelationName(rel), "snapshot")) {
         forbidden = true;
     }
-    
+
     heap_close(rel, NoLock);
     return forbidden;
 }

@@ -46,7 +46,7 @@ void InitDoradoStorage(char *filePath, uint64 fileSize)
 {
     Assert(!g_instance.xlog_cxt.shareStorageopCtl.isInit);
     g_instance.xlog_cxt.shareStorageopCtl.xlogFilePath = filePath;
-    
+
     g_instance.xlog_cxt.shareStorageopCtl.blkSize = MEMORY_ALIGNED_SIZE;
     g_instance.xlog_cxt.shareStorageopCtl.opereateIf = &doradoOperateIf;
 

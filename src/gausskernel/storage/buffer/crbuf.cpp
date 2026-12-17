@@ -247,7 +247,7 @@ uint32 CRBufTableHashCode(BufferTag *tagPtr)
 /*
  * CRBufTableLookup
  *       Lookup the given BufferTag; return buffer ID, or -1 if not found
- * 
+ *
  * Caller must hold at least share lock on BufMappingLock for tag's partition
  */
 int CRBufTableLookup(BufferTag *tag, uint32 hashcode)
@@ -266,7 +266,7 @@ int CRBufTableLookup(BufferTag *tag, uint32 hashcode)
 /* CRBufTableInsert
  *      Insert a hashtable entry for given tag and buffer ID,
  *      unless an entry already exists for that tag
- * 
+ *
  * Returns -1 on successful insertion. If a conflicting entry exists
  * already, returns the buffer ID in that entry.
  */
@@ -290,7 +290,7 @@ int CRBufTableInsert(BufferTag *tag, uint32 hashcode, int bufId)
 /*
  * CRBufTableRemove
  *      Delete the hashtable entry for given tag (which must exist)
- * 
+ *
  * Caller must hold exclusive lock on BufMappingLock for tag's partition
  */
 void CRBufTableRemove(BufferTag *tag, uint32 hashcode)
@@ -459,7 +459,7 @@ CRBufferDesc *ReadCRBuffer(Relation reln, BlockNumber block_num, CommitSeqNo csn
     Assert(t_thrd.storage_cxt.CRSharedBufHash != NULL);
     hashcode = CRBufTableHashCode(&new_tag);
     hashbucket_lock = CRBufMappingPartitionLock(hashcode);
-    
+
     LWLockAcquire(hashbucket_lock, LW_SHARED);
     buf_id = CRBufTableLookup(&new_tag, hashcode);
     if (buf_id >= 0) {
@@ -863,7 +863,7 @@ static void ParseSpecialData(const char* buffer)
     PageHeader page = (PageHeader)buffer;
 
     UBTPCRPageOpaque uPCRopaque;
-    
+
     uPCRopaque = (UBTPCRPageOpaque)PageGetSpecialPointer(page);
 
     ereport(DEBUG5, (errmodule(MOD_PCR),
@@ -907,7 +907,7 @@ static void ParseUBTreeDataPage(const char* buffer, int blkno)
         return;
     }
 
-    nline = UBTPCRPageGetMaxOffsetNumber((Page)page); 
+    nline = UBTPCRPageGetMaxOffsetNumber((Page)page);
     for (i = FirstOffsetNumber; i <= nline; i++) {
         lp = UBTreePCRGetRowPtr(page, i);
         if (ItemIdIsUsed(lp)) {

@@ -14,7 +14,7 @@
  * dblink_query.cpp
  *
  * Functions returning results from a remote database
- * 
+ *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/instruments/wdr/dblink_query.cpp
  *

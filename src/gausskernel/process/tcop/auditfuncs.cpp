@@ -113,7 +113,7 @@ static void pgaudit_ddl_publication_subscription(const char* objectname, const c
 static void pgaudit_ddl_fdw(const char* objectname, const char* cmdtext);
 static char* audit_get_func_args(FunctionCallInfo fcinfo);
 static char* audit_get_text_array_value(ArrayType* array, int* numitems);
- 
+
 #define BUF_LENGTH 64
 #define PG_GETARG_COMMANDID(n) DatumGetCommandId(PG_GETARG_DATUM(n))
 #define SYSTEM_FUNC_DEFAULT_VALUE "NULL"
@@ -930,7 +930,7 @@ static void pgaudit_ddl_serverforhardoop(const char* objectname, const char* cmd
 /*
  * pgaudit_ddl_weak_password:
  *             AUDIT FOR WEAK PASSWORD DICTIONARY
- * 	
+ *
  * @RETURN: void
  */
 static void pgaudit_ddl_weak_password(const char* cmdtext)
@@ -949,7 +949,7 @@ static void pgaudit_ddl_weak_password(const char* cmdtext)
 /*
  * pgaudit_ddl_full_encryption_key:
  *             AUDIT FOR security client key create
- * 	
+ *
  * @RETURN: void
  */
 static void pgaudit_ddl_full_encryption_key(const char* cmdtext)
@@ -1591,12 +1591,12 @@ static void pgaudit_ProcessUtility(processutility_context* processutility_cxt,
             pgaudit_ddl_schema(schemastmt->schemaname, queryString);
         } break;
         case T_CreateTableSpaceStmt: { /* Audit create tablespace */
-            CreateTableSpaceStmt* createtabelspacestmt = (CreateTableSpaceStmt*)(parsetree); 
+            CreateTableSpaceStmt* createtabelspacestmt = (CreateTableSpaceStmt*)(parsetree);
             pgaudit_ddl_tablespace(createtabelspacestmt->tablespacename, queryString);
         } break;
         case T_AlterTableSpaceOptionsStmt: { /* Audit alter tablespace */
             AlterTableSpaceOptionsStmt* altertabelspaceoptionsstmt =
-                (AlterTableSpaceOptionsStmt*)(parsetree); 
+                (AlterTableSpaceOptionsStmt*)(parsetree);
             pgaudit_ddl_tablespace(altertabelspaceoptionsstmt->tablespacename, queryString);
         } break;
         case T_DropTableSpaceStmt: { /* Audit drop tablespace */
@@ -1658,7 +1658,7 @@ static void pgaudit_ProcessUtility(processutility_context* processutility_cxt,
             pgaudit_ddl_function(object_name_pointer, queryString);
         } break;
         case T_CreatedbStmt: { /* Audit create database */
-            CreatedbStmt* createdbstmt = (CreatedbStmt*)(parsetree); 
+            CreatedbStmt* createdbstmt = (CreatedbStmt*)(parsetree);
             pgaudit_ddl_database(createdbstmt->dbname, queryString);
         } break;
         case T_AlterDatabaseStmt: { /* Audit create database */
@@ -1867,10 +1867,10 @@ static void pgaudit_ProcessUtility(processutility_context* processutility_cxt,
         } break;
         case T_CreateWeakPasswordDictionaryStmt: {
             pgaudit_ddl_weak_password(queryString);
-        } break;               
+        } break;
         case T_DropWeakPasswordDictionaryStmt: {
             pgaudit_ddl_weak_password(queryString);
-        } break;       
+        } break;
         case T_CreateClientLogicGlobal:
         case T_CreateClientLogicColumn: {
             pgaudit_ddl_full_encryption_key(queryString);
@@ -2073,8 +2073,8 @@ bool audit_search_str(char* src_str, char* target_str)
     pfree(src_str_tmp);
     return is_found;
 }
- 
- 
+
+
 /*
  * Brief        : check if the client_info is in the blackist, consists of clients
  *                whoes audit records should not be sent to audit pipe
@@ -2090,7 +2090,7 @@ bool audit_check_client_blacklist(char* client_info)
     is_blacklist = audit_search_str(u_sess->attr.attr_security.no_audit_client, client_info);
     return is_blacklist;
 }
- 
+
 /*
  * Brief        : check if current user is under comprehensive audit
  * Description  : search Full_Audit_Users for current username, if exists, open all the audit options
@@ -2113,8 +2113,8 @@ bool audit_check_full_audit_user()
     is_full_audit = audit_search_str(u_sess->attr.attr_security.full_audit_users, username);
     return is_full_audit;
 }
- 
- 
+
+
 /*
  * Brief        : check if the system function should be audited
  * Description  : search list g_audit_system_funcs for func_name, if exists, do audit
@@ -2131,7 +2131,7 @@ static bool audit_is_system_func(char *func_name)
     if (!is_audit) {
         List* search_path = fetch_search_path(false);
         char* nspname = NULL;
- 
+
         if (search_path == NIL) {
             list_free_ext(search_path);
             return is_audit;
@@ -2224,7 +2224,7 @@ static char* audit_get_func_args(FunctionCallInfo fcinfo)
     char* result = buf.data;
     return result;
 }
- 
+
 /*
  * Brief        : extract args from the fcinfo
  * Description  : get value from fcinfo by different arguments type and sequence number
@@ -2486,7 +2486,7 @@ char* audit_get_value_bytype(FunctionCallInfo fcinfo, int n_arg)
     }
     return value;
 }
- 
+
 /*
  * Brief        : get values of optional arguments in form of text array
  * Description  : deconstruct a text[] into C-strings
@@ -2504,13 +2504,13 @@ static char* audit_get_text_array_value(ArrayType* array, int* numitems)
     uint32 bitmask;
     int i;
     char* val = NULL;
- 
+
     StringInfoData buf;
     initStringInfo(&buf);
     Assert(ARR_ELEMTYPE(array) == TEXTOID);
     *numitems = nitems = ArrayGetNItems(ndim, dims);
     get_typlenbyvalalign(ARR_ELEMTYPE(array), &typlen, &typbyval, &typalign);
- 
+
     ptr = ARR_DATA_PTR(array);
     bitmap = ARR_NULLBITMAP(array);
     bitmask = 1;

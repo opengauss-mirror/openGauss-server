@@ -185,7 +185,7 @@ CStoreInsert::CStoreInsert(_in_ Relation relation, _in_ const InsertArg& args, _
 
     m_tmpMemCnxt = AllocSetContextCreate(CurrentMemoryContext, "INSERT TEMP MEM CNXT",
                                          ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
-    m_batchInsertCnxt = AllocSetContextCreate(CurrentMemoryContext, "Batch Insert Mem CNXT", ALLOCSET_DEFAULT_MINSIZE, 
+    m_batchInsertCnxt = AllocSetContextCreate(CurrentMemoryContext, "Batch Insert Mem CNXT", ALLOCSET_DEFAULT_MINSIZE,
                                               ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE,
                                               STANDARD_CONTEXT, m_cstorInsertMem->MemInsert * 1024L);
 
@@ -939,7 +939,7 @@ void CStoreInsert::InsertNotPsortIdx(int indice)
             m_econtext->ecxt_scantuple = fakeSlot;
             FormIndexDatum(indexInfo, fakeSlot, m_estate, values, isnull);
 
-            (void)index_insert(indexRel, values, isnull, tupleid, m_relation, UNIQUE_CHECK_NO); 
+            (void)index_insert(indexRel, values, isnull, tupleid, m_relation, UNIQUE_CHECK_NO);
 
             for (int i = 0; i < m_idxKeyNum[indice]; i++) {
                 if (!isnull[i]) {
@@ -1165,7 +1165,7 @@ void CStoreInsert::CUListWriteCompeleteIO(int col, int count)
             adio_write_cache_size -= cuDesc->size;
             Assert(adio_write_cache_size >= 0);
             CUCache->UnLockPrivateCache();
-            ereport(DEBUG1, (errmodule(MOD_ADIO), errmsg("CUListWriteCompeleteIO: decrease cache size, column(%d)," 
+            ereport(DEBUG1, (errmodule(MOD_ADIO), errmsg("CUListWriteCompeleteIO: decrease cache size, column(%d),"
                 "idx(%d), total cache size(%ld)", col, idx, adio_write_cache_size)));
             m_aio_cache_write_threshold[col] -= cuDesc->size;
             Assert(m_aio_cache_write_threshold[col] >= 0);
@@ -2356,7 +2356,7 @@ void CStorePartitionInsert::BatchInsert(_in_ Datum* values, _in_ const bool* nul
             ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                      errmsg("inserted partition key does not map to any table partition")));
         }
-    }    
+    }
 
     // Step 2: Caches values to BatchRows or PartitionCacheValues.
     // flash partition insert when swith partition
@@ -2404,7 +2404,7 @@ void CStorePartitionInsert::BatchInsert(_in_ Datum* values, _in_ const bool* nul
             MoveBatchRowToPartitionValueCache(FlushIdx);
             moveBatchCount++;
             ereport(LOG, (errmsg("The insert memory reaches the upper limit, it needs to flush some partition "
-                "to the disk. The used memory is %lu, the controlled memory limit is %dKB, the partition relation " 
+                "to the disk. The used memory is %lu, the controlled memory limit is %dKB, the partition relation "
                 "is %s, the flush partition id is %d, the flush count is %d.",t_thrd.cstore_cxt.bulkload_memsize_used,
                 m_memInfo->MemInsert, RelationGetRelationName(m_relation), FlushIdx, moveBatchCount)));
         }

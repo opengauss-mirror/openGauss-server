@@ -469,7 +469,7 @@ static void VerifyDestDirIsEmptyOrCreate(char* dirname)
         default: /* Nothing */
             break;
     }
-    
+
     return;
 }
 
@@ -541,7 +541,7 @@ static void pgarch_MainLoop(void)
 #ifndef ENABLE_LITE_MODE
         load_server_mode();
         if (IsServerModeStandby()) {
-            
+
             ArchiveTaskStatus *archive_task_status = NULL;
             archive_task_status = find_archive_task_status(&t_thrd.arch.archive_task_idx);
             if (archive_task_status == NULL) {
@@ -769,7 +769,7 @@ static bool PgarchArchiveXlogToDest(const char* xlog)
     if (xlog == NULL) {
         return false;
     }
-    
+
     rc = snprintf_s(srcPath, PATH_MAX, PATH_MAX - 1, "%s/%s", SS_XLOGDIR, xlog);
     securec_check_ss(rc, "\0", "\0");
 
@@ -818,11 +818,11 @@ static bool PgarchArchiveXlogToDest(const char* xlog)
 
             g_instance.WalSegmentArchSucceed = true;
             ereport(DEBUG1, (errmsg("archived transaction log file \"%s\"", xlog)));
-            
+
             rc = snprintf_s(activitymsg, sizeof(activitymsg), sizeof(activitymsg) - 1, "last was %s", xlog);
             securec_check_ss(rc, "\0", "\0");
             set_ps_display(activitymsg, false);
-            
+
             return true;
         } else {
             close(fdSrc);
@@ -909,7 +909,7 @@ static void pgarch_ArchiverObsCopyLoop(XLogRecPtr flushPtr, doArchive fun)
 
         if (fun(targetLsn) == false) {
             ereport(WARNING,
-                (errmsg("xlog file \"%X/%X\" could not be archived: try again", 
+                (errmsg("xlog file \"%X/%X\" could not be archived: try again",
                     (uint32)(targetLsn >> 32), (uint32)(targetLsn))));
             pg_usleep(1000000L); /* wait a bit before retrying */
         } else {
@@ -1325,11 +1325,11 @@ static void pgarch_archiveRoachForPitrStandby()
             (errmsg("pgarch_archiveRoachForPitrStandby failed because could not get an archive task status.")));
     }
     ereport(LOG,
-        (errmsg("pgarch_archiveRoachForPitrStandby %s : %X/%X, term:%d, subterm:%d", 
+        (errmsg("pgarch_archiveRoachForPitrStandby %s : %X/%X, term:%d, subterm:%d",
             archive_task_status->slotname,
-            (uint32)(archive_task_status->archive_task.targetLsn >> 32), 
-            (uint32)(archive_task_status->archive_task.targetLsn), 
-            archive_task_status->archive_task.term, 
+            (uint32)(archive_task_status->archive_task.targetLsn >> 32),
+            (uint32)(archive_task_status->archive_task.targetLsn),
+            archive_task_status->archive_task.term,
             archive_task_status->archive_task.sub_term)));
     if (archive_task_status->archive_task.targetLsn == InvalidXLogSegPtr) {
         volatile unsigned int *pitr_task_status = &archive_task_status->pitr_task_status;
@@ -1342,11 +1342,11 @@ static void pgarch_archiveRoachForPitrStandby()
         SpinLockRelease(&archive_task_status->mutex);
     } else {
         ereport(WARNING,
-            (errmsg("error when pgarch_archiveRoachForPitrStandby %s : %X/%X, term:%d, subterm:%d", 
+            (errmsg("error when pgarch_archiveRoachForPitrStandby %s : %X/%X, term:%d, subterm:%d",
                 archive_task_status->slotname,
-                (uint32)(archive_task_status->archive_task.targetLsn >> 32), 
-                (uint32)(archive_task_status->archive_task.targetLsn), 
-                archive_task_status->archive_task.term, 
+                (uint32)(archive_task_status->archive_task.targetLsn >> 32),
+                (uint32)(archive_task_status->archive_task.targetLsn),
+                archive_task_status->archive_task.term,
                 archive_task_status->archive_task.sub_term)));
         SpinLockAcquire(&archive_task_status->mutex);
         archive_task_status->pitr_finish_result = false;
@@ -1369,7 +1369,7 @@ static bool pgarch_archiveRoachForPitrMaster(XLogRecPtr targetLsn)
     archive_task_status->pitr_finish_result = false;
     archive_task_status->archive_task.targetLsn = targetLsn;
     archive_task_status->archive_task.tli = get_controlfile_timeline();
-    archive_task_status->archive_task.term = Max(g_instance.comm_cxt.localinfo_cxt.term_from_file, 
+    archive_task_status->archive_task.term = Max(g_instance.comm_cxt.localinfo_cxt.term_from_file,
         g_instance.comm_cxt.localinfo_cxt.term_from_xlog);
     SpinLockRelease(&archive_task_status->mutex);
     if (g_instance.roach_cxt.forceAdvanceSlotTigger) {
@@ -1384,13 +1384,13 @@ static bool pgarch_archiveRoachForPitrMaster(XLogRecPtr targetLsn)
     int rc = strcpy_s(archive_task_status->archive_task.slot_name, NAMEDATALEN, t_thrd.arch.slot_name);
     securec_check(rc, "\0", "\0");
     ereport(LOG,
-        (errmsg("%s : pgarch_archiveRoachForPitrMaster %X/%X", 
-            t_thrd.arch.slot_name, (uint32)(targetLsn >> 32), 
+        (errmsg("%s : pgarch_archiveRoachForPitrMaster %X/%X",
+            t_thrd.arch.slot_name, (uint32)(targetLsn >> 32),
             (uint32)(targetLsn))));
     WalSnd* walsnd = pgarch_chooseWalsnd(targetLsn);
     if (walsnd == NULL) {
         ereport(WARNING,
-            (errmsg("pgarch_archiveRoachForPitrMaster failed for no health standby %X/%X", 
+            (errmsg("pgarch_archiveRoachForPitrMaster failed for no health standby %X/%X",
                 (uint32)(targetLsn >> 32), (uint32)(targetLsn))));
         return false;
     }
@@ -1411,7 +1411,7 @@ static bool pgarch_archiveRoachForPitrMaster(XLogRecPtr targetLsn)
      * check targetLsn and g_instance.archive_obs_cxt.archive_task.targetLsn for deal message with wrong order
      */
     SpinLockAcquire(&archive_task_status->mutex);
-    if (archive_task_status->pitr_finish_result == true 
+    if (archive_task_status->pitr_finish_result == true
         && XLByteEQ(archive_task_status->archive_task.targetLsn, targetLsn)) {
         archive_task_status->pitr_finish_result = false;
         SpinLockRelease(&archive_task_status->mutex);
@@ -1444,11 +1444,11 @@ static bool pgarch_archiveRoachForCoordinator(XLogRecPtr targetLsn)
     if (ArchiveReplicationAchiver(&archive_xlog_info) != 0) {
         archive_task_status->pitr_finish_result = false;
         ereport(WARNING,
-            (errmsg("error when pgarch_archiveRoachForCoordinator %s : %X/%X, term:%d, subterm:%d", 
+            (errmsg("error when pgarch_archiveRoachForCoordinator %s : %X/%X, term:%d, subterm:%d",
                 archive_task_status->slotname,
-                (uint32)(archive_task_status->archive_task.targetLsn >> 32), 
-                (uint32)(archive_task_status->archive_task.targetLsn), 
-                archive_task_status->archive_task.term, 
+                (uint32)(archive_task_status->archive_task.targetLsn >> 32),
+                (uint32)(archive_task_status->archive_task.targetLsn),
+                archive_task_status->archive_task.term,
                 archive_task_status->archive_task.sub_term)));
         ResetLatch(&t_thrd.arch.mainloop_latch);
         int rc;
@@ -1465,7 +1465,7 @@ static bool pgarch_archiveRoachForCoordinator(XLogRecPtr targetLsn)
     }
     ereport(LOG,
         (errmsg("pgarch_archiveRoachForCoordinator %X/%X", (uint32)(targetLsn >> 32), (uint32)(targetLsn))));
-    
+
     return archive_task_status->pitr_finish_result;
 }
 
@@ -1480,7 +1480,7 @@ static WalSnd* pgarch_chooseWalsnd(XLogRecPtr targetLsn)
     if (t_thrd.arch.sync_walsender_idx >= 0) {
         walsnd = &t_thrd.walsender_cxt.WalSndCtl->walsnds[t_thrd.arch.sync_walsender_idx];
         SpinLockAcquire(&walsnd->mutex);
-        if (walsnd->pid != 0 && ((walsnd->sendRole & SNDROLE_PRIMARY_STANDBY) == walsnd->sendRole) 
+        if (walsnd->pid != 0 && ((walsnd->sendRole & SNDROLE_PRIMARY_STANDBY) == walsnd->sendRole)
             && !XLogRecPtrIsInvalid(walsnd->flush) && XLByteLE(targetLsn, walsnd->flush) &&
             walsnd->is_cross_cluster == false && !strstr((char*)walsnd->remote_application_name, "gs_probackup")) {
             SpinLockRelease(&walsnd->mutex);

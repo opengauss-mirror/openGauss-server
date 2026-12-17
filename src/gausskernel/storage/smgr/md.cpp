@@ -1039,7 +1039,7 @@ static File mdopenagain(SMgrRelation reln, ForkNumber forknum, ExtensionBehavior
             ereport(DEBUG1, (errmsg("\"%s\": %m, this relation has been removed", path)));
             return fd;
         }
-    
+
         ereport(ERROR, (errcode_for_file_access(), errmsg("could not open file \"%s\": %m", path)));
     }
 

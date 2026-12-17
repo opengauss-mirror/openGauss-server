@@ -406,7 +406,7 @@ bool IsExtremeRtoSmartShutdown()
     }
 
     bool result = false;
-    
+
     switch (g_extreme_rto_type) {
         case DEFAULT_EXTREME_RTO:
             if (extreme_rto::g_dispatcher->smartShutdown) {

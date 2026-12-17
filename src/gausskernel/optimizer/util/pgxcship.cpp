@@ -112,7 +112,7 @@ typedef struct {
     bool sc_use_star_upper_level;                     /* need to use * for targetlist of upper level query */
 
     bool sc_disallow_volatile_func_shippability; /* If true disallow volatie func shippable */
-    
+
     bool sc_inselect;
 
     bool sc_security_barrier;                          /* true if contains security barrier */
@@ -259,7 +259,7 @@ static void pgxc_set_exprtype_shippability(Oid exprtype, Shippability_context* s
         typerelkind = get_rel_relkind(relid);
 
     if (RELKIND_IS_SEQUENCE(typerelkind) ||
-        typerelkind == RELKIND_VIEW || 
+        typerelkind == RELKIND_VIEW ||
         typerelkind == RELKIND_CONTQUERY)
         pgxc_set_shippability_reason(sc_context, SS_UNSHIPPABLE_TYPE);
 }
@@ -361,7 +361,7 @@ static ExecNodes* pgxc_FQS_datanodes_for_rtr(Index varno, Shippability_context* 
 /*
  * match_equivclause_recurse
  * Iterating relations list recursively. Returns a list of matched Vars.
- * Pushing the remaining and the list of matched Vars to the next iteration. 
+ * Pushing the remaining and the list of matched Vars to the next iteration.
  * Keep iterating until no new matching Vars found in the list.
  * @param Var/RelabelType, Const/Param pair and iterating list
  * @return rewritten list
@@ -373,7 +373,7 @@ static List* match_equivclause_recurse(Node* var, Node* con, List* quals_v)
     List* tmp_quals = NIL;
     Node* tmp_var = NULL;
 
-    /* 
+    /*
      * The input list quals_v contains all Var-Var relations
      * (or RelabelType variant depends on the input node *var type)
      * For each relation, matching the input var with both args of the relation.
@@ -424,7 +424,7 @@ static List* match_equivclause_recurse(Node* var, Node* con, List* quals_v)
             ret_quals = lappend(ret_quals, ret_op);
 
             /* Update the tmp list if more than one Var being pushed down */
-            if (tmp_var == NULL) {  
+            if (tmp_var == NULL) {
                 tmp_var = tvar;
                 continue;
             }
@@ -464,10 +464,10 @@ static List* match_equivclause(List* quals_c, List* quals_v)
     Node* var = NULL;
     Node* con = NULL;
 
-    /* 
+    /*
      * The input list quals_c contains all Var-Const relations
      * (or Var-Param or both, depends on the query tree quals)
-     * Carefully seperate the Const with Var and pass them to the recurse 
+     * Carefully seperate the Const with Var and pass them to the recurse
      * as parameters. Note that the query can have multiple set of relations,
      * so we need to make sure nothing get removed by accident in this process.
      */
@@ -555,8 +555,8 @@ static Node* rewrite_equivclause(Node *quals)
         quals_all = (List*)quals;
     }
 
-    /* 
-     * Shuffle through all nodes. Seperate Var-Const and Var-Var relations 
+    /*
+     * Shuffle through all nodes. Seperate Var-Const and Var-Var relations
      * into two seperate lists. Filter out unwanted expressions in quals.
      * Append the unsupported/unwanted expression to the return quals.
      */
@@ -582,7 +582,7 @@ static Node* rewrite_equivclause(Node *quals)
         }
 
         /* Var-Var relation with RelabelType support */
-        if (nodeTag(arg1) == nodeTag(arg2)) { 
+        if (nodeTag(arg1) == nodeTag(arg2)) {
             if (nodeTag(arg1) == T_Const) { /* (+) compatible */
                 ret_quals = lappend(ret_quals, (Node*)copyObject(op));
                 continue;
@@ -777,7 +777,7 @@ static ExecNodes* pgxc_FQS_find_datanodes(Shippability_context* sc_context)
         /*
          * If we found the expression which can decide which can be used to decide
          * where to ship the query, use that
-         */    
+         */
         return exec_nodes;
     }
     /* No way to figure out datanodes to ship the query to */
@@ -806,8 +806,8 @@ static void free_and_reset_exec_nodes_info(ExecNodes* nodes, ExecNodes* rel_exec
 
 /*
  * pgxc_FQS_find_insert_multiple_values_nodes
- * Identifies the insert multi-values statement and determines 
- * whether the query can be executed by a single DN. If yes, 
+ * Identifies the insert multi-values statement and determines
+ * whether the query can be executed by a single DN. If yes,
  * the DN information is returned.
  */
 static ExecNodes* pgxc_FQS_find_insert_multiple_values_nodes(Query* query, RangeTblEntry* values_rte,
@@ -881,7 +881,7 @@ static ExecNodes* pgxc_FQS_find_insert_multiple_values_nodes(Query* query, Range
         if (nodes == NULL) {
             nodes = tmp_nodes;
         } else {
-            /* 
+            /*
              * when it's list/range distributed table,
              * inserted values may match none of DNs and nodeList maybe null.
              * so we must check nodeList first.
@@ -906,7 +906,7 @@ static ExecNodes* pgxc_FQS_find_insert_multiple_values_nodes(Query* query, Range
 
 /*
  * pgxc_FQS_find_insert_single_values_nodes
- * Determines whether the query can be executed by a single DN. If yes, 
+ * Determines whether the query can be executed by a single DN. If yes,
  * the DN information is returned.
  */
 static ExecNodes* pgxc_FQS_find_insert_single_values_nodes(
@@ -928,7 +928,7 @@ static ExecNodes* pgxc_FQS_find_insert_single_values_nodes(
     ListCell* cell2 = NULL;
     forboth(cell1, rel_exec_nodes->en_expr, cell2, shardingColNames)
     {
-        Expr* distcol_expr = (Expr*)lfirst(cell1); 
+        Expr* distcol_expr = (Expr*)lfirst(cell1);
         char* colName = (char*)lfirst(cell2);
 
         ELOG_FIELD_NAME_START(colName);
@@ -963,7 +963,7 @@ static ExecNodes* pgxc_FQS_find_insert_single_values_nodes(
     }
 }
 
-/* 
+/*
  * ts_get_taglist
  * Return a list of all tag columns in the timeserise table.
  * This function applies only to timeseries relation which use the pseudo distribution column.
@@ -1737,7 +1737,7 @@ static bool pgxc_shippability_walker(Node* node, Shippability_context* sc_contex
                 ListCell* lc = NULL;
                 foreach (lc, query->rtable) {
                     RangeTblEntry* rte = (RangeTblEntry*)lfirst(lc);
-                    if (rte->rtekind == RTE_RELATION && (rte->relkind == RELKIND_VIEW || 
+                    if (rte->rtekind == RTE_RELATION && (rte->relkind == RELKIND_VIEW ||
                         rte->relkind == RELKIND_CONTQUERY)) {
                         pgxc_set_shippability_reason(sc_context, SS_UNSHIPPABLE_EXPR);
                         break;
@@ -2136,7 +2136,7 @@ static bool contains_subquery_walker(Node* node, void* context)
 
 /*
  * contains_specified_sublink
- * Walke through node, find all sublinks. 
+ * Walke through node, find all sublinks.
  * We don't have any specifications now, add them to the context if needed.
  */
 List* contains_subquery(Node* node, contain_subquery_context* context)
@@ -3694,8 +3694,8 @@ static inline bool trigger_need_compile(int trig_idx, Relation rel)
  */
 static bool pgxc_is_trigger_shippable(int trig_idx, Relation rel)
 {
-    /* For ordinary triggers, if enable_trigger_shipping is off, directly return false. 
-     * Notice: We should consider if trigger is internal or not, since internal trigger 
+    /* For ordinary triggers, if enable_trigger_shipping is off, directly return false.
+     * Notice: We should consider if trigger is internal or not, since internal trigger
      * must run on DN.
      */
     if (!u_sess->attr.attr_sql.enable_trigger_shipping) {
@@ -3833,7 +3833,7 @@ Var* get_var_from_node(Node* node, bool (*func)(Oid))
 
 /*
  * has_shippable_insert_rte:
- * Check rte feature for insert select. 
+ * Check rte feature for insert select.
  * @param rte pending for evaluate
  * @return true if ready to ship as part of insertion
  */
@@ -4093,7 +4093,7 @@ static int has_shippable_col_for_insert(Query* query, TargetEntry* tar, RangeTbl
     tvar = get_var_from_node((Node*)tar->expr, func_oid_check_restricted);
     if (tvar == NULL)
         return INSEL_UNSHIPPABLE_COL;
-    
+
     /* Make sure it is a valid RTE */
     RangeTblEntry* rte_qry = rt_fetch(tvar->varno, query->rtable);
     if (!has_shippable_insert_rte(rte_qry)) {
@@ -4125,7 +4125,7 @@ static int has_shippable_col_for_insert(Query* query, TargetEntry* tar, RangeTbl
         return INSEL_UNSHIPPABLE_COL;
     }
 
-    /* 
+    /*
      * Check if it is a distribution column
      * if not, return shippable normal column flag
      * if true, check if this column is defined in quals.
@@ -4146,7 +4146,7 @@ static int has_shippable_col_for_insert(Query* query, TargetEntry* tar, RangeTbl
 
 /*
  * has_consistent_execnodes:
- * Check exec nodes consistency for INSERT SELECT queries. 
+ * Check exec nodes consistency for INSERT SELECT queries.
  * @param exec nodes of target RTE and subqury from INSERT SELECT; dist column count (update with function);
  *      single_node flag: single DN execution ignores some of the limitations.
  * @return true if consistent, else false.
@@ -4180,7 +4180,7 @@ static bool has_consistent_execnodes(ExecNodes* exec_nodes_rte, ExecNodes* exec_
     }
 
 
-    /* 
+    /*
      * Agree on numbers
      * Shows that all RTEs have the same number of distribution columns.
      * It does not care about RTEs being subqueries or anything else.
@@ -4225,7 +4225,7 @@ static bool is_insert_subquery_deparsable(Query* query, Query* subquery)
 
     /*
      * Before the targetList is modified by anywhere other than rewriteTargetListIU(),
-     * we can assure that the difference between query's and subquery's targetList is 
+     * we can assure that the difference between query's and subquery's targetList is
      * default values. Then, we need to make sure all default values can be identified
      * by our deparser.
      *
@@ -4341,7 +4341,7 @@ List* get_nodeList_from_dexprs(
         int distAttno = lfirst_int(lc2);
         Const* const_expr = NULL;
 
-        /* 
+        /*
          * We need to find the expression associated with the given Var.
          * And then try to transform the expression into a equivalent Const.
          */
@@ -4358,8 +4358,8 @@ List* get_nodeList_from_dexprs(
             return NIL;
         }
 
-        /* 
-         * If it is a Const/can be transformed into Const, 
+        /*
+         * If it is a Const/can be transformed into Const,
          * we simply put it in the eval space.
          */
         const_expr = (Const*)node;
@@ -4493,7 +4493,7 @@ bool check_replicated_junktlist(Query* subquery)
 
 /*
  * check_insert_subquery_shippability:
- * Check if an INSERT SELECT query is shippable. 
+ * Check if an INSERT SELECT query is shippable.
  * Need to make sure the distribution of the subquery is matching with the distribution of the target table.
  * @param INSERT query, SELECT subquery, Shippability_context
  * @return void, but sc_context->inselect got updated
@@ -4516,7 +4516,7 @@ static void check_insert_subquery_shippability(Query* query, Query* subquery, Sh
     if (!has_shippable_insert_rte(rte) || !is_insert_subquery_deparsable(query, subquery)) {
         return;
     }
-    
+
     /* This is required only for target RTE */
     if (rte->rtekind != RTE_RELATION || rte->relid == 0) {
         return;
@@ -4583,9 +4583,9 @@ static void check_insert_subquery_shippability(Query* query, Query* subquery, Sh
         return;
     }
 
-    /* 
+    /*
      * To see if a INSERT SELECT query is shippable, we need to focus on the distribution
-     * of both the target table and the output of SELECT subquery. And it is necessary to 
+     * of both the target table and the output of SELECT subquery. And it is necessary to
      * make sure the distribution of the table and targetlist of subquery has the same pattern.
      * e.g.
      * [table t1(a, b, c) hash(a, b)] and [table t2(b, c, d) hash(b, c)] has the same pattern
@@ -4606,7 +4606,7 @@ static void check_insert_subquery_shippability(Query* query, Query* subquery, Sh
         if (!IsDistribColumn(relid_rte, tar_rte->resno)) {
             continue;
         }
-        
+
         /* Get var from INSERT targetlist */
         tvar_rte = get_var_from_node((Node*)tar_rte->expr, func_oid_check_restricted);
         if (tvar_rte == NULL) {     /* If not found, it might be a default value here */

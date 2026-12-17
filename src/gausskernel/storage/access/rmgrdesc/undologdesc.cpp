@@ -141,4 +141,3 @@ void undo::UndoXlogRollbackFinishDesc(StringInfo buf, XLogReaderState *record)
             (int)UNDO_PTR_GET_ZONE_ID(xlrec->slotPtr), UNDO_PTR_GET_OFFSET(xlrec->slotPtr));
     }
 }
-

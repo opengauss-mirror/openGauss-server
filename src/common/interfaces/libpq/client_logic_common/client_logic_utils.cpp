@@ -152,7 +152,7 @@ ObjName *obj_list_append(ObjName *obj_list, const char *new_obj_name)
         free_obj_list(obj_list);
         return NULL;
     }
-    
+
     new_obj = (ObjName *)malloc(sizeof(ObjName));
     if (new_obj == NULL) {
         free_obj_list(obj_list);

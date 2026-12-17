@@ -169,7 +169,7 @@ struct EventInfo waitEventInfo[WAIT_EVENT_SIZE] = {
     {"Column store", "LOCK_EVENT", "cstore_freespace"},
     {"User", "LOCK_EVENT", "userlock"},
     {"Advisor", "LOCK_EVENT", "advisory"},
-    /* LWLOCK_EVENT */ 
+    /* LWLOCK_EVENT */
     {"SharedMemory", "LWLOCK_EVENT", "BufFreelistLock"},
     {"Cache", "LWLOCK_EVENT", "CUSlotListLock"},
     {"SharedMemory", "LWLOCK_EVENT", "ShmemIndexLock"},
@@ -343,4 +343,3 @@ Datum get_wait_event_info(PG_FUNCTION_ARGS)
         SRF_RETURN_DONE(funcctx);
     }
 }
-

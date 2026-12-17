@@ -80,8 +80,8 @@ ExecInitTableFunctionResult(Expr *expr,
 	 * it via the general ExecEvalExpr() code.  That code path will not
 	 * support set-returning functions buried in the expression, though.
 	 */
-	
-	
+
+
 	FuncExpr   *func = (FuncExpr *) expr;
 
 	state->funcReturnsSet = func->funcretset;
@@ -185,7 +185,7 @@ FuncExprState *ExecInitFunctionResultSet(Expr *expr, ExprContext *econtext, Plan
     Assert(state->func.fn_retset);
 
     state->has_refcursor = func_has_refcursor_args(state->func.fn_oid, state->fcinfo_data);
-    
+
     return state;
 }
 

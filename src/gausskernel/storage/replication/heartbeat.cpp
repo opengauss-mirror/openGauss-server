@@ -432,7 +432,7 @@ TimestampTz get_last_reply_timestamp(int replindex)
     if (replindex >= MAX_REPLNODE_NUM)
             replconninfo = t_thrd.postmaster_cxt.CrossClusterReplConnArray[replindex - MAX_REPLNODE_NUM];
         else
-            replconninfo = t_thrd.postmaster_cxt.ReplConnArray[replindex]; 
+            replconninfo = t_thrd.postmaster_cxt.ReplConnArray[replindex];
 
     if (replconninfo == NULL) {
         ereport(COMMERROR, (errmsg("The reliconninfo is not find.")));
@@ -457,7 +457,7 @@ Size heartbeat_shmem_size(void)
 
 /*
  * Reset heartbeat timestamp.
- */ 
+ */
 void InitHeartbeatTimestamp()
 {
     volatile heartbeat_state *stat = t_thrd.heartbeat_cxt.state;
@@ -468,7 +468,7 @@ void InitHeartbeatTimestamp()
         if (i >= MAX_REPLNODE_NUM)
             replconninfo = t_thrd.postmaster_cxt.CrossClusterReplConnArray[i - MAX_REPLNODE_NUM];
         else
-            replconninfo = t_thrd.postmaster_cxt.ReplConnArray[i];        
+            replconninfo = t_thrd.postmaster_cxt.ReplConnArray[i];
         if (replconninfo == NULL) {
             continue;
         }

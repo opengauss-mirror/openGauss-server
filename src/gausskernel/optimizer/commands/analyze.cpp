@@ -364,7 +364,7 @@ void analyze_rel(Oid relid, Oid grandparentOid, Oid parentOid, Oid tabOid,
 #ifdef ENABLE_MULTIPLE_NODES
     if (STMT_RETRY_ENABLED) {
         // do noting for now, if query retry is on, just to skip validateTempRelation here
-    } else if (onerel != NULL && onerel->rd_rel != NULL && 
+    } else if (onerel != NULL && onerel->rd_rel != NULL &&
 #else
     if (onerel != NULL && onerel->rd_rel != NULL &&
 #endif
@@ -373,7 +373,7 @@ void analyze_rel(Oid relid, Oid grandparentOid, Oid parentOid, Oid tabOid,
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),
                     errmsg("Temp table's data is invalid because datanode %s restart. "
-                       "Quit your session to clean invalid temp tables.", 
+                       "Quit your session to clean invalid temp tables.",
                        g_instance.attr.attr_common.PGXCNodeName)));
     }
 
@@ -385,8 +385,8 @@ void analyze_rel(Oid relid, Oid grandparentOid, Oid parentOid, Oid tabOid,
         /* do analyze for normal table. */
         analyze_rel_internal(onerel, grandparentOid, parentOid, tabOid, vacstmt, bstrategy, ANALYZENORMAL);
 
-        /* 
-         * Reset attcacheoff values in the tupleDesc of the relation 
+        /*
+         * Reset attcacheoff values in the tupleDesc of the relation
          * to prevent ustore tuples from using the heap offset
          * values calculated while computing stats.
          */
@@ -597,7 +597,7 @@ static void analyze_rel_internal(Relation onerel, Oid grandparentOid, Oid parent
         } else {
             relpages = RelationGetNumberOfBlocks(onerel);
         }
-    } else if (onerel->rd_rel->relkind == RELKIND_FOREIGN_TABLE 
+    } else if (onerel->rd_rel->relkind == RELKIND_FOREIGN_TABLE
                || onerel->rd_rel->relkind == RELKIND_STREAM) {
         /*
          * @hdfs
@@ -667,7 +667,7 @@ static void analyze_rel_internal(Relation onerel, Oid grandparentOid, Oid parent
      * Do the normal non-recursive ANALYZE.
      */
     do_analyze_rel(onerel, vacstmt, relpages, false, elevel, analyzemode);
-	
+
     /*
      * If there are child tables, do recursive ANALYZE.
      */
@@ -968,8 +968,8 @@ HeapTuple* get_total_rows(Relation onerel, VacuumStmt* vacstmt, BlockNumber relp
 #endif
              isPostgresFDWFromTblOid(RelationGetRelid(onerel))))) {
         /*
-         * @hdfs processing foreign table sampling operation 
-         * get foreign table FDW routine 
+         * @hdfs processing foreign table sampling operation
+         * get foreign table FDW routine
          */
         FdwRoutine* tableFdwRoutine = GetFdwRoutineByRelId(foreignTableId);
 
@@ -1157,7 +1157,7 @@ static BlockNumber estimate_tsstore_blocks(Relation rel, int attrCnt, double tot
         /* estimate stats by average default value*/
         item_width = get_typavgwidth(att->atttypid, att->atttypmod);
         Assert(item_width > 0);
-        
+
         tuple_width += item_width;
     }
 
@@ -1218,7 +1218,7 @@ static BlockNumber estimate_psort_index_blocks(TupleDesc desc, double totalTuple
  * estimate_btree_index_blocks
  * Estimate number of blocks occupied by index.
  * @in desc: tuple discriptor,
- * @in totalTuples: total tuples, 
+ * @in totalTuples: total tuples,
  * @in table_factor: the table expansion factor,
  * @out totalPages: return number of blocks.
  */
@@ -2739,7 +2739,7 @@ retry:
 
         if (RelationIsUstoreFormat(onerel)) {
             /* All ustore tuples are converted to heap tuples and stored in rows array.
-             * The attcacheoff of ustore tuples in tupleDesc of the relation can now be 
+             * The attcacheoff of ustore tuples in tupleDesc of the relation can now be
              * reset to avoid their usage while reading heap tuples from rows array.
              */
             for (int i = 0; i < onerel->rd_att->natts; i++) {
@@ -2901,7 +2901,7 @@ retry:
             ExecDropSingleTupleTableSlot(slot);
 
             /* All ustore tuples are converted to heap tuples and stored in rows array.
-             * The attcacheoff of ustore tuples in tupleDesc of the relation can now be 
+             * The attcacheoff of ustore tuples in tupleDesc of the relation can now be
              * reset to avoid their usage while reading heap tuples from rows array.
              */
             for (int i = 0; i < onerel->rd_att->natts; i++) {
@@ -3160,14 +3160,14 @@ uheap_end:
      * tuples are already sorted.
      */
 
-    // XXXTAM:  
-    // Even if in case of USTORE tables, the tuples will be heap tuples 
-    // as a result of the ExecCopySlotTuple() call when we stored 
-    // the tuple pointer in the rows array, so in both 
+    // XXXTAM:
+    // Even if in case of USTORE tables, the tuples will be heap tuples
+    // as a result of the ExecCopySlotTuple() call when we stored
+    // the tuple pointer in the rows array, so in both
     // cases, the comparator function is compare_rows()
-    // We may need to revisit this later to use a the 
-    // Tuple generic type and use a specific comparator for 
-    // utuples. 
+    // We may need to revisit this later to use a the
+    // Tuple generic type and use a specific comparator for
+    // utuples.
     // ---------------------------------------------------------------
     if (numrows == targrows) {
         qsort((void*)rows, numrows, sizeof(HeapTuple), compare_rows);
@@ -3383,7 +3383,7 @@ static int64 AcquireSampleCStoreRows(Relation onerel, int elevel, HeapTuple* row
         *totaldeadrows = 0;
         return 0;
     }
-    
+
     /* For externed statistics */
     Bitmapset* bms_attnums = es_get_attnums_to_analyze(vacattrstats, analyzeAttrNum);
     int num_attnums = bms_num_members(bms_attnums);
@@ -3967,8 +3967,8 @@ double anl_random_fract(void)
 double anl_init_selection_state(int n)
 {
     if (unlikely(n == 0)) {
-        ereport(ERROR, 
-            (errcode(ERRCODE_DIVISION_BY_ZERO), 
+        ereport(ERROR,
+            (errcode(ERRCODE_DIVISION_BY_ZERO),
                 errmsg("records n should not be zero")));
     }
     /* Initial value of W (for use when Algorithm Z is first applied) */
@@ -4825,7 +4825,7 @@ void delete_attstats(
      * Create a resource owner to keep track of resources
      * in order to release resources when catch the exception.
      */
-    asOwner = ResourceOwnerCreate(t_thrd.utils_cxt.CurrentResourceOwner, "delete_stats", 
+    asOwner = ResourceOwnerCreate(t_thrd.utils_cxt.CurrentResourceOwner, "delete_stats",
                                   THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_OPTIMIZER));
     oldOwner1 = t_thrd.utils_cxt.CurrentResourceOwner;
     t_thrd.utils_cxt.CurrentResourceOwner = asOwner;
@@ -5551,7 +5551,7 @@ static void compute_scalar_stats(
             continue;
         }
         nonnull_cnt++;
-    
+
         /*
         * Create a resource owner to keep track of resources
         * in order to release resources when catch the exception.
@@ -5570,7 +5570,7 @@ static void compute_scalar_stats(
             */
             if (is_varlena) {
                 total_width += VARSIZE_ANY(DatumGetPointer(value));
-    
+
                 /*
                 * If the value is toasted, we want to detoast it just once to
                 * avoid repeated detoastings and resultant excess memory usage
@@ -5610,7 +5610,7 @@ static void compute_scalar_stats(
         ResourceOwnerRelease(tmpOwner, RESOURCE_RELEASE_AFTER_LOCKS, false, false);
         t_thrd.utils_cxt.CurrentResourceOwner = oldOwner;
         ResourceOwnerDelete(tmpOwner);
-    
+
         if (toowideflag || failflag) {
             continue;
         }
@@ -7225,7 +7225,7 @@ static void set_stats_dndistinct(VacAttrStats* stats, VacuumStmt* vacstmt, int t
         ereport(ERROR,
             (errmodule(MOD_OPT),
                 errcode(ERRCODE_DATA_CORRUPTED),
-                errmsg("The column info is changed, Do analyze again for the relation: %s.", 
+                errmsg("The column info is changed, Do analyze again for the relation: %s.",
                     vacstmt->relation->relname)));
     }
     if (vacstmt->pstGlobalStatEx[tableidx].dndistinct[stats->attrs[0]->attnum - 1]  == 0.0) {
@@ -7368,7 +7368,7 @@ char* build_temptable_sample_agg_joined(Oid relid, AnalyzeSampleTableSpecInfo* s
         " create temp table %s ",
         quote_identifier(sampleTableName));
 #endif /* ENABLE_MULTIPLE_NODES */
- 
+
     if (es_is_type_supported_by_cstore(spec->stats)) {
         if (g_instance.attr.attr_storage.enable_mix_replication || (!IS_DN_MULTI_STANDYS_MODE())) {
             appendStringInfo(&str, "with(orientation=column) ");
@@ -7391,18 +7391,18 @@ char* build_temptable_sample_agg_joined(Oid relid, AnalyzeSampleTableSpecInfo* s
         get_column_name_alias(spec, ES_COLUMN_ALIAS, indexes+1, 1),
         quote_identifier(rightcol_tmptable_name),
         get_column_name_alias(spec, ES_COLUMN_ALIAS, indexes+1, 1));
-    
+
 #ifdef ENABLE_MULTIPLE_NODES
     int saved_query_dop = u_sess->opt_cxt.query_dop;
     appendStringInfo(&str, "set query_dop = %d", saved_query_dop);
 #endif /* ENABLE_MULTIPLE_NODES */
     elog(ES_LOGLEVEL, "[Sample Table Query] %s", str.data);
- 
+
     spi_exec_with_callback(DestSPI, str.data, false, 0, false, (void (*)(void*))NULL, NULL);
     pfree_ext(str.data);
     return sampleTableName;
 }
- 
+
 /*
  * Description: This method builds a sampled version of the given relation. The sampled
  *      version is created in a temp namespace. Note that ANALYZE can be
@@ -7431,19 +7431,19 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
     char* sampleTableName = NULL;
     Relation onerel = NULL;
     Relation mianrel = NULL;
- 
+
     DEBUG_MOD_START_TIMER(MOD_AUTOVAC);
     onerel = relation_open(relid, AccessShareLock);
- 
+
     schemaName = get_namespace_name(get_rel_namespace(relid));
     tableName = get_rel_name(relid);
- 
+
     initStringInfo(&str);
- 
+
     /* Generate temporary sample table name. */
     /* Spec alias has been set before */
     sampleTableName = temporarySampleTableName(relid, NULL);
- 
+
     /*
         * This query orders the table by rank on the value and chooses values that occur every
         * 'bucketSize' interval. It also chooses the maximum value from the relation. It then
@@ -7467,7 +7467,7 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
             appendStringInfo(&str, "with(orientation=column) ");
         }
     }
- 
+
 #ifdef ENABLE_MULTIPLE_NODES
     if (es_is_type_distributable(spec->stats)) {
         appendStringInfo(
@@ -7480,10 +7480,10 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
 #else
     appendStringInfo(&str, "as (select ");
 #endif   /* ENABLE_MULTIPLE_NODES */
- 
+
     if (vacstmt->tmpSampleTblNameList) {
         Relation temp_relation;
- 
+
         const char* tmpSampleTableName = get_sample_tblname(analyzemode, vacstmt->tmpSampleTblNameList);
         temp_relation = relation_open(RelnameGetRelid(tmpSampleTableName), AccessShareLock);
 
@@ -7494,7 +7494,7 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
             (!inh && RelationIsPAXFormat(onerel)) ? "only" : "",
             quote_identifier(tmpSampleTableName),
             get_column_name_alias(spec, ES_COLUMN_ALIAS, indexes, num_index));
- 
+
         /* Switch to relowner of temp table. */
         SetUserIdAndSecContext(temp_relation->rd_rel->relowner, 0);
         relation_close(temp_relation, AccessShareLock);
@@ -7508,10 +7508,10 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
             quote_identifier(tableName),
             vacstmt->pstGlobalStatEx[vacstmt->tableidx].sampleRate,
             get_column_name_alias(spec, ES_COLUMN_ALIAS, indexes, num_index));
- 
+
         SetUserIdAndSecContext(onerel->rd_rel->relowner, 0);
     }
- 
+
 #ifdef ENABLE_MULTIPLE_NODES
     int saved_query_dop = u_sess->opt_cxt.query_dop;
     appendStringInfo(&str, "set query_dop = %d", saved_query_dop);
@@ -7520,17 +7520,17 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
     if (mianrel)
         relation_close(mianrel, AccessShareLock);
     relation_close(onerel, AccessShareLock);
- 
+
     elog(ES_LOGLEVEL, "[Sample Table Query] %s", str.data);
- 
+
     spi_exec_with_callback(DestSPI, str.data, false, 0, false, (void (*)(void*))NULL, NULL);
- 
+
     DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC, "Created sample table %s success. querystring: %s", sampleTableName, str.data);
- 
+
     pfree_ext(str.data);
     pfree_ext(tableName);
     pfree_ext(schemaName);
- 
+
     return sampleTableName;
 }
 
@@ -7651,7 +7651,7 @@ char* buildTempSampleTable(Oid relid, Oid mian_relid, TempSmpleTblType type, Ana
          */
         if (redistribution_group_name != NULL && group_name != NULL &&
             strcmp(group_name, redistribution_group_name) == 0) {
-            DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC, 
+            DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC,
                              "Unable to create temp table on old installation group \"%s\" while in cluster-resizing "
                              "under analyzing for table \"%s\".",
                 group_name,
@@ -8003,7 +8003,7 @@ static void analyze_distinct(const char* tableName, AnalyzeSampleTableSpecInfo* 
         }
     }
 
-    DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC, 
+    DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC,
                          "Compute global_ndistinct = %.0f for table %s success, "
                          "sample_ndistinct = %.0f, nmultiple = %ld, nonnull_cnt = %ld, "
                          "samplerows = %ld, totalrows = %.0f.",
@@ -8185,7 +8185,7 @@ static void analyze_compute_mcv(
 
     pfree_ext(spiResult);
 
-    DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC, 
+    DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC,
                         "Compute %d rows of MCV for table %s success.",
                         spec->mcv_list.num_mcv, tableName);
 }
@@ -8573,7 +8573,7 @@ static void do_analyze_compute_attr_stats(bool inh, Relation onerel, VacuumStmt*
                     errmsg("Only NDV of multi-column statistics is created.")));
         }
     }
-    
+
 #ifndef ENABLE_MULTIPLE_NODES
     /* Functional dependency statistics is only available in single node */
     if (u_sess->attr.attr_sql.enable_functional_dependency && spec.stats->num_attrs > 1) {

@@ -1227,7 +1227,7 @@ recheck_xmax:
                     snapshot, hintstatus, false, buffer, &sync)) {
                 if (sync && (xmax != HeapTupleHeaderGetXmax(page, tuple))) {
                     goto recheck_xmax;
-                }    
+                }
                 return true; /* treat as still in progress */
             }
         }
@@ -1247,7 +1247,7 @@ recheck_xmax:
 static bool HeapTupleSatisfiesVersionMVCC(HeapTuple htup, Snapshot snapshot, Buffer buffer)
 {
     /*
-     * IMPORTANT: We distinguish the SNAPSHOT_MVCC and SNAPSHOT_VERSION_MVCC 
+     * IMPORTANT: We distinguish the SNAPSHOT_MVCC and SNAPSHOT_VERSION_MVCC
      *     with IsVersionMVCCSnapshot MACRO in HeapTupleSatisfiesMVCC implement.
      *     Here we define HeapTupleSatisfiesVersionMVCC to point the differences.
      */
@@ -1513,7 +1513,7 @@ bool HeapTupleIsSurelyDead(HeapTuple tuple, TransactionId OldestXmin)
      */
     if (tup->t_infomask & HEAP_XMAX_INVALID)
         return false;
-    
+
     /*
      * If the XMAX is just a lock, the tuple is still alive.
      */
@@ -2004,4 +2004,3 @@ void HeapTupleCheckVisible(Snapshot snapshot, HeapTuple tuple, Buffer buffer)
     }
     LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
 }
-

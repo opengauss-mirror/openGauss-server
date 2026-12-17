@@ -18,7 +18,7 @@
  *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/utils/ssl/gs_openssl_client.cpp
- * 
+ *
  * -------------------------------------------------------------------------
  */
 #include "securec_check.h"

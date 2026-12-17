@@ -384,14 +384,14 @@ static Gene edge_failure(PlannerInfo* root, Gene* gene, int index, Edge* edge_ta
         }
 
         elog(LOG, "no edge found via random decision with remaining edges");
-    } else {  
+    } else {
         /*
          * edge table seems to be empty; this happens sometimes on the last point
          * due to the fact that the first point is removed from the table even
          * though only one of its edges has been determined
          *
          * occurs only at the last point in the tour;
-         * simply look for the point which is not yet used 
+         * simply look for the point which is not yet used
          */
         for (i = 1; i <= num_gene; i++)
             if (edge_table[i].unused_edges >= 0)

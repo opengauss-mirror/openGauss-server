@@ -115,7 +115,7 @@ void UHeapDesc(StringInfo buf, XLogReaderState *record)
     bool has_subxid = false;
 
     info &= XLOG_UHEAP_OPMASK;
-    
+
     switch (info) {
         case XLOG_UHEAP_INSERT: {
             Size blkDataLen = 0;
@@ -569,7 +569,7 @@ void UHeap2Desc(StringInfo buf, XLogReaderState *record)
             if (xlrec->xlog_flag & XLOG_UHEAP_LOCK_MULTI) {
                 appendStringInfo(buf, "XLOG_UHEAP_LOCK_MULTI.");
             }
- 
+
             if (xlrec->xlog_flag & XLOG_UHEAP_LOCK_SHARE) {
                 appendStringInfo(buf, "XLOG_UHEAP_LOCK_SHARE.");
             }

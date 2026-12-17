@@ -41,7 +41,7 @@ IpBlockLocation GetIpBlock(BlockNumber extent, uint32 extent_size)
     uint32 group_id = extent / group_total_blocks;
 
     /*
-     * Group inverse pointer start, plus 
+     * Group inverse pointer start, plus
      *  1. DF_MAP_HEAD_PAGE
      *  2. previous groups
      *  3. Map pages in this group
@@ -55,7 +55,7 @@ IpBlockLocation GetIpBlock(BlockNumber extent, uint32 extent_size)
     uint32 extent_id = group_offset / extent_size;
 
     IpBlockLocation result = {
-        .ipblock = group_ip_start + extent_id / EXTENTS_PER_IPBLOCK, 
+        .ipblock = group_ip_start + extent_id / EXTENTS_PER_IPBLOCK,
         .offset = extent_id % EXTENTS_PER_IPBLOCK
     };
     return result;
@@ -157,4 +157,3 @@ ExtentInversePointer RepairGetInversePointer(SegExtentGroup *seg, BlockNumber ex
     SegReleaseBuffer(buf);
     return res;
 }
-

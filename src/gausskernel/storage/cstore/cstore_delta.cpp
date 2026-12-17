@@ -346,7 +346,7 @@ void BuildIndexOnNewDeltaTable(Oid oldRelOid, Oid newRelOid, Oid parentOid)
     } else {
         heap_close(newRel, NoLock);
     }
-    
+
     pfree_ext(attmap);
     list_free_ext(indexIds);
 }
@@ -365,7 +365,7 @@ void ReindexDeltaIndex(Oid indexId, Oid indexPartId)
 
     /* We get AccessShareLock on CU table because we will build index on delta table. */
     Relation heapRelation = heap_open(heapId, AccessShareLock);
-    
+
 
     Oid deltaIdxOid = InvalidOid;
 

@@ -372,7 +372,7 @@ static void rewrite_write_one_page(RewriteState state, Page page)
         Assert(buf_desc->tag.blockNum == state->rs_blockno);
 #endif
         LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
-        XLogRecPtr xlog_ptr = log_newpage(&state->rs_new_rel->rd_node, MAIN_FORKNUM, state->rs_blockno, page, true, 
+        XLogRecPtr xlog_ptr = log_newpage(&state->rs_new_rel->rd_node, MAIN_FORKNUM, state->rs_blockno, page, true,
                                           &tde_info);
         errno_t rc = memcpy_s(BufferGetBlock(buf), BLCKSZ, page, BLCKSZ);
         securec_check(rc, "\0", "\0");
@@ -771,7 +771,7 @@ static void prepare_cmpr_buffer(RewriteState state, Size meta_size, const char *
             MarkBufferDirty(buf);
 
             UnlockReleaseBuffer(buf);
-        } 
+        }
         rewrite_write_one_page(state, page);
         state->rs_blockno++;
     }
@@ -1298,7 +1298,7 @@ static void raw_heap_insert(RewriteState state, HeapTuple tup)
         state->rs_buffer_valid = true;
         const char* algo = RelationGetAlgo(state->rs_new_rel);
         if (RelationisEncryptEnable(state->rs_new_rel) || (algo && *algo != '\0')) {
-            /* 
+            /*
              * For the reason of saving TdeInfo,
              * we need to move the pointer(pd_special) forward by the length of TdeInfo.
              */

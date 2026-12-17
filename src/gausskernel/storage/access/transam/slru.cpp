@@ -797,7 +797,7 @@ static bool SlruPhysicalReadPage(SlruCtl ctl, int64 pageno, int slotno)
                    t_thrd.xact_cxt.slru_errcause = SLRU_WRITE_FAILED;
                    t_thrd.xact_cxt.slru_errno = errno;
                    (void)close(fd);
-                    return false;                   
+                    return false;
                 }
                 pgstat_report_waitevent(WAIT_EVENT_END);
             }
@@ -983,7 +983,7 @@ static bool SlruPhysicalWritePage(SlruCtl ctl, int64 pageno, int slotno, SlruFlu
             return false;
         }
     }
-    
+
     if (SS_STANDBY_PROMOTING) {
         return true;
     }
@@ -1211,7 +1211,7 @@ static int SlruSelectLRUPage(SlruCtl ctl, int64 pageno)
         } else {
             cur_count = (shared->cur_lru_count)++;
         }
-        
+
         for (slotno = bankstart; slotno < bankend; slotno++) {
             int this_delta;
             int64 this_page_number;
@@ -1386,7 +1386,7 @@ void SimpleLruTruncate(SlruCtl ctl, int64 cutoffPage, int partitionNum)
 
     /* check whether the slru file is csnlog */
     isCsnLogCtl = strcmp(ctl->dir, CSNLOGDIR) == 0;
-    
+
     /*
      * The cutoff point is the start of the segment containing cutoffPage.
      */
@@ -1462,7 +1462,7 @@ restart:;
                 SlruInternalWritePage((ctl + i), slotno, NULL);
             } else {
                 SimpleLruWaitIO((ctl + i), slotno);
-            }     
+            }
             goto restart;
         }
 

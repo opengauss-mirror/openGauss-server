@@ -47,7 +47,7 @@ void initPerformBackup(backup_files_arg* arg, backupReaderThreadArgs* thread_arg
 }
 
 void backupDataFiles(backup_files_arg* arg)
-{    
+{
     FileAppender* appender = NULL;
     /* bucket name: instance_name; object name: /instance_name/backupset_name/file-%d.pbk
      * instance_name complies with the naming rules of object storage service

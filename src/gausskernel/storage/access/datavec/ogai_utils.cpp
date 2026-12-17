@@ -158,7 +158,7 @@ HttpMgr* GetHttpMgr(KmErr* errBuf, const char* url, const char* apiKey, ModelPro
     } else {
         httpmgr_set_req_line(httpMgr, url, CURLOPT_POST, NULL);
     }
-    
+
     if (apiKey) {
         int authLen = strlen("Authorization: Bearer ") + strlen(apiKey) + 1;
         char* auth = (char *)km_alloc(authLen);

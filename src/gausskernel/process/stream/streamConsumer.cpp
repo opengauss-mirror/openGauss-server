@@ -81,7 +81,7 @@ void StreamConsumer::init(StreamKey key, List* execProducerNodes, ParallelDesc d
 {
     int i = 0;
     bool found = false;
-    
+
     int producerNum = 0;
     AutoMutexLock streamLock(&m_streamInfoLock);
     AutoMutexLock copyLock(&nodeDefCopyLock);

@@ -47,7 +47,7 @@ static MedianBuildState* CreateMedianBuildState(Oid elemType, MemoryContext aggC
     MemoryContext medianCtx, oldCtx;
 
     /* Make a temporary context to hold all the junk */
-    medianCtx = AllocSetContextCreate(aggCtx, "AccumMedianSet", ALLOCSET_DEFAULT_MINSIZE, 
+    medianCtx = AllocSetContextCreate(aggCtx, "AccumMedianSet", ALLOCSET_DEFAULT_MINSIZE,
         ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
     oldCtx = MemoryContextSwitchTo(medianCtx);
 
@@ -78,7 +78,7 @@ static void MedianPutDatum(MedianBuildState* mstate, Datum dvalue)
     }
 
     /*
-     * Ensure pass-by-ref stuff is copied into mcontext; and detoast it too if it's varlena. 
+     * Ensure pass-by-ref stuff is copied into mcontext; and detoast it too if it's varlena.
      */
     if (!mstate->typbyval) {
         if (mstate->typlen == -1) {
@@ -110,7 +110,7 @@ Datum median_transfn(PG_FUNCTION_ARGS)
     }
 
     /* Get the MemoryContext to keep the working state */
-    MemoryContext aggCtx; 
+    MemoryContext aggCtx;
     if (!AggCheckCallContext(fcinfo, &aggCtx)) {
         /* cannot be called directly because of internal-type argument */
         ereport(ERROR,
@@ -193,7 +193,7 @@ Datum median_float8_finalfn(PG_FUNCTION_ARGS)
 
 
 /* The comparison function for sorting an array of INTERVAL datums. Since the
- * INTERVAL type is pass-by-ref, thus the arguments passing to this function 
+ * INTERVAL type is pass-by-ref, thus the arguments passing to this function
  * actually are Interval** */
 static int datum_interval_cmp(const void* arg1, const void* arg2)
 {
@@ -213,7 +213,7 @@ Datum median_interval_finalfn(PG_FUNCTION_ARGS)
 
     /* returns null if no input values */
     if (PG_ARGISNULL(0)) {
-        PG_RETURN_NULL(); 
+        PG_RETURN_NULL();
     }
 
     /* cannot be called directly because of internal-type argument */

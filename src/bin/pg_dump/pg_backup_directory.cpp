@@ -363,7 +363,7 @@ static void _StartData(ArchiveHandle* AH, TocEntry* te)
     ctx->dataFH = cfopen_write(fname, PG_BINARY_W, AH->compression);
     if (ctx->dataFH == NULL)
         exit_horribly(modulename, "could not open output file \"%s\": %s\n", fname, strerror(errno));
-    
+
     if (AH->publicArc.encryptfile) {
         initCryptoCache(AH->mode, &(ctx->dataCryptoCache));
     }
@@ -942,7 +942,7 @@ static int readFromCryptoCache(ArchiveHandle* AH, DFormatCryptoCache* cryptoCach
         }
 
         nextGetLen = readFromCryptoCache(AH, cryptoCache, FH, ((char*)buf + realLen), (size_t)needLen, &tmpEmpty);
-        if (nextGetLen == needLen || tmpEmpty == true) 
+        if (nextGetLen == needLen || tmpEmpty == true)
             return nextGetLen + realLen;
     }
 
@@ -960,7 +960,7 @@ typedef struct {
     DFormatCryptoCache* dataCryptoCache;
 
     cfp* blobsTocFH; /* file handle for blobs.toc */
-    
+
     ParallelStateN* parallelState;
 } lclContextP;
 
@@ -971,7 +971,7 @@ void InitArchiveFmt_Parallel(ArchiveHandle* AH)
     AH->WriteDataptr = _WriteData;
     AH->WriteDataptrP = _WriteDataP;
     AH->StartDataptr = _StartDataP;
-    
+
     // Convert the formatData from lclContext to lclContextP
     lclContext* origin = (lclContext*)AH->formatData;
     lclContextP* ctx = (lclContextP*)pg_calloc(1, sizeof(lclContextP));
@@ -1121,7 +1121,7 @@ static void _StartDataP(ArchiveHandle* AH, TocEntry* te)
     ctx->dataFH = cfopen_write4Lock(fname, PG_BINARY_A, AH->compression);
     if (ctx->dataFH == NULL)
         exit_horribly(modulename, "could not open output file \"%s\": %s\n", fname, strerror(errno));
-    
+
     if (AH->publicArc.encryptfile) {
         initCryptoCache(AH->mode, &(ctx->dataCryptoCache));
     }

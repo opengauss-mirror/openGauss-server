@@ -2088,7 +2088,7 @@ void TruncateMultiXact(MultiXactId oldestMXact)
 
     /* Save the current nextOffset too */
     nextOffset = t_thrd.shemem_ptr_cxt.MultiXactState->nextOffset;
-    
+
     LWLockRelease(MultiXactGenLock);
 
     ereport(DEBUG2, (errmsg("MultiXact: truncation point = %lu", oldestMXact)));

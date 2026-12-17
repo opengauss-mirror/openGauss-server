@@ -125,7 +125,7 @@ typedef struct ResourceOwnerData {
     /* We have built-in support for remembering  references */
     int nfakerelrefs;      /* number of owned relcache pins */
     dlist_head fakerelrefs_list; /* a list of fakeRelation */
-    
+
     /* We have built-in support for remembering  references */
     int nfakepartrefs;       /* number of owned partcache pins */
     Partition* fakepartrefs; /* dynamically allocated array */
@@ -499,7 +499,7 @@ static void ResourceOwnerReleaseInternal(
             if (isCommit)
                 PrintFileLeakWarning(owner->files[owner->nfiles - 1]);
             FileClose(owner->files[owner->nfiles - 1]);
-        }        
+        }
         /* Ditto for global memory context */
         while (owner->nglobalMemContext > 0) {
             MemoryContext memContext = owner->globalMemContexts[owner->nglobalMemContext - 1];
@@ -2017,7 +2017,7 @@ void ResourceOwnerDecrementNsnapshots(ResourceOwner owner, void *queryDesc)
             if(owner->snapshots[owner->nsnapshots - 1] == queryDesc_temp->estate->es_snapshot) {
                 queryDesc_temp->estate->es_snapshot = NULL;
             }
-               
+
             if(owner->snapshots[owner->nsnapshots - 1] == queryDesc_temp->estate->es_crosscheck_snapshot) {
                 queryDesc_temp->estate->es_crosscheck_snapshot = NULL;
             }
@@ -2332,12 +2332,12 @@ void ResourceOwnerEnlargeGMemContext(ResourceOwner owner)
     } else {
         newmax = owner->maxGlobalMemContexts * 2;
         owner->globalMemContexts = (MemoryContext*)repalloc(owner->globalMemContexts, newmax * sizeof(MemoryContext));
-    }    
+    }
     owner->maxGlobalMemContexts = newmax;
 }
 
 void PrintGMemContextLeakWarning(MemoryContext memcontext)
-{   
+{
     char *name = memcontext->name;
     ereport(WARNING, (errmsg("global memory context: %s leak", name)));
 }

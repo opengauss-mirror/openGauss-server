@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include "global_hook_executor.h"
 #include "cl_state.h"
 #include <zlib.h>
@@ -44,7 +44,7 @@ bool GlobalHookExecutor::post_create(const StringArgs& args)
     return true;
 }
 
-bool GlobalHookExecutor::deprocess_column_setting(const unsigned char *processed_data, size_t processed_data_size, 
+bool GlobalHookExecutor::deprocess_column_setting(const unsigned char *processed_data, size_t processed_data_size,
     const char *key_store, const char *key_path, const char *key_algo, unsigned char **data, size_t *data_size)
 {
     return true;
@@ -54,4 +54,3 @@ bool GlobalHookExecutor::set_deletion_expected()
 {
     return true;
 }
-

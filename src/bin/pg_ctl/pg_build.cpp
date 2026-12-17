@@ -1144,7 +1144,7 @@ int IsBeginWith(const char *str1, char *str2)
 }
 
 bool SsIsSkipPath(const char* dirname)
-{   
+{
     if (!ss_instance_config.dss.enable_dss) {
         return false;
     }
@@ -1221,7 +1221,7 @@ static void DeleteSubDataDir(const char* dirname)
                 continue;
             if (is_dss_file(dirname) && SsIsSkipPath(de->d_name))
                 continue;
-            
+
             rc = memset_s(fullpath, MAXPGPATH, 0, MAXPGPATH);
             securec_check_c(rc, "", "");
             /* others */
@@ -1333,11 +1333,11 @@ static void DeleteSubDataDir(const char* dirname)
                     strcmp(de->d_name, "disc_readonly_test") == 0 || strcmp(de->d_name, ssl_cert_file) == 0 ||
                     strcmp(de->d_name, ssl_key_file) == 0 || strcmp(de->d_name, ssl_ca_file) == 0 ||
                     strcmp(de->d_name, ssl_crl_file) == 0 || strcmp(de->d_name, ssl_cipher_file) == 0 ||
-                    strcmp(de->d_name, ssl_rand_file) == 0 || 
+                    strcmp(de->d_name, ssl_rand_file) == 0 ||
 #ifdef USE_TASSL
                     strcmp(de->d_name, ssl_enc_cert_file) == 0 || strcmp(de->d_name, ssl_enc_key_file) == 0 ||
                     strcmp(de->d_name, ssl_enc_cipher_file) == 0 || strcmp(de->d_name, ssl_enc_rand_file) == 0 ||
-#endif 
+#endif
                     strcmp(de->d_name, "rewind_lable") == 0 || strcmp(de->d_name, "gs_gazelle.conf") == 0 ||
                     (g_is_obsmode && strcmp(de->d_name, "base.tar.gz") == 0) ||
                     (g_is_obsmode && strcmp(de->d_name, "pg_hba.conf") == 0)||
@@ -1345,7 +1345,7 @@ static void DeleteSubDataDir(const char* dirname)
                     (IS_CROSS_CLUSTER_BUILD && strcmp(de->d_name, "pg_hba.conf") == 0) ||
                     strcmp(de->d_name, "pg_hba.conf.old") == 0)
                     continue;
-                
+
                 /* Skip paxos index files for building process will write them */
                 if (enableDCF && ((strcmp(de->d_name, "paxosindex") == 0) ||
                     (strcmp(de->d_name, "paxosindex.backup") == 0)))
@@ -1387,7 +1387,7 @@ void delete_datadir(const char* dirname)
         pg_log(PG_WARNING, _("input parameter is NULL.\n"));
         exit(1);
     }
-    
+
     nRet = snprintf_s(fullpath, MAXPGPATH, sizeof(fullpath) - 1, "%s/pg_tblspc", dirname);
     securec_check_ss_c(nRet, "", "");
 
@@ -1591,7 +1591,7 @@ void get_slot_name(char* slotname, size_t len)
             int repl_arr_length = 0;
             bool parseOk = ParseReplConnInfo(conninfo_global[g_replconn_idx], &repl_arr_length, &repl_conn_info);
             if (parseOk) {
-                errorno = snprintf_s(slotname, len, len - 1, "%s_%s_%d", pgxcnodename, repl_conn_info.localhost, 
+                errorno = snprintf_s(slotname, len, len - 1, "%s_%s_%d", pgxcnodename, repl_conn_info.localhost,
                     repl_conn_info.localport);
                 securec_check_ss_c(errorno, "", "");
             }
@@ -1640,7 +1640,7 @@ bool GetPaxosValue(const char *filename)
     }
 
     if ((optlines = readfile(filename)) != nullptr) {
-        line_index = find_gucoption((const char**)optlines, 
+        line_index = find_gucoption((const char**)optlines,
                                     paxosPara, nullptr, nullptr, &optvalue_off, &optvalue_len);
         if (INVALID_LINES_IDX != line_index) {
             if (strcmp("true\n", optlines[line_index] + optvalue_off) == 0 ||

@@ -66,7 +66,7 @@ get_external_index(const char *key, const parray *list);
 
 static void
 merge_data_file(parray *parent_chain, pgBackup *full_backup,
-                                pgBackup *dest_backup, pgFile *dest_file, 
+                                pgBackup *dest_backup, pgFile *dest_file,
                                 pgFile *tmp_file, const char *full_database_dir, const char *full_dss_dir,
                                 bool use_bitmap, bool is_retry);
 
@@ -133,7 +133,7 @@ do_merge(time_t backup_id)
     pgBackup   *dest_backup = NULL;
     pgBackup   *full_backup = NULL;
 
-    
+
     if (current.media_type == MEDIA_TYPE_OSS) {
         elog(ERROR, "Not supported when specifying S3 options");
     }
@@ -563,7 +563,7 @@ static void handle_incr_chains(pgBackup *dest_backup, parray *merge_list)
 static pgBackup* find_full_backup(pgBackup *dest_backup, parray *backups)
 {
     pgBackup *full_backup = NULL;
-    
+
     /* First we should try to find parent FULL backup */
     full_backup = find_parent_full_backup(dest_backup);
 
@@ -1582,7 +1582,7 @@ merge_data_file(parray *parent_chain, pgBackup *full_backup,
     * In old (=<2.2.7) versions of pg_probackup n_blocks attribute of files
     * in PAGE and PTRACK wasn`t filled.
     */
-    
+
 
     /* Backward compatibility kludge:
     * When merging old backups, it is possible that

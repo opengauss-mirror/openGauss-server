@@ -368,4 +368,3 @@ Datum dsnowball_lexize(PG_FUNCTION_ARGS)
 
     PG_RETURN_POINTER(res);
 }
-

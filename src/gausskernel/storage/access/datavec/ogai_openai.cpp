@@ -231,4 +231,3 @@ RerankResults* OpenAIRerankClient::ParseRerankRespBody(OGAIString respBody, Inpu
     elog(ERROR, "OpenAI does not support rerank API.");
     return NULL;
 }
-

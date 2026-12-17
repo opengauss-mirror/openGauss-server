@@ -1104,9 +1104,9 @@ ScanValid ColumnTableSample::scanBatch(VectorBatch* pOutBatch)
 void ColumnTableSample::scanVecSample(VectorBatch* pOutBatch)
 {
     /* Return NULL if finish scan or percent value is 0. */
-    if ((finished == true) || (vecsampleScanState->sampleScanInfo.sampleType == BERNOULLI_SAMPLE && percent[0] == 0) || 
-        (vecsampleScanState->sampleScanInfo.sampleType == SYSTEM_SAMPLE && percent[0] == 0) || 
-        (vecsampleScanState->sampleScanInfo.sampleType == HYBRID_SAMPLE && percent[BERNOULLI_SAMPLE] == 0 && 
+    if ((finished == true) || (vecsampleScanState->sampleScanInfo.sampleType == BERNOULLI_SAMPLE && percent[0] == 0) ||
+        (vecsampleScanState->sampleScanInfo.sampleType == SYSTEM_SAMPLE && percent[0] == 0) ||
+        (vecsampleScanState->sampleScanInfo.sampleType == HYBRID_SAMPLE && percent[BERNOULLI_SAMPLE] == 0 &&
             percent[SYSTEM_SAMPLE] == 0)) {
         return;
     }

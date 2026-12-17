@@ -2872,7 +2872,7 @@ void instr_stmt_dynamic_change_level()
 void instr_stmt_report_cause_type(uint32 type)
 {
     CHECK_STMT_HANDLE();
- 
+
     if (type & NUM_F_TYPECASTING)
         CURRENT_STMT_METRIC_HANDLE->cause_type |= NUM_F_TYPECASTING;
     if (type & NUM_F_LIMIT)
@@ -2880,15 +2880,15 @@ void instr_stmt_report_cause_type(uint32 type)
     if (type & NUM_F_LEAKPROOF)
         CURRENT_STMT_METRIC_HANDLE->cause_type |= NUM_F_LEAKPROOF;
 }
- 
+
 bool instr_stmt_plan_need_report_cause_type()
 {
     if (CURRENT_STMT_METRIC_HANDLE == NULL || CURRENT_STMT_METRIC_HANDLE->cause_type == 0)
         return false;
- 
+
     return true;
 }
- 
+
 uint32 instr_stmt_plan_get_cause_type()
 {
     return CURRENT_STMT_METRIC_HANDLE->cause_type;
@@ -2898,12 +2898,12 @@ uint32 instr_stmt_plan_get_cause_type()
 /* **********************************************************************************************
  * STANDBY STATEMENG HISTORY FUNCTIONS
  * **********************************************************************************************
- * 
+ *
  * manage two scanner of mfchain. first is for full, second for slow.
  * We simply merge the results of the two scanners, which does not result in a significant
  * performance loss, but improves readability.
  *
- * Two candidates means two items from each scanner, and we know the who is the winner. Every time 
+ * Two candidates means two items from each scanner, and we know the who is the winner. Every time
  * the old winner will be replaced by a new candidate from it's scanner, then we check and get a new
  * winner, and output it.
  */
@@ -2918,7 +2918,7 @@ typedef struct SStmtHistScanner {
 } SStmtHistScanner;
 
 /*
- * Only a HeapTuple struct without real data, every time it will bind real data from 
+ * Only a HeapTuple struct without real data, every time it will bind real data from
  * a MemFileItem to become a real candidate.
  * Because MemFileItem only store HeapTupleData, but some interface must using HeapTuple,
  * so we create a HeapTuple struction, every time we get a MemFileItem, bind it's HeapTupleData
@@ -3008,7 +3008,7 @@ static SStmtHistScanner* sstmthist_scanner_start(MemoryContext memcxt, bool only
 
     /*
      * Let's say 0 is the winner of two candidates, next time it will be replaced by a new candidate of 0.
-     * But we have to make sure that candidate 1 is valid or NULL, it will battle with new 
+     * But we have to make sure that candidate 1 is valid or NULL, it will battle with new
      * candidate of 0 next time.
      */
     scanner->winner = 0;
@@ -3066,7 +3066,7 @@ static void sstmthist_scanner_end(SStmtHistScanner* scanner)
 static void check_sstmthist_permissions()
 {
     if (pmState != PM_HOT_STANDBY && !SS_STANDBY_MODE) {
-        ereport(ERROR, 
+        ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                  errmsg("Functions series of standby statement history only supported in standby mode.")));
     }
@@ -3092,7 +3092,7 @@ static TupleDesc create_sstmthist_tuple_entry(FunctionCallInfo fcinfo)
 
     TupleDesc tmpDesc = CreateTemplateTupleDesc(desc->natts, false, TableAmHeap);
     for (int i = 0; i < desc->natts; i++) {
-        TupleDescInitEntry(tmpDesc, (AttrNumber)(i + 1), 
+        TupleDescInitEntry(tmpDesc, (AttrNumber)(i + 1),
             NameStr(desc->attrs[i].attname), desc->attrs[i].atttypid, -1, 0);
     }
 
@@ -3108,7 +3108,7 @@ static void parse_sstmthist_args(PG_FUNCTION_ARGS, bool* only_slow, TimestampTz*
         *time2 = DT_NOEND;
         return;
     }
-    
+
     const int max_time_args = 2;
     Assert(PG_NARGS() == max_time_args);
     ArrayType* arr = PG_GETARG_ARRAYTYPE_P(1);

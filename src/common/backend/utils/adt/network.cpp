@@ -106,7 +106,7 @@ static inet* network_in(char* src, bool is_cidr, bool can_ignore = false)
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 /* translator: first %s is inet or cidr */
                 errmsg("invalid input syntax for type %s: \"%s\"", is_cidr ? "cidr" : "inet", src)));
-        
+
         should_reset_base = true;
     }
 
@@ -119,7 +119,7 @@ static inet* network_in(char* src, bool is_cidr, bool can_ignore = false)
                 (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     errmsg("invalid cidr value: \"%s\"", src),
                     errdetail("Value has bits set to right of mask.")));
-        
+
             should_reset_base = true;
         }
     }

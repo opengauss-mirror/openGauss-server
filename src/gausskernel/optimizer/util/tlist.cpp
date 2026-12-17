@@ -1057,7 +1057,7 @@ void add_new_columns_to_pathtarget(PathTarget *target, List *exprs)
  * are only a few possible patterns for which levels contain SRFs.
  * But this representation decouples callers from that knowledge.
  */
-bool 
+bool
 split_pathtarget_at_srfs(PlannerInfo *root, PathTarget *target, PathTarget *input_target,
                         List **targets, List **targets_contain_srfs)
 {
@@ -1259,10 +1259,10 @@ split_pathtarget_walker(Node *node, split_pathtarget_context *context)
      * too.  We assume that these constructs cannot contain any SRFs (if one
      * does, there will be an executor failure from a misplaced SRF).
      */
-    if (IsA(node, Var) 
-        || IsA(node, PlaceHolderVar) 
-        || IsA(node, Aggref) 
-        || IsA(node, GroupingFunc) 
+    if (IsA(node, Var)
+        || IsA(node, PlaceHolderVar)
+        || IsA(node, Aggref)
+        || IsA(node, GroupingFunc)
         || IsA(node, WindowFunc)) {
         split_pathtarget_item *item = (split_pathtarget_item*)palloc(sizeof(split_pathtarget_item));
 
@@ -1348,7 +1348,7 @@ split_pathtarget_walker(Node *node, split_pathtarget_context *context)
  * As long as it didn't, we can have at most one split_pathtarget_item with
  * any particular nonzero sortgroupref.
  */
-static void 
+static void
 add_sp_item_to_pathtarget(PathTarget *target, split_pathtarget_item *item)
 {
     int lci;
@@ -1363,7 +1363,7 @@ add_sp_item_to_pathtarget(PathTarget *target, split_pathtarget_item *item)
         Node *node = (Node *)lfirst(lc);
         Index sgref = get_pathtarget_sortgroupref(target, lci);
 
-        if ((item->sortgroupref == sgref || item->sortgroupref == 0 || sgref == 0) 
+        if ((item->sortgroupref == sgref || item->sortgroupref == 0 || sgref == 0)
             && equal(item->expr, node)) {
             /* Found a match.  Assign item's sortgroupref if it has one. */
             if (item->sortgroupref) {
@@ -1386,7 +1386,7 @@ add_sp_item_to_pathtarget(PathTarget *target, split_pathtarget_item *item)
 /*
  * Apply add_sp_item_to_pathtarget to each element of list.
  */
-static void 
+static void
 add_sp_items_to_pathtarget(PathTarget *target, List *items)
 {
     ListCell *lc;
@@ -1415,20 +1415,20 @@ List* tlist_members(Node *node, List *targetlist)
 {
     List *tlist = NIL;
     ListCell *temp = NULL;
- 
+
     foreach (temp, targetlist) {
         TargetEntry *tlentry = (TargetEntry *) lfirst(temp);
- 
+
         Assert(IsA(tlentry, TargetEntry));
- 
+
         if (equal(node, tlentry->expr)) {
             tlist = lappend(tlist, tlentry);
         }
     }
- 
+
     return tlist;
 }
- 
+
 static void get_sortgroupclauses_tles_recurse(List *clauses, List *targetList, List **tles, List **sortops,
     List **eqops)
 {
@@ -1438,17 +1438,17 @@ static void get_sortgroupclauses_tles_recurse(List *clauses, List *targetList, L
     List *sub_grouping_tles = NIL;
     List *sub_grouping_sortops = NIL;
     List *sub_grouping_eqops = NIL;
- 
+
     foreach (lc, clauses) {
         Node *node = (Node *)lfirst(lc);
- 
+
         if (node == NULL)
             continue;
- 
+
         if (IsA(node, SortGroupClause)) {
             SortGroupClause *sgc = (SortGroupClause *)node;
             TargetEntry *tle = get_sortgroupclause_tle(sgc, targetList);
- 
+
             if (!list_member(*tles, tle)) {
                 *tles = lappend(*tles, tle);
                 *sortops = lappend_oid(*sortops, sgc->sortop);
@@ -1459,7 +1459,7 @@ static void get_sortgroupclauses_tles_recurse(List *clauses, List *targetList, L
         } else
             elog(ERROR, "unrecognized node type in list of sort/group clauses: %d", (int)nodeTag(node));
     }
- 
+
     /*
      * Put SortGroupClauses before GroupingClauses.
      */
@@ -1472,39 +1472,39 @@ static void get_sortgroupclauses_tles_recurse(List *clauses, List *targetList, L
         }
     }
 }
- 
+
 void get_sortgroupclauses_tles(List *clauses, List *targetList, List **tles, List **sortops, List **eqops)
 {
     *tles = NIL;
     *sortops = NIL;
     *eqops = NIL;
- 
+
     get_sortgroupclauses_tles_recurse(clauses, targetList, tles, sortops, eqops);
 }
- 
+
 bool maxSortGroupRef_walker(Node *node, maxSortGroupRef_context *cxt)
 {
     if (node == NULL)
         return false;
- 
+
     if (IsA(node, TargetEntry)) {
         TargetEntry *tle = (TargetEntry *)node;
         if (tle->ressortgroupref > cxt->maxsgr)
             cxt->maxsgr = tle->ressortgroupref;
- 
+
         return maxSortGroupRef_walker((Node *)tle->expr, cxt);
     }
- 
+
     /* Aggref nodes don't nest, so we can treat them here without recurring
      * further.
      */
- 
+
     if (IsA(node, Aggref)) {
         Aggref *ref = (Aggref *)node;
- 
+
         if (cxt->include_orderedagg) {
             ListCell *lc;
- 
+
             foreach (lc, ref->aggorder) {
                 SortGroupClause *sort = (SortGroupClause *)lfirst(lc);
                 Assert(IsA(sort, SortGroupClause));
@@ -1515,10 +1515,10 @@ bool maxSortGroupRef_walker(Node *node, maxSortGroupRef_context *cxt)
         }
         return false;
     }
- 
+
     return expression_tree_walker(node, (bool (*)())maxSortGroupRef_walker, cxt);
 }
- 
+
 /*
  * Return the largest sortgroupref value in use in the given
  * target list.
@@ -1539,14 +1539,14 @@ Index maxSortGroupRef(List *targetlist, bool include_orderedagg)
     maxSortGroupRef_context context;
     context.maxsgr = 0;
     context.include_orderedagg = include_orderedagg;
- 
+
     if (targetlist != NIL) {
         if (!IsA(targetlist, List) || !IsA(linitial(targetlist), TargetEntry))
             elog(ERROR, "non-targetlist argument supplied");
- 
+
         maxSortGroupRef_walker((Node *)targetlist, &context);
     }
- 
+
     return context.maxsgr;
 }
 

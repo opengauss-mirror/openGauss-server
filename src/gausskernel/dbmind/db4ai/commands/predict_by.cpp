@@ -43,7 +43,7 @@ struct PredictionByData {
     ModelPredictor model_predictor;
     AlgorithmAPI *algorithm;
 };
- 
+
 static void check_func_oid(Oid model_retype, Oid func)
 {
     Oid mft = UNKNOWNOID;

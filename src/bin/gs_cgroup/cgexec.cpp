@@ -79,7 +79,7 @@ int CheckBackendEnv(const char* input_env_value)
         fprintf(stderr, "ERROR: wrong environment variable \"%s\"\n", input_env_value);
         return -1;
     }
-    
+
     for (i = 0; danger_character_list[i] != NULL; i++) {
         if (strstr((const char*)input_env_value, danger_character_list[i])) {
             fprintf(stderr, "ERROR: environment variable \"%s\" contain invaild symbol \"%s\".\n",
@@ -1053,7 +1053,7 @@ static int cgexec_create_remain_cgroup(gscgroup_grp_t* grp)
     ioweight = IO_WEIGHT_CALC(MAX_IO_WEIGHT, cgutil_vaddr[i]->ginfo.cls.rempct);
 
     if (i != grp->ginfo.wd.cgid) {
-        sret = snprintf_s(cgutil_vaddr[i]->cpuset, CPUSET_LEN, CPUSET_LEN - 1, 
+        sret = snprintf_s(cgutil_vaddr[i]->cpuset, CPUSET_LEN, CPUSET_LEN - 1,
                           "%s", cgutil_vaddr[grp->ginfo.wd.cgid]->cpuset);
         securec_check_intval(sret, free(relpath), -1);
     }
@@ -3574,10 +3574,10 @@ static int RemoveExistSymbolLink(const char* mpoint)
     char cmd[MAX_COMMAND_LENGTH];
     struct stat statbuf;
     errno_t rc;
-    
+
     rc = memset_s(&statbuf, sizeof(statbuf), 0, sizeof(statbuf));
     securec_check_c(rc, "\0", "\0");
-    /* If the mount point is already exist, directory should be remove */                
+    /* If the mount point is already exist, directory should be remove */
     ret = lstat(mpoint, &statbuf);
     if (S_ISLNK(statbuf.st_mode)) {
         rc = snprintf_s(cmd, sizeof(cmd), sizeof(cmd) - 1, "rm %s", mpoint);
@@ -3598,7 +3598,7 @@ static int MountCgroupInternal(const char* mpoint, const char* type)
     char cmd[MAX_COMMAND_LENGTH];
     struct stat statbuf;
     errno_t rc;
-    
+
     rc = memset_s(&statbuf, sizeof(statbuf), 0, sizeof(statbuf));
     securec_check_c(rc, "\0", "\0");
     /* check new mount point directory */
@@ -3646,7 +3646,7 @@ static int CgexecRemountCpuCgroup(const char* path, const char* tmp_mpoint)
     char mpoint[MOUNT_POINT_LENGTH];
     errno_t rc;
 
-    rc = snprintf_s(mpoint, sizeof(mpoint), sizeof(mpoint) - 1, 
+    rc = snprintf_s(mpoint, sizeof(mpoint), sizeof(mpoint) - 1,
         "%s/cpu", path);
     securec_check_ss_c(rc, "\0", "\0");
     ret = RemoveExistSymbolLink(mpoint);
@@ -3657,7 +3657,7 @@ static int CgexecRemountCpuCgroup(const char* path, const char* tmp_mpoint)
     if (ret != 0) {
         return ret;
     }
-    rc = snprintf_s(mpoint, sizeof(mpoint), sizeof(mpoint) - 1, 
+    rc = snprintf_s(mpoint, sizeof(mpoint), sizeof(mpoint) - 1,
         "%s/cpuacct", path);
     securec_check_ss_c(rc, "\0", "\0");
     ret = RemoveExistSymbolLink(mpoint);
@@ -3677,20 +3677,20 @@ static int CgexecMountCpuCgroup(const char* path)
     errno_t rc;
 
     /* cpu and cpuacct sub-system should mount cpu,cpuacct sub-system */
-    rc = snprintf_s(tmp_mpoint, sizeof(tmp_mpoint), sizeof(tmp_mpoint) - 1, 
+    rc = snprintf_s(tmp_mpoint, sizeof(tmp_mpoint), sizeof(tmp_mpoint) - 1,
         "%s/cpu,cpuacct", path);
     securec_check_ss_c(rc, "\0", "\0");
     ret = MountCgroupInternal(tmp_mpoint, "cpu,cpuacct");
     if (ret != 0) {
         /* mount failed means that cpu and cpuacct not mount together */
-        rc = snprintf_s(mpoint, sizeof(mpoint), sizeof(mpoint) - 1, 
+        rc = snprintf_s(mpoint, sizeof(mpoint), sizeof(mpoint) - 1,
             "%s/cpu", path);
         securec_check_ss_c(rc, "\0", "\0");
         ret = MountCgroupInternal(mpoint, cgutil_subsys_table[MOUNT_CPU_ID]);
         if (ret != 0) {
             return ret;
         }
-        rc = snprintf_s(mpoint, sizeof(mpoint), sizeof(mpoint) - 1, 
+        rc = snprintf_s(mpoint, sizeof(mpoint), sizeof(mpoint) - 1,
             "%s/cpuacct", path);
         securec_check_ss_c(rc, "\0", "\0");
         ret = MountCgroupInternal(mpoint, cgutil_subsys_table[MOUNT_CPUACCT_ID]);

@@ -32,4 +32,3 @@ const char* MOT_type_name(uint8 subtype)
 {
     return "mot_data";
 }
-

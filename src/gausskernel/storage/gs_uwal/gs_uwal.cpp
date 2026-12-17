@@ -536,7 +536,7 @@ int GsUwalInit(ServerMode serverMode)
 
     elem[++index].substr = "ock.uwal.rpc.rndv.switch";
     elem[index].value = "true";
-   
+
     elem[++index].substr = "ock.uwal.rpc.compression.switch";
     elem[index].value = g_instance.attr.attr_storage.uwal_rpc_compression_switch ? "true" : "false";
 

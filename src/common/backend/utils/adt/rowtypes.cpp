@@ -278,7 +278,7 @@ static void ProcessStr(TupleDesc tupdesc, Datum* values, bool* nulls, char** ptr
     for (i = 0; i < nColumns; i++) {
         Oid columnType = tupdesc->attrs[i].atttypid;
         char* columnData = NULL;
-    
+
         /* Ignore dropped columns in datatype, but fill with nulls */
         if (tupdesc->attrs[i].attisdropped) {
             values[i] = (Datum)0;

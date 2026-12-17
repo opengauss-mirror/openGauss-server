@@ -413,7 +413,7 @@ static void InitNetworkConfigureNamesBool()
             NULL,
             NULL,
             NULL},
-        
+
         /* End-of-list marker */
         {{NULL,
             (GucContext)0,
@@ -672,10 +672,10 @@ static void InitNetworkConfigureNamesInt()
             NULL,
             GUC_UNIT_MS},
             &u_sess->attr.attr_network.comm_ackchk_time,
-            2000, 
-            0,    
+            2000,
+            0,
             20000,
-            NULL, 
+            NULL,
             assign_comm_ackchk_time,
             NULL},
 

@@ -763,4 +763,3 @@ void appendStringInfoHuge(StringInfoHuge str, const char* fmt, ...)
         enlargeStringInfoHuge(str, str->maxlen);
     }
 }
-

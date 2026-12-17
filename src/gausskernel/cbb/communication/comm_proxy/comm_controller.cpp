@@ -144,7 +144,7 @@ int CommController::InitCommProxyGroup(int proxy_id, CommProxyInstance *proxy_in
     m_communicator_nums[proxy_id] = proxy_instance->s_comm_nums;
 
     /* allocate communicator array */
-    m_communicators[proxy_id] = 
+    m_communicators[proxy_id] =
         (ThreadPoolCommunicator**)comm_malloc(sizeof(ThreadPoolCommunicator*) * m_communicator_nums[proxy_id]);
 
     /*

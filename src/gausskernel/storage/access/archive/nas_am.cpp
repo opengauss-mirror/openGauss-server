@@ -13,7 +13,7 @@
  *
  * nas_am.h
  *    nas access method definitions.
- * 
+ *
  * IDENTIFICATION
  *    src/gausskernel/storage/access/archive/nas_am.cpp
  *

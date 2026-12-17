@@ -90,11 +90,11 @@ void resscan_free(ResScan *scan)
 void resscan_set_receive(ResScan *scan, char remain[3], const char *hdrkey)
 {
     errno_t rc;
-    
+
     if (scan == NULL) {
         return;
     }
-    
+
     scan->remain[RR_LINE] = remain[RR_LINE];
     scan->remain[RR_HEADER] = remain[RR_HEADER];
     scan->remain[RR_BODY] = remain[RR_BODY];
@@ -122,7 +122,7 @@ void resscan_set_output(ResScan *scan, const char *file)
 {
     struct stat filestat;
     int fd;
-    
+
     if (scan == NULL || file == NULL) {
         return;
     }
@@ -135,7 +135,7 @@ void resscan_set_output(ResScan *scan, const char *file)
             close(fd);
         }
     }
-    
+
     scan->fd = fopen(scan->file, "a");
     if (scan->fd == NULL) {
         km_err_msg(scan->err, "failed to open file: '%s'.", file);

@@ -532,7 +532,7 @@ void configure_hyperparameters(const HyperparameterDefinition definitions[], int
             if (current->type != definition->type)
                 ereport(ERROR, (errmodule(MOD_DB4AI), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("Invalid hyperparameter value for %s", current->name)));
-            
+
             validate_hyperparameter(current->value, definition->type, &definition->validation, definition->name);
             set_hyperparameter(definition, current->value, configuration);
         } else

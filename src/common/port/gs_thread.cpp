@@ -448,8 +448,8 @@ void gs_thread_exit(int code)
     }
 #endif
 
-    /* 
-     * policy plugin is released when PM thread exit(existing as last one) 
+    /*
+     * policy plugin is released when PM thread exit(existing as last one)
      * so that we can make sure reset_policy_thr_hook is valid in gs_thread_exit
      */
     Assert(t_thrd.proc_cxt.MyProcPid != PostmasterPid);

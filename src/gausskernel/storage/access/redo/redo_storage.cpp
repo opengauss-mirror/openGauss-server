@@ -84,4 +84,3 @@ XLogRecParseState *smgr_redo_parse_to_block(XLogReaderState *record, uint32 *blo
     }
     return recordstatehead;
 }
-

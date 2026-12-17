@@ -478,7 +478,7 @@ static int LogStreamerMain(logstreamer_param* param)
     int ret = 0;
 
     /* get second connection info in child process for the sake of memmory leak */
-    
+
     if (g_is_obsmode) {
         param->bgconn = GetConnection();
     } else if (param->isBuildFromStandby) {
@@ -823,7 +823,7 @@ static bool ReceiveAndUnpackTarFile(PGconn* conn, PGresult* res, int rownum)
         }
 
         FREE_AND_RESET(copybuf);
-        
+
         r = PQgetCopyData(conn, &copybuf, 0);
         if (r == -1) {
             /*
@@ -885,7 +885,7 @@ static bool ReceiveAndUnpackTarFile(PGconn* conn, PGresult* res, int rownum)
              */
             if (NULL != conn_str)
                 (void)replace_node_name(copybuf, (const char*)remotenodename, (const char*)pgxcnodename);
-            
+
             if (is_dss_file(copybuf)) {
                 nRet = snprintf_s(filename, MAXPGPATH, sizeof(filename) - 1, "%s", copybuf);
             } else {
@@ -897,7 +897,7 @@ static bool ReceiveAndUnpackTarFile(PGconn* conn, PGresult* res, int rownum)
             if (filename[strlen(filename) - 1] == '/') {
                 int len = strlen("/pg_xlog");
                 const int bufOffset = 1080;
-                
+
                 // Determine the type of file based on the link indicator
                 switch (copybuf[bufOffset]) {
                     case '5': { // Directory
@@ -1013,7 +1013,7 @@ static bool ReceiveAndUnpackTarFile(PGconn* conn, PGresult* res, int rownum)
                 totaldone += r;
                 continue;
             }
-            
+
             if (!forbid_write) {
                 if (ss_instance_config.dss.enable_dss) {
                     if (buffer_offset + r > BUFFER_SIZE) {
@@ -1070,7 +1070,7 @@ static bool ReceiveAndUnpackTarFile(PGconn* conn, PGresult* res, int rownum)
 
     FREE_AND_RESET(buffer);
     FREE_AND_RESET(copybuf);
-    
+
     if (showprogress && build_mode != COPY_SECURE_FILES_BUILD) {
         progress_report(rownum, filename, true);
     }
@@ -1193,7 +1193,7 @@ static bool BaseBackup(const char* dirname, uint32 term)
     errno_t rc = EOK;
     int nRet = 0;
     struct stat st;
-    char *dssdir = ss_instance_config.dss.vgname; 
+    char *dssdir = ss_instance_config.dss.vgname;
 
     pqsignal(SIGCHLD, BuildReaper); /* handle child termination */
     /* concat file and path */
@@ -1582,7 +1582,7 @@ static bool BaseBackup(const char* dirname, uint32 term)
     pthread_cond_signal(&g_cond);
     pthread_mutex_unlock(&g_mutex);
     pthread_join(progressThread, NULL);
-    
+
     fprintf(stdout, "Finish Receiving files \n");
 
     if (showprogress) {
@@ -1804,7 +1804,7 @@ static bool BaseBackup(const char* dirname, uint32 term)
     if (!backupDWFileSuccess) {
         return false;
     }
-    
+
     show_full_build_process("build dummy dw file success");
 
     if (!g_is_obsmode) {
@@ -1820,7 +1820,7 @@ static bool BaseBackup(const char* dirname, uint32 term)
     if (!deleteFilsSuccess) {
         return false;
     }
-    
+
     if (ss_instance_config.dss.enable_dss) {
         nRet = snprintf_s(tblspcPath, MAXPGPATH, MAXPGPATH, "%s/pg_tblspc", dssdir);
     } else {
@@ -1924,7 +1924,7 @@ bool CopySecureFilesMain(char* dirname, uint32 term)
             return false;
     }
     pg_log(PG_PROGRESS, _("remote server connected.\n"));
-    nRet = snprintf_s(current_path, MAXPGPATH, sizeof(current_path) - 1, 
+    nRet = snprintf_s(current_path, MAXPGPATH, sizeof(current_path) - 1,
         "BASE_BACKUP LABEL 'gs_ctl copy secure files' copysecurefile %s",
         need_copy_upgrade_file ? "needupgradefile" : "");
     securec_check_ss_c(nRet, "", "");
@@ -2231,7 +2231,7 @@ static bool xlog_streamer_backup(const char* dirname)
         DisconnectConnection();
         return false;
     }
-    
+
     nRet = snprintf_s(
         xlogstart, sizeof(xlogstart), sizeof(xlogstart) - 1, "%X/%X", (uint32)(xlogpos >> 32), (uint32)xlogpos);
     securec_check_ss_c(nRet, "", "");
@@ -2408,14 +2408,14 @@ static bool ss_backup_dw_file(const char* target_dir)
     if (-1 == access(dw_path, R_OK | W_OK)) {
         if (mkdir(dw_path, S_IRWXU) != 0) {
             pg_log(PG_WARNING, _("failed to make dir %s.\n"), dw_path);
-            return false;   
+            return false;
         }
     }
 
     /* Delete the dw file, if it exists. */
     rc = snprintf_s(dw_file_path, PATH_MAX, PATH_MAX - 1, "%s", T_OLD_DW_FILE_NAME);
     securec_check_ss_c(rc, "\0", "\0");
-    
+
     delete_target_file(dw_file_path);
 
     /* Delete the dw build file, if it exists. */
@@ -2755,7 +2755,7 @@ bool RenameTblspcDir(char *dataDir, char *pgxcSrc, char *pgxcDest)
         return true;
     }
     pg_log(PG_WARNING, _("rename table space of pgxcnodename from %s to %s.\n"), pgxcSrc, pgxcDest);
-    
+
     if (ss_instance_config.dss.enable_dss) {
         char *dssdir = ss_instance_config.dss.vgname;
         rc = snprintf_s(tblspcParentPath, MAXPGPATH, MAXPGPATH - 1, "%s/%s", dssdir, "pg_tblspc");

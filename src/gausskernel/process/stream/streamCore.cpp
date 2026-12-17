@@ -751,7 +751,7 @@ void StreamNodeGroup::quitSyncPoint()
             if (m_quitWaitCond < 0) {
                 ereport(WARNING, (errmsg("Stream top consumer thread m_quitWaitCond invalid: %d. "
                     "To get backtrace detail, set backtrace_min_messages=warning.", m_quitWaitCond)));
-                ereport(LOG, (errmsg("Stream info, m_streamEnter: %d, m_streamEnterCount: %d, m_createThreadNum: %d, m_size: %d", 
+                ereport(LOG, (errmsg("Stream info, m_streamEnter: %d, m_streamEnterCount: %d, m_createThreadNum: %d, m_size: %d",
                     m_streamEnter, m_streamEnterCount, m_createThreadNum, m_size)));
             }
             if (m_quitWaitCond <= 0)
@@ -796,7 +796,7 @@ void StreamNodeGroup::quitSyncPoint()
 
             if (m_streamEnterCount < m_createThreadNum) {
                 ereport(WARNING, (errmsg("Stream top consumer thread m_streamEnterCount invalid: %d", m_streamEnterCount)));
-                ereport(LOG, (errmsg("Stream info, m_streamEnter: %d, m_streamEnterCount: %d, m_createThreadNum: %d, m_size: %d", 
+                ereport(LOG, (errmsg("Stream info, m_streamEnter: %d, m_streamEnterCount: %d, m_createThreadNum: %d, m_size: %d",
                     m_streamEnter, m_streamEnterCount, m_createThreadNum, m_size)));
             }
 

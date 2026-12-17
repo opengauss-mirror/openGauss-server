@@ -1284,7 +1284,7 @@ static inline bool IsListRangeDistType(const char* distType)
         (strncmp(distType, "LIST", sizeof("LIST")) == 0));
 }
 
-static void PrintTableSliceInfo(char relKind, const char* distType, const char* oid, printTableContent* cont, 
+static void PrintTableSliceInfo(char relKind, const char* distType, const char* oid, printTableContent* cont,
     PQExpBuffer buf)
 {
     int tuples;
@@ -1809,7 +1809,7 @@ static bool describeOneTableDetails(const char* schemaname, const char* relation
          * types, foreign tables (c.f. CommentObject() in comment.c), and materialized view.
          */
         if (tableinfo.relkind == 'r' || tableinfo.relkind == 'v' || tableinfo.relkind == 'f' ||
-            tableinfo.relkind == 'c' || tableinfo.relkind == 'm' || tableinfo.relkind == 'e' || 
+            tableinfo.relkind == 'c' || tableinfo.relkind == 'm' || tableinfo.relkind == 'e' ||
             tableinfo.relkind == 'o') {
             appendPQExpBuffer(&buf, ", pg_catalog.col_description(a.attrelid, a.attnum) as coldesc");
             attdescrCol = colcnt++;
@@ -1911,8 +1911,8 @@ static bool describeOneTableDetails(const char* schemaname, const char* relation
     headers[1] = gettext_noop("Type");
     cols = 2;
 
-    if (tableinfo.relkind == 'r' || tableinfo.relkind == 'v' || tableinfo.relkind == 'f' 
-        || tableinfo.relkind == 'c' || tableinfo.relkind == 'm' || tableinfo.relkind == 'e' 
+    if (tableinfo.relkind == 'r' || tableinfo.relkind == 'v' || tableinfo.relkind == 'f'
+        || tableinfo.relkind == 'c' || tableinfo.relkind == 'm' || tableinfo.relkind == 'e'
         || tableinfo.relkind == 'o') {
         show_modifiers = true;
         headers[cols++] = gettext_noop("Modifiers");
@@ -2076,7 +2076,7 @@ static bool describeOneTableDetails(const char* schemaname, const char* relation
                     free(plaintext);
                     plaintext = NULL;
                 }
-            } 
+            }
 #endif /* HAVE_CE */
 
             modifiers[i] = pg_strdup(tmpbuf.data);
@@ -2113,7 +2113,7 @@ static bool describeOneTableDetails(const char* schemaname, const char* relation
                 false);
 
             /* Statistics target, if the relkind supports this feature */
-            if (tableinfo.relkind == 'r' || tableinfo.relkind == 'f' || tableinfo.relkind == 'm' || 
+            if (tableinfo.relkind == 'r' || tableinfo.relkind == 'f' || tableinfo.relkind == 'm' ||
                 tableinfo.relkind == 'e') {
                 printTableAddCell(&cont, PQgetvalue(res, i, attstattargetCol), false, false);
             }
@@ -2941,7 +2941,7 @@ static bool describeOneTableDetails(const char* schemaname, const char* relation
             intervalStr = "interval";
         }
         printfPQExpBuffer(&buf,
-            "select partkey,partstrategy, %s[1] from pg_partition where parentid = %s and parttype = 'r'", 
+            "select partkey,partstrategy, %s[1] from pg_partition where parentid = %s and parttype = 'r'",
             intervalStr, oid);
         PGresult *tmp_result = NULL;
 
@@ -5603,4 +5603,3 @@ static bool* generateTranslateColumns(int n, int truesz, int* trues)
 
     return arr;
 }
-

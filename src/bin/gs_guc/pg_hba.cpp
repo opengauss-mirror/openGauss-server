@@ -372,9 +372,9 @@ bool match_sockaddr(struct sockaddr_storage* addr1, struct sockaddr_storage* add
        return match_sockaddr_AF_INET((struct sockaddr_in*)addr1,
             (struct sockaddr_in*)addr2,
             (struct sockaddr_in*)netmask1,
-            (struct sockaddr_in*)netmask2); 
+            (struct sockaddr_in*)netmask2);
     }
-        
+
 #ifdef HAVE_IPV6
     else if (addr1->ss_family == AF_INET6)
         return match_sockaddr_AF_INET6((struct sockaddr_in6*)addr1,
@@ -449,7 +449,7 @@ int pg_sockaddr_cidr_mask(struct sockaddr_storage* mask, const char* numbits, in
 
     if (*numbits == '\0' || *endptr != '\0') {
         return -1;
-    }        
+    }
 
     switch (family) {
         case AF_INET: {
@@ -459,17 +459,17 @@ int pg_sockaddr_cidr_mask(struct sockaddr_storage* mask, const char* numbits, in
             if (bits < 0 || bits > 32) {
                 return -1;
             }
-                
+
             rc = memset_s(&mask4, sizeof(mask4), 0, sizeof(mask4));
             securec_check_c(rc, "\0", "\0");
             /* avoid "x << 32", which is not portable */
             if (bits > 0) {
                 maskl = (0xffffffffUL << (32 - (int)bits)) & 0xffffffffUL;
-            }                
+            }
             else {
                 maskl = 0;
             }
-                
+
             mask4.sin_addr.s_addr = htonl(maskl);
             rc = memcpy_s(mask, sizeof(struct sockaddr_storage), &mask4, sizeof(mask4));
             securec_check_c(rc, "\0", "\0");
@@ -1011,7 +1011,7 @@ static bool next_token(
 
         if (c != '"' || was_quote) {
             *buf++ = c;
-        }            
+        }
 
         /* Literal double-quote is two double-quotes */
         if (in_quote && c == '"') {

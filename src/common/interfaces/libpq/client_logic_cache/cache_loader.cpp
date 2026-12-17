@@ -247,7 +247,7 @@ size_t CacheLoader::get_object_fqdn(const char *object_name, const bool is_globa
 void CacheLoader::load_search_path(const char *search_path, const char *user_name)
 {
     m_search_path_list.clear();
- 
+
     const char *paths;
     const char *path;
     size_t pathlen;
@@ -361,7 +361,7 @@ bool CacheLoader::add_temp_schema(PGconn *conn)
 }
 
 /* get the current_user from server */
-bool CacheLoader::get_current_user(PGconn * const conn) const 
+bool CacheLoader::get_current_user(PGconn * const conn) const
 {
     const char *query_current_user = "SELECT current_user;";
 
@@ -496,7 +496,7 @@ bool CacheLoader::fill_global_settings_map(PGconn *conn)
                 return false;
             }
 
-            GlobalHookExecutor *global_hook_executor = 
+            GlobalHookExecutor *global_hook_executor =
                 HooksManager::GlobalSettings::create_global_hook_executor(function_name,  *conn->client_logic);
             if (global_hook_executor == NULL) {
                 fprintf(stderr, "failed to create client master key\n");
@@ -613,7 +613,7 @@ bool CacheLoader::fill_column_settings_info_cache(PGconn *conn)
 
             /* create column hook executor */
             ColumnHookExecutor *column_hook_executor =
-                HooksManager::ColumnSettings::create_column_hook_executor(function_name, 
+                HooksManager::ColumnSettings::create_column_hook_executor(function_name,
                     object_oid, cached_global_setting->get_executor());
             if (column_hook_executor == NULL) {
                 delete_key(column_setting);
@@ -728,7 +728,7 @@ bool CacheLoader::fill_cached_columns(PGconn *conn)
         /*  add to maps */
         m_columns_list.add(cached_column);
     }
-    
+
     if (!success) {
         m_columns_list.clear();
     }
@@ -754,7 +754,7 @@ const bool CacheLoader::fill_cached_types(PGconn *conn)
     while (data_fetcher.next()) {
         Oid oid_value = (Oid)atoi(data_fetcher[typid_num]);
         CachedType *curr_type = new(std::nothrow) CachedType(oid_value, data_fetcher[typname_num],
-            data_fetcher[schema_num], data_fetcher[db_num], conn->client_logic->m_cached_column_manager); 
+            data_fetcher[schema_num], data_fetcher[db_num], conn->client_logic->m_cached_column_manager);
         if (curr_type == NULL) {
             fprintf(stderr, "failed to new CachedType object\n");
             return false;

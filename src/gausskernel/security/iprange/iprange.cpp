@@ -10,11 +10,11 @@
  * See the Mulan PSL v2 for more details.
  *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * iprange.cpp
  *        operation functions for ip data type, which will be used for auditing and masking
- * 
- * 
+ *
+ *
  * IDENTIFICATION
  *        src/gausskernel/security/iprange/iprange.cpp
  *
@@ -149,10 +149,10 @@ bool IPRange::str_to_ip(const char* ip_str, IPV6 *ip)
     } else if (inet_pton(AF_INET, ip_str, &addr) > 0) {
         net_ipv4_to_host_order(ip, &addr);
     } else {
-        /* 
+        /*
          * Note that even the format keep the same as ipv6 or ipv4
          * still recognize it as invalid ip if ip exceed the valid range
-         */ 
+         */
         m_err_str = "invalid ip: " + std::string(ip_str);
         return false;
     }
@@ -175,7 +175,7 @@ bool IPRange::mask_range(Range *range, unsigned short cidr)
             return false;
         }
         unsigned short complement = cidr % 32; /* the result is less or equal to 31 */
-     
+
         if (cidr > 96) {
             range->from.ip_32.a &= MASK_FROM_LUT[complement];
             range->to.ip_32.a |= MASK_TO_LUT[complement];
@@ -205,7 +205,7 @@ bool IPRange::mask_range(Range *range, unsigned short cidr)
     return true;
 }
 
-/* 
+/*
  * parse the ip with mask into range sturst , format is as below:
  * x.x.x.x|x, ptr is the postion of "|"
  */
@@ -266,7 +266,7 @@ bool IPRange::parse_single(const char* range, size_t range_len, Range *new_range
 }
 
 bool IPRange::parse_slash(const char* range, size_t range_len, const char *ptr, Range *new_range)
-{   
+{
     if (range_len > 100) {
         m_err_str = "the range string length is not valid: " + range_len;
         return false;
@@ -287,7 +287,7 @@ bool IPRange::parse_slash(const char* range, size_t range_len, const char *ptr, 
 }
 
 bool IPRange::parse_hyphen(const char* range, size_t range_len, const char *ptr, Range *new_range)
-{   
+{
     if (range_len > 100) {
         m_err_str = "the range string length is not valid: " + range_len;
         return false;
@@ -335,7 +335,7 @@ void IPRange::handle_remove_intersection(Ranges_t *new_ranges, const Range *remo
     // example:
     //      exist_range: 2 - 5
     //      remove_range: 1 - 3
-    //      expected result: 4 - 5 
+    //      expected result: 4 - 5
     if (remove_range->from <= exist_range->from) {
         exist_range->from = remove_range->to + 1;
         new_ranges->push_back(*exist_range);
@@ -364,7 +364,7 @@ bool IPRange::handle_add_intersection(Range *new_range, const Range *exist_range
     return true;
 }
 
-/* 
+/*
  *  parse the ip range support below format
  *  single ip: 127.0.0.1
  *  range ip: 127.0.0.1 ~ 127.0.0.2
@@ -621,4 +621,3 @@ bool IPRange::empty() const
 {
     return m_ranges.empty();
 }
-

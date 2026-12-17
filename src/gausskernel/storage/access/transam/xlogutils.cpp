@@ -858,9 +858,9 @@ XLogRedoAction XLogReadBufferForRedoExtended(XLogReaderState *record, uint8 bloc
                 ereport(PANIC, (errmsg("can not get xlog lsn from record page block %u", block_id)));
             }
             bool needRepair = false;
-            bool notSkip = DoLsnCheck(bufferinfo, willinit, lastLsn, 
+            bool notSkip = DoLsnCheck(bufferinfo, willinit, lastLsn,
                 (blockinfo.pblk.relNode != InvalidOid) ? &blockinfo.pblk : NULL, &needRepair);
- 
+
             if (needRepair) {
                 RepairBlockKey key;
                 (void)XLogRecGetBlockTag(record, block_id, &key.relfilenode, &key.forknum, &key.blocknum);
@@ -1475,7 +1475,7 @@ void XLogForgetDDLRedo(XLogRecParseState *redoblockstate)
         relNode.opt = redoblockstate->blockparse.blockhead.opt;
         XLogTruncateRelation(relNode, redoblockstate->blockparse.blockhead.forknum,
                              redoblockstate->blockparse.blockhead.blkno);
-        
+
         RelFileNodeBackend rbnode;
         rbnode.node = relNode;
         rbnode.backend = InvalidBackendId;

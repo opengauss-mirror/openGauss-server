@@ -246,7 +246,7 @@ IPAddrType CommLibNetGetIPType(unsigned int ip)
 #ifdef USE_LIBNET
     if (g_comm_proxy_config.s_enable_libnet) {
         return (IPAddrType)get_ip_type(ip);
-    } else 
+    } else
 #endif
     {
         if (ip == IPADDR_ANY) {
@@ -327,7 +327,7 @@ static int FindCommProxyAttrKey(const char* str_attr, const char* key)
 {
     int npos = -1;
     int attr_len = strlen(str_attr);
-    int key_len = strlen(key); 
+    int key_len = strlen(key);
     for (int i = 0; i <= attr_len - key_len; ++i) {
         if (strncmp(&str_attr[i], key, key_len) == 0) {
             npos = i;
@@ -394,7 +394,7 @@ static void ParseCommProxyNumaBind(
         if (numa_num_cnt >= numa_num * CPU_NUM_PER_NUMA) {
             break;
         }
-    
+
         if (str_attr[i] < '0' || str_attr[i] > '9') {
             continue;
         }
@@ -441,7 +441,7 @@ bool ParseCommProxyAttr(CommProxyConfig* config)
     securec_check(rc, "\0", "\0");
     rc = memset_s(numa_bind, sizeof(numa_bind), '\0', sizeof(numa_bind));
     securec_check(rc, "\0", "\0");
-    
+
     rc = memset_s(str_port, sizeof(str_port), 0, sizeof(str_port));
     securec_check(rc, "\0", "\0");
     rc = sprintf_s(str_port, sizeof(str_port), "%d", g_instance.attr.attr_network.PostPortNumber);
@@ -495,13 +495,13 @@ static bool CommCheckFilterMatch(const char *filter, int len, const char *ip, in
     ip_port[MAX_IP_POR_STR_LEN-1] = '\0';
     int rc = memcpy_s(ip_port, sizeof(ip_port) - 1, filter, len);
     securec_check(rc, "\0", "\0");
-    
+
     str_ip = strtok(ip_port, ":");
     str_port = strtok(NULL, ":");
     if (str_ip == NULL || str_port == NULL) {
         return false;
     }
-    
+
     filter_port = strtol(str_port, &endptr, 10);
     if (*endptr == '\0' && strcmp(ip, str_ip) == 0 && port == filter_port) {
         return true;

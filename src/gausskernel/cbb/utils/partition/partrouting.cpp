@@ -73,7 +73,7 @@
 Oid heapTupleGetPartitionOid(Relation rel, void *tuple, int *partitionno, bool isDDL, bool canIgnore, bool partExprKeyIsNull)
 {
     Oid partitionOid = InvalidOid;
-    
+
     /* get routing result */
     partitionRoutingForTuple(rel, tuple, u_sess->catalog_cxt.route, canIgnore, partExprKeyIsNull);
 
@@ -247,7 +247,7 @@ Oid getRangePartitionOid(PartitionMap *partitionmap, Const** partKeyValue, int32
     int local_part_id = 0;
     int compare = 0;
     Const** boundary = NULL;
-    
+
     Assert(PointerIsValid(partitionmap));
     Assert(PointerIsValid(partKeyValue));
 
@@ -311,10 +311,10 @@ Oid getListPartitionOid(PartitionMap *partMap, Const **partKeyValue, int partKey
 {
     Assert(PointerIsValid(partMap));
     Assert(PointerIsValid(partKeyValue));
-    
+
     ListPartitionMap* listMap = (ListPartitionMap *)partMap;
     Oid result = InvalidOid;
-    
+
     incre_partmap_refcount(partMap);
 
     PartEntryKey key;
@@ -407,7 +407,7 @@ Oid getHashPartitionOid(PartitionMap* partMap, Const** partKeyValue, int32* part
     int keyNums = 0;
     int hit = -1;
     bool hasNull = false;
-    
+
     Assert(PointerIsValid(partMap));
     Assert(PointerIsValid(partKeyValue));
 
@@ -415,7 +415,7 @@ Oid getHashPartitionOid(PartitionMap* partMap, Const** partKeyValue, int32* part
     hashPartMap = (HashPartitionMap*)(partMap);
 
     keyNums = hashPartMap->base.partitionKey->dim1;
-    
+
     int i = 0;
     uint32 hash_value = 0;
     while (i < keyNums) {

@@ -776,7 +776,7 @@ static int check_input_isvalid(int bkd, int grp, int cls, int top)
         check_percentage_value(bkd, grp, cls, top) == -1 || check_group_name_process(top, bkd) == -1 ||
         check_user_process() == -1 || check_flag_process() == -1) {
             return -1;
-        }        
+        }
 
     return 0;
 }
@@ -911,19 +911,19 @@ static int check_and_get_group_percent(char* percent, char* gtype)
 
     if (strcmp(gtype, "top") == 0) {
         cgutil_opt.toppct = (int)strtol(percent, &bad, 10);
-    }        
+    }
     else if (strcmp(gtype, "class") == 0) {
         cgutil_opt.clspct = (int)strtol(percent, &bad, 10);
-    }        
+    }
     else if (strcmp(gtype, "workload") == 0) {
         cgutil_opt.grppct = (int)strtol(percent, &bad, 10);
-    }        
+    }
     else if (strcmp(gtype, "backend") == 0) {
         cgutil_opt.bkdpct = (int)strtol(percent, &bad, 10);
-    }        
+    }
     else {
         return -1;
-    }        
+    }
 
     if ((bad != NULL) && *bad) {
         fprintf(stderr, "ERROR: incorrect %s percent %s!\n", gtype, percent);
@@ -1186,7 +1186,7 @@ int main(int argc, char** argv)
 
     if (geteuid() == 0 && cgutil_opt.mflag) {
         cgexec_mount_cgroups();
-    }        
+    }
 
     if (geteuid() == 0 && cgutil_opt.umflag && !cgutil_opt.dflag) {
         cgexec_umount_cgroups();

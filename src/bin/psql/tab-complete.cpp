@@ -663,7 +663,7 @@ static char** PsqlCompletion(const char *text, int start, int end)
         "\\a",
         "\\connect", "\\conninfo", "\\C", "\\cd", "\\copy", "\\copyright",
         "\\d", "\\da", "\\db", "\\dc", "\\dC", "\\dd", "\\ddp", "\\dD", "\\ded",
-        "\\des", "\\det", "\\deu", "\\dew", "\\dE", "\\df", "\\dF", "\\dFd", 
+        "\\des", "\\det", "\\deu", "\\dew", "\\dE", "\\df", "\\dF", "\\dFd",
         "\\dFp", "\\dFt", "\\dg", "\\di", "\\dl", "\\dL", "\\dn", "\\do", "\\dO",
         "\\dp", "\\drds", "\\ds", "\\dt", "\\dT", "\\dv", "\\du", "\\dx",
         "\\e", "\\echo", "\\ef", "\\encoding",
@@ -744,7 +744,7 @@ static char** PsqlCompletion(const char *text, int start, int end)
 
     else if ((pg_strcasecmp(PREV4_WD, "CREATE") == 0 && pg_strcasecmp(PREV3_WD, "DATABASE") == 0 &&
              pg_strcasecmp(PREV_WD, "OWNER") == 0) || (pg_strcasecmp(PREV5_WD, "CREATE") == 0 &&
-             pg_strcasecmp(PREV4_WD, "DATABASE") == 0 && pg_strcasecmp(PREV2_WD, "OWNER") == 0 && 
+             pg_strcasecmp(PREV4_WD, "DATABASE") == 0 && pg_strcasecmp(PREV2_WD, "OWNER") == 0 &&
              pg_strcasecmp(PREV_WD, "=") == 0)) {
         COMPLETE_WITH_QUERY(Query_for_list_of_roles);
     }
@@ -1205,17 +1205,17 @@ static char** PsqlCompletion(const char *text, int start, int end)
              pg_strcasecmp(PREV3_WD, "VIEW") == 0 && pg_strcasecmp(PREV_WD, "RENAME") == 0)
         COMPLETE_WITH_ATTR(PREV2_WD, " UNION SELECT 'COLUMN' UNION SELECT 'TO'");
     else if (pg_strcasecmp(PREV6_WD, "ALTER") == 0 && pg_strcasecmp(PREV5_WD, "MATERIALIZED") == 0 &&
-             pg_strcasecmp(PREV4_WD, "VIEW") == 0 && (pg_strcasecmp(PREV2_WD, "ALTER") == 0 || 
+             pg_strcasecmp(PREV4_WD, "VIEW") == 0 && (pg_strcasecmp(PREV2_WD, "ALTER") == 0 ||
              pg_strcasecmp(PREV2_WD, "RENAME") == 0) && pg_strcasecmp(PREV_WD, "COLUMN") == 0)
         COMPLETE_WITH_ATTR(PREV3_WD, "");
     /* ALTER MATERIALIZED VIEW xxx RENAME yyy */
     else if (pg_strcasecmp(PREV6_WD, "ALTER") == 0 && pg_strcasecmp(PREV5_WD, "MATERIALIZED") == 0 &&
-             pg_strcasecmp(PREV4_WD, "VIEW") == 0 && pg_strcasecmp(PREV2_WD, "RENAME") == 0 && 
+             pg_strcasecmp(PREV4_WD, "VIEW") == 0 && pg_strcasecmp(PREV2_WD, "RENAME") == 0 &&
              pg_strcasecmp(PREV_WD, "TO") != 0)
         COMPLETE_WITH_CONST("TO");
     /* ALTER MATERIALIZED VIEW xxx RENAME COLUMN yyy */
     else if (pg_strcasecmp(PREV7_WD, "ALTER") == 0 && pg_strcasecmp(PREV6_WD, "MATERIALIZED") == 0 &&
-             pg_strcasecmp(PREV5_WD, "VIEW") == 0 && pg_strcasecmp(PREV3_WD, "RENAME") == 0 && 
+             pg_strcasecmp(PREV5_WD, "VIEW") == 0 && pg_strcasecmp(PREV3_WD, "RENAME") == 0 &&
              pg_strcasecmp(PREV2_WD, "COLUMN") == 0 && pg_strcasecmp(PREV_WD, "TO") != 0)
         COMPLETE_WITH_CONST("TO");
     /* ALTER MATERIALIZED VIEW xxx SET */
@@ -1827,7 +1827,7 @@ static char** PsqlCompletion(const char *text, int start, int end)
              pg_strcasecmp(PREV_WD, "(") == 0) {
         static const char* const listCreateTypeArgs[] = {
             "INPUT", "OUTPUT", "RECEIVE", "SEND", "TYPMOD_IN", "TYPMOD_OUT",
-            "ANALYZE", "INTERNALLENGTH", "PASSEDBYVALUE", "ALIGNMENT", "STORAGE", 
+            "ANALYZE", "INTERNALLENGTH", "PASSEDBYVALUE", "ALIGNMENT", "STORAGE",
             "LIKE", "CATEGORY", "PREFERRED", "DEFAULT", "ELEMENT", "DELIMITER",
             "COLLATABLE", NULL
         };
@@ -2599,7 +2599,7 @@ static char** PsqlCompletion(const char *text, int start, int end)
     else if ((pg_strcasecmp(PREV2_WD, "LOCK") == 0 && pg_strcasecmp(PREV_WD, "TABLE") != 0) ||
              (pg_strcasecmp(PREV2_WD, "TABLE") == 0 && pg_strcasecmp(PREV3_WD, "LOCK") == 0)) {
         static const char* const lockTableList[] = {"IN", "NOWAIT", NULL};
-        
+
         COMPLETE_WITH_LIST(lockTableList);
     }
 
@@ -2719,7 +2719,7 @@ static char** PsqlCompletion(const char *text, int start, int end)
             COMPLETE_WITH_SCHEMA_QUERY(Query_for_list_of_tm, NULL);
         else if (pg_strcasecmp(PREV2_WD, "INDEX") == 0 && pg_strcasecmp(PREV_WD, "CONCURRENTLY") == 0)
             COMPLETE_WITH_SCHEMA_QUERY(Query_for_list_of_indexes, NULL);
-        else if ((pg_strcasecmp(PREV2_WD, "SYSTEM") == 0 || pg_strcasecmp(PREV2_WD, "DATABASE") == 0) && 
+        else if ((pg_strcasecmp(PREV2_WD, "SYSTEM") == 0 || pg_strcasecmp(PREV2_WD, "DATABASE") == 0) &&
             pg_strcasecmp(PREV_WD, "CONCURRENTLY") == 0)
             COMPLETE_WITH_QUERY(Query_for_list_of_databases);
     }

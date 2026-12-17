@@ -526,7 +526,7 @@ Buffer _bt_moveright(Relation rel, BTScanInsert key, Buffer buf, bool forupdate,
 }
 
 static int btree_binsrch_posting(BTScanInsert key, Page page, OffsetNumber offnum)
-{   
+{
     ItemId itemid = PageGetItemId(page, offnum);
 	IndexTuple tuple = (IndexTuple) PageGetItem(page, itemid);
     if (!btree_tuple_is_posting(tuple)) {
@@ -534,7 +534,7 @@ static int btree_binsrch_posting(BTScanInsert key, Page page, OffsetNumber offnu
     }
 
     Assert(key->heapkeyspace && key->allequalimage);
-	
+
 	if (ItemIdIsDead(itemid)) {
         return -1;
     }
@@ -2059,7 +2059,7 @@ static bool _bt_parallel_readpage(IndexScanDesc scan, BlockNumber blkno, ScanDir
     if (!_bt_readnextpage(scan, blkno, dir)) {
         return false;
     }
-        
+
     /* Drop the lock, but not pin, on the new page */
     LockBuffer(so->currPos.buf, BUFFER_LOCK_UNLOCK);
     return true;
@@ -2517,7 +2517,7 @@ bool _bt_check_natts(const Relation index, bool heapkeyspace, Page page, OffsetN
 		return false;
 	if (btree_tuple_get_heap_tid(itup) != NULL && num_tuple_attrs != nkeyatts)
 		return false;
-    
+
     return num_tuple_attrs > 0 && num_tuple_attrs <= nkeyatts;
 }
 

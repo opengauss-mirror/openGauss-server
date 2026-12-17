@@ -398,7 +398,7 @@ static void WSDataWriteOnDummyStandby(const char *buf, uint32 nbytes)
         if (errno == 0) {
             errno = ENOSPC;
         }
-        ereport(PANIC, (errcode_for_file_access(), errmsg("could not write to data file %s buffer len %u, length %u: %s", 
+        ereport(PANIC, (errcode_for_file_access(), errmsg("could not write to data file %s buffer len %u, length %u: %s",
                                                             path, nbytes, nbytes, TRANSLATE_ERRNO)));
     }
 
@@ -799,7 +799,7 @@ void walrcvWriterMain(void)
         gstrace_tryblock_exit(true, oldTryCounter);
 
         // We need restore the signal mask of current thread
-        // 
+        //
         pthread_sigmask(SIG_SETMASK, &oldSigMask, NULL);
 
         /* Since not using PG_TRY, must reset error stack by hand */
@@ -895,7 +895,7 @@ void walrcvWriterMain(void)
     pgstat_report_appname("Wal Receive Writer");
     pgstat_report_activity(STATE_IDLE, NULL);
     if (g_instance.attr.attr_storage.enable_uwal) {
-        uwalRcvStateAlloc();        
+        uwalRcvStateAlloc();
     }
 
     /*

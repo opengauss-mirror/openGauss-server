@@ -913,8 +913,8 @@ void cost_tsstorescan(Path *path, PlannerInfo *root, RelOptInfo *baserel)
         startup_cost += g_instance.cost_cxt.disable_cost;
     }
 
-    /* 
-     * When we parallel the scan node, then the disk costs and cpu costs 
+    /*
+     * When we parallel the scan node, then the disk costs and cpu costs
      * wiil be equal division to all parallelism thread.
      */
     run_cost += u_sess->opt_cxt.smp_thread_cost * (dop - 1);
@@ -928,7 +928,7 @@ void cost_tsstorescan(Path *path, PlannerInfo *root, RelOptInfo *baserel)
     path->stream_cost = 0;
 
     if (!u_sess->attr.attr_sql.enable_seqscan) {
-        path->total_cost *= 
+        path->total_cost *=
             (g_instance.cost_cxt.disable_cost_enlarge_factor * g_instance.cost_cxt.disable_cost_enlarge_factor);
     }
 }
@@ -939,7 +939,7 @@ void cost_tsstorescan(Path *path, PlannerInfo *root, RelOptInfo *baserel)
  *     Apply a logistic filter on the resulting MAX/MIN costs;
  * This mod is effective when dealing with small tables with small amount of random accesses.
  *
- * Note1: random_page_cost measures how efficient to do random accesses on drives, we assume it is somewhat 
+ * Note1: random_page_cost measures how efficient to do random accesses on drives, we assume it is somewhat
  * related to the number of pages just for now.
  *
  * Note2: We do want to evaluate the costs dynamically base on the number of pages because for smaller tables,
@@ -1424,10 +1424,10 @@ void cost_index(IndexPath* path, PlannerInfo* root, double loop_count)
         } else {
             min_IO_cost = 0;
         }
-        
+
         /*
-         * When database keep running without vacuum, the number of relpages may inflate quickly 
-         * and finally cause min_IO_cost overestimated. So, adjust min_IO_cost to ensure 
+         * When database keep running without vacuum, the number of relpages may inflate quickly
+         * and finally cause min_IO_cost overestimated. So, adjust min_IO_cost to ensure
          * min_IO_cost < max_IO_cost.
          */
         min_IO_cost = Min(min_IO_cost, max_IO_cost);
@@ -1826,7 +1826,7 @@ void cost_bitmap_heap_scan(
         if (!check_bitmap_heap_path_index_unusable(bitmapqual, baserel)) {
             disable_path = true;
         }
-        
+
         /* If the bitmap path contains both global and local partition index, set enable_bitmapscan to off */
         if (CheckBitmapHeapPathContainGlobalOrLocal(bitmapqual)) {
             disable_path = true;
@@ -2215,7 +2215,7 @@ void cost_tidrangescan(Path* path, PlannerInfo* root, RelOptInfo* baserel, List 
         path->rows = param_info->ppi_rows;
     else
         path->rows = baserel->rows;
-    
+
     selectivity = clauselist_selectivity(root, tidrangequals, baserel->relid, JOIN_INNER, NULL);
 
     pages = ceil(selectivity * baserel->pages);
@@ -2778,14 +2778,14 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
 
     /* Include the default cost-per-comparison */
     comparison_cost += 2.0 * u_sess->attr.attr_sql.cpu_operator_cost;
-    
+
     if (0 < root->limit_tuples && root->limit_tuples < dNumGroups) {
         /* estimate how many tuples are discarded directly */
         remainGroups = root->limit_tuples;
         double ratio = (remainGroups / dNumGroups);
         remainTuples = ratio * totalTuples;
-        output_bytes = ratio * input_bytes;      
-    } 
+        output_bytes = ratio * input_bytes;
+    }
     else {
         remainGroups = dNumGroups;
         remainTuples = totalTuples;
@@ -2795,7 +2795,7 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
     /*mustn't do log(0)*/
     if (remainGroups < 2.0)
         remainGroups = 2.0;
-    if (remainTuples < 2.0) 
+    if (remainTuples < 2.0)
         remainTuples = 2.0;
 
     if (remainGroups > maxGroups || remainGroups * width > sort_mem_bytes) {
@@ -2808,14 +2808,14 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
 
     if (remainTuples < totalTuples) {
         double discard_tuples = totalTuples - remainTuples;
-        /* 
+        /*
          * Assume 0.9 of tuples are discarded directly,
-         * 0.1 tuples are inserted into skiplist first, but discarded by LIMIT N latter 
+         * 0.1 tuples are inserted into skiplist first, but discarded by LIMIT N latter
          */
         discard_costs = 0.9 * discard_tuples * comparison_cost +   /*discarded directly*/
                         0.1 * discard_tuples * comparison_cost * LOG2(remainGroups);  /* discarded by LIMIT N */
     }
-    
+
     if (output_bytes > sort_mem_bytes) {
         /*
          * We'll have to use a disk-based sort of all the tuples
@@ -2834,7 +2834,7 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
         /* Disk costs */
         npageaccesses = 2.0 * npages;
         /* Assume 3/4ths of accesses are sequential, 1/4th are not */
-        disk_costs += npageaccesses * (u_sess->attr.attr_sql.seq_page_cost * 0.75 
+        disk_costs += npageaccesses * (u_sess->attr.attr_sql.seq_page_cost * 0.75
                 + u_sess->attr.attr_sql.random_page_cost * 0.25);
     } else {
         /* We'll use plain groupsort on all the input tuples */
@@ -2844,9 +2844,9 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
     *startup_cost = discard_costs + cpu_costs + disk_costs;
     /*
      * Also charge a small amount (arbitrarily set equal to operator cost) per
-     * extracted tuple. 
+     * extracted tuple.
      */
-    
+
     *run_cost = u_sess->attr.attr_sql.cpu_operator_cost * remainTuples;
     *tuples = remainTuples;
 }
@@ -4021,7 +4021,7 @@ void initial_cost_mergejoin(PlannerInfo* root, JoinCostWorkspace* workspace, Joi
         run_cost += (outer_path->total_cost - outer_path->startup_cost) * (outerendsel - outerstartsel);
     }
 
-    if (innersortkeys || IsA(inner_path, StreamPath)) { /* do we need to sort inner? */       
+    if (innersortkeys || IsA(inner_path, StreamPath)) { /* do we need to sort inner? */
         int inner_width = get_path_actual_total_width(inner_path, root->glob->vectorized, OP_SORT);
 
         cost_sort(&sort_path,
@@ -4143,7 +4143,7 @@ void final_cost_mergejoin(
     cost_qual_eval(&qp_qual_cost, path->jpath.joinrestrictinfo, root);
     qp_qual_cost.startup -= merge_qual_cost.startup;
     qp_qual_cost.per_tuple -= merge_qual_cost.per_tuple;
-    
+
     /*
      * With a SEMI or ANTI join, or if the innerrel is known unique, the
      * executor will stop scanning for matches after the first match.  When
@@ -5970,15 +5970,15 @@ static bool cost_qual_eval_walker(Node* node, cost_qual_eval_context* context)
          */
         return false;
     } else if (IsA(node, NanTest) || IsA(node, InfiniteTest)) {
-        /* 
-         * Add NanTest | InfiniteTest 0.1 cup_operator_cost, to make the these two 
+        /*
+         * Add NanTest | InfiniteTest 0.1 cup_operator_cost, to make the these two
          * condition executeed executeed after '='、'IN (x, x)' condition, and before
          * 'IN (x, x, x, ...)' condigtion.
-         * 
-         * Firstly, we don't care about order when input type is float8, and others 
-         * type cast to float8 must call castfunc, which usually take 1 cpu_operator_cost. 
-         * 'In (...)' condition cost = array length * 0.5(see ScalarArrayOpExpr). 
-         * So we can calc (2 * 0.5) ~ (3 * 0.5) - 1 = 0 ~ 0.5, and We take 0.1 to make 
+         *
+         * Firstly, we don't care about order when input type is float8, and others
+         * type cast to float8 must call castfunc, which usually take 1 cpu_operator_cost.
+         * 'In (...)' condition cost = array length * 0.5(see ScalarArrayOpExpr).
+         * So we can calc (2 * 0.5) ~ (3 * 0.5) - 1 = 0 ~ 0.5, and We take 0.1 to make
          * the impact minimize.
          */
         context->total.per_tuple += u_sess->attr.attr_sql.cpu_operator_cost * 0.1;
@@ -6298,7 +6298,7 @@ double approx_tuple_count(PlannerInfo* root, JoinPath* path, List* quals)
         tuples = get_local_rows(tuples,
                                 path->path.multiple,
                                 IsLocatorReplicated(path->path.locator_type),
-                                ng_get_dest_num_data_nodes(&path->path)) / 
+                                ng_get_dest_num_data_nodes(&path->path)) /
                  dop;
     } else
         tuples = selec * outer_tuples * inner_tuples;
@@ -7007,9 +7007,9 @@ inline void set_rel_encode_info_if_vectorized(PlannerInfo *root, RelOptInfo *rel
  * for the actually-referenced columns, plus any PHVs or other expressions
  * that have to be calculated at this relation.  This is the amount of data
  * we'd need to pass upwards in case of a sort, hash, etc.
- * 
+ *
  * This function also sets reltarget->cost, so it's a bit misnamed now.
- * 
+ *
  * NB: this works best on plain relations because it prefers to look at
  * real Vars.  For subqueries, set_subquery_size_estimates will already have
  * copied up whatever per-column estimates were made within the subquery,

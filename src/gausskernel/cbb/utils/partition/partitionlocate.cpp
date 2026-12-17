@@ -196,7 +196,7 @@ bool isTupleLocatePartition(Relation partTableRel, int partSeq, TupleDesc tupleD
             isInPartition = checkTupleIsInHashPartition(partTableRel, partSeq, tupleDesc, tuple);
             break;
         }
-        case PART_TYPE_RANGE: 
+        case PART_TYPE_RANGE:
         case PART_TYPE_INTERVAL: {
             isInPartition = checkTupleIsInRangePartition(partTableRel, partSeq, tupleDesc, tuple);
             break;

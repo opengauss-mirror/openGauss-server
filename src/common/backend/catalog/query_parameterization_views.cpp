@@ -119,7 +119,7 @@ Datum query_parameterization_views(PG_FUNCTION_ARGS)
         if (u_sess->param_cxt.parameterized_queries == NULL) {
             SRF_RETURN_DONE(funcCtx);
         }
-        
+
         oldContext = MemoryContextSwitchTo(funcCtx->multi_call_memory_ctx);
         tupDesc = CreateTemplateTupleDesc(Natts_parameterization_views, false, TableAmHeap);
 

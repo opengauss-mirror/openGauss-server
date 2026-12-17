@@ -574,7 +574,7 @@ public:
      * Actual execution function
      */
     RETCODE just_execute_direct(class connection& conn, const string_type& query, long batch_operations, long timeout,
-        statement&, /* statement */ 
+        statement&, /* statement */
         void* event_handle = NULL)
     {
         /* open: allocate handler */

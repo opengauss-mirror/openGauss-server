@@ -534,4 +534,3 @@ void WLMCheckSpaceLimit(void)
 
     errno = save_errno;
 }
-

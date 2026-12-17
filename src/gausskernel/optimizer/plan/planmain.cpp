@@ -330,19 +330,19 @@ RelOptInfo* query_planner(PlannerInfo* root, List* tlist,
  * Input parameters:
  * root describes the query to plan,
  * final_rel contains the RelOptInfo for the top level of joining,
- * rollup_groupclauses describes GROUP BY elements (which in itself is semantically 
+ * rollup_groupclauses describes GROUP BY elements (which in itself is semantically
  * insignificant) after adjusting the ordering to match ORDER BY,
  * rollup_lists describes reorder grouping sets of the query.
  *
  * Output parameters:
  * has_groupby recieves if it has a groupby,
- * *num_groups receives the estimated number of groups, or 1 if query 
+ * *num_groups receives the estimated number of groups, or 1 if query
  * does not use grouping.
  */
-bool get_number_of_groups(PlannerInfo* root, 
-                                RelOptInfo* final_rel, 
+bool get_number_of_groups(PlannerInfo* root,
+                                RelOptInfo* final_rel,
                                 double* num_groups,
-                                List* rollup_groupclauses, 
+                                List* rollup_groupclauses,
                                 List* rollup_lists)
 {
     Query* parse = root->parse;
@@ -447,9 +447,9 @@ bool get_number_of_groups(PlannerInfo* root,
  * Input parameters:
  * root describes the query to plan,
  * final_rel contains the RelOptInfo for the top level of joining,
- * num_groups describes the estimated number of groups, or 1 if query 
+ * num_groups describes the estimated number of groups, or 1 if query
  * does not use grouping.
- * 
+ *
  * tuple_fraction is interpreted as follows:
  *    0: expect all tuples to be retrieved (normal case)
  *    0 < tuple_fraction < 1: expect the given fraction of tuples available
@@ -460,8 +460,8 @@ bool get_number_of_groups(PlannerInfo* root,
  * therefore not redundant with limit_tuples.  We use limit_tuples to determine
  * whether a bounded sort can be used at runtime.
  */
-void update_tuple_fraction(PlannerInfo* root, 
-                                 RelOptInfo* final_rel, 
+void update_tuple_fraction(PlannerInfo* root,
+                                 RelOptInfo* final_rel,
                                  double* num_groups)
 {
     Query* parse = root->parse;
@@ -490,9 +490,9 @@ void update_tuple_fraction(PlannerInfo* root,
     }
 
     /*
-     * If there's grouping going on, convert tuple_fraction to fractional 
-     * form if it is absolute, and adjust it based on the knowledge that 
-     * grouping_planner will be doing grouping or aggregation work with 
+     * If there's grouping going on, convert tuple_fraction to fractional
+     * form if it is absolute, and adjust it based on the knowledge that
+     * grouping_planner will be doing grouping or aggregation work with
      * our result.
      *
      * This introduces some undesirable coupling between this code and
@@ -613,7 +613,7 @@ static Path* get_cheapest_prefix_sort_path(
  * Input parameters:
  * root describes the query to plan,
  * final_rel contains the RelOptInfo for the top level of joining,
- * num_groups describes the estimated number of groups, or 1 if query 
+ * num_groups describes the estimated number of groups, or 1 if query
  * does not use grouping,
  * has_groupby describes if it has a groupby.
  * consider_explicit_sort allows an unordered path plus Sort to displace
@@ -624,11 +624,11 @@ static Path* get_cheapest_prefix_sort_path(
  * *sorted_path receives the cheapest presorted path for the query,
  *				if any (NULL if there is no useful presorted path).
  */
-void generate_cheapest_and_sorted_path(PlannerInfo* root, 
+void generate_cheapest_and_sorted_path(PlannerInfo* root,
                                                  RelOptInfo* final_rel,
-                                                 Path** cheapest_path, 
-                                                 Path** sorted_path, 
-                                                 double* num_groups, 
+                                                 Path** cheapest_path,
+                                                 Path** sorted_path,
+                                                 double* num_groups,
                                                  bool has_groupby,
                                                  bool has_limit,
                                                  bool consider_explicit_sort)

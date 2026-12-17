@@ -82,7 +82,7 @@ BlockMetaInfo* get_block_meta_info_by_relfilenode(
     } else {
         LockBuffer(*buffer, BUFFER_LOCK_EXCLUSIVE);
     }
-    
+
 #ifdef ENABLE_UT
     Page page = get_page_from_buffer(*buffer);
 #else
@@ -314,7 +314,7 @@ void remove_one_block_info_file(const RelFileNode rnode)
     HTAB *relfilenode_hashtbl = g_instance.bgwriter_cxt.unlink_rel_hashtbl;
     DelFileTag *entry = NULL;
     bool found = false;
- 
+
     LWLockAcquire(g_instance.bgwriter_cxt.rel_hashtbl_lock, LW_EXCLUSIVE);
     entry = (DelFileTag*)hash_search(relfilenode_hashtbl, &rnode, HASH_ENTER, &found);
     if (!found) {
@@ -327,11 +327,11 @@ void remove_one_block_info_file(const RelFileNode rnode)
         entry->fileUnlink = false;
     }
     LWLockRelease(g_instance.bgwriter_cxt.rel_hashtbl_lock);
- 
+
     if (!found && g_instance.bgwriter_cxt.invalid_buf_proc_latch != NULL) {
         SetLatch(g_instance.bgwriter_cxt.invalid_buf_proc_latch);
     }
-    
+
     if (IsSegmentFileNode(rnode)) {
         return;
     }

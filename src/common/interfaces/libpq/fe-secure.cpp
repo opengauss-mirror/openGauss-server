@@ -962,7 +962,7 @@ static
         return ok;
     }
 
-    /* 
+    /*
     * When the CRL is abnormal, it won't be used to check whether the certificate is revoked,
     * and the services shouldn't be affected due to the CRL exception.
     */
@@ -1267,10 +1267,10 @@ static int init_ssl_system(PGconn* conn)
             SSL_context = SSL_CTX_new(CNTLS_client_method());
         } else {
             SSL_context = SSL_CTX_new(TLSv1_2_method());
-        }   
+        }
 #else
         SSL_context = SSL_CTX_new(TLSv1_2_method());
-#endif 
+#endif
         if (SSL_context == NULL) {
             char* err = SSLerrmessage();
 
@@ -1600,7 +1600,7 @@ int LoadRootCertFile(PGconn* conn, bool have_homedir, const PathData *homedir)
             SSLerrfree(err);
             return -1;
         }
-        /* check root cert file permission */ 
+        /* check root cert file permission */
 #ifndef WIN32
         if (!S_ISREG(buf.st_mode) || (buf.st_mode & (S_IRWXG | S_IRWXO)) || ((buf.st_mode & S_IRWXU) == S_IRWXU)) {
             printfPQExpBuffer(
@@ -1671,7 +1671,7 @@ int initialize_SSL(PGconn* conn)
         have_homedir = pqGetHomeDirectory(homedir.data, MAXPGPATH);
     else /* won't need it */
         have_homedir = false;
-    
+
     retval = LoadSslCertFile(conn, have_homedir, &homedir, &have_cert, false);
     if (retval == -1) {
         return retval;
@@ -1698,7 +1698,7 @@ int initialize_SSL(PGconn* conn)
     if (retval == -1) {
         return retval;
     }
-    
+
     /*
      * Check the signature algorithm.
      * NOTICE : Since the client errorMessage is only output in the error exit scene, the function fprintf is used here.
@@ -2029,7 +2029,7 @@ static
 
     nRet = memset_s(conn->cipher_passwd, CIPHER_LEN + 1, 0, CIPHER_LEN + 1);
     securec_check_ss_c(nRet, "\0", "\0");
-    
+
     /*check whether the cipher and rand files begins with username exist.
     if exist, decrypt it.
     if not,decrypt the default cipher and rand files begins with client%.
@@ -2054,7 +2054,7 @@ static
     if (retval != 1) {
         return retval;
     }
-        
+
     decode_cipher_files(mode, uname, CertFilesDir, conn->cipher_passwd);
 
     SSL_set_default_passwd_cb_userdata(pstContext, (char*)conn->cipher_passwd);

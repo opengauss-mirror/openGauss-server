@@ -183,8 +183,8 @@ static inline void FillVarlenaVector(Form_pg_attribute attr, ScalarVector* ipVec
     else {
         pVector = ipVector;
         off = 0;
-    }     
-    
+    }
+
     if (attr->atttypid == NUMERICOID) {
         for (i = 0; i < rows; i++) {
             if (hasNull && unlikely(IS_NULL(ipVector->m_flag[i]))) {
@@ -201,7 +201,7 @@ static inline void FillVarlenaVector(Form_pg_attribute attr, ScalarVector* ipVec
             if (hasNull && unlikely(IS_NULL(ipVector->m_flag[i]))) {
                 continue;
             }
-            
+
             v0 = ipVector->m_vals[i];
             v = PointerGetDatum(DetoastDatumBatch((struct varlena *)DatumGetPointer(v0), pVector));
             if (v == v0) {
@@ -226,7 +226,7 @@ static void TransformScalarVector(Form_pg_attribute attr, ScalarVector* ipVector
                     if (hasNull && unlikely(IS_NULL(ipVector->m_flag[i]))) {
                         continue;
                     }
-                    opVector->m_vals[opVector->m_rows + i] = ipVector->m_vals[i];     
+                    opVector->m_vals[opVector->m_rows + i] = ipVector->m_vals[i];
                 }
             }
             break;
@@ -315,7 +315,7 @@ static void CopyScalarVector(VectorBatch *ipBatch, VectorBatch *opBatch, SeqScan
                 opBatch->m_arr[i].copyFlag(&(ipBatch->m_arr[att - 1]), 0, rows);
             }
             /* Process columns that have been transformed, if there is overlap */
-            else {            
+            else {
                 opBatch->m_arr[i].copyDeep(&(ipBatch->m_arr[att - 1]), 0, rows);
             }
         }
@@ -381,7 +381,7 @@ done:
 }
 
 /*
- * @Description: Process Qual and Project, The vectorization of tuples 
+ * @Description: Process Qual and Project, The vectorization of tuples
  * if fSimpleMap is true, vectorize tuple in pScanBatch, else output pFinalBatch.
  * @IN pScanBatch: Scan Batch
  * @IN pFinalBatch: Final Batch
@@ -425,7 +425,7 @@ static VectorBatch *ApplyProjectionAndFilterBatch(VectorBatch *pScanBatch, Vecto
         if (fSimpleMap) {
             /* From pScanBatch stored directly to pFinalBatch */
             VectorizeTupleBatchMode<true>(pScanBatch, pFinalBatch, tupedesc->attrs, econtext, node, pScanBatch->m_rows);
-            
+
             /* Copy flag for lateread columns, Copy flag and data for not lateread columns */
             CopyScalarVector(pScanBatch, pFinalBatch, node, pScanBatch->m_rows);
 
@@ -464,7 +464,7 @@ static VectorBatch *ApplyProjectionAndFilterBatch(VectorBatch *pScanBatch, Vecto
 }
 
 static inline void VectorizeDeformBatch(VectorBatch *pBatch, ScanBatchState *scanstate, ScanBatchResult* scanSlotBatch)
-{  
+{
     for (int i = 0; i < scanSlotBatch->rows; i++) {
         tableam_tslot_formbatch(scanSlotBatch->scanTupleSlotInBatch[i], pBatch, i, scanstate->maxcolId);
     }
@@ -555,7 +555,7 @@ static VectorBatch *ExecRowToVecBatchMode(RowToVecState *state)
             scanBatchState->nullflag[i] = false;
         }
         pBatch->FixRowCount(0);
- 
+
         scanBatchState->scanTupleSlotMaxNum = BatchMaxSize - pFinalBatch->m_rows;
 
         /*
@@ -677,4 +677,3 @@ void ExecReScanRowToVec(RowToVecState* node)
     node->m_pCurrentBatch->m_rows = 0;
     ExecReScan(node->ps.lefttree);
 }
-

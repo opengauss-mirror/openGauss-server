@@ -1021,7 +1021,7 @@ static void DumpUndoRecordByUrpFromPage(void *page, ItemPointer ctid, UndoRecPtr
     UndoRecPtr currUrp = urp;
     /*xid is the transaction ID we need for tuple's version when we traverse the TD chain,
     for one version of tuple in undo_record, it's correct xid is stored in urec->OldXactId();
-    urec->Xid() represents the transaction ID that placed the undo_record into the undo segment. 
+    urec->Xid() represents the transaction ID that placed the undo_record into the undo segment.
     */
     TransactionId xid = InvalidTransactionId;
 fetch_undo:

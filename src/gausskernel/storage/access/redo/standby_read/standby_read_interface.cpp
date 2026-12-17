@@ -508,7 +508,7 @@ void buffer_drop_exrto_standby_read_buffers(StandbyReadMetaInfo *meta_info)
 
 Datum gs_hot_standby_space_info(PG_FUNCTION_ARGS)
 {
-#ifndef ENABLE_LITE_MODE    
+#ifndef ENABLE_LITE_MODE
 #define EXRTO_HOT_STANDBY_SPACE_INFO_INFONUM 6
     Datum values[EXRTO_HOT_STANDBY_SPACE_INFO_INFONUM];
     errno_t rc;
@@ -612,7 +612,7 @@ Datum gs_hot_standby_space_info(PG_FUNCTION_ARGS)
 #else
     FEATURE_ON_LITE_MODE_NOT_SUPPORTED();
     PG_RETURN_TEXT_P(NULL);
-#endif    
+#endif
 }
 
 namespace extreme_rto_standby_read {
@@ -788,15 +788,15 @@ void dump_lsn_info(char *str_output, const BasePageInfo base_page_info, DumpLsnI
     bool find_front = false;
     dump_lsn_info_stru.base_page_info_cur_lsn = base_page_info->cur_page_lsn;
     dump_lsn_info_stru.lsn_info_end_lsn = dump_lsn_info_stru.base_page_info_cur_lsn;
- 
+
     uint32 batch_id;
     uint32 worker_id;
- 
+
     extreme_rto::RedoItemTag redo_item_tag;
     INIT_REDO_ITEM_TAG(redo_item_tag, buf_tag.rnode, buf_tag.forkNum, buf_tag.blockNum);
     batch_id = extreme_rto::GetSlotId(buf_tag.rnode, 0, 0, (uint32)extreme_rto::get_batch_redo_num()) + 1;
     worker_id = extreme_rto::GetWorkerId(&redo_item_tag, extreme_rto::get_page_redo_worker_num_per_manager()) + 1;
- 
+
     do {
         errno_t rc = EOK;
         rc = snprintf_s(str_output + (int)strlen(str_output), MAXOUTPUTLEN, MAXOUTPUTLEN - 1,
@@ -830,12 +830,12 @@ void dump_lsn_info(char *str_output, const BasePageInfo base_page_info, DumpLsnI
                         batch_id, worker_id, next_lsn_info_pos)));
             break;
         }
- 
+
         uint32 offset = lsn_info_postion_to_offset(next_lsn_info_pos);
         lsn_info = (LsnInfo)(page + offset);
     } while (true);
 }
- 
+
 // dump all version of basepage info lsn info
 void dump_base_page_info_lsn_info(const BufferTag &buf_tag, LsnInfoPosition head_lsn_base_page_pos, char *str_output,
                                   DumpLsnInfo &dump_lsn_info_stru)

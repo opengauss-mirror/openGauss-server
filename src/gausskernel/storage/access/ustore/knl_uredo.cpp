@@ -98,7 +98,7 @@ static UHeapDiskTuple GetUHeapDiskTupleFromRedoData(char *data, Size *datalen,
     return disktup;
 }
 
-static UndoRecPtr PrepareAndInsertUndoRecordForInsertRedo(XLogReaderState *record, 
+static UndoRecPtr PrepareAndInsertUndoRecordForInsertRedo(XLogReaderState *record,
     const BlockNumber blkno, uint32 *skipSize, const bool tryPrepare)
 {
     XLogRecPtr lsn = record->EndRecPtr;
@@ -230,7 +230,7 @@ static XLogRedoAction GetInsertRedoAction(XLogReaderState *record, RedoBufferInf
     return action;
 }
 
-static void PerformInsertRedoAction(XLogReaderState *record, const Buffer buf, const UndoRecPtr urecptr, 
+static void PerformInsertRedoAction(XLogReaderState *record, const Buffer buf, const UndoRecPtr urecptr,
     TupleBuffer &tbuf)
 {
     TransactionId xid = XLogRecGetXid(record);
@@ -291,7 +291,7 @@ void UHeapXlogInsert(XLogReaderState *record)
 
     XLogRecGetBlockTag(record, 0, &targetNode, NULL, &blkno);
 
-    UndoRecPtr urecptr = PrepareAndInsertUndoRecordForInsertRedo(record, blkno, &skipSize, 
+    UndoRecPtr urecptr = PrepareAndInsertUndoRecordForInsertRedo(record, blkno, &skipSize,
         (allReplay || onlyReplayUndo));
     if (allReplay || !onlyReplayUndo) {
 #ifdef ENABLE_HTAP
@@ -305,7 +305,7 @@ void UHeapXlogInsert(XLogReaderState *record)
         action = GetInsertRedoAction(record, &buffer, skipSize);
         if (action == BLK_NEEDS_REDO) {
             PerformInsertRedoAction(record, buffer.buf, urecptr, tbuf);
-            
+
             Page page = BufferGetPage(buffer.buf);
             UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
                 NULL, &targetNode, blkno, true);
@@ -321,7 +321,7 @@ void UHeapXlogInsert(XLogReaderState *record)
     }
 }
 
-static UndoRecPtr PrepareAndInsertUndoRecordForDeleteRedo(XLogReaderState *record, 
+static UndoRecPtr PrepareAndInsertUndoRecordForDeleteRedo(XLogReaderState *record,
     UHeapTupleData *utup, const BlockNumber blkno, const bool tryPrepare, TupleBuffer &tbuf)
 {
     XLogRecPtr lsn = record->EndRecPtr;
@@ -404,7 +404,7 @@ static UndoRecPtr PrepareAndInsertUndoRecordForDeleteRedo(XLogReaderState *recor
         if (skipInsert) {
             undometa.SetInfo(XLOG_UNDOMETA_INFO_SKIP);
         }
-        
+
         /* recover undo record */
         TD oldTD;
         oldTD.xactid = xlrec->oldxid;
@@ -421,7 +421,7 @@ static UndoRecPtr PrepareAndInsertUndoRecordForDeleteRedo(XLogReaderState *recor
 
         urecptr = UHeapPrepareUndoDelete(xlundohdr->relOid, *partitionOid,
             targetNode.relNode, targetNode.spcNode, UNDO_PERMANENT,
-            InvalidBuffer, xlrec->offnum, xid, 
+            InvalidBuffer, xlrec->offnum, xid,
             *hasSubXact ? TopSubTransactionId : InvalidSubTransactionId, 0,
             *blkprev, *prevurp, &oldTD, utup, blkno, xlundohdr, &undometa);
         Assert(UNDO_PTR_GET_OFFSET(urecptr) == UNDO_PTR_GET_OFFSET(xlundohdr->urecptr));
@@ -439,7 +439,7 @@ static UndoRecPtr PrepareAndInsertUndoRecordForDeleteRedo(XLogReaderState *recor
     return urecptr;
 }
 
-static void PerformDeleteRedoAction(XLogReaderState *record, UHeapTupleData *utup, 
+static void PerformDeleteRedoAction(XLogReaderState *record, UHeapTupleData *utup,
     RedoBufferInfo *buffer, const UndoRecPtr urecptr)
 {
     XLogRecPtr lsn = record->EndRecPtr;
@@ -497,7 +497,7 @@ static void UHeapXlogDelete(XLogReaderState *record)
     utup.ctid = targetTid;
     utup.t_xid_base = InvalidTransactionId;
 
-    UndoRecPtr urecptr = PrepareAndInsertUndoRecordForDeleteRedo(record, &utup, blkno, 
+    UndoRecPtr urecptr = PrepareAndInsertUndoRecordForDeleteRedo(record, &utup, blkno,
         (allReplay || onlyReplayUndo), tbuf);
 
     if (allReplay || !onlyReplayUndo) {
@@ -509,7 +509,7 @@ static void UHeapXlogDelete(XLogReaderState *record)
         action = XLogReadBufferForRedo(record, 0, &buffer);
         if (action == BLK_NEEDS_REDO) {
             PerformDeleteRedoAction(record, &utup, &buffer, urecptr);
-            
+
             Page page = BufferGetPage(buffer.buf);
             UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
                 NULL, &targetNode, blkno, true);
@@ -575,7 +575,7 @@ static void UHeapXlogFreezeTdSlot(XLogReaderState *record)
 
         PageSetLSN(page, lsn);
         MarkBufferDirty(buffer.buf);
-        
+
         UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
             NULL, &rnode, blkno, true);
     }
@@ -769,7 +769,7 @@ static void UHeapXlogClean(XLogReaderState *record)
 
     if (action == BLK_NEEDS_REDO) {
         PerformCleanRedoAction(record, &buffer, &freespace);
-        
+
         Page page = BufferGetPage(buffer.buf);
         UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
             NULL, &rnode, blkno, true);
@@ -853,7 +853,7 @@ static UndoRecPtr PrepareAndInsertUndoRecordForUpdateRedo(XLogReaderState *recor
     Oid invalidPartitionOid = 0;
     bool defaultHasSubXact = false;
     uint32 readSize = 0;
-    
+
     int undoXorDeltaSize = 0;
     bool inplaceUpdate = true;
     char *xlogXorDelta = NULL;
@@ -1051,7 +1051,7 @@ static UndoRecPtr PrepareAndInsertUndoRecordForUpdateRedo(XLogReaderState *recor
     return urecptr;
 }
 
-static void PerformUpdateOldRedoAction(XLogReaderState *record, UHeapTupleData *oldtup, 
+static void PerformUpdateOldRedoAction(XLogReaderState *record, UHeapTupleData *oldtup,
     UpdateRedoBuffers *buffers, const UndoRecPtr urecptr, const bool sameBlock)
 {
     XLogRecPtr lsn = record->EndRecPtr;
@@ -1094,7 +1094,7 @@ static void PerformUpdateOldRedoAction(XLogReaderState *record, UHeapTupleData *
     MarkBufferDirty(oldbuf);
 }
 
-static XLogRedoAction GetUpdateNewRedoAction(XLogReaderState *record, UpdateRedoBuffers *buffers, 
+static XLogRedoAction GetUpdateNewRedoAction(XLogReaderState *record, UpdateRedoBuffers *buffers,
     const XLogRedoAction oldaction, const TransactionId *xidBase, const uint16 *tdCount, const bool sameBlock)
 {
     XLogRedoAction newaction;
@@ -1180,7 +1180,7 @@ static uint32 GetUHeapDiskTupleFromUpdateNewRedoData(XLogReaderState *record, Up
         }
 
         /* copy prefix from old tuple */
-        rc = memcpy_s(newp, affixLens->prefixlen, (char *)tuples->oldtup->disk_tuple + 
+        rc = memcpy_s(newp, affixLens->prefixlen, (char *)tuples->oldtup->disk_tuple +
             tuples->oldtup->disk_tuple->t_hoff, affixLens->prefixlen);
         securec_check(rc, "\0", "\0");
         newp += affixLens->prefixlen;
@@ -1224,8 +1224,8 @@ static uint32 GetUHeapDiskTupleFromUpdateNewRedoData(XLogReaderState *record, Up
     return newlen;
 }
 
-static Size PerformUpdateNewRedoAction(XLogReaderState *record, UpdateRedoBuffers *buffers, 
-    UpdateRedoTuples *tuples, const uint32 newlen, XlUndoHeader *xlnewundohdr, 
+static Size PerformUpdateNewRedoAction(XLogReaderState *record, UpdateRedoBuffers *buffers,
+    UpdateRedoTuples *tuples, const uint32 newlen, XlUndoHeader *xlnewundohdr,
     const UndoRecPtr urecptr, const bool sameBlock)
 {
     XLogRecPtr lsn = record->EndRecPtr;
@@ -1370,7 +1370,7 @@ static void UHeapXlogUpdate(XLogReaderState *record)
         if (newaction == BLK_NEEDS_REDO) {
             newlen = GetUHeapDiskTupleFromUpdateNewRedoData(record, &tuples, &affixLens, tbuf, sameBlock);
             freespace = PerformUpdateNewRedoAction(record, &buffers, &tuples, newlen, xlnewundohdr, urecptr, sameBlock);
-            
+
             Page page = BufferGetPage(buffers.newbuffer.buf);
             UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
                 NULL, &rnode, BufferGetBlockNumber(buffers.newbuffer.buf), true);
@@ -1415,7 +1415,7 @@ static int GetOffsetRangesForMultiInsert(UHeapFreeOffsetRanges **ufreeOffsetRang
     return nranges;
 }
 
-static UndoRecPtr PrepareAndInsertUndoRecordForMultiInsertRedo(XLogReaderState *record, const BlockNumber blkno, 
+static UndoRecPtr PrepareAndInsertUndoRecordForMultiInsertRedo(XLogReaderState *record, const BlockNumber blkno,
     XlUHeapMultiInsert **xlrec, UHeapFreeOffsetRanges **ufreeOffsetRanges, TransactionId **xidBase,
     uint16 **tdCount)
 {
@@ -1500,7 +1500,7 @@ static UndoRecPtr PrepareAndInsertUndoRecordForMultiInsertRedo(XLogReaderState *
             undometa.SetInfo(XLOG_UNDOMETA_INFO_SKIP);
         }
         bool skipUndo = ((*xlrec)->flags & XLZ_INSERT_IS_FROZEN);
-        
+
         /* We need to pass in tablespace and relfilenode in PrepareUndo but we never explicitly
          * wrote those information in the xlundohdr because we can grab them from the XLOG record itself.
          */
@@ -1714,7 +1714,7 @@ static void UHeapXlogMultiInsert(XLogReaderState *record)
     /* Apply the wal for data */
     if (action == BLK_NEEDS_REDO) {
         PerformMultiInsertRedoAction(record, xlrec, &buffer, urecptr, ufreeOffsetRanges);
-        
+
         Page page = BufferGetPage(buffer.buf);
         UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
             NULL, &rnode, blkno, true);
@@ -1748,7 +1748,7 @@ static void UHeapXlogBaseShift(XLogReaderState *record)
 
         PageSetLSN(page, lsn);
         MarkBufferDirty(buffer.buf);
-        
+
         UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
             NULL, NULL, blkno, true);
     }
@@ -1818,7 +1818,7 @@ static void UHeapXlogExtendTDSlot(XLogReaderState *record)
 
         PageSetLSN(page, lsn);
         MarkBufferDirty(buffer.buf);
-        
+
         UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
             NULL, NULL, blkno, true);
     }
@@ -1895,7 +1895,7 @@ static void UHeapXlogFreeze(XLogReaderState *record)
 
         PageSetLSN(page, lsn);
         MarkBufferDirty(buffer.buf);
-        
+
         UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
             NULL, &rnode, blkno, true);
     }
@@ -2098,7 +2098,7 @@ static void UHeapUndoXlogPage(XLogReaderState *record)
 
         PageSetLSN(page, record->EndRecPtr);
         MarkBufferDirty(buf);
-        
+
         UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
             NULL, NULL, blkno, true);
     }
@@ -2122,7 +2122,7 @@ static void UHeapUndoXlogResetXid(XLogReaderState *record)
 
         PageSetLSN(BufferGetPage(buf), lsn);
         MarkBufferDirty(buf);
-        
+
         Page page = BufferGetPage(buf);
         UpageVerify((UHeapPageHeader)page, t_thrd.shemem_ptr_cxt.XLogCtl->RedoRecPtr, NULL,
             NULL, NULL, blkno, true);
@@ -2348,8 +2348,8 @@ TransactionId UHeapXlogGetCurrentXid(XLogReaderState *record, bool hasCSN)
             /* The way we get current xid in MULTI_INSERT is not affected */
             return UHeapXlogGetCurrentXidMultiInsert(record);
         default:
-            ereport(PANIC, (errmsg("UHeapRedo: unknown op code %u", (uint8)info)));    
+            ereport(PANIC, (errmsg("UHeapRedo: unknown op code %u", (uint8)info)));
     }
 
-    return XLogRecGetXid(record); 
+    return XLogRecGetXid(record);
 }

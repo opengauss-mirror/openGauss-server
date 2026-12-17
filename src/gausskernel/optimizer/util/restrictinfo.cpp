@@ -615,19 +615,19 @@ bool join_clause_is_movable_to(RestrictInfo* rinfo, RelOptInfo *baserel)
     /* Clause must physically reference target rel */
     if (!bms_is_member(baserel->relid, rinfo->clause_relids))
         return false;
-    
+
     /* Cannot move an outer-join clause into the join's outer side */
     if (bms_is_member(baserel->relid, rinfo->outer_relids))
         return false;
-    
+
     /* Target rel must not be nullable below the clause */
     if (bms_is_member(baserel->relid, rinfo->nullable_relids))
         return false;
-    
+
     /* Clause must not use any rels with LATERAL references to this rel */
     if (bms_overlap(baserel->lateral_referencers, rinfo->clause_relids))
         return false;
-    
+
     return true;
 }
 
@@ -696,4 +696,3 @@ bool join_clause_is_movable_into(RestrictInfo* rinfo, Relids currentrelids, Reli
 
     return true;
 }
-

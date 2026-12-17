@@ -244,7 +244,7 @@ void seq_scan_getnext_template(TableScanDesc scan,  TupleTableSlot* slot, ScanDi
     }
 }
 
-void seq_scan_getnext(TableScanDesc scan,  TupleTableSlot* slot, ScanDirection direction, 
+void seq_scan_getnext(TableScanDesc scan,  TupleTableSlot* slot, ScanDirection direction,
         bool* has_cur_xact_write)
 {
     Tuple tuple;
@@ -332,10 +332,10 @@ bool FetchEpqTupleBatchMode(ScanState* node)
     EState* estate = node->ps.state;
     Index scan_rel_id = ((Scan*)node->ps.plan)->scanrelid;
     Assert(scan_rel_id > 0);
- 
+
     if (estate->es_epqTupleSet[scan_rel_id - 1]) {
         TupleTableSlot* slot = node->scanBatchState->scanBatch.scanTupleSlotInBatch[0];
- 
+
         /* Return empty slot if we already returned a tuple */
         if (estate->es_epqScanDone[scan_rel_id - 1]) {
             (void)ExecClearTuple(slot);
@@ -343,7 +343,7 @@ bool FetchEpqTupleBatchMode(ScanState* node)
         }
         /* Else mark to remember that we shouldn't return more */
         estate->es_epqScanDone[scan_rel_id - 1] = true;
- 
+
         /* Return empty slot if we haven't got a test tuple */
         if (estate->es_epqTuple[scan_rel_id - 1] == NULL) {
             (void)ExecClearTuple(slot);
@@ -360,7 +360,7 @@ bool FetchEpqTupleBatchMode(ScanState* node)
 
         return true;
     }
- 
+
     return false;
 }
 static ScanBatchResult *SeqNextBatchMode(SeqScanState *node)
@@ -369,7 +369,7 @@ static ScanBatchResult *SeqNextBatchMode(SeqScanState *node)
     EState *estate = node->ps.state;
     ScanDirection direction;
     TupleTableSlot **slot = &(node->scanBatchState->scanBatch.scanTupleSlotInBatch[0]);
- 
+
     /* while inside an EvalPlanQual recheck, return a test tuple */
     if (estate->es_epqTuple != NULL && FetchEpqTupleBatchMode(node)) {
         if (TupIsNull(slot[0])) {
@@ -513,13 +513,13 @@ static TableScanDesc InitBeginScan(SeqScanState* node, Relation current_relation
     Snapshot scanSnap;
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(current_relation, (Scan *)node->ps.plan, (ScanState *)node);
 
     if (!node->isSampleScan) {
-        current_scan_desc = scan_handler_tbl_beginscan(current_relation, 
+        current_scan_desc = scan_handler_tbl_beginscan(current_relation,
             scanSnap, 0, NULL, (ScanState*)node);
     } else {
         current_scan_desc = InitSampleScanDesc((ScanState*)node, current_relation);
@@ -534,7 +534,7 @@ TableScanDesc BeginScanRelation(SeqScanState* node, Relation relation, Transacti
     bool isUstoreRel = RelationIsUstoreFormat(relation);
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(relation, (Scan *)node->ps.plan, (ScanState *)node);
@@ -679,7 +679,7 @@ void InitScanRelation(SeqScanState* node, EState* estate, int eflags)
             }
         }
         node->lockMode = lockmode;
-        /* Generate node->partitions if exists */ 
+        /* Generate node->partitions if exists */
         if (plan->itrs > 0) {
             Partition part = NULL;
             PruningResult* resultPlan = GetPartitionPruningResultInInitScanRelation(plan, estate, current_relation);
@@ -900,7 +900,7 @@ static SeqScanState *ExecInitSeqScanBatchMode(SeqScan *node, SeqScanState* scans
         proj = scanstate->ps.ps_ProjInfo;
 
         /* Check if it is simple without need to invoke projection code */
-        fSimpleMap = proj->pi_directMap && 
+        fSimpleMap = proj->pi_directMap &&
             (scanstate->ps.ps_ResultTupleSlot->tts_tupleDescriptor->natts == proj->pi_numSimpleVars);
         scanstate->ps.ps_ProjInfo->pi_directMap = fSimpleMap;
         scanBatchState->scanfinished = false;
@@ -1133,7 +1133,7 @@ SeqScanState* ExecInitSeqScan(SeqScan* node, EState* estate, int eflags)
      */
     InitSeqNextMtd(node, scanstate);
     if (IsValidScanDesc(scanstate->ss_currentScanDesc)) {
-        scan_handler_tbl_init_parallel_seqscan(scanstate->ss_currentScanDesc, 
+        scan_handler_tbl_init_parallel_seqscan(scanstate->ss_currentScanDesc,
             scanstate->ps.plan->dop, scanstate->partScanDirection);
     } else {
         scanstate->ps.stubType = PST_Scan;

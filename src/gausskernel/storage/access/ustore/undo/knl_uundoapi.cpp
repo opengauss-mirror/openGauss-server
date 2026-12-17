@@ -66,7 +66,7 @@ bool CheckNeedSwitch(UndoPersistence upersistence)
     if (uzone == NULL) {
         ereport(PANIC, (errmsg("CheckNeedSwitch: uzone is NULL")));
     }
-    
+
     return uzone->CheckNeedSwitch();
 }
 
@@ -158,8 +158,8 @@ void PrepareUndoMeta(XlogUndoMeta *meta, UndoPersistence upersistence, UndoRecPt
     uzone->GetSlotBuffer().Lock();
     BufferDesc *buf = GetBufferDescriptor(uzone->GetSlotBuffer().Buf() - 1);
     if (!UndoSlotBuffer::IsSlotBufferValid(buf, zid, meta->slotPtr)) {
-        ereport(PANIC, (errmodule(MOD_UNDO), 
-            errmsg(UNDOFORMAT("invalid cached slot buffer %d slot ptr %lu."), 
+        ereport(PANIC, (errmodule(MOD_UNDO),
+            errmsg(UNDOFORMAT("invalid cached slot buffer %d slot ptr %lu."),
             uzone->GetSlotBuffer().Buf(), meta->slotPtr)));
     }
     return;
@@ -981,8 +981,8 @@ bool CheckUndoSpace(char *undoMeta, UndoSpaceType type)
             }
             /* Get page CRC from uspMetaBuffer. */
             pageCrcVal = *(pg_crc32 *)(uspMetaBuffer + sizeof(undo::UndoSpaceMetaInfo) * count);
-            /* 
-             * Calculate the CRC value based on all undospace meta information stored on the page. 
+            /*
+             * Calculate the CRC value based on all undospace meta information stored on the page.
              * Then compare with pageCrcVal.
              */
             INIT_CRC32C(comCrcVal);

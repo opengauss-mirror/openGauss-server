@@ -108,7 +108,7 @@ BufferDesc* getNextFreeReadBuffer(BufferCxt* cxt)
     if (consumerIdx == cxt->producerIdxCache) {
         cxt->producerIdxCache = cxt->producerIdx.load(std::memory_order_acquire);
         buff = &(cxt->bufHeader[consumerIdx]);
-        if (!testBufferFlag(buff, BUFF_FLAG_FILE_FINISHED | BUFF_FLAG_FILE_CLOSED) && 
+        if (!testBufferFlag(buff, BUFF_FLAG_FILE_FINISHED | BUFF_FLAG_FILE_CLOSED) &&
             consumerIdx  == cxt->producerIdxCache) {
             return NULL;
         }

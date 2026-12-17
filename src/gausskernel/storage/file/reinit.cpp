@@ -362,7 +362,7 @@ static void ResetUnloggedRelationsInDbspaceDir(const char* dbspacedirname, int o
                 if (ENABLE_DMS) {
                     ProcessUnloggedCache(de->d_name, dbspacedirname, fork_num);
                 }
-            
+
                 /*
                  * It's tempting to actually throw an error here, but since
                  * this code gets run during database startup, that could

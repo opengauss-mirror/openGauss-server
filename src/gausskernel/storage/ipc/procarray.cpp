@@ -200,8 +200,8 @@ static inline void ProcArrayEndTransactionInternal(PGPROC* proc, PGXACT* pgxact,
                                                    TransactionId* xid, uint32* nsubxids);
 
 void XidCacheRemoveRunningXids(PGPROC* proc, PGXACT* pgxact);
-void ProcArrayGroupClearXid(bool isSubTransaction, PGPROC* proc, TransactionId latestXid, 
-                            TransactionId subTranactionXid, int nSubTransactionXids, 
+void ProcArrayGroupClearXid(bool isSubTransaction, PGPROC* proc, TransactionId latestXid,
+                            TransactionId subTranactionXid, int nSubTransactionXids,
                             TransactionId* subTransactionXids, TransactionId subTransactionLatestXid);
 
 extern bool StreamTopConsumerAmI();
@@ -675,9 +675,9 @@ static inline void SetProcArrayGroupCache(PGPROC* proc, TransactionId xid, int n
  * since the lock need not be repeatedly handed off from one committing
  * process to the next.
  */
-void ProcArrayGroupClearXid(bool isSubTransaction, PGPROC* proc, 
+void ProcArrayGroupClearXid(bool isSubTransaction, PGPROC* proc,
                             TransactionId latestXid, TransactionId subTranactionXid,
-                            int nSubTransactionXids, TransactionId* subTransactionXids, 
+                            int nSubTransactionXids, TransactionId* subTransactionXids,
                             TransactionId subTransactionLatestXid)
 {
     uint32 nextidx;
@@ -751,20 +751,20 @@ void ProcArrayGroupClearXid(bool isSubTransaction, PGPROC* proc,
             "procArrayGroupMemberXid = " XID_FMT ", "
             "procArrayGroupSubXactNXids = %d, "
             "procArrayGroupSubXactLatestXid = " XID_FMT ", "
-            "procArrayGroupNext = %u", 
-            proc_member->pgprocno, 
-            proc_member->procArrayGroupMemberXid, 
-            proc_member->procArrayGroupSubXactNXids, 
+            "procArrayGroupNext = %u",
+            proc_member->pgprocno,
+            proc_member->procArrayGroupMemberXid,
+            proc_member->procArrayGroupSubXactNXids,
             proc_member->procArrayGroupSubXactLatestXid,
             proc_member->procArrayGroupNext)));
 
         /*
          * If the proc_member is a transaction, perform ProcArrayEndTransactionInternal
-         * to clear its XID. If the proc_member is a subtransaction, 
-         * perform XidCacheRemoveRunningXids to clear its XIDs and 
+         * to clear its XID. If the proc_member is a subtransaction,
+         * perform XidCacheRemoveRunningXids to clear its XIDs and
          * its committed subtransaction's XIDS.
          *
-         * proc_member->procArrayGroupSubXactLatestXid !=0 when the group member 
+         * proc_member->procArrayGroupSubXactLatestXid !=0 when the group member
          * is a subtransaction.
          */
         if (proc_member->procArrayGroupSubXactLatestXid != InvalidTransactionId) {
@@ -772,7 +772,7 @@ void ProcArrayGroupClearXid(bool isSubTransaction, PGPROC* proc,
         } else {
             groupMemberHasTransaction = true;
             ProcArrayEndTransactionInternal(
-                proc_member, pgxact, proc_member->procArrayGroupMemberXid, &xid[index], &nsubxids[index]); 
+                proc_member, pgxact, proc_member->procArrayGroupMemberXid, &xid[index], &nsubxids[index]);
         }
 
         /* Move to next proc in list. */
@@ -780,7 +780,7 @@ void ProcArrayGroupClearXid(bool isSubTransaction, PGPROC* proc,
         index++;
     }
 
-    /* Already hold lock, caculate snapshot after last invocation, 
+    /* Already hold lock, caculate snapshot after last invocation,
      * if there is at least one transaction in group.
      */
     if (groupMemberHasTransaction) {
@@ -1627,7 +1627,7 @@ TransactionId GetOldestXmin(Relation rel, bool bFixRecentGlobalXmin, bool bRecen
     } else {
         result -= u_sess->attr.attr_storage.vacuum_defer_cleanup_age;
     }
-    
+
     /* Check whether there's a replication slot requiring an older xmin. */
     if (TransactionIdIsNormal(replication_slot_xmin) && TransactionIdPrecedes(replication_slot_xmin, result))
         result = replication_slot_xmin;
@@ -2457,10 +2457,10 @@ GROUP_GET_SNAPSHOT:
 void exrto_get_snapshot_data(TransactionId &xmin, TransactionId &xmax, CommitSeqNo &snapshot_csn)
 {
     LWLockAcquire(ProcArrayLock, LW_SHARED);
- 
+
     /* xmax is always latest_completed_xid + 1 */
     xmax = t_thrd.xact_cxt.ShmemVariableCache->latestCompletedXid;
- 
+
     Assert(TransactionIdIsNormal(xmax));
     TransactionIdAdvance(xmax);
     /* initialize xmin calculation with xmax */
@@ -2470,7 +2470,7 @@ void exrto_get_snapshot_data(TransactionId &xmin, TransactionId &xmax, CommitSeq
             xmin = t_thrd.xact_cxt.ShmemVariableCache->standbyXmin;
         }
     }
- 
+
     LWLockRelease(ProcArrayLock);
     snapshot_csn = pg_atomic_read_u64(&t_thrd.xact_cxt.ShmemVariableCache->nextCommitSeqNo);
 }
@@ -3789,7 +3789,7 @@ int DecreaseUserCount(Oid roleoid)
  */
 int CountUserBackends(Oid roleid)
 {
-    
+
     int count = 0;
     if (!ENABLE_THREAD_POOL) {
         ProcArrayStruct* arrayP = g_instance.proc_array_idx;
@@ -3853,7 +3853,7 @@ bool CountOtherDBBackends(Oid databaseId, int* nbackends, int* nprepared)
             return true;
         }
     }
-    
+
     /* 50 tries with 100ms sleep between tries makes 5 sec total wait */
     for (tries = 0; tries < 50; tries++) {
         int nworkers = 0;
@@ -3966,10 +3966,10 @@ void ReloadConnInfoOnBackends(void)
 
         if (proc->pid == 0)
             continue; /* useless on prepared xacts */
-        
+
         if (pgxact->vacuumFlags & PROC_IN_VACUUM)
             continue; /* ignore vacuum processes */
-        
+
         if (EnableGlobalSysCache()) {
             /* syscache is on thread in gsc mode. when enable thread pool,
              * even the thread does not connect to a database, we still need send signal to it */
@@ -4059,7 +4059,7 @@ void ProcArraySetReplicationSlotXmin(TransactionId xmin, TransactionId catalog_x
 
 /*
  * GetReplicationSlotCatalogXmin
- * 
+ *
  * Return replication_slot_catalog_xmin.
  */
 TransactionId GetReplicationSlotCatalogXmin() {
@@ -4107,10 +4107,10 @@ int ProcArrayUint64Cmp(const void *a, const void *b)
  * the xids[] array (of length nxids) are removed from the subxids cache.
  * latestXid must be the latest XID among the group. We should store the
  * required parameters into proc before performing XidCacheRemoveRunningXids,
- * including subtransaction xid, the number of committed subtransaction, 
+ * including subtransaction xid, the number of committed subtransaction,
  * committed substransaction list, the latestXid between its xid and its
  * committed subtransactions'.
- * 
+ *
  * We don't do any locking here; caller must get the procArrayLock before
  * perform XidCacheRemoveRunningXids.
  */
@@ -4627,7 +4627,7 @@ void SyncWaitXidEnd(TransactionId xid, Buffer buffer, const Snapshot snapshot)
 void SyncLocalXidWait(TransactionId xid, const Snapshot snapshot)
 {
     ReleaseAllGSCRdConcurrentLock();
-    
+
     int64 remainingNapTime = (int64)u_sess->attr.attr_common.transaction_sync_naptime * 1000000; /* us */
     int64 remainingTimeout = (int64)u_sess->attr.attr_common.transaction_sync_timeout * 1000000; /* us */
     const int64 sleepTime = 1000;

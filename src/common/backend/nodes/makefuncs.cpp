@@ -496,7 +496,7 @@ RangeVar* makeRangeVar(char* schemaname, char* relname, int location)
     r->length = 0;
     r->withVerExpr = false;
     r->partitionNameList = NIL;
-    
+
     return r;
 }
 
@@ -603,8 +603,8 @@ DefElem* MakeDefElemWithLoc(char* name, Node* arg, int begin_loc, int end_loc)
 
     res->begin_location = begin_loc;
     res->end_location = end_loc;
-    
-    return res;    
+
+    return res;
 }
 
 

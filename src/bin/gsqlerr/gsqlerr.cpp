@@ -10,10 +10,10 @@
  * See the Mulan PSL v2 for more details.
  *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * gsqlerr.cpp
  *     Defines the entry point for the console application.
- * 
+ *
  * IDENTIFICATION
  *        src/bin/gsqlerr/gsqlerr.cpp
  *

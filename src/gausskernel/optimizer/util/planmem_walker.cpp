@@ -511,23 +511,23 @@ bool plan_tree_walker(Node* node, MethodWalker walker, void* context)
         case T_Motion:
             if (walk_plan_node_fields((Plan *) node, walker, context))
                 return true;
- 
+
             if (p2walker((Node *) ((Motion *)node)->hashExprs, context))
                 return true;
- 
+
             break;
- 
+
         case T_SplitUpdate:
         case T_AssertOp:
             if (walk_plan_node_fields((Plan *) node, walker, context))
                 return true;
             break;
- 
+
         case T_ShareInputScan:
             if (walk_plan_node_fields((Plan *) node, walker, context))
                 return true;
             break;
- 
+
         case T_Sequence:
             if (walk_plan_node_fields((Plan *) node, walker, context))
                 return true;
@@ -699,7 +699,7 @@ typedef struct extract_context {
     NodeTag nodeTag;
     List *nodes;
 } extract_context;
- 
+
 static bool extract_nodes_walker(Node *node, extract_context *context);
 static bool extract_nodes_expression_walker(Node *node, extract_context *context);
 /* Rewrite the plan associated with a SubPlan node in a mutator.  (This is used by
@@ -738,7 +738,7 @@ static bool extract_nodes_walker(Node *node, extract_context *context)
     }
     if (nodeTag(node) == T_SubPlan) {
         SubPlan *subplan = (SubPlan *)node;
- 
+
         /*
          * SubPlan has both of expressions and subquery.  In case the caller wants
          * non-subquery version, still we need to walk through its expressions.
@@ -750,7 +750,7 @@ static bool extract_nodes_walker(Node *node, extract_context *context)
             return true;
         if (expression_tree_walker((Node *)subplan->args, (MethodWalker)extract_nodes_walker, context))
             return true;
- 
+
         /*
          * Do not descend into subplans.
          * Even if descendIntoSubqueries indicates the caller wants to descend into
@@ -763,7 +763,7 @@ static bool extract_nodes_walker(Node *node, extract_context *context)
         /* Do not descend into subquery scans. */
         return false;
     }
- 
+
     return plan_tree_walker(node, (MethodWalker)extract_nodes_walker, (void *)context);
 }
 /**
@@ -781,43 +781,43 @@ List *extract_nodes_expression(Node *node, int nodeTag, bool descendIntoSubqueri
     context.nodeTag = (NodeTag)nodeTag;
     context.descendIntoSubqueries = descendIntoSubqueries;
     extract_nodes_expression_walker(node, &context);
- 
+
     return context.nodes;
 }
- 
+
 static bool extract_nodes_expression_walker(Node *node, extract_context *context)
 {
     if (NULL == node) {
         return false;
     }
- 
+
     if (nodeTag(node) == context->nodeTag) {
         context->nodes = lappend(context->nodes, node);
     }
- 
+
     if (nodeTag(node) == T_Query && context->descendIntoSubqueries) {
         Query *query = (Query *)node;
         if (expression_tree_walker((Node *)query->targetList, (MethodWalker)extract_nodes_expression_walker, (void *)context)) {
             return true;
         }
- 
+
         if (query->jointree != NULL &&
             expression_tree_walker(query->jointree->quals, (MethodWalker)extract_nodes_expression_walker, (void *)context)) {
             return true;
         }
- 
+
         return expression_tree_walker(query->havingQual, (MethodWalker)extract_nodes_expression_walker, (void *)context);
     }
- 
+
     return expression_tree_walker(node, (MethodWalker)extract_nodes_expression_walker, (void *)context);
 }
 typedef struct find_nodes_context {
     List *nodeTags;
     int foundNode;
 } find_nodes_context;
- 
+
 static bool find_nodes_walker(Node *node, find_nodes_context *context);
- 
+
 /**
  * Looks for nodes that belong to the given list.
  * Returns the index of the first such node that it encounters, or -1 if none
@@ -829,21 +829,21 @@ int find_nodes(Node *node, List *nodeTags)
     context.nodeTags = nodeTags;
     context.foundNode = -1;
     find_nodes_walker(node, &context);
- 
+
     return context.foundNode;
 }
- 
+
 static bool find_nodes_walker(Node *node, find_nodes_context *context)
 {
     if (NULL == node) {
         return false;
     }
- 
+
     if (IsA(node, Query)) {
         /* Recurse into subselects */
         return query_tree_walker((Query *)node, (bool (*)())find_nodes_walker, (void *)context, 0 /* flags */);
     }
- 
+
     ListCell *lc;
     int i = 0;
     foreach (lc, context->nodeTags) {
@@ -852,10 +852,10 @@ static bool find_nodes_walker(Node *node, find_nodes_context *context)
             context->foundNode = i;
             return true;
         }
- 
+
         i++;
     }
- 
+
     return expression_tree_walker(node, (MethodWalker)find_nodes_walker, (void *)context);
 }
 /**
@@ -866,20 +866,20 @@ static bool find_nodes_walker(Node *node, find_nodes_context *context)
 typedef struct check_collation_context {
     int foundNonDefaultCollation;
 } check_collation_context;
- 
+
 static bool check_collation_walker(Node *node, check_collation_context *context);
- 
+
 int check_collation(Node *node)
 {
     check_collation_context context;
     Assert(NULL != node);
     context.foundNonDefaultCollation = -1;
     check_collation_walker(node, &context);
- 
+
     return context.foundNonDefaultCollation;
 }
- 
- 
+
+
 static void check_collation_in_list(List *colllist, check_collation_context *context)
 {
     ListCell *lc;
@@ -891,20 +891,20 @@ static void check_collation_in_list(List *colllist, check_collation_context *con
         }
     }
 }
- 
+
 static bool check_collation_walker(Node *node, check_collation_context *context)
 {
     Oid collation, inputCollation, type;
- 
+
     if (NULL == node) {
         return false;
     }
- 
+
     if (IsA(node, Query)) {
         /* Recurse into subselects */
         return query_tree_walker((Query *)node, (bool (*)())check_collation_walker, (void *)context, 0 /* flags */);
     }
- 
+
     switch (nodeTag(node)) {
         case T_Var:
         case T_Const:
@@ -991,7 +991,7 @@ static bool check_collation_walker(Node *node, check_collation_context *context)
             /* make compiler happy */
             break;
     }
- 
+
     if (context->foundNonDefaultCollation == 1) {
         /* end recursion */
         return true;

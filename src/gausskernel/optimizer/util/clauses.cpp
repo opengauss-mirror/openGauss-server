@@ -2696,7 +2696,7 @@ Node* simplify_select_into_expression(Node* node, ParamListInfo boundParams, int
     foreach (lc, qt->targetList) {
         TargetEntry *te = (TargetEntry *)lfirst(lc);
         if (!te->resjunk) {
-            (*targetlist_len)++; 
+            (*targetlist_len)++;
         }
         Node *tn = (Node *)te->expr;
         tn = eval_const_expressions_mutator(tn, &context);
@@ -3145,7 +3145,7 @@ Node* eval_const_expressions_mutator(Node* node, eval_const_expressions_context*
 
             simple = simplify_function(outfunc, CSTRINGOID, -1, InvalidOid, InvalidOid, &args, true, true, context);
             if (simple != NULL) { /* successfully simplified output fn */
-                /*               
+                /*
                  * Input functions may want 1 to 3 arguments.  We always
                  * supply all three, trusting that nothing downstream will
                  * complain.
@@ -4513,7 +4513,7 @@ static bool is_safe_simplify_func(Oid funcid, List *args)
         /* all args outfunc are immutable, return true */
         return true;
     }
-    
+
     return false;
 }
 
@@ -5863,7 +5863,7 @@ Query *fold_constants(PlannerInfo *root, Query *q, ParamListInfo boundParams, Si
 Query * flatten_join_alias_var_optimizer(Query *query, int queryLevel)
 {
     Query *queryNew = (Query *) copyObject(query);
- 
+
     /*
      * Flatten join alias for expression in
      * 1. targetlist
@@ -5886,10 +5886,10 @@ Query * flatten_join_alias_var_optimizer(Query *query, int queryLevel)
      * all combinations of <query level, varno, varattno> to DXL-ColId during Query->DXL translation.
      *
      */
- 
+
     return queryNew;
 }
- 
+
 Expr *transform_array_Const_to_ArrayExpr(Const *c)
 {
     Oid elemtype;
@@ -5902,35 +5902,35 @@ Expr *transform_array_Const_to_ArrayExpr(Const *c)
     ArrayType *ac;
     ArrayExpr *aexpr;
     int i;
- 
+
     Assert(IsA(c, Const));
- 
+
     /* Does it look like the right kind of an array Const? */
     if (c->constisnull)
         return (Expr *)c; /* NULL const */
- 
+
     elemtype = get_element_type(c->consttype);
     if (elemtype == InvalidOid)
         return (Expr *)c; /* not an array */
- 
+
     ac = DatumGetArrayTypeP(c->constvalue);
     nelems = ArrayGetNItems(ARR_NDIM(ac), ARR_DIMS(ac));
- 
+
     /* All set, extract the elements, and an ArrayExpr to hold them. */
     get_typlenbyvalalign(elemtype, &elemlen, &elembyval, &elemalign);
     deconstruct_array(ac, elemtype, elemlen, elembyval, elemalign, &elems, &nulls, &nelems);
- 
+
     aexpr = makeNode(ArrayExpr);
     aexpr->array_typeid = c->consttype;
     aexpr->element_typeid = elemtype;
     aexpr->multidims = false;
     aexpr->location = c->location;
- 
+
     for (i = 0; i < nelems; i++) {
         aexpr->elements =
             lappend(aexpr->elements, makeConst(elemtype, -1, c->constcollid, elemlen, elems[i], nulls[i], elembyval));
     }
- 
+
     return (Expr *)aexpr;
 }
 #endif

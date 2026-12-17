@@ -47,7 +47,7 @@ typedef const int (*XGDMatrixSetFloatInfo_Sym)(DMatrixHandle handle, const char 
 typedef const int (*XGBoosterCreate_Sym)(const DMatrixHandle dmats[], bst_ulong len, BoosterHandle *out);
 typedef const int (*XGBoosterUnserializeFromBuffer_Sym)(BoosterHandle handle, const void *buf, bst_ulong len);
 typedef const int (*XGBoosterUpdateOneIter_Sym)(BoosterHandle handle, int iter, DMatrixHandle dtrain);
-typedef const int (*XGBoosterEvalOneIter_Sym)(BoosterHandle handle, int iter, DMatrixHandle dmats[], 
+typedef const int (*XGBoosterEvalOneIter_Sym)(BoosterHandle handle, int iter, DMatrixHandle dmats[],
                    const char *evnames[], bst_ulong len, const char **out_result);
 typedef const int (*XGBoosterSerializeToBuffer_Sym)(BoosterHandle handle, bst_ulong *out_len, const char **out_dptr);
 typedef const int (*XGDMatrixFree_Sym)(DMatrixHandle handle);
@@ -324,7 +324,7 @@ void load_xgboost_library(void)
     /* clear any existing error */
     (void)dlerror();
 
-    pfree(libPath->data); 
+    pfree(libPath->data);
 }
 
 /*
@@ -519,12 +519,12 @@ void xgboost_serialize(SerializedModel *data, xg_data_t *chunk_ptr)
     data->raw_data = mdata;
 
     mdata->ft_cols = chunk_ptr->ft_cols;
-    int8_t *ptr = (int8_t *)(mdata + 1); 
+    int8_t *ptr = (int8_t *)(mdata + 1);
     int avail = data->size - sizeof(XgboostModelV01);
 
     int rc = memcpy_s(ptr, avail, chunk_ptr->raw_model, chunk_ptr->raw_model_size);
     securec_check_ss(rc, "\0", "\0");
-} 
+}
 static void xgboost_run(AlgorithmAPI *self, TrainModelState *pstate, Model **models)
 {
     Assert(pstate->finished == 0);
@@ -543,7 +543,7 @@ static void xgboost_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mod
     chunk.lb_rows = chunk.ft_rows = xg_hyperp->batch_size;
     chunk.ft_cols = pstate->tuple.ncolumns - 1; // minus 1 for labels!
     setup_xg_chunk<true>(chunk);
-    
+
     uint32_t pos_cnt = 0; // number of positive numbers
     uint32_t tuple_count = 0, batch_count = 1;
     while (true) {
@@ -617,9 +617,9 @@ static void xgboost_run(AlgorithmAPI *self, TrainModelState *pstate, Model **mod
     MemoryContext oldcxt = MemoryContextSwitchTo(model->memory_context);
 
     model->data.version = DB4AI_MODEL_V01;
-    
+
     xgboost_serialize(&model->data, &chunk);
-    
+
     model->exec_time_secs = xg_state->execution_time;
     model->processed_tuples = xg_state->processed_tuples;
     model->num_actual_iterations = xg_hyperp->n_iterations;

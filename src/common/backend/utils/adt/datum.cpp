@@ -330,4 +330,3 @@ Datum btequalimage(PG_FUNCTION_ARGS)
 
     PG_RETURN_BOOL(false);
 }
-

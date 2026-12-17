@@ -270,7 +270,7 @@ long SYS_NAME(_clone)(
         register void* __tls __asm__("r8") = newtls;
         register int* __ctid __asm__("r10") = child_tidptr;
 
-        __asm__ __volatile__( 
+        __asm__ __volatile__(
 
             /* example: if (fn == NULL) return -EINVAL; */
             "testq  %4,%4\n"
@@ -378,7 +378,7 @@ long SYS_NAME(_clone)(
 {
     long ___res;
 
-    __asm__ __volatile__( 
+    __asm__ __volatile__(
         /* example: if (fn == NULL) return -EINVAL; */
         "movl   %3,%%ecx\n"
         "jecxz  1f\n"
@@ -552,7 +552,7 @@ long SYS_NAME(_clone)(
         register void* __tls __asm__("x5") = newtls;
         register int* __ctid __asm__("x6") = child_tidptr;
 
-        __asm__ __volatile__( 
+        __asm__ __volatile__(
 
             /* example: if (fn == NULL || child_stack == NULL) return -EINVAL; */
             "cbz     x0,1f\n"

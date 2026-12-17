@@ -43,7 +43,7 @@ DekInfo* KMSInterface::create_kms_dek(const char* cmk_id)
     create_dek_info = parser_http_array(http_msg_list, KMS_GEN_DEK);
     tde_list_free(http_msg_list);
     if (create_dek_info == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
             errmsg("creating KMS DEK is NULL")));
         return NULL;
     }
@@ -64,7 +64,7 @@ char* KMSInterface::get_kms_dek(const char* cmk_id, const char* dek_cipher)
     dek_plain = parser_http_string(http_msg_list, KMS_GET_DEK);
     tde_list_free(http_msg_list);
     if (dek_plain == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
             errmsg("get KMS DEK plaintext is NULL"),
             errhint("Verify that tde_key_provider matches the provider used to create this data; "
                 "changing the setting does not migrate encrypted keys. "
@@ -111,7 +111,7 @@ void KMSInterface::get_kms_token()
         pfree_ext(agency_token);
         pfree_ext(temp_token);
         pfree_ext(temp_agency_token);
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
             errmsg("Could KMS token caching is failed")));
         return;
     }
@@ -152,8 +152,8 @@ AdvStrList* KMSInterface::kms_restful_token()
     pfree_ext(http_body);
     if (ret != TDE_HTTP_SUCCEED) {
         tde_list_free(http_msg_list);
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("http request failed"), errdetail("N/A"), errcause("http request error"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("http request failed"), errdetail("N/A"), errcause("http request error"),
             erraction("check KMS or IAM connect or config parameter")));
     }
     return http_msg_list;
@@ -176,7 +176,7 @@ AdvStrList* KMSInterface::kms_restful_agency_token(char* token)
     securec_check(rc, "\0", "\0");
     rc = memcpy_s((agency_token_url + strlen(url_iam_head)), len, project_name, strlen(project_name));
     securec_check(rc, "\0", "\0");
-    rc = memcpy_s((agency_token_url + strlen(url_iam_head) + strlen(project_name)), len, url_token, 
+    rc = memcpy_s((agency_token_url + strlen(url_iam_head) + strlen(project_name)), len, url_token,
         (strlen(url_token) + 1));
     securec_check(rc, "\0", "\0");
 
@@ -190,8 +190,8 @@ AdvStrList* KMSInterface::kms_restful_agency_token(char* token)
     pfree_ext(http_body);
     if (ret != TDE_HTTP_SUCCEED) {
         tde_list_free(http_msg_list);
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("http request failed"), errdetail("N/A"), errcause("http request error"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("http request failed"), errdetail("N/A"), errcause("http request error"),
             erraction("check KMS or IAM connect or config parameter")));
     }
     return http_msg_list;
@@ -211,18 +211,18 @@ AdvStrList* KMSInterface::kms_restful_get_dek(const char* cmk_id, const char* de
     project_name = TDE::CKMSMessage::get_instance().kms_info->project_name;
     project_id = TDE::CKMSMessage::get_instance().kms_info->project_id;
     if (api_type == KMS_GEN_DEK) {
-        len = strlen(url_kms_head) + strlen(project_name) + strlen(url_kms_path) + strlen(project_id) + 
+        len = strlen(url_kms_head) + strlen(project_name) + strlen(url_kms_path) + strlen(project_id) +
             strlen(url_create_dek) + 1;
         dek_url = (char*)palloc0(len);
-        rc = snprintf_s(dek_url, len, len, "%s%s%s%s%s", url_kms_head, project_name, url_kms_path, project_id, 
+        rc = snprintf_s(dek_url, len, len, "%s%s%s%s%s", url_kms_head, project_name, url_kms_path, project_id,
             url_create_dek);
         securec_check_ss(rc, "\0", "\0");
         http_body = TDE::CKMSMessage::get_instance().get_create_dek_json(cmk_id);
     } else if (api_type == KMS_GET_DEK) {
-        len = strlen(url_kms_head) + strlen(project_name) + strlen(url_kms_path) + strlen(project_id) + 
+        len = strlen(url_kms_head) + strlen(project_name) + strlen(url_kms_path) + strlen(project_id) +
             strlen(url_get_dek) + 1;
         dek_url = (char*)palloc0(len);
-        rc = snprintf_s(dek_url, len, len, "%s%s%s%s%s", url_kms_head, project_name, url_kms_path, project_id, 
+        rc = snprintf_s(dek_url, len, len, "%s%s%s%s%s", url_kms_head, project_name, url_kms_path, project_id,
             url_get_dek);
         securec_check_ss(rc, "\0", "\0");
         http_body = TDE::CKMSMessage::get_instance().get_decrypt_dek_json(cmk_id, dek_cipher);
@@ -242,8 +242,8 @@ AdvStrList* KMSInterface::kms_restful_get_dek(const char* cmk_id, const char* de
     pfree_ext(http_body);
     if (ret != TDE_HTTP_SUCCEED) {
         tde_list_free(http_msg_list);
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-            errmsg("http request failed"), errdetail("N/A"), errcause("http request error"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+            errmsg("http request failed"), errdetail("N/A"), errcause("http request error"),
             erraction("check KMS or IAM connect or config parameter")));
     }
     return http_msg_list;
@@ -259,9 +259,9 @@ char* KMSInterface::parser_http_string(AdvStrList* http_msg_list, ResetApiType a
     if ((api_type == IAM_TOKEN) || (api_type == IAM_AGENCY_TOKEN)) {
         token_tmp = find_resheader(http_msg_list, get_token_tag);
         if (token_tmp == NULL) {
-            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-                errmsg("get iam token or iam agency token is NULL"), errdetail("N/A"), 
-                errcause("connect IAM failed"), 
+            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+                errmsg("get iam token or iam agency token is NULL"), errdetail("N/A"),
+                errcause("connect IAM failed"),
                 erraction("check if your env can connect with IAM server")));
         }
         result = (char*)palloc0(strlen(token_tmp) + 1);
@@ -270,9 +270,9 @@ char* KMSInterface::parser_http_string(AdvStrList* http_msg_list, ResetApiType a
     } else if (api_type == KMS_GET_DEK) {
         cJSON *dek_json = cJSON_Parse(tde_get_val(http_msg_list, 0));
         if (cJSON_GetObjectItem(dek_json, data_key) == NULL) {
-            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-                errmsg("KMS dek json key is NULL"), errdetail("N/A"), 
-                errcause("KMS return value error"), 
+            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+                errmsg("KMS dek json key is NULL"), errdetail("N/A"),
+                errcause("KMS return value error"),
                 erraction("check KMS config parameter"),
                 errhint("Verify that tde_key_provider matches the provider used to create this data. "
                     "Changing the setting does not migrate encrypted keys.")));
@@ -280,9 +280,9 @@ char* KMSInterface::parser_http_string(AdvStrList* http_msg_list, ResetApiType a
         json_string = cJSON_GetObjectItem(dek_json, data_key)->valuestring;
         if (json_string == NULL) {
             cJSON_Delete(dek_json);
-            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-                errmsg("get kms dek is NULL"), errdetail("N/A"), 
-                errcause("connect KMS failed"), 
+            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+                errmsg("get kms dek is NULL"), errdetail("N/A"),
+                errcause("connect KMS failed"),
                 erraction("check if your env can connect with KMS server"),
                 errhint("Verify that tde_key_provider matches the provider used to create this data. "
                     "Changing the setting does not migrate encrypted keys.")));
@@ -305,11 +305,11 @@ DekInfo* KMSInterface::parser_http_array(AdvStrList* http_msg_list, ResetApiType
 
     if (api_type == KMS_GEN_DEK) {
         dek_json = cJSON_Parse(tde_get_val(http_msg_list, 0));
-        if ((cJSON_GetObjectItem(dek_json, plain_text) == NULL) || 
+        if ((cJSON_GetObjectItem(dek_json, plain_text) == NULL) ||
             (cJSON_GetObjectItem(dek_json, cipher_text) == NULL)) {
-            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-                errmsg("KMS dek json key is NULL"), errdetail("N/A"), 
-                errcause("KMS return value error"), 
+            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+                errmsg("KMS dek json key is NULL"), errdetail("N/A"),
+                errcause("KMS return value error"),
                 erraction("check KMS config parameter")));
         }
         plain_json = cJSON_GetObjectItem(dek_json, plain_text)->valuestring;
@@ -333,13 +333,13 @@ DekInfo* KMSInterface::parser_http_array(AdvStrList* http_msg_list, ResetApiType
 char *KMSInterface::find_resheader(AdvStrList *resheader_list, const char *resheader_type)
 {
     char *ret = NULL;
-    
+
     for (size_t i = 0; i < tde_list_len(resheader_list); i++) {
         AdvStrList *cur_header = tde_split_node(tde_get_val(resheader_list, i), ':');
         if ((cur_header == NULL) || (tde_get_val(cur_header, 0) == NULL)) {
-            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
-                errmsg("get http header is NULL"), errdetail("N/A"), 
-                errcause("http request failed"), 
+            ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
+                errmsg("get http header is NULL"), errdetail("N/A"),
+                errcause("http request failed"),
                 erraction("check IAM config parameter")));
         }
         if (tde_list_len(resheader_list) > 1 && strcmp(resheader_type, tde_get_val(cur_header, 0)) == 0) {

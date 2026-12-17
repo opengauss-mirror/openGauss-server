@@ -153,4 +153,3 @@ bool SHMQueueEmpty(const SHM_QUEUE* queue)
 
     return FALSE;
 }
-

@@ -775,7 +775,7 @@ static int GetDistributeKeyCount(Oid tableoid)
         ReleaseSysCache(tuple);
         ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("table's distribution key is null.")));
     }
-    
+
     pcvec = (int2vector*)DatumGetPointer(datum);
     count = pcvec->dim1;
 
@@ -978,7 +978,7 @@ static void GetListSliceDefs(StringInfo query, Oid tableoid, int keyNum)
     int i;
     resetStringInfo(query);
     appendStringInfo(query, "select ");
-    
+
     for (i = 1; i <= keyNum; i++) {
         appendStringInfo(query, "p.boundaries[%d] AS distboundary_%d, ", i, i);
     }
@@ -1124,7 +1124,7 @@ char *pg_get_partkeydef_string(Relation relation)
     if (tableinfo.relkind != RELKIND_RELATION) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("Not a ordinary table or foreign table.")));
-    }    
+    }
 
     tableinfo.relpersistence = classForm->relpersistence;
     tableinfo.tablespace = classForm->reltablespace;
@@ -1838,7 +1838,7 @@ static int get_table_attribute(
                 result = TextDatumGetCString(txt);
                 result = format_type_with_typemod(att_tup->atttypid, att_tup->atttypmod);
             }
-            
+
 
             /* Format properly if not first attr */
             actual_atts == 0 ? appendStringInfo(buf, " (") : appendStringInfo(buf, ",");
@@ -1913,7 +1913,7 @@ static int get_table_attribute(
                                          "UNKNOWN", "UNKNOWN");
                     }
                 } else {
-                    appendStringInfo(buf, " GENERATED %s AS IDENTITY", 
+                    appendStringInfo(buf, " GENERATED %s AS IDENTITY",
                                     identity == ATTRIBUTE_IDENTITY_ALWAYS ?
                                     "ALWAYS" : "BY DEFAULT");
                 }
@@ -1940,7 +1940,7 @@ static int get_table_attribute(
                     Datum val = fastgetattr(tup, Anum_pg_attrdef_adbin, attrdefDesc->rd_att, &isnull);
 
                     Datum txt = DirectFunctionCall2(pg_get_expr, val, ObjectIdGetDatum(tableoid));
-                        
+
 
                     if (txt && pg_strcasecmp(TextDatumGetCString(txt), "") == 0) {
                         isDefault = false;
@@ -2060,7 +2060,7 @@ bool IsHideTagDistribute(Oid relOid)
     if (pgxc_class->pcattnum.dim1 == 1 && get_attkvtype(relOid, pgxc_class->pcattnum.values[0]) == ATT_KV_HIDE) {
         hide = true;
     }
-    
+
     systable_endscan(pcscan);
     heap_close(pcrel, AccessShareLock);
 
@@ -2350,7 +2350,7 @@ static void get_table_constraint_info(
         char* conInfo = pg_get_constraintdef_worker(constraintId, false, 0);
         appendStringInfo(buf, "%s", conForm->contype == 'p' ?
             conInfo + PRIMARY_KEY_OFFSET : conInfo + UNIQUE_OFFSET);
-        
+
         /* Clean up */
         ReleaseSysCache(ht_idxrel);
         ReleaseSysCache(ht_am);
@@ -2361,7 +2361,7 @@ static void get_table_constraint_info(
             ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
                 errmsg("null conkey for constraint %u", constraintId)));
         }
- 
+
         decompile_column_index_array(val, conForm->conrelid, buf);
         appendStringInfo(buf, ")");
     }
@@ -2967,7 +2967,7 @@ static char* pg_get_tabledef_worker(Oid tableoid)
 
     tableinfo.relkind = classForm->relkind;
 
-    if (tableinfo.relkind != RELKIND_FOREIGN_TABLE && tableinfo.relkind != RELKIND_STREAM 
+    if (tableinfo.relkind != RELKIND_FOREIGN_TABLE && tableinfo.relkind != RELKIND_STREAM
         && tableinfo.relkind != RELKIND_RELATION) {
         ReleaseSysCache(tuple);
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("Not a ordinary table or foreign table.")));
@@ -3582,7 +3582,7 @@ Datum pg_get_indexdef(PG_FUNCTION_ARGS)
 
 /**
  * @Description: Get he definition of an index for dump scene.
- * If the table is an interval partitioned table and the index is a local index and dumpSchemaOnly is true, 
+ * If the table is an interval partitioned table and the index is a local index and dumpSchemaOnly is true,
  * only output indexes of range partitions, else the output is the same as pg_get_indexdef.
  * @in The index table Oid and dump scheme only flag.
  * @return Returns a palloc'd C string; no pretty-printing.
@@ -4281,13 +4281,13 @@ static char* pg_get_constraintdef_worker(Oid constraintId, bool fullCommand, int
             indoptionDatum = SysCacheGetAttr(INDEXRELID, tup_idx, Anum_pg_index_indoption, &isnull);
             Assert(!isnull);
             indoption = (int2vector*)DatumGetPointer(indoptionDatum);
-            
+
             // Get the index expressions, if any.
             if (!heap_attisnull(tup_idx, Anum_pg_index_indexprs, NULL)) {
                 Datum exprsDatum;
                 isnull = false;
                 char* exprsString = NULL;
-                
+
                 exprsDatum = SysCacheGetAttr(INDEXRELID, tup_idx, Anum_pg_index_indexprs, &isnull);
                 Assert(!isnull);
                 exprsString = TextDatumGetCString(exprsDatum);
@@ -4310,7 +4310,7 @@ static char* pg_get_constraintdef_worker(Oid constraintId, bool fullCommand, int
                 if (keyno >= indnkeyatts) {
                     break;
                 }
-                
+
                 appendStringInfoString(&buf, sep);
                 sep = ", ";
 
@@ -4428,7 +4428,7 @@ static char* pg_get_constraintdef_worker(Oid constraintId, bool fullCommand, int
             pg_constraint = heap_open(ConstraintRelationId, NoLock);
             Datum datum = heap_getattr(tup, Anum_pg_constraint_condisable, RelationGetDescr(pg_constraint), &isNull);
             bool condisable = DatumGetBool(datum);
-            if (condisable) 
+            if (condisable)
                 appendStringInfo(&buf, " DISABLE");
             heap_close(pg_constraint, NoLock);
             break;
@@ -4919,7 +4919,7 @@ char* pg_get_functiondef_worker(Oid funcid, int* headerlines)
      * replaced.
      */
     nsp = get_namespace_name(proc->pronamespace);
-  
+
 
     bool proIsProcedure = false;
     if (t_thrd.proc->workingVersionNum >= STP_SUPPORT_COMMIT_ROLLBACK) {
@@ -4934,7 +4934,7 @@ char* pg_get_functiondef_worker(Oid funcid, int* headerlines)
         if (OidIsValid(packageoid)) {
             pkgname = GetPackageName(packageoid);
         }
-    } 
+    }
     if (!isnull && !ispackage) {
         Oid typeoid = DatumGetObjectId(packageOidDatum);
         if (OidIsValid(typeoid)) {
@@ -4950,22 +4950,22 @@ char* pg_get_functiondef_worker(Oid funcid, int* headerlines)
             appendStringInfo(&buf, "CREATE OR REPLACE PROCEDURE %s(",
                                 quote_qualified_identifier(nsp, typname, name));
         } else if (u_sess->attr.attr_sql.sql_compatibility ==  B_FORMAT)   {
-            appendStringInfo(&buf, "CREATE DEFINER = %s PROCEDURE %s(", 
+            appendStringInfo(&buf, "CREATE DEFINER = %s PROCEDURE %s(",
                                 GetUserNameFromId(proc->proowner), quote_qualified_identifier(nsp, name));
         } else {
             appendStringInfo(&buf, "CREATE OR REPLACE PROCEDURE %s(",
                                quote_qualified_identifier(nsp, name));
         }
-        
+
     } else {
         if (pkgname != NULL) {
-            appendStringInfo(&buf, "CREATE OR REPLACE FUNCTION %s(", 
+            appendStringInfo(&buf, "CREATE OR REPLACE FUNCTION %s(",
                                 quote_qualified_identifier(nsp, pkgname, name));
         } else if (typname != NULL) {
             appendStringInfo(&buf, "CREATE OR REPLACE FUNCTION %s(",
                                 quote_qualified_identifier(nsp, typname, name));
         } else if (u_sess->attr.attr_sql.sql_compatibility ==  B_FORMAT)   {
-            appendStringInfo(&buf, "CREATE DEFINER = %s FUNCTION %s(", 
+            appendStringInfo(&buf, "CREATE DEFINER = %s FUNCTION %s(",
                                 GetUserNameFromId(proc->proowner), quote_qualified_identifier(nsp, name));
         } else {
             appendStringInfo(&buf, "CREATE OR REPLACE FUNCTION %s(",
@@ -5015,9 +5015,9 @@ char* pg_get_functiondef_worker(Oid funcid, int* headerlines)
             break;
         default:
             break;
-    }  
+    }
     if (proc->proisstrict)
-        appendStringInfoString(&buf, " STRICT"); 
+        appendStringInfoString(&buf, " STRICT");
     if (PLSQL_SECURITY_DEFINER) {
         if (proc->prosecdef) {
             appendStringInfoString(&buf, " AUTHID DEFINER");
@@ -5056,7 +5056,7 @@ char* pg_get_functiondef_worker(Oid funcid, int* headerlines)
     Datum propackage = SysCacheGetAttr(PROCOID, proctup, Anum_pg_proc_package, &isnull);
     if (!isnull && DatumGetBool(propackage))
         appendStringInfoString(&buf, " PACKAGE");
-    
+
     /* This code for the default cost and rows should match functioncmds.c */
     if (proc->prolang == INTERNALlanguageId || proc->prolang == ClanguageId)
         procost = 1;
@@ -5140,11 +5140,11 @@ char* pg_get_functiondef_worker(Oid funcid, int* headerlines)
     initStringInfo(&dq);
     if ((!proIsProcedure) && (!isOraFunc)) {
         appendStringInfoString(&dq, "$function");
-  
+
         while (strstr(prosrc, dq.data) != NULL)
             appendStringInfoChar(&dq, 'x');
         appendStringInfoChar(&dq, '$');
-    } 
+    }
     appendStringInfoString(&buf, dq.data);
     // Count the header line numbers.
     //
@@ -5942,7 +5942,7 @@ static void make_ruledef(StringInfo buf, HeapTuple ruletup, TupleDesc rulettc, i
         case '4':
             appendStringInfo(buf, "DELETE");
             break;
-            
+
         case '6':
             {
                 Query* query = (Query*)linitial(actions);
@@ -6643,9 +6643,9 @@ static void get_select_query_def(Query* query, deparse_context* context, TupleDe
                 -PRETTYINDENT_STD, PRETTYINDENT_STD, 0);
 #endif
             appendStringInfo(buf, " OF %s", quote_identifier(rte->eref->aliasname));
-            if (rc->waitPolicy == LockWaitError) 
+            if (rc->waitPolicy == LockWaitError)
                 appendStringInfo(buf, " NOWAIT");
-            else if (rc->waitPolicy == LockWaitSkip) 
+            else if (rc->waitPolicy == LockWaitSkip)
                 appendStringInfo(buf, " SKIP LOCKED");
             if (rc->waitSec > 0)
                 appendStringInfo(buf, " WAIT %d", rc->waitSec);
@@ -7388,7 +7388,7 @@ static void get_rule_separator(Const* con, StringInfo buf)
     Oid typoutput;
     char* extval = NULL;
     bool typIsVarlena = false;
-    
+
     appendStringInfoString(buf, "\'");
     if (u_sess->exec_cxt.under_auto_explain) {
         appendStringInfoString(buf, "***");
@@ -8201,7 +8201,7 @@ static void get_delete_query_def(Query* query, deparse_context* context)
     }
 }
 
-/* 
+/*
  * only support add colum and drop column, support text and numeric, number datatype,
  * if timeseries table support more datatype, should test gs_expand if it works well
  */
@@ -8209,7 +8209,7 @@ void get_utility_stmt_def(AlterTableStmt* stmt, StringInfo buf)
 {
     Assert(stmt != NULL);
     RangeVar* relation = stmt->relation;
-    
+
     appendStringInfo(buf, "ALTER TABLE ");
 
     if (relation->schemaname && relation->schemaname[0]) {
@@ -8218,23 +8218,23 @@ void get_utility_stmt_def(AlterTableStmt* stmt, StringInfo buf)
     appendStringInfo(buf, "%s", quote_identifier(relation->relname));
     if (stmt->cmds) {
         /*
-         * now we only support have one action, does not support 
+         * now we only support have one action, does not support
          * alter table cpu add column a numeric tsfield,add column c numeric tsfield;
-         */            
+         */
         AlterTableCmd* cmd = (AlterTableCmd*)linitial(stmt->cmds);
         switch (cmd->subtype) {
             case AT_AddColumn: {
                 appendStringInfo(buf, " ADD COLUMN ");
                 ColumnDef* colDef = (ColumnDef*)cmd->def;
-                
+
                 appendStringInfo(buf, " %s", colDef->colname);
-                
+
                 char* columntype = NULL;
                 if (list_length(colDef->typname->names) == 2) {
                     /* numeric case, so the first is pg_catalog, the second is column type name */
                     char* colcatalog = strVal(linitial(colDef->typname->names));
                     if (strcmp(colcatalog, "pg_catalog") != 0) {
-                        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), 
+                        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
                         errmsg("unsupported column type when converting to string")));
                     }
                     columntype = strVal(lsecond(colDef->typname->names));
@@ -8242,10 +8242,10 @@ void get_utility_stmt_def(AlterTableStmt* stmt, StringInfo buf)
                     /* text case */
                     columntype = strVal(linitial(colDef->typname->names));
                 } else {
-                    ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), 
+                    ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
                     errmsg("unsupported column type when converting to string")));
                 }
-                
+
                 appendStringInfo(buf, " %s", columntype);
                 if (colDef->kvtype == ATT_KV_FIELD) {
                     appendStringInfo(buf, " TSFIELD");
@@ -8253,7 +8253,7 @@ void get_utility_stmt_def(AlterTableStmt* stmt, StringInfo buf)
                     appendStringInfo(buf, " TSTAG");
                 } else if (colDef->kvtype == ATT_KV_TIMETAG) {
                     appendStringInfo(buf, " TSTIME");
-                }          
+                }
             } break;
 
             case AT_DropColumn: {
@@ -8264,7 +8264,7 @@ void get_utility_stmt_def(AlterTableStmt* stmt, StringInfo buf)
             } break;
 
             default:
-                ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), 
+                ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
                         errmsg("unsupported cmd alter table type %d", cmd->subtype)));
                 break;
         }
@@ -8274,7 +8274,7 @@ void get_utility_stmt_def(AlterTableStmt* stmt, StringInfo buf)
 
 }
 
-static void AppendDistributeByColDef(StringInfo buf, CreateStmt* stmt) 
+static void AppendDistributeByColDef(StringInfo buf, CreateStmt* stmt)
 {
     int i = 0;
     ListCell *cell = NULL;
@@ -8322,7 +8322,7 @@ char* EscapeQuotes(const char* src)
     return result;
 }
 
-static void AppendSliceItemDDL(StringInfo buf, RangePartitionDefState* sliceDef, CreateStmt* stmt, bool parentheses) 
+static void AppendSliceItemDDL(StringInfo buf, RangePartitionDefState* sliceDef, CreateStmt* stmt, bool parentheses)
 {
     Oid typoutput;
     bool typIsVarlena = false;
@@ -8363,7 +8363,7 @@ static void AppendSliceItemDDL(StringInfo buf, RangePartitionDefState* sliceDef,
     }
 
     pfree_ext(escapedString);
-    return;    
+    return;
 }
 
 static void AppendSliceDN(StringInfo buf, Node* n)
@@ -8373,12 +8373,12 @@ static void AppendSliceDN(StringInfo buf, Node* n)
         case T_RangePartitionDefState: {
             RangePartitionDefState *sliceDef = (RangePartitionDefState *)n;
             dnName = sliceDef->tablespacename;
-            break; 
+            break;
         }
         case T_RangePartitionStartEndDefState: {
             RangePartitionStartEndDefState *sliceDef = (RangePartitionStartEndDefState *)n;
             dnName = sliceDef->tableSpaceName;
-            break; 
+            break;
         }
         case T_ListSliceDefState: {
             ListSliceDefState *sliceDef = (ListSliceDefState *)n;
@@ -8467,7 +8467,7 @@ static void AppendListDDL(StringInfo buf, Node* node, CreateStmt* stmt, int keyN
     RangePartitionDefState *sliceDef = makeNode(RangePartitionDefState);
     ListCell *cell = NULL;
     bool parentheses = keyNum > 1;
-    
+
     /* wrap every list boundary to RangePartitionDefState, then append to the buffer */
     appendStringInfo(buf, "SLICE %s VALUES (", listSlice->name);
     foreach (cell, listSlice->boundaries) {
@@ -8488,10 +8488,10 @@ static void AppendListDDL(StringInfo buf, Node* node, CreateStmt* stmt, int keyN
     pfree(sliceDef);
 }
 
-static void AppendSliceDDL(StringInfo buf, CreateStmt* stmt) 
+static void AppendSliceDDL(StringInfo buf, CreateStmt* stmt)
 {
     if (stmt->distributeby->distState == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), 
+        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
             errmsg("Distribution Info is not defined.")));
     }
 
@@ -8529,7 +8529,7 @@ static void AppendSliceDDL(StringInfo buf, CreateStmt* stmt)
                 break;
             }
             default: {
-                ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), 
+                ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
                     errmsg("Unrecognized distribution specification.")));
                 break;
             }
@@ -8875,14 +8875,14 @@ static void get_utility_query_def(Query* query, deparse_context* context)
             appendStringInfo(buf, "\'%s\'", stmt->filename);
         } else {
             /*
-             * ignore the STDIN and STDOUT, redisanyvalue is same as stdin, 
+             * ignore the STDIN and STDOUT, redisanyvalue is same as stdin,
              * if should get the true sql, need to support
              */
             appendStringInfo(buf, "REDISANYVALUE");
         }
     } else if (query->utilityStmt && IsA(query->utilityStmt, AlterTableStmt)) {
         AlterTableStmt* stmt = (AlterTableStmt*)query->utilityStmt;
-        get_utility_stmt_def(stmt, buf);    
+        get_utility_stmt_def(stmt, buf);
     } else {
         /* Currently only NOTIFY utility commands can appear in rules */
         ereport(ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), errmsg("unexpected utility statement type")));
@@ -8930,7 +8930,7 @@ static void getVariableFromRTERemoteDummy(
         /* we do not know why this happen yet, but core is not acceptable */
         appendStringInfoChar(buf, '?');
     }
-    
+
     return;
 }
 #endif
@@ -10126,7 +10126,7 @@ static void get_rule_expr(Node* node, deparse_context* context, bool showimplici
                 pfree_ext(tmp);
             }
             break;
-            
+
         case T_Rownum:
             appendStringInfo(buf, "ROWNUM");
             break;
@@ -10892,7 +10892,7 @@ static void get_rule_expr(Node* node, deparse_context* context, bool showimplici
                             (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                                 errmsg("unrecognized nulltesttype: %d", (int)ntest->nulltesttype)));
                 }
-            }   
+            }
             if (!PRETTY_PAREN(context))
                 appendStringInfoChar(buf, ')');
         } break;
@@ -11365,7 +11365,7 @@ static void get_agg_expr(Aggref* aggref, deparse_context* context)
             appendStringInfo(buf, ") KEEP(DENSE_RANK %s", (aggref->aggkpfirst ? "FIRST" : "LAST"));
         }
         if (aggref->aggorder != NIL) {
-            Assert(funcname);   
+            Assert(funcname);
             if (pg_strcasecmp(funcname, "listagg") == 0) {
                 appendStringInfoString(buf, " ) WITHIN GROUP ( ORDER BY ");
                 get_rule_orderby(aggref->aggorder, aggref->args, false, context);
@@ -13154,7 +13154,7 @@ static char* generate_relation_name(Oid relid, List* namespaces, bool isNeedErro
             return NULL;
         }
     }
-        
+
     reltup = (Form_pg_class)GETSTRUCT(tp);
     relname = NameStr(reltup->relname);
 

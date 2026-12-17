@@ -106,11 +106,11 @@ void WalWriterMain(void)
         /*
          * Different from WalWriterPID, isWalWriterUp is used to signal that
          * the WAL writer thread is not only created, it is also created to
-         * write WAL from the WAL buffer to disks. 
+         * write WAL from the WAL buffer to disks.
          *
          * We need isWalWriterUp instead of WalWriterPID in places where threads
          * to see whether there is a WAL writer running and flushing WAL buffer.
-         * In standbys where we don't write WAL from the WAL buffer during redo, 
+         * In standbys where we don't write WAL from the WAL buffer during redo,
          * the WAL writer can be potentially re-purposed, in which case
          * WalWriterPID check is insufficient
          */
@@ -298,7 +298,7 @@ void WalWriterMain(void)
             LWLockAcquire(WALWriteLock, LW_EXCLUSIVE);
             t_thrd.walwriter_cxt.lockhold = true;
         }
-        
+
         wrote_something = XLogBackgroundFlush();
 
         if (!wrote_something && ++times_wrote_nothing > g_instance.attr.attr_storage.walwriter_sleep_threshold) {
@@ -428,8 +428,8 @@ static void WalShutdownHandler(SIGNAL_ARGS)
     /* Stop WalWriterAuxiliary from waiting. */
     WakeupWalSemaphore(&g_instance.wal_cxt.walInitSegLock->l.sem);
     WakeupWalSemaphore(&g_instance.wal_cxt.walFlushWaitLock->l.sem);
-    
-    
+
+
 }
 
 /* SIGUSR1: used for latch wakeups */

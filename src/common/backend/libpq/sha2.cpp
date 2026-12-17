@@ -743,7 +743,7 @@ bool pg_sha256_encrypt_for_md5(const char* password, const char* salt, size_t sa
     if (password == NULL || salt == NULL || buf == NULL) {
         return false;
     }
-        
+
 
     password_len = strlen(password);
     /* +1 here is just to avoid risk of unportable malloc(0) */
@@ -930,4 +930,3 @@ bool GsSm3Encrypt(
 
     return true;
 }
-

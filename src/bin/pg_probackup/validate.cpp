@@ -143,7 +143,7 @@ bool pre_check_backup(pgBackup *backup)
     if (backup->backup_mode != BACKUP_MODE_FULL &&
         backup->backup_mode != BACKUP_MODE_DIFF_PTRACK)
         elog(WARNING, "Invalid backup_mode of backup %s", base36enc(backup->start_time));
-    
+
     return true;
 }
 
@@ -198,7 +198,7 @@ pgBackupValidate(pgBackup *backup, pgRestoreParams *params)
     if (threads_args == NULL) {
         elog(ERROR, "Out of memory");
     }
-    
+
     elog(INFO, "Begin validate file");
     pthread_t progressThread;
     pthread_create(&progressThread, nullptr, ProgressReportValidate, nullptr);
@@ -274,7 +274,7 @@ pgBackupValidate(pgBackup *backup, pgRestoreParams *params)
     {
         char path[MAXPGPATH];
 
-        
+
         join_path_components(path, backup->root_dir, DATABASE_FILE_LIST);
 
         if (pgFileSize(path) >= (BLCKSZ*500))
@@ -293,7 +293,7 @@ pgBackupValidate(pgBackup *backup, pgRestoreParams *params)
 void check_crc(pgFile *file, char *file_fullpath, validate_files_arg *arguments)
 {
     pg_crc32    crc;
-    
+
     /*
      * If option skip-block-validation is set, compute only file-level CRC for
      * datafiles, otherwise check them block by block.
@@ -373,11 +373,11 @@ pgBackupValidateFiles(void *arg)
             inregularFilesLocal++;
             continue;
         }
-            
+
 
         if (!pg_atomic_test_set_flag(&file->lock))
             continue;
-        
+
         pg_atomic_add_fetch_u32((volatile uint32*) &g_doneFiles, 1);
         if (progress)
             elog_file(INFO, "Progress: (%d/%d). Validate file \"%s\"",
@@ -440,7 +440,7 @@ pgBackupValidateFiles(void *arg)
             break;
         }
 
-        check_crc(file, file_fullpath, arguments);        
+        check_crc(file, file_fullpath, arguments);
     }
     pg_atomic_write_u32((volatile uint32*) &g_inregularFiles, inregularFilesLocal);
 
@@ -514,7 +514,7 @@ do_validate_all(void)
 
             do_validate_instance();
         }
-        
+
         if (closedir(dir)) {
             elog(ERROR, "Cannot close directory \"%s\": %s",
                  path, strerror(errno));
@@ -623,7 +623,7 @@ bool find_ancestor_backup(pgBackup *current_backup, pgBackup **base_full_backup)
     }
     else
         *base_full_backup = current_backup;
-    
+
     return true;
 }
 /*

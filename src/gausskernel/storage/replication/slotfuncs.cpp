@@ -623,7 +623,7 @@ Datum pg_drop_replication_slot(PG_FUNCTION_ARGS)
     if (SS_IN_REFORM || SS_NORMAL_STANDBY) {
         ereport(ERROR, (errmsg("Operation can't be excuted during reform or on DMS standby node!")));
     }
-    
+
     Name name = PG_GETARG_NAME(0);
     bool for_backup = false;
     bool isLogical = false;
@@ -1370,16 +1370,16 @@ void init_instance_slot()
     curr = MemoryContextSwitchTo(INSTANCE_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_STORAGE));
     g_instance.archive_obs_cxt.archive_status = (ArchiveTaskStatus *)palloc0(
         sizeof(ArchiveTaskStatus) * g_instance.attr.attr_storage.max_replication_slots);
-    rc = memset_s(g_instance.archive_obs_cxt.archive_status, 
-        sizeof(ArchiveTaskStatus) * g_instance.attr.attr_storage.max_replication_slots, 0, 
+    rc = memset_s(g_instance.archive_obs_cxt.archive_status,
+        sizeof(ArchiveTaskStatus) * g_instance.attr.attr_storage.max_replication_slots, 0,
         sizeof(ArchiveTaskStatus) * g_instance.attr.attr_storage.max_replication_slots);
     securec_check(rc, "", "");
 
     g_instance.archive_obs_cxt.archive_config = (ArchiveSlotConfig *)palloc0(
         sizeof(ArchiveSlotConfig) * g_instance.attr.attr_storage.max_replication_slots);
 
-    rc = memset_s(g_instance.archive_obs_cxt.archive_config, 
-        sizeof(ArchiveSlotConfig) * g_instance.attr.attr_storage.max_replication_slots, 0, 
+    rc = memset_s(g_instance.archive_obs_cxt.archive_config,
+        sizeof(ArchiveSlotConfig) * g_instance.attr.attr_storage.max_replication_slots, 0,
         sizeof(ArchiveSlotConfig) * g_instance.attr.attr_storage.max_replication_slots);
     securec_check(rc, "", "");
     MemoryContextSwitchTo(curr);
@@ -1393,24 +1393,24 @@ void init_instance_slot_thread()
 
     g_instance.archive_thread_info.obsArchPID = (ThreadId*)palloc0(
         sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots);
-    rc = memset_s(g_instance.archive_thread_info.obsArchPID, 
-        sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots, 0, 
-        sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots);
-    securec_check(rc, "", "");
-    
-    g_instance.archive_thread_info.obsBarrierArchPID = (ThreadId*)palloc0(
-        sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots);
-    rc = memset_s(g_instance.archive_thread_info.obsBarrierArchPID, 
-        sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots, 0, 
+    rc = memset_s(g_instance.archive_thread_info.obsArchPID,
+        sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots, 0,
         sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots);
     securec_check(rc, "", "");
 
-    g_instance.archive_thread_info.slotName = (char **)palloc0(sizeof(char *) * 
+    g_instance.archive_thread_info.obsBarrierArchPID = (ThreadId*)palloc0(
+        sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots);
+    rc = memset_s(g_instance.archive_thread_info.obsBarrierArchPID,
+        sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots, 0,
+        sizeof(ThreadId) * g_instance.attr.attr_storage.max_replication_slots);
+    securec_check(rc, "", "");
+
+    g_instance.archive_thread_info.slotName = (char **)palloc0(sizeof(char *) *
         g_instance.attr.attr_storage.max_replication_slots);
 
     for (int i = 0; i < g_instance.attr.attr_storage.max_replication_slots; i++) {
         g_instance.archive_thread_info.slotName[i] = (char *)palloc0(sizeof(char) * NAMEDATALEN);
-        rc = memset_s(g_instance.archive_thread_info.slotName[i], sizeof(char) * NAMEDATALEN, 0, 
+        rc = memset_s(g_instance.archive_thread_info.slotName[i], sizeof(char) * NAMEDATALEN, 0,
             sizeof(char) * NAMEDATALEN);
         securec_check(rc, "", "");
     }
@@ -1418,12 +1418,12 @@ void init_instance_slot_thread()
 }
 
 
-void add_archive_slot_to_instance(ReplicationSlot *slot) 
+void add_archive_slot_to_instance(ReplicationSlot *slot)
 {
     MemoryContext curr;
     errno_t rc = EOK;
     curr = MemoryContextSwitchTo(INSTANCE_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_STORAGE));
-    
+
     /* find a unused archive task status slot */
     for (int i = 0; i < g_instance.attr.attr_storage.max_replication_slots; i++) {
         ArchiveTaskStatus *archive_status = &g_instance.archive_obs_cxt.archive_status[i];
@@ -1671,4 +1671,3 @@ Datum gs_get_parallel_decode_status(PG_FUNCTION_ARGS)
     }
     SRF_RETURN_DONE(funcctx);
 }
-

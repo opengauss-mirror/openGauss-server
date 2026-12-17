@@ -94,7 +94,7 @@ char* scanstr(const char* s)
 
                     for (k = 0; s[i + k] >= '0' && s[i + k] <= '7' && k < 3; k++){
                         octVal = (octVal << 3) + (s[i + k] - '0');
-                    }     
+                    }
                     i += k - 1;
                     newStr[j] = ((char)octVal);
                 } break;

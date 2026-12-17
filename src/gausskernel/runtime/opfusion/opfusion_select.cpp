@@ -69,7 +69,7 @@ void SelectFusion::InitLocals(ParamListInfo params)
     initParams(params);
     m_local.m_receiver = NULL;
     m_local.m_isInsideRec = true;
-    
+
     Node* node = NULL;
     if (IsA(m_global->m_planstmt->planTree, Limit)) {
         node = JudgePlanIsPartIterator(m_global->m_planstmt->planTree->lefttree);

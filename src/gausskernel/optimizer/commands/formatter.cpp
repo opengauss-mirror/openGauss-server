@@ -138,7 +138,7 @@ int ReadAttributesFixedWith(CopyState cstate)
 
     ReadAttributeSequence(cstate);
 
-    
+
     /*
      * In Fixed format each field needs to be transcoded. Here, you need to apply for a
      * double space to store the transcoded data.Because each field stores
@@ -195,7 +195,7 @@ int ReadAttributesFixedWith(CopyState cstate)
             }
         }
 
-        
+
         /* Done reading the field.  Convert it to server encoding. */
         if (cstate->need_transcoding && cstate->raw_fields[attnum - 1] != NULL) {
             char *cvt = pg_any_to_server(cstate->raw_fields[attnum - 1],

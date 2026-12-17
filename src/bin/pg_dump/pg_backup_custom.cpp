@@ -44,7 +44,7 @@
 #include "gauss_sft.h"
 #endif
 
-/* 
+/*
  * --------
  * Routines in the format interface
  * --------
@@ -888,4 +888,3 @@ static size_t _CustomReadFunc(ArchiveHandle* AH, char** buf, size_t* buflen)
     }
     return cnt;
 }
-

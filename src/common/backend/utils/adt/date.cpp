@@ -261,7 +261,7 @@ Datum input_date_in(char* str, bool can_ignore)
 
             PG_RETURN_DATEADT(date);
         }
-        
+
     }
 
     if (DateTypeCheck(str, can_ignore, tm, date, fsec, dterr)) {

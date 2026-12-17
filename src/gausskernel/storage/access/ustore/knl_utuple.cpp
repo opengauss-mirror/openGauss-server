@@ -260,12 +260,12 @@ template void UHeapFillDiskTuple<true>(TupleDesc tupleDesc, Datum *values, const
     UHeapDiskTupleData *diskTuple, uint32 dataSize, bool enableReverseBitmap, bool enableReserve);
 template void UHeapFillDiskTuple<false>(TupleDesc tupleDesc, Datum *values, const bool *isnull,
     UHeapDiskTupleData *diskTuple, uint32 dataSize, bool enableReverseBitmap, bool enableReserve);
-	
+
 /*
  * Copy a varlena column from source disk tuple (val) to destination (data)
  * Param names match UHeapCopyDiskTupleNoNull and UHeapCopyDiskTupleWithNulls
  */
-static Pointer UHeapCopyDtupleVarlena(Pointer val, Pointer data, Size& attrLength, const Size remainingLen, 
+static Pointer UHeapCopyDtupleVarlena(Pointer val, Pointer data, Size& attrLength, const Size remainingLen,
                             const Form_pg_attribute att)
 {
     errno_t rc = EOK;
@@ -1231,7 +1231,7 @@ Datum UHeapNoCacheGetAttr(UHeapTuple tuple, uint32 attnum, TupleDesc tupleDesc)
             off = att_align_nominal((uint32)off, att[0].attalign);
             att[0].attcacheoff = off - hoff;
         }
-        
+
         /* we might have set some offsets in the slow path previously */
         while (j < natts && att[j].attcacheoff > 0) {
             Assert(att[j].attbyval || (!att[j].attbyval && ((uint32)(att[j].attcacheoff) ==
@@ -1243,7 +1243,7 @@ Datum UHeapNoCacheGetAttr(UHeapTuple tuple, uint32 attnum, TupleDesc tupleDesc)
 
         for (; j < natts; j++) {
             if (att[j].attlen <= 0)
-                break;  
+                break;
 
             if (!att[j].attbyval) {
                 off = att_align_nominal((uint32)off, att[j].attalign);
@@ -1874,4 +1874,3 @@ Tuple UHeapMaterialize(TupleTableSlot *slot)
     slot->tts_nvalid = 0;
     return slot->tts_tuple;
 }
-

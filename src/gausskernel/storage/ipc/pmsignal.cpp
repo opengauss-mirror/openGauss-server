@@ -437,4 +437,3 @@ bool PostmasterIsAlive(void)
     //
     return true;
 }
-

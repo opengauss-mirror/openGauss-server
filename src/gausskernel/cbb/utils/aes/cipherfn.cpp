@@ -15,7 +15,7 @@
  * Description	: encrypt and decrypt functions for MPPDB
  *
  * History	: 2014-10
- * 
+ *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/utils/aes/cipherfn.cpp
  *
@@ -393,8 +393,8 @@ bool gs_encrypt_aes_128(
         rc = memcpy_s(ciphertext + (*cipherlen), (Size)RANDOM_LEN, init_rand, (Size)RANDOM_LEN);
         securec_check(rc, "\0", "\0");
         return true;
-    } 
-        
+    }
+
     /* -f is not in key mode */
     if (NULL != g_prefix) {
         gausshome = gs_getenv_r("GAUSSHOME");
@@ -437,8 +437,8 @@ bool gs_encrypt_aes_128(
         rc = memcpy_s(ciphertext + (*cipherlen), (Size)RANDOM_LEN, init_rand, (Size)RANDOM_LEN);
         securec_check(rc, "\0", "\0");
         return true;
-    } 
-    
+    }
+
     encryptstatus = aes128Encrypt(plaintext,
         plainlen,
         (GS_UCHAR*)g_key,
@@ -909,7 +909,7 @@ char *encryptECString(char* src_plain_text, int mode)
     GS_UCHAR* cipherkey = NULL;
     char* encodetext = NULL;
     errno_t ret = EOK;
-    
+
     if (src_plain_text == NULL || *src_plain_text == '\0') {
         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             errmsg("Invalid plain text: cannot be NULL or empty")));
@@ -1210,7 +1210,7 @@ void DecryptOptions(List *options, const char** sensitiveOptionsArray, int array
                     pfree_ext(str);
                     pfree_ext(def->arg);
                     def->arg = (Node*)makeString(pstrdup(plainText));
-                    
+
                     /* Clear buffer */
                     errno_t errCode = memset_s(plainText, strlen(plainText), 0, strlen(plainText));
                     securec_check(errCode, "\0", "\0");
@@ -1651,7 +1651,7 @@ int encrypte_main(int argc, char* const argv[])
                 decoded_key = (GS_UCHAR*)SEC_decodeBase64(optarg, &decodelen);
 
                 if (0 == strlen(optarg) || !mask_single_passwd(optarg)) {
-                    (void)fprintf(stderr, _("%s: mask base64 encoded key failed. optarg is null or out of memory!\n"), 
+                    (void)fprintf(stderr, _("%s: mask base64 encoded key failed. optarg is null or out of memory!\n"),
                         pgname);
                     free_global_value();
                     do_advice();
@@ -2164,7 +2164,7 @@ static bool gs_decrypt_sm4_function(FunctionCallInfo fcinfo, text** outtext)
     errorno = memset_s(ciphertext, ciphertextlen, '\0', ciphertextlen);
     securec_check(errorno, "\0", "\0");
     OPENSSL_free(ciphertext);
-    ciphertext = NULL;	
+    ciphertext = NULL;
 
     ret = decrypt_partial_mode(
         cipherpart, cipherpartlen, encodetext, &encodetextlen, userkey, userIv, TDE_ALGO_SM4_CTR);

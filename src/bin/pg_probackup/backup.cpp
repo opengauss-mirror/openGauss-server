@@ -176,7 +176,7 @@ backup_stopbackup_callback(bool fatal, void *userdata)
 
 
 static void run_backup_threads(char *external_prefix, char *database_path, char *dssdata_path,
-                               parray *prev_backup_filelist, parray *external_dirs, 
+                               parray *prev_backup_filelist, parray *external_dirs,
                                PGNodeInfo *nodeInfo, XLogRecPtr	prev_backup_start_lsn)
 {
     int i;
@@ -187,7 +187,7 @@ static void run_backup_threads(char *external_prefix, char *database_path, char 
     char    pretty_time[20];
     backup_files_arg *threads_args = NULL;
     g_totalFiles = (int)parray_num(backup_files_list);
-    
+
     for (i = 0; i < g_totalFiles; i++)
     {
         pgFile	   *file = (pgFile *) parray_get(backup_files_list, i);
@@ -279,7 +279,7 @@ static void run_backup_threads(char *external_prefix, char *database_path, char 
         elog(VERBOSE, "Start thread num: %i", i);
         pthread_create(&threads[i], NULL, backup_files, arg);
     }
-    
+
     /* Wait threads */
     for (i = 0; i < num_threads; i++)
     {
@@ -814,7 +814,7 @@ static void get_prev_backup_info(parray **backup_list, pgBackup **prev_back, par
 }
 
 static int64 calc_data_bytes()
-{    
+{
     int i;
     int64 backup_data = 0;
     char    pretty_dssdata_bytes[20];
@@ -861,7 +861,7 @@ static bool backup_space_check(const char* backup_path)
     struct statfs diskInfo = {0};
     elog(INFO, "The instance_config.pgdata is: %s", backup_path);
     int ret = statfs(backup_path, &diskInfo);
-    elog(INFO, "bsize:%ld, blocks:%ld, bfree:%ld, bavail:%ld, bfiles:%ld, bffree:%ld,", 
+    elog(INFO, "bsize:%ld, blocks:%ld, bfree:%ld, bavail:%ld, bfiles:%ld, bffree:%ld,",
         diskInfo.f_bsize, diskInfo.f_blocks, diskInfo.f_bfree, diskInfo.f_bavail, diskInfo.f_files, diskInfo.f_ffree);
     if (ret < 0) {
         elog(ERROR, "Get disk free space failed!");
@@ -1127,7 +1127,7 @@ do_backup_instance(PGconn *backup_conn, PGNodeInfo *nodeInfo, bool no_sync, bool
     int i;
     char    database_path[MAXPGPATH];
     char    dssdata_path[MAXPGPATH];
-    char    external_prefix[MAXPGPATH]; /* Temp value. Used as template */    
+    char    external_prefix[MAXPGPATH]; /* Temp value. Used as template */
     char    label[1024];
     XLogRecPtr	prev_backup_start_lsn = InvalidXLogRecPtr;
     errno_t rc = 0;
@@ -1326,7 +1326,7 @@ do_backup_instance(PGconn *backup_conn, PGNodeInfo *nodeInfo, bool no_sync, bool
         performBackup(&arg);
         parray_free(filesinfo);
     } else {
-        run_backup_threads(external_prefix, database_path, dssdata_path, prev_backup_filelist, 
+        run_backup_threads(external_prefix, database_path, dssdata_path, prev_backup_filelist,
                 external_dirs, nodeInfo, prev_backup_start_lsn);
     }
 
@@ -1369,7 +1369,7 @@ do_backup_instance(PGconn *backup_conn, PGNodeInfo *nodeInfo, bool no_sync, bool
     {
         parray_walk(backup_list, pgBackupFree);
         parray_free(backup_list);
-    }    
+    }
 
     parray_walk(backup_files_list, pgFileFree);
     parray_free(backup_files_list);
@@ -1441,7 +1441,7 @@ pgdata_basic_setup(const ConnectionOptions conn_opt, PGNodeInfo *nodeInfo)
 static void do_after_backup()
 {
     char    pretty_bytes[20];
-    
+
     /* Notify user about backup size */
     if (current.stream)
         pretty_size(current.data_bytes + current.wal_bytes, pretty_bytes, lengthof(pretty_bytes));
@@ -1729,7 +1729,7 @@ pg_start_backup(const char *label, bool smooth, pgBackup *backup,
     /* Calculate LSN */
     startLsn = ((uint64) lsn_hi )<< 32 | lsn_lo;
     PQclear(res);
-    
+
     if (backup_replslots) {
         logical_replslot = parray_new();
         /* query for logical replication slots of subscriptions */
@@ -1746,7 +1746,7 @@ pg_start_backup(const char *label, bool smooth, pgBackup *backup,
                 securec_check_for_sscanf_s(ret, 2, "\0", "\0");
                 repslotLsn = ((uint64) lsn_hi )<< 32 | lsn_lo;
                 startLsn = Min(startLsn, repslotLsn);
-                
+
                 char* slotname = pg_strdup(PQgetvalue(res, i, 0));
                 parray_append(logical_replslot, slotname);
             }
@@ -1867,15 +1867,15 @@ pg_is_in_recovery(PGconn *conn)
 }
 
 
-bool inform_user_wal_seg_absent(bool is_start_lsn, uint32 *try_count, bool segment_only, 
-                                char *wal_segment_path, const char *wal_delivery_str, 
+bool inform_user_wal_seg_absent(bool is_start_lsn, uint32 *try_count, bool segment_only,
+                                char *wal_segment_path, const char *wal_delivery_str,
                                 XLogRecPtr target_lsn, char *wal_segment, uint32 timeout,
                                 bool file_exists, int timeout_elevel)
 {
     if (interrupted)
         elog(ERROR, "Interrupted during waiting for WAL archiving");
     (*try_count)++;
-            
+
     if (*try_count == 1)
     {
         if (segment_only)
@@ -1907,7 +1907,7 @@ bool inform_user_wal_seg_absent(bool is_start_lsn, uint32 *try_count, bool segme
 
         return false;
     }
-    
+
     return true;
 }
 
@@ -2048,7 +2048,7 @@ wait_wal_lsn(XLogRecPtr target_lsn, bool is_start_lsn, TimeLineID tli,
             tryToFindCompressedWALFile(&file_exists, gz_wal_segment_path, wal_segment_path);
 #endif
         }
-        
+
             if (file_exists)
             {
                 /* Do not check for target LSN */
@@ -2097,8 +2097,8 @@ wait_wal_lsn(XLogRecPtr target_lsn, bool is_start_lsn, TimeLineID tli,
             sleep(1);
 
             /* Inform user if WAL segment is absent in first attempt */
-            if (!inform_user_wal_seg_absent(is_start_lsn, &try_count, segment_only, 
-                                wal_segment_path, wal_delivery_str, 
+            if (!inform_user_wal_seg_absent(is_start_lsn, &try_count, segment_only,
+                                wal_segment_path, wal_delivery_str,
                                 target_lsn, wal_segment, timeout,
                                 file_exists, timeout_elevel))
                                 return InvalidXLogRecPtr;
@@ -2291,8 +2291,8 @@ static void wait_stop_result(PGresult **res, PGconn  *conn)
     }
 }
 
-void write_table_label_and_tablespace_map(pgBackup *backup, PGresult *res, 
-                          time_t *recovery_time, 
+void write_table_label_and_tablespace_map(pgBackup *backup, PGresult *res,
+                          time_t *recovery_time,
                           TransactionId *recovery_xid)
 {
     FILE    *fp = NULL;
@@ -2301,7 +2301,7 @@ void write_table_label_and_tablespace_map(pgBackup *backup, PGresult *res,
     char    *val = NULL;
     char    path[MAXPGPATH];
     char    backup_label[MAXPGPATH];
-    
+
     if (!exclusive_backup && backup != NULL)
     {
         Assert(PQnfields(res) >= 4);
@@ -2358,7 +2358,7 @@ void write_table_label_and_tablespace_map(pgBackup *backup, PGresult *res,
     */
     if (!exclusive_backup && backup != NULL)
         val = PQgetvalue(res, 0, 4);
-    
+
     if (!exclusive_backup && val && strlen(val) > 0 && backup != NULL)
     {
         char    tablespace_map[MAXPGPATH];
@@ -2488,7 +2488,7 @@ pg_stop_backup(pgBackup *backup, PGconn *pg_startbackup_conn,
      * wait for pg_stop_backup() forever.
      */
     PgStopBackupSent(conn, &stop_backup_query);
-    
+
     /* After we have sent pg_stop_backup, we don't need this callback anymore */
     pgut_atexit_pop(backup_stopbackup_callback, pg_startbackup_conn);
 
@@ -2537,9 +2537,9 @@ pg_stop_backup(pgBackup *backup, PGconn *pg_startbackup_conn,
         (uint32) (stop_backup_lsn_tmp >> 32), (uint32) (stop_backup_lsn_tmp));
 
         /* Write backup_label and tablespace_map */
-        write_table_label_and_tablespace_map(backup, res, 
-            &recovery_time, &recovery_xid);        
-        
+        write_table_label_and_tablespace_map(backup, res,
+            &recovery_time, &recovery_xid);
+
         if (tablespace_map_content)
             PQclear(tablespace_map_content);
     }
@@ -2562,7 +2562,7 @@ pg_stop_backup(pgBackup *backup, PGconn *pg_startbackup_conn,
             }
             stop_backup_lsn = wait_wal_lsn(stop_backup_lsn_tmp, false, backup->tli,
                                            false, false, ERROR, stream_wal);
-        } 
+        }
 
         if (stream_wal)
         {
@@ -2878,7 +2878,7 @@ backup_files(void *arg)
             continue;
         }
 
- 
+
     }
     /* ssh connection to longer needed */
     fio_disconnect();
@@ -3411,7 +3411,7 @@ static bool IsPrimary(PGconn* conn)
         conn = NULL;
         elog(ERROR, "could not get local role from the local server");
     }
-    
+
     if (PQnfields(res) != 1 || PQntuples(res) != 1) {
         int ntuples = PQntuples(res);
         int nfields = PQnfields(res);

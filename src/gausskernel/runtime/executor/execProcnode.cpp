@@ -244,7 +244,7 @@ bool NeedStubExecution(Plan* plan)
         case T_FunctionScan:
             return true;
         default:
-            return false;          
+            return false;
     }
 }
 
@@ -608,13 +608,13 @@ PlanState* ExecInitNode(Plan* node, EState* estate, int e_flags)
      */
     if (unlikely(IS_PGXC_DATANODE && NeedStubExecution(node))) {
         result = (PlanState*)ExecInitNodeStubNorm(node, estate, e_flags);
-    } else {       
+    } else {
         result = ExecInitNodeByType(node, estate, e_flags);
     }
 
     /* Set the nodeContext */
     result->nodeContext = node_context;
-    
+
     /*
      * Add a wrapper around the ExecProcNode callback that checks stack depth
      * during the first execution.
@@ -968,7 +968,7 @@ void ExplainNodeFinish(PlanState* result_plan, PlannedStmt *pstmt, TimestampTz c
                 opt_plan_info = ExtractOperatorPlanInfo(result_plan, pstmt);
 #endif /* ENABLE_MULTIPLE_NODES */
             ExplainSetSessionInfo(result_plan->plan->plan_node_id,
-                result_plan->instrument, 
+                result_plan->instrument,
                 result_plan->plan->exec_type == EXEC_ON_DATANODES,
                 plan_name,
                 plan_dop,
@@ -1172,15 +1172,15 @@ static void ExecEndNodeByType(PlanState* node)
                 ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("spqscan hook init_spqscan_hook uninited.")));
             }
             break;
- 
+
         case T_AssertOpState:
             ExecEndAssertOp((AssertOpState *)node);
             break;
- 
+
         case T_ShareInputScanState:
             ExecEndShareInputScan((ShareInputScanState *)node);
             break;
- 
+
         case T_SequenceState:
             ExecEndSequence((SequenceState *)node);
             break;
@@ -1229,7 +1229,7 @@ static void ExecEndNodeByType(PlanState* node)
         case T_TidScanState:
             ExecEndTidScan((TidScanState*)node);
             break;
-        
+
         case T_TidRangeScanState:
             ExecEndTidRangeScan((TidRangeScanState*)node);
             break;
@@ -1363,7 +1363,7 @@ static void ExecEndNodeByType(PlanState* node)
         case T_VecAsofJoinState:
             ExecEndVecAsofJoin((VecAsofJoinState*)node);
             break;
-            
+
         case T_VecAggState:
             ExecEndVecAggregation((VecAggState*)node);
             break;

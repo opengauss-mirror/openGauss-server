@@ -243,7 +243,7 @@ void comm_init_api_hook()
     int rc = memset_s(g_comm_api_hooks_pre, sizeof(CommApiCheckHookPre) * sockreq_max,
                     '\0', sizeof(CommApiCheckHookPre) * sockreq_max);
     securec_check(rc, "\0", "\0");
-    
+
     g_comm_api_hooks_pre[sockreq_socket] = comm_socket_check_hook_pre;
     g_comm_api_hooks_pre[sockreq_setsockopt] = comm_setsockopt_check_hook_pre;
     g_comm_api_hooks_pre[sockreq_getsockopt] = comm_getsockopt_check_hook_pre;
@@ -273,7 +273,7 @@ void comm_init_api_hook()
 static int comm_socket_check_hook_pre(void *param, CommConnType* type)
 {
     CommSocketInvokeParam *api_param = (CommSocketInvokeParam *)param;
-    if (api_param->s_domain == AF_UNIX || 
+    if (api_param->s_domain == AF_UNIX ||
         api_param->s_domain == AF_LOCAL ||
         api_param->s_domain == AF_INET6) {
         *type = CommConnKernel;

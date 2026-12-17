@@ -695,8 +695,8 @@ void PartitionClearPartition(Partition partition, bool rebuild)
              * If an invalid message is received during build, the newpart will
              * be discarded and the partition will be rebuilt locally.
              */
-            if (newpart && partition->partMap != NULL && 
-                PartitionHasSubpartition(newpart) && 
+            if (newpart && partition->partMap != NULL &&
+                PartitionHasSubpartition(newpart) &&
                 newpart->pd_part->parttype == PART_OBJ_TYPE_TABLE_PARTITION)
             {
                 int offset = PushInvalMsgProcList(newpart->pd_id);
@@ -723,7 +723,7 @@ void PartitionClearPartition(Partition partition, bool rebuild)
          * reasonably could read system catalogs.  That range must be free
          * from invalidation processing.  See RelationBuildDesc() manipulation
          * of in_progress_list.
-         * 
+         *
          * To avoid adding code to reset b_can_not_process when return
          * in the newpart==NULL branch.
          */
@@ -772,7 +772,7 @@ void PartitionClearPartition(Partition partition, bool rebuild)
         securec_check(rc, "\0", "\0");
 
         /* toast OID override must be preserved */
-        SWAPFIELD(Oid, pd_toastoid);	
+        SWAPFIELD(Oid, pd_toastoid);
         /* pgstat_info must be preserved */
         SWAPFIELD(struct PgStat_TableStatus*, pd_pgstat_info);
 
@@ -1751,8 +1751,8 @@ static void PartitionReloadIndexInfoExtended(Partition part)
 
     heap_freetuple_ext(pg_partition_tuple);
 
-    /* We must recalculate physical address in case it changed 
-     * bucketNode will not change anyway 
+    /* We must recalculate physical address in case it changed
+     * bucketNode will not change anyway
      */
     PartitionInitPhysicalAddr(part);
 
@@ -2041,7 +2041,7 @@ static PartStatus PartitionStatusForVacuum(Oid partOid)
     TransactionId oldestXmin;
     PartStatus partStatus = PART_METADATA_NOEXIST;
     Buffer buf = InvalidBuffer;
-    
+
     pgPartition = heap_open(PartitionRelationId, RowExclusiveLock);
     oldestXmin = u_sess->utils_cxt.RecentGlobalXmin;
     ScanKeyInit(&key[0], ObjectIdAttributeNumber, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(partOid));
@@ -2225,7 +2225,7 @@ void PartitionSetWaitCleanGpi(Oid partOid, bool enable, bool inplace)
 
 /*
  * check one partition's invisible metadata whether need to skip the check of gpi for global index
- * 
+ *
  * Notes: if datumPartType is 'x', that is local index of one partiiton, this case can skip the check
  * of wait_clean_gpi for partition's global index
  */
@@ -2240,7 +2240,7 @@ bool PartitionLocalIndexSkipping(Datum datumPartType)
     parttype = DatumGetChar(datumPartType);
     if (parttype == PART_OBJ_TYPE_INDEX_PARTITION) {
         return false;
-    } 
+    }
 
     return true;
 }

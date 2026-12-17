@@ -165,7 +165,7 @@ digestControlFile(ControlFileData *ControlFile, char *src, size_t size)
         // dms support (MAX_INSTANCEID + 1) instance, and last page for all control.
         compareSize = (REFORMER_CTL_INSTANCEID + 1) * PG_CONTROL_SIZE;
     }
-    
+
     if (size != compareSize)
             elog(ERROR, "unexpected control file size %d, expected %d",
                  (int) size, compareSize);
@@ -365,7 +365,7 @@ get_system_identifier(const char *pgdata_path)
         join_path_components(xlog_ctl_file_path, pgdata_path, T_XLOG_CONTROL_FILE);
         buffer = slurpFile(xlog_ctl_file_path, &size, false, location);
     }
-    
+
     if (buffer == NULL)
         return 0;
     digestControlFile(&ControlFile, buffer, size);
@@ -631,8 +631,8 @@ copy_pgcontrol_file(const char *from_fullpath, fio_location from_location,
 
     buffer = slurpFile(from_fullpath, &size, false, from_location);
 
-    /* 
-     * In dss mode, we need to set the parameter list_stable  
+    /*
+     * In dss mode, we need to set the parameter list_stable
      * on the pg_control file's last page to 0.
      */
     if (is_dss_type(file->type)) {
@@ -652,7 +652,7 @@ copy_pgcontrol_file(const char *from_fullpath, fio_location from_location,
     file->read_size = size;
     file->write_size = size;
     file->uncompressed_size = size;
-    
+
     /* Write pg_control */
     if (is_dss_type(file->type)) {
         writeDssControlFile(buffer, size, to_fullpath, to_location);
@@ -807,7 +807,7 @@ datapagemap_is_set(datapagemap_t *map, BlockNumber blkno)
         map->bitmapsize = newsize;
     }
 
-    
+
 
     /* check the bit */
     return map->bitmap[offset] & (1 << bitno);

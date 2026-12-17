@@ -208,4 +208,3 @@ gs_repalloc(void *pointer, Size size)
 {
     return pg_realloc(pointer, size);
 }
-

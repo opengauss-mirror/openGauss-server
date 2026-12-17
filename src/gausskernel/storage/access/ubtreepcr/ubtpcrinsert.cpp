@@ -266,7 +266,7 @@ top:
         CheckForSerializableConflictIn(rel, NULL, buf);
         /* do the insertion */
         offset = UBTreePCRFindInsertLoc(rel, &buf, offset, itupKey, itup, checkingunique, stack, heapRel);
-        
+
         bool isNormalInsert = UBTPCRIsNormalInsert(rel, buf, offset, itup, itupKey, stack);
         Page page = BufferGetPage(buf);
 
@@ -298,7 +298,7 @@ top:
                 _bt_freestack(stack);
                 goto top;
             }
-            
+
             prevSlot = UBTreeFrozenTDSlotId;
             if (off != InvalidOffsetNumber) {
                 UBTreeItemId iid = UBTreePCRGetRowPtr(page, off);
@@ -336,7 +336,7 @@ top:
             RelationGetRnodeSpace(rel), persistence, fxid, GetCurrentCommandId(true),
             prevTd.undoRecPtr, INVALID_UNDO_REC_PTR, InvalidBlockNumber, NULL, &xlum, offset, InvalidBuffer,
             (prevTd.xactid == fxid ? fxid : FrozenTransactionId), &undoinfo, itup);
-        
+
         if (isNormalInsert) {
             split = UBTreePCRInsertOnPage(rel, itupKey, buf, InvalidBuffer, stack, itup,
                                           offset, false, tdSlot, urecPtr, &xlum);
@@ -416,7 +416,7 @@ DELETE_RETRY:
         TransactionId minXid = MaxTransactionId;
         bool needRetry = false;
         /* Preparation tdslot */
-        tdslot = PreparePCRDelete(rel, buf, offset, &undoInfo, &minXid, &needRetry);         
+        tdslot = PreparePCRDelete(rel, buf, offset, &undoInfo, &minXid, &needRetry);
         if (needRetry) {
             /* in this case we have unlock and release the buf to wait for inprogress xid, thus need to retry */
             goto DELETE_RETRY;
@@ -656,7 +656,7 @@ static bool UBTreePCRInsertOnPage(Relation rel, BTScanInsert itup_key, Buffer bu
     }
 
     /* update active hint */
-    
+
     MarkBufferDirty(buf);
 
     if (BufferIsValid(metabuf)) {
@@ -762,7 +762,7 @@ static bool UBTreePCRInsertOnPage(Relation rel, BTScanInsert itup_key, Buffer bu
             walInfo->flag = flag;
             walInfo->buffer = buf;
             walInfo->offnum = newitemoff;
-            
+
             LogInsertOrDelete(walInfo, XLOG_UBTREE3_INSERT_PCR);
 
             if (walInfo != NULL) {
@@ -784,7 +784,7 @@ static bool UBTreePCRInsertOnPage(Relation rel, BTScanInsert itup_key, Buffer bu
         _bt_relbuf(rel, cbuf);
     }
     _bt_relbuf(rel, buf);
-    
+
     return false;
 }
 
@@ -897,7 +897,7 @@ static void UBTreePCRDupInsertOnPage(Relation rel, Buffer buf, OffsetNumber offn
         walInfo->flag = flag;
         walInfo->buffer = buf;
         walInfo->offnum = offnum;
-        
+
         LogDupInsert(walInfo);
 
         if (walInfo != NULL) {
@@ -1092,7 +1092,7 @@ void UBTreePCRInsertParent(Relation rel, Buffer buf, Buffer rbuf, BTStack stack,
             stack->bts_parent = NULL;
             _bt_relbuf(rel, pbuf);
         }
-        
+
         /* get high key from left, a strict lower bound for new right page */
         ritem = (IndexTuple)UBTreePCRGetIndexTuple(page,  P_HIKEY);
 
@@ -1399,7 +1399,7 @@ loop:
     OffsetNumber maxOff = UBTreePCRPageGetMaxOffsetNumber(page);
     OffsetNumber endOff = maxOff;
     Size size = IndexTupleSize(itup);
-    
+
     if (isIncluding) {
         itupKey->nextkey = true;
         endOff = UBTreePCRBinarySearch(rel, itupKey, page) - 1;
@@ -1435,7 +1435,7 @@ loop:
             offnum ++;
         }
     }
-    
+
     if ((!isIncluding && RelationIsGlobalIndex(rel) && offnum > maxOff) || (isIncluding && offnum > maxOff)) {
         UBTPCRPageOpaque opaque = (UBTPCRPageOpaque)PageGetSpecialPointer(page);
         if (P_RIGHTMOST(opaque) || UBTreePCRCompare(rel, itupKey, page, P_HIKEY) != 0) {
@@ -1903,7 +1903,7 @@ static Buffer UBTreePCRSplit(Relation rel, Buffer buf, Buffer cbuf, OffsetNumber
             firstright = (IndexTuple)UBTreePCRGetIndexTupleByItemId(origpage, itemid);
             itemsz = IndexTupleSize(firstright);
         }
-    
+
         /*
         * Truncate unneeded key and non-key attributes of the high key item
         * before inserting it on the left page.  This can only happen at the leaf
@@ -2317,7 +2317,7 @@ bool UBTreePCRPageAddTuple(Page page, Size itemsize, UBTreeItemId iid, IndexTupl
     }
 
     UBTreeItemId curiid = UBTreePCRGetRowPtr(page, itup_off);
-    
+
     if (copyflags) {
         curiid->lp_td_id = iid->lp_td_id;
         curiid->lp_td_invalid = iid->lp_td_invalid;
@@ -2478,7 +2478,7 @@ uint8 PreparePCRDelete(Relation rel, Buffer buf, OffsetNumber offnum, UBTreeUndo
     }
 
     UBTreeTD thisTrans = UBTreePCRGetTD(page, slotNo);
-    
+
     if (UBTreePCRTDIdIsNormal(slotNo)) {
         TransactionId xid = thisTrans->xactid;
         TransactionId oldestXmin = pg_atomic_read_u64(&g_instance.undo_cxt.globalRecycleXid);
@@ -2932,7 +2932,7 @@ void LogSplit(Buffer buf, Buffer rbuf, Buffer sbuf, Buffer leftCbuf, OffsetNumbe
     XLogRegisterBufData(1, (char *)rightpage, xlrecSplit.rightLower);
     XLogRegisterBufData(1, (char *)rightpage + ((PageHeader)(rightpage))->pd_upper,
         BLCKSZ - ((PageHeader)(rightpage))->pd_upper);
-    
+
     if (isroot) {
         xlflag = newItemOnLeft ? XLOG_UBTREE3_SPLIT_L_ROOT : XLOG_UBTREE3_SPLIT_R_ROOT;
     } else {

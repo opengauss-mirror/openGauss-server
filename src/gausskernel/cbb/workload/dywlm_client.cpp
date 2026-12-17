@@ -1811,7 +1811,7 @@ void dywlm_update_max_statements(int active_statements)
 void dywlm_client_reserve(QueryDesc* queryDesc, bool isQueryDesc)
 {
     /* need not do enqueue */
-    bool isNeedEnqueue = !t_thrd.wlm_cxt.parctl_state.enqueue || t_thrd.wlm_cxt.parctl_state.simple || 
+    bool isNeedEnqueue = !t_thrd.wlm_cxt.parctl_state.enqueue || t_thrd.wlm_cxt.parctl_state.simple ||
                             !IsQueuedSubquery();
     if (isNeedEnqueue) {
         return;

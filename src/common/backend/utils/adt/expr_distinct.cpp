@@ -208,8 +208,8 @@ static void GetExprNumDistinctWalker(PlannerInfo *root, VariableStatData *varDat
             break;
     }
 
-    ereport(DEBUG2, 
-        (errmodule(MOD_OPT), 
+    ereport(DEBUG2,
+        (errmodule(MOD_OPT),
             (errmsg("[%s Distinct Estimation]: local distinct is %.0lf, global distinct is %.0lf",
                 exprName, varData->numDistinct[0], varData->numDistinct[1]))));
 }
@@ -255,7 +255,7 @@ static void GetNumDistinctFuncExpr(PlannerInfo *root, VariableStatData *varData,
     }
 
     if (funcExpr->args == NULL) {
-        ereport(DEBUG2, 
+        ereport(DEBUG2,
             (errmodule(MOD_OPT),
                 errmsg("[Func Distinct Estimation]:can not get number of distinct of function oid %u with no argument",
                     funcExpr->funcid)));
@@ -311,10 +311,10 @@ static void EstimateExprNumDistinct(PlannerInfo *root, VariableStatData *varData
     tmpVarData.needAdjust = varData->needAdjust;
     double joinRatio = get_join_ratio(&tmpVarData, &sjInfo);
     varData->numDistinct[0] =
-        get_variable_numdistinct(&tmpVarData, isDefault, tmpVarData.needAdjust, joinRatio, &sjInfo, 
+        get_variable_numdistinct(&tmpVarData, isDefault, tmpVarData.needAdjust, joinRatio, &sjInfo,
             STATS_TYPE_LOCAL, isJoinVar);
     varData->numDistinct[1] =
-        get_variable_numdistinct(&tmpVarData, isDefault, tmpVarData.needAdjust, joinRatio, &sjInfo, 
+        get_variable_numdistinct(&tmpVarData, isDefault, tmpVarData.needAdjust, joinRatio, &sjInfo,
             STATS_TYPE_GLOBAL, isJoinVar);
     ReleaseVariableStats(tmpVarData);
 }
@@ -336,7 +336,7 @@ static void TransferFunctionNumDistinct(PlannerInfo *root, VariableStatData *var
     /* recursive to the arg, if there is no distinct for the arg, return unknown */
     EstimateExprNumDistinct(root, varData, varNode, isJoinVar, &isDefault);
 
-    ereport(DEBUG2, 
+    ereport(DEBUG2,
         (errmodule(MOD_OPT),
             errmsg("[Func Distinct Estimation]: succeed to transfer number of distinct of function oid: %u",
                 funcExpr->funcid)));
@@ -381,7 +381,7 @@ static bool CheckFuncArgsForTransferNumDistinct(FuncExpr *funcExpr, Node **varNo
     } else {
         *varNode = NULL;
         ereport(DEBUG2, (errmodule(MOD_OPT),
-            errmsg("[Check Args for Transfer]: more than one var-arguments for function oid: %u", 
+            errmsg("[Check Args for Transfer]: more than one var-arguments for function oid: %u",
                 funcExpr->funcid)));
         return false;
     }

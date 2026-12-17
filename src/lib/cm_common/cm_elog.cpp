@@ -1678,7 +1678,7 @@ char *errmsg(const char* fmt, ...)
     count = vsnprintf_s(errbuf, sizeof(errbuf), sizeof(errbuf) - 1, fmt, ap);
     securec_check_intval(count, );
     va_end(ap);
-    
+
     rcs = snprintf_s(errbuf_errmsg, EREPORT_BUF_LEN, EREPORT_BUF_LEN - 1, "%s", "[ERRMSG]:");
     securec_check_intval(rcs, );
     rc = memcpy_s(errbuf_errmsg + strlen(errbuf_errmsg), BUF_LEN - strlen(errbuf_errmsg),

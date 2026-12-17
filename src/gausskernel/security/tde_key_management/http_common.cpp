@@ -19,7 +19,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -99,8 +99,8 @@ HttpErrCode HttpCommon::set_http_config(CURL *http_obj, HttpConfig *http_config)
 void HttpCommon::check_curl_ret(CURLcode curl_ret)
 {
     if (curl_ret != CURLE_OK) {
-        ereport(ERROR, (errcode(ERRCODE_CANNOT_CONNECT_NOW), 
-            errmsg("curl error. err code: '%lu', err msg: '%s.", (long unsigned int)curl_ret, 
+        ereport(ERROR, (errcode(ERRCODE_CANNOT_CONNECT_NOW),
+            errmsg("curl error. err code: '%lu', err msg: '%s.", (long unsigned int)curl_ret,
                 curl_easy_strerror(curl_ret))));
     }
     return;
@@ -135,7 +135,7 @@ HttpErrCode HttpCommon::set_http_reqheader(CURL *http_obj, const char *http_heas
     for (size_t i = 0; http_heaser_list[i] != NULL; i++) {
         tmp_http_header = curl_slist_append(tmp_http_header, http_heaser_list[i]);
         if (tmp_http_header == NULL) {
-            ereport(ERROR, (errcode(ERRCODE_CANNOT_CONNECT_NOW), 
+            ereport(ERROR, (errcode(ERRCODE_CANNOT_CONNECT_NOW),
                 errmsg("failed to set http header: '%s'", http_heaser_list[i])));
             return TDE_CURL_ERR;
         }
@@ -176,15 +176,15 @@ HttpErrCode HttpCommon::get_http_resmsg(CURL *http_obj, HttpResListType res_part
     curl_ret = curl_easy_getinfo(http_obj, CURLINFO_RESPONSE_CODE, &http_status_code);
     check_curl_ret(curl_ret);
     if (http_status_code > status_code) {
-        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_CANNOT_CONNECT_NOW), 
-            errmsg("curl error code is %d", (int)http_status_code), errdetail("N/A"), 
+        ereport(ERROR, (errmodule(MOD_SEC_TDE), errcode(ERRCODE_CANNOT_CONNECT_NOW),
+            errmsg("curl error code is %d", (int)http_status_code), errdetail("N/A"),
             errcause("http request status error"), erraction("check curl retrun code status")));
     }
     *response_msg = http_res_list.str_list;
     return TDE_HTTP_SUCCEED;
 }
 
-size_t HttpCommon::dump_http_response_msg_callback(void *tmp_cur_res_str, size_t chr_size, size_t cur_res_size, 
+size_t HttpCommon::dump_http_response_msg_callback(void *tmp_cur_res_str, size_t chr_size, size_t cur_res_size,
     void *tmp_http_res_list)
 {
     bool is_need_dump = false;

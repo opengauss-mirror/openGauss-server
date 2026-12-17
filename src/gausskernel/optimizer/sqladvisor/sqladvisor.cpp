@@ -13,7 +13,7 @@
  *
  * sqladvisor.cpp
  *		sqladvisor support.
- * 
+ *
  *
  * IDENTIFICATION
  *      src/gausskernel/optimizer/commands/sqladvisor.cpp
@@ -102,7 +102,7 @@ static void checkEnv()
 #ifndef ENABLE_MULTIPLE_NODES
     ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
             errmsg("opengauss not support sqladvisor")));
-#endif    
+#endif
     if (IS_PGXC_DATANODE) {
         ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
             errmsg("this function must be called on CN")));
@@ -250,7 +250,7 @@ Datum set_cost_params(PG_FUNCTION_ARGS)
     } else {
         u_sess->adv_cxt.maxTime = -1;
     }
-    
+
     PG_RETURN_BOOL(true);
 }
 
@@ -261,7 +261,7 @@ Datum set_weight_params(PG_FUNCTION_ARGS)
     float joinWeight = PG_GETARG_FLOAT4(0);
     float groupbyWeight = PG_GETARG_FLOAT4(1);
     float qualWeight = PG_GETARG_FLOAT4(2);
-    
+
     if (joinWeight < WEIGHT_LOW || joinWeight > WEIGHT_HIGH) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             errmsg("join weight %f must 0 <= weight <= 1000.", joinWeight)));
@@ -286,7 +286,7 @@ Datum assign_table_type(PG_FUNCTION_ARGS)
 {
     checkEnv();
     checkAdvisorInit();
-    text* tlein = PG_GETARG_TEXT_P(0);    
+    text* tlein = PG_GETARG_TEXT_P(0);
 
     if (u_sess->adv_cxt.candicateQueries != NIL) {
         ereport(ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
@@ -403,7 +403,7 @@ Datum analyze_query(PG_FUNCTION_ARGS)
         ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
             errmsg("online model don't support this function.")));
     }
-    
+
     NOT_NULL_ARG(0);
     text* qs = PG_GETARG_TEXT_P(0);
     NON_EMPTY_TEXT(qs);
@@ -520,7 +520,7 @@ Datum get_distribution_key(PG_FUNCTION_ARGS)
         TupleDescInitEntry(tupdesc, (AttrNumber) 7, "end_time", TIMESTAMPTZOID, -1, 0);
         TupleDescInitEntry(tupdesc, (AttrNumber) 8, "cost_improve", TEXTOID, -1, 0);
         TupleDescInitEntry(tupdesc, (AttrNumber) 9, "comment", TEXTOID, -1, 0);
-       
+
         funcctx->tuple_desc = BlessTupleDesc(tupdesc);
         funcctx->user_fctx = getDistributionInfoView(&num);
         funcctx->max_calls = num;
@@ -581,7 +581,7 @@ Datum get_distribution_key(PG_FUNCTION_ARGS)
         } else {
             nulls[8] = true;
         }
-        
+
         tuple = heap_form_tuple(funcctx->tuple_desc, values, nulls);
         SRF_RETURN_NEXT(funcctx, HeapTupleGetDatum(tuple));
     } else {
@@ -606,7 +606,7 @@ Datum run(PG_FUNCTION_ARGS)
     if (u_sess->adv_cxt.maxTime > 0) {
         u_sess->adv_cxt.endTime = u_sess->adv_cxt.startTime + u_sess->adv_cxt.maxTime;
     }
-    
+
     cleanAdvisorResult();
     MemoryContext advisorRunContext = AllocSetContextCreate(u_sess->adv_cxt.SQLAdvisorContext,
         "advisorRunContext",
@@ -693,7 +693,7 @@ static AnalyzedResultview* getTableInfoView(Oid relid, int* num)
         ereport(WARNING, (errmsg("Table %s was not anaylzed", get_rel_name(relid))));
         return NULL;
     }
-    
+
     if (adviseTable->totalCandidateAttrs == NIL) {
         ereport(WARNING, (errmsg("Table %s don't have candidate attrs", get_rel_name(relid))));
     }
@@ -801,7 +801,7 @@ static void initGlobalWorkloadCache()
     int flags = HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT | HASH_COMPARE | HASH_EXTERN_CONTEXT | HASH_NOEXCEPT;
 
     g_instance.adv_cxt.GWCArray = (GWCHashCtl *) MemoryContextAllocZero(g_instance.adv_cxt.SQLAdvisorContext,
-                                                        sizeof(GWCHashCtl) * GWC_NUM_OF_BUCKETS); 
+                                                        sizeof(GWCHashCtl) * GWC_NUM_OF_BUCKETS);
     for (int i = 0; i < GWC_NUM_OF_BUCKETS; i++) {
         g_instance.adv_cxt.GWCArray[i].lockId = FirstGWCMappingLock + i;
         g_instance.adv_cxt.GWCArray[i].context = AllocSetContextCreate(g_instance.adv_cxt.SQLAdvisorContext,
@@ -813,7 +813,7 @@ static void initGlobalWorkloadCache()
         ctl.hcxt = g_instance.adv_cxt.GWCArray[i].context;
         g_instance.adv_cxt.GWCArray[i].hashTbl = hash_create("Global_Workload_Cache", GWC_HTAB_SIZE, &ctl, flags);
     }
-     
+
     (void)MemoryContextSwitchTo(oldcxt);
 }
 
@@ -870,7 +870,7 @@ Datum analyze_workload(PG_FUNCTION_ARGS)
         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             errmsg("Global workload is using, call this function after collect.")));
     }
-    
+
     /* check right and init or not */
     u_sess->adv_cxt.candicateQueries = NIL;
     ListCell* cell = NULL;
@@ -962,7 +962,7 @@ Datum analyze_workload(PG_FUNCTION_ARGS)
     {
         (void)MemoryContextSwitchTo(oldcxt);
         pfree_ext(queryList);
-        /* 
+        /*
          * Whether analyze some query report error or receive cancel signal,
          * we both clean and assign the new context.
         */
@@ -1127,12 +1127,12 @@ void analyzeQuery(AdviseQuery* adviseQuery, bool isFistAnalyze, Cost* cost)
             } else {
                 tempCost += plan->planTree->startup_cost + plan->planTree->total_cost;
             }
-            
+
             if (isFistAnalyze) {
                 fillinAdviseQuery(plan, tempCost);
                 extractNode((Plan*)plan->planTree, NIL, plan->rtable, plan->subplans);
             }
-            
+
             check_plan_mergeinto_replicate(plan, ERROR);
         }
         *cost = tempCost;
@@ -1153,13 +1153,13 @@ void analyzeQuery(AdviseQuery* adviseQuery, bool isFistAnalyze, Cost* cost)
                 u_sess->adv_cxt.candicateQueries = list_delete_first(u_sess->adv_cxt.candicateQueries);
             }
         }
-        
+
         if (u_sess->adv_cxt.isOnline) {
             searchPathSwitchTo(&oldSearchPath);
             u_sess->adv_cxt.isJumpRecompute = false;
         }
         u_sess->attr.attr_sql.enable_fast_query_shipping = oldEnableFqs;
-        ereport(ERROR, 
+        ereport(ERROR,
             (errmodule(MOD_ADVISOR), errcode(ERRCODE_SYNTAX_ERROR),
                 errmsg("current sql: %s analyze error", adviseQuery->query),
                 errdetail("%s", edata->message),
@@ -1196,7 +1196,7 @@ static bool sqladvisorCheckCNLightProxy(Node* parsetree, List* querytree)
         FreeExecNodes(&singleExecNode);
         return false;
     }
-    
+
     return false;
 }
 
@@ -1215,7 +1215,7 @@ static List* getPlan(AdviseQuery* adviseQuery, bool* isCNLightProxy)
     foreach (cell, parseTreeList) {
         Node* parsetree = (Node*)lfirst(cell);
         List* stmtList = NIL;
-        
+
         if (!checkParsetreeTag(parsetree)) {
             ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("only support DML or DQL query.")));
@@ -1244,7 +1244,7 @@ static List* getPlan(AdviseQuery* adviseQuery, bool* isCNLightProxy)
         initTableConstraint(&tableConstraint);
         checkQuery(stmtList, &tableConstraint);
         if (!tableConstraint.isHasTable || tableConstraint.isHasTempTable || tableConstraint.isHasFunction) {
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errmodule(MOD_ADVISOR), errcode(ERRCODE_SYNTAX_ERROR),
                     errmsg("sql advisor don't support none table, temp table, system table."),
                     errdetail("N/A"),
@@ -1258,8 +1258,8 @@ static List* getPlan(AdviseQuery* adviseQuery, bool* isCNLightProxy)
                 ps = pg_plan_query(query, adviseQuery->cursorOptions, adviseQuery->boundParams);
                 planList = lappend(planList, ps);
             } else {
-                /* Utility commands have no plans. */            
-                ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR),            
+                /* Utility commands have no plans. */
+                ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR),
                     errmsg("sql advisor don't support DDL and DCL statement.")));
             }
         }

@@ -230,7 +230,7 @@ void DcfContextShmemInit(void)
         t_thrd.dcf_cxt.dcfCtxInfo->dcf_need_build_set = false;
         t_thrd.dcf_cxt.dcfCtxInfo->dcfNeedSyncConfig = false;
         /* do not palloc it under walreceiver thread, or it will be released when thread exist */
-        t_thrd.dcf_cxt.dcfCtxInfo->reply_modify_message = 
+        t_thrd.dcf_cxt.dcfCtxInfo->reply_modify_message =
             static_cast<ConfigModifyTimeMessage*>(palloc0(sizeof(ConfigModifyTimeMessage)));
         t_thrd.dcf_cxt.dcfCtxInfo->dcf_reply_message =
             (DCFStandbyReplyMessage*)palloc0(sizeof(DCFStandbyReplyMessage));
@@ -363,7 +363,7 @@ bool SaveAppliedIndex(void)
 void SetDcfParam(const char* dcfParamName, const char* dcfParamValue)
 {
     if (dcf_set_param(dcfParamName, dcfParamValue) != 0)
-        ereport(WARNING, (errmsg("Failed to set DCF %s: %s.", 
+        ereport(WARNING, (errmsg("Failed to set DCF %s: %s.",
                                  dcfParamName, dcfParamValue)));
 }
 
@@ -539,7 +539,7 @@ bool SetDcfParams()
     return true;
 }
 
-bool InitDcfAndStart() 
+bool InitDcfAndStart()
 {
     ResetDCFNodesInfo();
     InitAppliedIndex();
@@ -547,7 +547,7 @@ bool InitDcfAndStart()
             (errmsg("Before start DCF module, node_id = %d, dcf_config = %s",
                     g_instance.attr.attr_storage.dcf_attr.dcf_node_id,
                     g_instance.attr.attr_storage.dcf_attr.dcf_config)));
-    if (dcf_start(g_instance.attr.attr_storage.dcf_attr.dcf_node_id, 
+    if (dcf_start(g_instance.attr.attr_storage.dcf_attr.dcf_node_id,
                   g_instance.attr.attr_storage.dcf_attr.dcf_config) != 0) {
         ereport(WARNING, (errmsg("Failed to start DCF module.")));
         return false;
@@ -656,8 +656,8 @@ void UpdateRecordIdxState()
     }
     volatile DcfContextInfo* dcfCtx = t_thrd.dcf_cxt.dcfCtxInfo;
     SpinLockAcquire(&dcfCtx->recordDcfIdxMutex);
-    /* 
-     * Different to XLogFlushCore, only after redo a whole xlog segment, 
+    /*
+     * Different to XLogFlushCore, only after redo a whole xlog segment,
      * it's safe to set it applied in DCF.
      */
     dcfCtx->isRecordIdxBlocked = !XLByteLE(dcfCtx->recordLsn, restartRequestPtr);
@@ -795,7 +795,7 @@ void CheckConfigFile(bool after_build)
 
     if (leader_id == static_cast<uint32>(g_instance.attr.attr_storage.dcf_attr.dcf_node_id))
         return;
-    
+
     if (after_build) {
         firstSynchStandbyFile(leader_id);
     } else {

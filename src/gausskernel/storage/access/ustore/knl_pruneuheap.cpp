@@ -549,7 +549,7 @@ int UHeapPagePruneGuts(Relation relation, const RelationBuffer *relbuf, Transact
     prstate.new_prune_xid = InvalidTransactionId;
     prstate.latestRemovedXid = *latestRemovedXid;
     prstate.ndeleted = prstate.ndead = prstate.nunused = 0;
-    prstate.nfixed = 0; 
+    prstate.nfixed = 0;
     rc = memset_s(prstate.marked, sizeof(prstate.marked), 0, sizeof(prstate.marked));
     securec_check(rc, "\0", "\0");
 

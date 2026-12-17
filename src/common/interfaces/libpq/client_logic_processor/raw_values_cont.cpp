@@ -333,7 +333,7 @@ bool RawValues::get_unprocessed_data(const RawValuesList *raw_values_list, const
     for (size_t i = 0; i < raw_values_list->size(); i++) {
         RawValue *raw_value = raw_values_list->at(i);
         errno_t rc = EOK;
-        if (raw_value == NULL || raw_value->m_processed_data == NULL || 
+        if (raw_value == NULL || raw_value->m_processed_data == NULL ||
             raw_value->m_processed_data_size <= 3) {
             return false;
         }

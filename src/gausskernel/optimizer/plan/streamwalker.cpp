@@ -201,7 +201,7 @@ static void stream_walker_query_recursive(Query* query, shipping_context *cxt)
     if (query->hasRecursive) {
         /* If query contains recursive union, turn off dop */
         u_sess->opt_cxt.query_dop = 1;
-    
+
         if (!u_sess->attr.attr_sql.enable_stream_recursive) {
             errno_t sprintf_rc = sprintf_s(u_sess->opt_cxt.not_shipping_info->not_shipping_reason,
                 NOTPLANSHIPPING_LENGTH,
@@ -241,7 +241,7 @@ static void stream_walker_query_merge(Query* query, shipping_context *cxt)
             (Node*)query->mergeSourceTargetList, (bool (*)())stream_walker, (void *)cxt)) {
             cxt->current_shippable = false;
         }
-    
+
         ListCell* lc2 = NULL;
         foreach (lc2, query->mergeActionList) {
             MergeAction* mc = (MergeAction*)lfirst(lc2);
@@ -251,7 +251,7 @@ static void stream_walker_query_merge(Query* query, shipping_context *cxt)
                     cxt, mc->commandType)) {
                     cxt->current_shippable = false;
                 }
-    
+
                 bool saved_is_nextval_shippable = cxt->is_nextval_shippable;
                 if (cxt->allow_func_in_targetlist) {
                     cxt->is_nextval_shippable = true;
@@ -259,7 +259,7 @@ static void stream_walker_query_merge(Query* query, shipping_context *cxt)
                         (Node*)mc->targetList, (bool (*)())stream_walker, (void *)cxt)) {
                         cxt->current_shippable = false;
                     }
-    
+
                     cxt->is_nextval_shippable = saved_is_nextval_shippable;
                     cxt->allow_func_in_targetlist = false;
                 } else {
@@ -267,7 +267,7 @@ static void stream_walker_query_merge(Query* query, shipping_context *cxt)
                         cxt->current_shippable = false;
                     }
                 }
-    
+
                 if (expression_tree_walker((Node*)mc->qual, (bool (*)())stream_walker, (void *)cxt)) {
                     cxt->current_shippable = false;
                 }
@@ -309,7 +309,7 @@ static void stream_walker_query_rtable(Query* query, shipping_context *cxt)
         cxt->current_shippable = false;
     }
 
-    if (query->commandType != CMD_SELECT && 
+    if (query->commandType != CMD_SELECT &&
         linitial_int(query->resultRelations) <= list_length(query->rtable) &&
         rel_contain_unshippable_feature((RangeTblEntry*)list_nth(query->rtable,
             linitial_int(query->resultRelations) - 1), cxt, query->commandType)) {
@@ -341,7 +341,7 @@ static void stream_walker_query_cte(Query* query, shipping_context *cxt)
         CommonTableExpr* cte = (CommonTableExpr*)lfirst(lc);
         if (cte->cterecursive) {
             /* Recursive cte does't support dn gather. */
-            ((shipping_context*)cxt)->disable_dn_gather = true;  
+            ((shipping_context*)cxt)->disable_dn_gather = true;
         }
         (void)stream_walker((Node*)cte->ctequery, (void *)cxt);
     }
@@ -498,7 +498,7 @@ static void stream_walker_func_expr(FuncExpr* func, shipping_context *cxt)
 {
     uint32 i = 0;
     char* func_name = get_func_name(func->funcid);
-    
+
     if (pgxc_is_shippable_func_contain_any(func->funcid)) {
         /* the args type of concat() and concat_ws() contains ANY, that may cause unshippable */
         if (contain_unsupport_expression((Node*)func->args, (void *)cxt, false)) {
@@ -575,7 +575,7 @@ static void stream_walker_coerce(CoerceViaIO* cvio, shipping_context *cxt)
             int query_level = len - var->varlevelsup;
             Query* query = (Query*)list_nth(cxt->query_list, query_level - 1);
             RangeTblEntry* rte = rt_fetch(var->varno, query->rtable);
-    
+
             if (rte->relkind == RELKIND_VIEW || rte->relkind == RELKIND_CONTQUERY) {
                 errno_t sprintf_rc = sprintf_s(u_sess->opt_cxt.not_shipping_info->not_shipping_reason,
                     NOTPLANSHIPPING_LENGTH,
@@ -595,7 +595,7 @@ static void inh_shipping_context(shipping_context *dst, shipping_context *src)
     }
 
     if (!src->query_shippable) {
-        dst->query_shippable = src->query_shippable; 
+        dst->query_shippable = src->query_shippable;
     }
 
     if (!src->global_shippable) {

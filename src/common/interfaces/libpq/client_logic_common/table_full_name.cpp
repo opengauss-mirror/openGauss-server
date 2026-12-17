@@ -18,7 +18,7 @@
  *
  * -------------------------------------------------------------------------
  */
- 
+
 #include "table_full_name.h"
 #include "libpq-int.h"
 #include "securec.h"

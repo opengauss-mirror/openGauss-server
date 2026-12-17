@@ -381,4 +381,3 @@ void logicalrep_rel_close(LogicalRepRelMapEntry *rel, LOCKMODE lockmode)
     heap_close(rel->localrel, lockmode);
     rel->localrel = NULL;
 }
-

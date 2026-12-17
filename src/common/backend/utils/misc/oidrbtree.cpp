@@ -152,4 +152,3 @@ bool OidRBTreeHasIntersection(OidRBTree* tree1, OidRBTree* tree2)
     }
     return false;
 }
-

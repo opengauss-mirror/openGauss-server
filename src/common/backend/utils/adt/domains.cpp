@@ -153,7 +153,7 @@ static void domain_check_input(Datum value, bool isnull, DomainIOData* my_extra)
                     Datum conResult = ExecEvalExprSwitchContext(con->check_expr, econtext, &conIsNull,NULL);
                     fit_check =(conIsNull || DatumGetBool(conResult));
                 }
-                
+
                 if (!fit_check)
                     ereport(ERROR,
                         (errcode(ERRCODE_CHECK_VIOLATION),

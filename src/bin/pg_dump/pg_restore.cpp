@@ -308,7 +308,7 @@ int main(int argc, char** argv)
 
     if (module_params) {
         CryptoModuleCheckParam cryptoModuleCheckParam;
-  
+
         rc = memset_s(&cryptoModuleCheckParam, sizeof(CryptoModuleCheckParam), 0, sizeof(CryptoModuleCheckParam));
         securec_check_c(rc, "\0", "\0");
 
@@ -778,7 +778,7 @@ static void restore_getopts(int argc, char** argv, struct option* options, Resto
                 GS_FREE(module_params);
                 module_params = gs_strdup(optarg);
                 is_encrypt = true;
-                break;	
+                break;
             case 11:
             GS_FREE(decrypt_mode);
                 decrypt_mode = gs_strdup(optarg);
@@ -917,4 +917,3 @@ static bool checkDecryptArchive(char** pFileSpec, const ArchiveFormat fm, const 
 
     return true;
 }
-

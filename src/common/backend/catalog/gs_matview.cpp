@@ -497,7 +497,7 @@ Oid get_matview_mlog_baserelid(Oid mlogOid)
             /* find out baserelid*/
             break;
         }
-    }    
+    }
 
     tableam_scan_end(scan);
     heap_close(relation, NoLock);

@@ -111,7 +111,7 @@ void init_builtin_unique_sql()
     for (uint32 i = 0; i < (sizeof(BuiltinUniqueSQLArray) / sizeof(BuiltinUniqueSQLArray[0])); i++) {
         if (BuiltinUniqueSQLArray[i].unique_sql != NULL) {
             BuiltinUniqueSQLArray[i].unique_sql_len = strlen(BuiltinUniqueSQLArray[i].unique_sql);
-            BuiltinUniqueSQLArray[i].unique_sql_id = UniqueSql::pgss_hash_string(BuiltinUniqueSQLArray[i].unique_sql); 
+            BuiltinUniqueSQLArray[i].unique_sql_id = UniqueSql::pgss_hash_string(BuiltinUniqueSQLArray[i].unique_sql);
             if (BuiltinUniqueSQLArray[i].unique_sql_id == 0) {
                 BuiltinUniqueSQLArray[i].unique_sql_id = 1;
             }
@@ -179,7 +179,7 @@ static void update_multi_sql_location(pgssJumbleState* jstate, int32 multi_sql_o
     if (multi_sql_offset > 0 && jstate != NULL) {
         for (int i = 0; i < jstate->clocations_count; i++) {
             if (jstate->clocations[i].location >= multi_sql_offset) {
-                jstate->clocations[i].location = jstate->clocations[i].location - multi_sql_offset; 
+                jstate->clocations[i].location = jstate->clocations[i].location - multi_sql_offset;
             }
         }
     }

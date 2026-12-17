@@ -103,7 +103,7 @@ Datum bfilein(PG_FUNCTION_ARGS)
     while (*start && isspace(*start)) {
         start++;
     }
-    
+
     /* after bfilename must be ( */
     if (*start != '(') {
         ereport(ERROR,
@@ -200,7 +200,7 @@ Datum bfilein(PG_FUNCTION_ARGS)
     while (*end && end >= start && (isspace(*end) || *end == '\'')) {
         end--;
     }
-    
+
     if (end < start) {
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),

@@ -371,7 +371,7 @@ char* get_tsfile_prefix_internal()
 
     if (prefixstr.len > MAXPGPATH - 1) {
         ereport(ERROR, (errcode(ERRCODE_NAME_TOO_LONG), errmsg("The name of internal dictionary file is too long")));
-    }	
+    }
 
     ereport(DEBUG2, (errmodule(MOD_TS), errmsg("Get tsfile internal prefix: \"%s\"", prefixstr.data)));
 
@@ -422,7 +422,7 @@ List* copy_tsfile_to_local(List* filenames, List* postfixes, const char* dictpre
         ereport(
             ERROR, (errcode(ERRCODE_SYSTEM_ERROR), errmsg("Copy dictionary files (local) failed for invalid inputs")));
     }
-	
+
     /* Expand internal dictionary file prefix start with "$dictdir/" */
     char* absprefix = expand_tsfile_prefix_internal(dictprefix);
     int absprefixlen = strlen(absprefix);
@@ -689,4 +689,3 @@ bool inCluster()
     }
     return file_exists(get_transfer_path());
 }
-

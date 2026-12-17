@@ -682,7 +682,7 @@ static void encap_history_memory_info(Tuplestorestate* tupStore, TupleDesc tupDe
 {
     int64 i = 0;
     int64 memctx_info_cnt = 0;
-    
+
     /* find alloc chunk info count */
     for (i = 0; i < buf->len; ++i) {
         if (buf->data[i] == '\n') {
@@ -790,4 +790,3 @@ Datum gs_get_history_memory_detail(PG_FUNCTION_ARGS)
 
     PG_RETURN_TEXT_P(NULL);
 }
-

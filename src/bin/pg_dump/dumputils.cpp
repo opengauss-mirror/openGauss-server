@@ -1088,9 +1088,9 @@ static bool parseAclItem(const char* item, const char* type, const char* name, c
         else
             /* 7.0 and 7.1 have a simpler worldview */
             CONVERT_PRIV('w', "UPDATE,DELETE");
-    } else if (strcmp(type, "FUNCTION") == 0 
+    } else if (strcmp(type, "FUNCTION") == 0
                    || strcmp(type, "FUNCTIONS") == 0
-                   || strcmp(type, "PROCEDURE") == 0 
+                   || strcmp(type, "PROCEDURE") == 0
                    || strcmp(type, "PROCEDURES") == 0) {
         CONVERT_PRIV('X', "EXECUTE");
         if (remoteVersion >= 90200) {

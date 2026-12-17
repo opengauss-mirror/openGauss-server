@@ -188,7 +188,7 @@ int get_charset_by_collation(Oid coll_oid)
     if (COLLATION_IN_B_FORMAT(coll_oid)) {
         return FAST_GET_CHARSET_BY_COLL(coll_oid);
     }
-    
+
     if (COLLATION_HAS_INVALID_ENCODING(coll_oid)) {
         return result;
     }

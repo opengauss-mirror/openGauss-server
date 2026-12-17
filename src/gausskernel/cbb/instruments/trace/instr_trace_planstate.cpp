@@ -678,4 +678,3 @@ void setup_ExecProcNode_override(MemoryContext context, QueryDesc *queryDesc)
     queryDesc->planstate->ExecProcNode = ExecProcNodeFirstTrace;
     planstate_tree_walker(queryDesc->planstate, override_ExecProcNode, NULL);
 }
-

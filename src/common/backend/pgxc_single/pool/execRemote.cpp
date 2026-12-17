@@ -313,11 +313,11 @@ int getStreamSocketError(const char* str)
     else
         return ERRCODE_CONNECTION_FAILURE;
 }
- 
+
 char* getSocketError(int* error_code)
 {
     Assert(error_code != NULL);
- 
+
     /* Set error code by checking socket error message. */
     if (pg_strncasecmp(t_thrd.pgxc_cxt.pgxc_cold->socket_buffer, CONN_RESET_BY_PEER, strlen(CONN_RESET_BY_PEER)) == 0) {
         *error_code = IS_PGXC_DATANODE ? ERRCODE_STREAM_CONNECTION_RESET_BY_PEER : ERRCODE_CONNECTION_RESET_BY_PEER;
@@ -328,19 +328,19 @@ char* getSocketError(int* error_code)
     } else {
         *error_code = ERRCODE_CONNECTION_FAILURE;
     }
- 
+
     return t_thrd.pgxc_cxt.pgxc_cold->socket_buffer;
 }
 bool SpqFetchTuple(RemoteQueryState* combiner, TupleTableSlot* slot, ParallelFunctionState* parallelfunctionstate)
 {
     bool have_tuple = false;
- 
+
     /* If we have message in the buffer, consume it */
     if (combiner->currentRow.msg) {
         CopyDataRowTupleToSlot(combiner, slot);
         have_tuple = true;
     }
- 
+
     /*
      * If this is ordered fetch we can not know what is the node
      * to handle next, so sorter will choose next itself and set it as
@@ -369,16 +369,16 @@ bool SpqFetchTuple(RemoteQueryState* combiner, TupleTableSlot* slot, ParallelFun
         NetWorkTimeDeserializeEnd(t_thrd.pgxc_cxt.GlobalNetInstr);
         return true;
     }
- 
+
     while (combiner->conn_count > 0) {
         int res;
         PGXCNodeHandle* conn = combiner->connections[combiner->current_conn];
- 
+
         /* Going to use a connection, buffer it if needed */
         if (conn->state == DN_CONNECTION_STATE_QUERY && conn->combiner != NULL && conn->combiner != combiner) {
             BufferConnection(conn);
         }
- 
+
         /*
          * If current connection is idle it means portal on the Datanode is suspended.
          * If we have a tuple do not hurry to request more rows,
@@ -407,7 +407,7 @@ bool SpqFetchTuple(RemoteQueryState* combiner, TupleTableSlot* slot, ParallelFun
                 conn->combiner = combiner;
             }
         }
- 
+
         /* read messages */
         res = handle_response(conn, combiner);
         if (res == RESPONSE_EOF) {
@@ -435,18 +435,18 @@ bool SpqFetchTuple(RemoteQueryState* combiner, TupleTableSlot* slot, ParallelFun
             /* We already have a tuple and received another one, leave it tillnext fetch. */
             return true;
         }
- 
+
         if (combiner->currentRow.msg) {
             CopyDataRowTupleToSlot(combiner, slot);
             have_tuple = true;
         }
     }
- 
+
     /* report end of data to the caller */
     if (!have_tuple) {
         ExecClearTuple(slot);
     }
- 
+
     return have_tuple;
 }
 static void update_spq_port(PGXCNodeHandle **conn, PlannedStmt *planstmt, int regular_conn_count)
@@ -465,10 +465,10 @@ HandleDatanodeGxid(PGXCNodeHandle* conn, const char* msg_body, size_t len)
 {
     uint32 n32;
     TransactionId gxid = InvalidTransactionId;
- 
+
     Assert(msg_body != NULL);
     Assert(len >= 2);
- 
+
     /* Get High half part */
     errno_t rc = 0;
     rc = memcpy_s(&n32, sizeof(uint32), &msg_body[0], sizeof(uint32));
@@ -542,7 +542,7 @@ static void HandleLocalCsnMin(PGXCNodeHandle* conn, const char* msg_body, size_t
 {
     Assert(msg_body != NULL);
     Assert(len >= 2);
- 
+
     uint32 n32;
     errno_t rc;
     CommitSeqNo csn_min = 0;
@@ -562,7 +562,7 @@ static void HandleLocalCsnMin(PGXCNodeHandle* conn, const char* msg_body, size_t
         t_thrd.xact_cxt.ShmemVariableCache->local_csn_min = csn_min;
     }
 }
- 
+
 static void HandleMaxCSN(RemoteQueryState* combiner, const char* msg, int msg_len)
 {
     Assert(msg_len == sizeof(int64) + sizeof(int8));
@@ -876,10 +876,10 @@ int spq_handle_response(PGXCNodeHandle* conn, RemoteQueryState* combiner, bool i
     int32 cur_smp_id;
 
     node_idx = conn->nodeIdx;
- 
+
     for (;;) {
         Assert(conn->state != DN_CONNECTION_STATE_IDLE);
- 
+
         /*
          * If we are in the process of shutting down, we
          * may be rolling back, and the buffer may contain other messages.
@@ -894,7 +894,7 @@ int spq_handle_response(PGXCNodeHandle* conn, RemoteQueryState* combiner, bool i
                 (errmsg("DN_CONNECTION_STATE_ERROR_FATAL0 is set for connection to node %s[%u] when proc_exit_inprogress",
                     conn->remoteNodeName, conn->nodeoid)));
         }
- 
+
         /* don't read from from the connection if there is a fatal error */
         if (conn->state == DN_CONNECTION_STATE_ERROR_FATAL) {
             ereport(DEBUG2,
@@ -902,7 +902,7 @@ int spq_handle_response(PGXCNodeHandle* conn, RemoteQueryState* combiner, bool i
                     conn->remoteNodeName, conn->nodeoid)));
             return RESPONSE_COMPLETE;
         }
- 
+
         /* No data available, read one more time or exit */
         if (!HAS_MESSAGE_BUFFERED(conn)) {
             /*
@@ -912,10 +912,10 @@ int spq_handle_response(PGXCNodeHandle* conn, RemoteQueryState* combiner, bool i
             if (combiner != NULL && combiner->is_fatal_error) {
                 conn->state = DN_CONNECTION_STATE_ERROR_FATAL;
                 conn->combiner = NULL;
- 
+
                 return RESPONSE_COMPLETE;
             }
- 
+
             if (error_flag) {
                 /* incomplete message, if last message type is ERROR,read once more */
                 if (pgxc_node_receive(1, &conn, NULL))
@@ -931,14 +931,14 @@ int spq_handle_response(PGXCNodeHandle* conn, RemoteQueryState* combiner, bool i
         }
         /* no need to check conn's combiner when abort transaction */
         Assert(t_thrd.xact_cxt.bInAbortTransaction || conn->combiner == combiner || conn->combiner == NULL);
- 
+
         msg_type = get_message(conn, &msg_len, &msg);
         LIBCOMM_DEBUG_LOG("handle_response to node:%s[nid:%d,sid:%d] with msg:%c",
             conn->remoteNodeName,
             conn->gsock.idx,
             conn->gsock.sid,
             msg_type);
- 
+
         switch (msg_type) {
             case '\0': /* Not enough data in the buffer */
                 return RESPONSE_EOF;
@@ -985,7 +985,7 @@ int spq_handle_response(PGXCNodeHandle* conn, RemoteQueryState* combiner, bool i
                  */
                 if (0 != u_sess->stream_cxt.smp_id && IS_PGXC_DATANODE)
                     break;
- 
+
                 if (u_sess->instr_cxt.global_instr)
                     u_sess->instr_cxt.global_instr->deserializeTrack(node_idx, msg, msg_len);
                 break;
@@ -1451,7 +1451,7 @@ void spq_destroyQcThread(RemoteQueryState* node)
 RemoteQueryState* ExecInitSpqRemoteQuery(RemoteQuery* node, EState* estate, int eflags, bool row_plan)
 {
     RemoteQueryState* spqRemoteState = NULL;
- 
+
     /* RemoteQuery node is the leaf node in the plan tree, just like seqscan */
     Assert(innerPlan(node) == NULL);
     //Assert(node->is_simple == false);
@@ -1459,28 +1459,28 @@ RemoteQueryState* ExecInitSpqRemoteQuery(RemoteQuery* node, EState* estate, int 
     spqRemoteState = CreateResponseCombiner(0, node->combine_type);
     spqRemoteState->position = node->position;
     spqRemoteState->qc_ctx = spq_createAdaptiveThread();
- 
+
     ExecInitPlanState(&spqRemoteState->ss.ps, estate, node, spqRemoteState);
- 
+
     /* check for unsupported flags */
     Assert(!(eflags & (EXEC_FLAG_MARK)));
- 
+
     /* Extract the eflags bits that are relevant for tuplestorestate */
     spqRemoteState->eflags = (eflags & (EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD));
     /* We anyways have to support REWIND for ReScan */
     spqRemoteState->eflags |= EXEC_FLAG_REWIND;
     spqRemoteState->ss.ps.ExecProcNode = ExecSPQRemoteQuery;
- 
+
     spqRemoteState->eof_underlying = false;
     spqRemoteState->tuplestorestate = NULL;
     spqRemoteState->switch_connection = NULL;
     spqRemoteState->refresh_handles = false;
     spqRemoteState->nodeidxinfo = NULL;
     spqRemoteState->serializedPlan = NULL;
- 
+
     ExecInitScanTupleSlot(estate, &spqRemoteState->ss);
     ExecAssignScanType(&spqRemoteState->ss, ExecTypeFromTL(node->base_tlist, false));
- 
+
     /*
      * If there are parameters supplied, get them into a form to be sent to the
      * Datanodes with bind message. We should not have had done this before.
@@ -1488,44 +1488,44 @@ RemoteQueryState* ExecInitSpqRemoteQuery(RemoteQuery* node, EState* estate, int 
     SetDataRowForExtParams(estate->es_param_list_info, spqRemoteState);
     //if (false == node->is_simple || true == node->rq_need_proj)
         //ExecAssignScanProjectionInfo(&spqRemoteState->ss);
- 
+
     //if (node->rq_save_command_id) {
         /* Save command id to be used in some special cases */
         //remotestate->rqs_cmd_id = GetCurrentCommandId(false);
-    //} 
+    //}
     // todo  only pgxc_FQS_create_remote_plan, orca may diff
     if (node->is_simple /* || PLAN_ROUTER == node->position */) {
         /* u_sess->instr_cxt.thread_instr in CN do not init nodes which exec on DN */
         ThreadInstrumentation* oldInstr = u_sess->instr_cxt.thread_instr;
         u_sess->instr_cxt.thread_instr = NULL;
- 
+
         u_sess->exec_cxt.under_stream_runtime = true;
         /* For explain command and sessionId generation of import or export execution. */
         if (outerPlan(node))
             outerPlanState(spqRemoteState) = ExecInitNode(outerPlan(node), estate, eflags);
- 
+
         u_sess->instr_cxt.thread_instr = oldInstr;
     }
     /* Add relations ref count for FQS Query. */
     //RelationIncrementReferenceCountForFQS(node);
- 
+
     if (node->is_simple /* || node->poll_multi_channel */) {
         /* receive logic different from pgxc way */
         spqRemoteState->fetchTuple = FetchTupleByMultiChannel<false, false>;
     } else {
         spqRemoteState->fetchTuple = FetchTuple;
     }
- 
+
     if (row_plan) {
         estate->es_remotequerystates = lcons(spqRemoteState, estate->es_remotequerystates);
     }
- 
+
     spqRemoteState->parallel_function_state = NULL;
- 
+
     return spqRemoteState;
 }
 // copy void InitMultinodeExecutor(bool is_force)
-PGXCNodeHandle* InitSPQMultinodeExecutor(Oid nodeoid, char* nodename) 
+PGXCNodeHandle* InitSPQMultinodeExecutor(Oid nodeoid, char* nodename)
 {
     PGXCNodeHandle *result = (PGXCNodeHandle *)palloc0(sizeof(PGXCNodeHandle));
     result->sock = NO_SOCKET;
@@ -1579,9 +1579,9 @@ PGXCNodeHandle** spq_get_exec_connections(
 
     auto spq_release = [&](char* err_msg) {
         for (int i = 0; i < dn_conn_count; i++) {
-            pfree_ext(connectionStrs[i]); 
+            pfree_ext(connectionStrs[i]);
         }
-        pfree_ext(dnNode); 
+        pfree_ext(dnNode);
         pfree_ext(connectionStrs);
         if (err_msg != NULL) {
             pfree_ext(connections);
@@ -1590,7 +1590,7 @@ PGXCNodeHandle** spq_get_exec_connections(
             spq_destroyQcThread(planstate);
             ereport(ERROR, (errmsg("PQconnectdbParallel error: %s", err_msg)));
         }
-        return;  
+        return;
     };
     for (int j = 0; j < dn_conn_count; ++j) {
         connectionStrs[j] = (char *)palloc0(INITIAL_EXPBUFFER_SIZE * 4);
@@ -1600,7 +1600,7 @@ PGXCNodeHandle** spq_get_exec_connections(
         options='-c remotetype=coordinator  -c DateStyle=iso,mdy -c timezone=prc -c geqo=on -c intervalstyle=postgres \
         -c lc_monetary=en_US.UTF-8 -c lc_numeric=en_US.UTF-8	-c lc_time=en_US.UTF-8 -c omit_encoding_error=off' \
         prototype=1 keepalives_idle=600 keepalives_interval=30 keepalives_count=20 \
-        remote_nodename=%s backend_version=%u enable_ce=1", 
+        remote_nodename=%s backend_version=%u enable_ce=1",
         node->nodehost.data, node->nodeport, u_sess->proc_cxt.MyProcPort->database_name,
         u_sess->proc_cxt.MyProcPort->user_name, node->nodename.data, GRAND_VERSION_NUM);
         dnNode[j] = node->nodeoid;
@@ -1608,7 +1608,7 @@ PGXCNodeHandle** spq_get_exec_connections(
         planstate->spq_connections_info[j] = connections[j];
         connections[j]->nodeIdx = j;
     }
- 
+
     PQconnectdbParallel(connectionStrs, dn_conn_count, nodeCons, dnNode);
 
     //ListCell *node_list_item = NULL;
@@ -1629,7 +1629,7 @@ PGXCNodeHandle** spq_get_exec_connections(
                 ss_rc = strcpy_s(firstError, INITIAL_EXPBUFFER_SIZE, "unknown error");
             }
             spq_release(firstError);
-        } 
+        }
     }
     spq_release(NULL);
     return connections;
@@ -1687,7 +1687,7 @@ void spq_do_query(RemoteQueryState* node)
     RemoteQuery* step = (RemoteQuery*)node->ss.ps.plan;
     bool is_read_only = step->read_only;
     bool need_stream_sync = false;
- 
+
     Snapshot snapshot = GetActiveSnapshot();
     PGXCNodeHandle** connections = NULL;
     int i;
@@ -1695,12 +1695,12 @@ void spq_do_query(RemoteQueryState* node)
     bool need_tran_block = false;
     PlannedStmt* planstmt = node->ss.ps.state->es_plannedstmt;
     NameData nodename = {{0}};
- 
+
     /* RecoveryInProgress */
- 
+
     if (node->conn_count == 0)
         node->connections = NULL;
- 
+
     planstmt->queryId = u_sess->debug_query_id;
     planstmt->spq_session_id = u_sess->debug_query_id;
     planstmt->current_id = step->streamID;
@@ -1709,7 +1709,7 @@ void spq_do_query(RemoteQueryState* node)
 
     connections = spq_get_exec_connections(node, step->exec_nodes, step->exec_type);
     u_sess->spq_cxt.remoteQuerys = lappend(u_sess->spq_cxt.remoteQuerys, node);
- 
+
     Assert(node->spq_connections_info != NULL);
     Assert(connections != NULL);
     Assert(step->exec_type == EXEC_ON_DATANODES);
@@ -1734,26 +1734,26 @@ void spq_do_query(RemoteQueryState* node)
         node->nodeidxinfo[k].nodeidx = connections[k]->nodeIdx;
         node->nodeidxinfo[k].nodeoid = connections[k]->nodeoid;
     }
- 
+
     Assert(is_read_only);
     if (is_read_only)
         need_tran_block = false;
- 
+
     elog(DEBUG1,
         "regular_conn_count = %d, need_tran_block = %s", regular_conn_count, need_tran_block ? "true" : "false");
- 
+
     // Do not generate gxid for read only query.
     //
     //if (is_read_only) {
     //    gxid = GetCurrentTransactionIdIfAny();
     //}
- 
+
 #ifdef STREAMPLAN
     char *compressedPlan = NULL;
     int cLen = 0;
- 
+
     if (step->is_simple) {
- 
+
         StringInfoData str_remoteplan;
         initStringInfo(&str_remoteplan);
         elog(DEBUG5,
@@ -1762,14 +1762,14 @@ void spq_do_query(RemoteQueryState* node)
             gs_thread_self(),
             planstmt->queryId,
             t_thrd.postgres_cxt.debug_query_string ? t_thrd.postgres_cxt.debug_query_string : "");
- 
+
         planstmt->query_string =
             const_cast<char*>(t_thrd.postgres_cxt.debug_query_string ? t_thrd.postgres_cxt.debug_query_string : "");
         /* Flag 'Z' to indicate it's serialized plan */
         /* todo: SerializePlan DISTRIBUTED_FEATURE_NOT_SUPPORTED */
         SpqSerializePlan(step->scan.plan.lefttree, planstmt, &str_remoteplan, step, true, node->queryId);
         node->serializedPlan = str_remoteplan.data;
- 
+
 		/* Compress the 'Z' plan here. */
 		char *tmpQuery = node->serializedPlan;
 		/* Skip the msgType 'Z'. */
@@ -1777,7 +1777,7 @@ void spq_do_query(RemoteQueryState* node)
         /* todo: CompressSerializedPlan DISTRIBUTED_FEATURE_NOT_SUPPORTED */
 		compressedPlan = CompressSerializedPlan(tmpQuery, &cLen);
         u_sess->instr_cxt.plan_size = cLen;
- 
+
 		need_stream_sync = step->num_stream > 0 ? true : false;
 	}
 #endif
@@ -1795,16 +1795,16 @@ void spq_do_query(RemoteQueryState* node)
                         get_pgxc_nodename_noexcept(nodeid, &nodename), nodeid)));
         }
         connections[i]->combiner = node;
- 
+
         // If send command to Datanodes successfully, outEnd must be 0.
         // So the outBuffer can be freed here and reset to default buffer size 16K.
         //
         Assert(connections[i]->outEnd == 0);
         ResetHandleOutBuffer(connections[i]);
     }
- 
+
     do_query_for_first_tuple(node, false, regular_conn_count, connections, NULL, NIL);
- 
+
     /* reset */
     if (step->is_simple) {
         pfree_ext(node->serializedPlan);
@@ -1815,7 +1815,7 @@ static TupleTableSlot* SpqRemoteQueryNext(ScanState* scan_node)
 {
     TupleTableSlot* scanslot = scan_node->ss_ScanTupleSlot;
     RemoteQueryState* node = (RemoteQueryState*)scan_node;
- 
+
     /*
      * Initialize tuples processed to 0, to make sure we don't re-use the
      * values from the earlier iteration of RemoteQueryNext().
@@ -1825,21 +1825,21 @@ static TupleTableSlot* SpqRemoteQueryNext(ScanState* scan_node)
         spq_do_query(node);
         node->query_Done = true;
     }
- 
+
     //Assert(rq->spool_no_data == true);
     //if (rq->spool_no_data == true) {
         /* for simple remotequery, we just pass the data, no need to spool */
-       
+
     //}
     node->fetchTuple(node, scanslot, NULL);
- 
+
     /* When finish remote query already, should better reset the flag. */
     if (TupIsNull(scanslot))
         node->need_error_check = false;
- 
+
     /* report error if any */
     pgxc_node_report_error(node);
- 
+
     return scanslot;
 }
 static void ReleaseTupStore(RemoteQueryState* node)
@@ -1858,7 +1858,7 @@ static void CloseNodeCursors(RemoteQueryState* node, PGXCNodeHandle** cur_handle
          */
         node->cursor = NULL;
     }
- 
+
     if (node->update_cursor) {
         close_node_cursors(cur_handles, nCount, node->update_cursor);
         /*
@@ -1872,7 +1872,7 @@ static void CloseActiveCursors(RemoteQueryState* node)
 {
     bool noFree = true;
     PGXCNodeAllHandles* all_handles = NULL;
- 
+
     if (node->cursor || node->update_cursor) {
         PGXCNodeHandle** cur_handles = node->cursor_connections;
         int nCount = node->cursor_count;
@@ -1884,38 +1884,38 @@ static void CloseActiveCursors(RemoteQueryState* node)
                 break;
             }
         }
- 
+
         if (all_handles != NULL) {
             cur_handles = all_handles->datanode_handles;
             nCount = all_handles->dn_conn_count;
         }
- 
+
         /* not clear ?? */
         CloseNodeCursors(node, cur_handles, nCount);
- 
+
         if (!noFree) {
             pfree_pgxc_all_handles(all_handles);
         }
     }
 }
- 
+
 void RelationDecrementReferenceCountForFQS(const RemoteQuery* node)
 {
     if (!node->isFQS || node->relationOids == NULL) {
         return;
     }
- 
+
     ListCell *lc = NULL;
     foreach(lc, node->relationOids) {
         Oid oid = lfirst_oid(lc);
         RelationDecrementReferenceCount(oid);
     }
 }
- 
+
 void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
 {
     RemoteQuery* remote_query = (RemoteQuery*)node->ss.ps.plan;
- 
+
     if (pre_end == false) {
         RowStoreReset(node->row_store);
     }
@@ -1926,15 +1926,15 @@ void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
     if (node->conn_count > 0 && remote_query->sort != NULL) {
         node->conn_count = PackConnections(node);
     }
- 
+
     node->current_conn = 0;
     while (node->current_conn < node->conn_count) {
         int res;
         PGXCNodeHandle* conn = node->connections[node->current_conn];
- 
+
         /* throw away message */
         pfree_ext(node->currentRow.msg);
- 
+
         if (conn == NULL) {
             node->conn_count--;
             if (node->current_conn < node->conn_count) {
@@ -1942,7 +1942,7 @@ void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
             }
             continue;
         }
- 
+
         /* no data is expected */
         if (conn->state == DN_CONNECTION_STATE_IDLE || conn->state == DN_CONNECTION_STATE_ERROR_FATAL) {
             if (node->current_conn < --node->conn_count) {
@@ -1950,14 +1950,14 @@ void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
             }
             continue;
         }
- 
+
         /* incomlete messages */
         res = handle_response(conn, node);
         if (res == RESPONSE_EOF) {
             node->current_conn++;
         }
     }
- 
+
     /*
      * Send stop signal to DNs when we already get the tuples
      * we need but the DNs are still running.
@@ -1974,14 +1974,14 @@ void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
         }
         stop_query();
     }
- 
+
     while (node->conn_count > 0) {
         int i = 0;
         if (pgxc_node_receive(node->conn_count, node->connections, NULL))
             ereport(ERROR,
                 (errcode(ERRCODE_CONNECTION_EXCEPTION),
                     errmsg("Failed to read response from Datanodes when ending query")));
- 
+
         while (i < node->conn_count) {
             /* throw away message */
             pfree_ext(node->currentRow.msg);
@@ -2001,7 +2001,7 @@ void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
             }
         }
     }
- 
+
     /* pre_end true for explain performance receiving data before print plan. */
     if (pre_end) {
         return;
@@ -2019,29 +2019,29 @@ void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
         node->paramval_data = NULL;
         node->paramval_len = 0;
     }
- 
+
     /* Free the param types if they are newly allocated */
     if (node->rqs_param_types && node->rqs_param_types != ((RemoteQuery*)node->ss.ps.plan)->rq_param_types) {
         pfree_ext(node->rqs_param_types);
         node->rqs_param_types = NULL;
         node->rqs_num_params = 0;
     }
- 
+
     if (node->ss.ss_currentRelation)
         ExecCloseScanRelation(node->ss.ss_currentRelation);
- 
+
     if (node->parallel_function_state != NULL) {
         FreeParallelFunctionState(node->parallel_function_state);
         node->parallel_function_state = NULL;
     }
- 
- 
+
+
 #ifdef STREAMPLAN
     PlanState* outer_planstate = outerPlanState(node);
 #endif
     CloseCombiner(node);
     node = NULL;
- 
+
 #ifdef STREAMPLAN
     if ((IS_PGXC_COORDINATOR && remote_query->is_simple) ||
         (IS_PGXC_DATANODE && remote_query->is_simple && remote_query->rte_ref) ||
@@ -2050,10 +2050,10 @@ void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
         (remote_query->position == PLAN_ROUTER || remote_query->position == SCAN_GATHER)))
         ExecEndNode(outer_planstate);
 #endif
- 
+
     /* Add relations's ref count for FQS Query. */
     RelationDecrementReferenceCountForFQS(remote_query);
- 
+
     /*
      * Free nodelist if there is en_expr:
      * If there is en_expr, nodelist is useless now, for it is generated by en_expr in get_exec_connnection.
@@ -2065,7 +2065,7 @@ void ExecEndSpqRemoteQuery(RemoteQueryState* node, bool pre_end)
         exec_nodes->primarynodelist = NIL;
         exec_nodes->nodeList = NIL;
     }
- 
+
 }
 #else
 int getStreamSocketError(const char* str)
@@ -9599,7 +9599,7 @@ void pgxc_all_success_nodes(ExecNodes** d_nodes, ExecNodes** c_nodes, char** fai
 void set_dbcleanup_callback(xact_callback function, const void* paraminfo, int paraminfo_size)
 {
     AutoContextSwitch dbcleanupCxt(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_EXECUTOR));
-    
+
     void* fparams = NULL;
     errno_t rc = EOK;
 
@@ -10426,7 +10426,7 @@ static void FetchGlobalRelationStatistics(VacuumStmt* stmt, Oid relid, RangeVar*
 
     rel = relation_open(relid, ShareUpdateExclusiveLock);
 
-    if (IsSystemRelation(rel) || !check_analyze_permission(relid) || RelationIsContquery(rel) || 
+    if (IsSystemRelation(rel) || !check_analyze_permission(relid) || RelationIsContquery(rel) ||
         RelationIsView(rel) || RelationIsIndex(rel)) {
         /*
          * Don't fetch statistics if
@@ -12213,4 +12213,3 @@ bool check_receive_buffer(RemoteQueryState* combiner, int tapenum, bool* has_che
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();
     return NULL;
 }
-

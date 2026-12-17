@@ -585,13 +585,13 @@ const char *FuncHardcodedValues::parse_character(const char *body, size_t body_s
         bodies[body_idx] = (Body *)feparser_malloc0(sizeof(Body));
         bodies[body_idx]->to_parse = func_parse_info->is_parse;
 
-        /* 
+        /*
          * the body_location specifics where in the original query we need to re-write
          * we increment the body_location to the beginning of the statement
          */
         bodies[body_idx]->body_location = body_location + (statement_begin - body);
 
-        /* 
+        /*
          * strdup the statement so we can re-write it on its own (seperately from the original query)
          * then we will just overwrite the statement over the specific location in the original query
          */
@@ -669,8 +669,8 @@ FuncHardcodedValues::Body **FuncHardcodedValues::split_body(char *body, const si
         }
         statement_end = statement_end_ret;
         if (func_parse_info.is_split && !func_parse_info.in_string) {
-            /* 
-             * the end of the string was copied together (that's why all of the +1), 
+            /*
+             * the end of the string was copied together (that's why all of the +1),
              * so we need to increment for the next string
              */
             statement_begin = statement_end;
