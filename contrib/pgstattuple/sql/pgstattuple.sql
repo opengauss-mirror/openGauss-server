@@ -15,3 +15,6 @@ select * from pgstatindex('test_pkey');
 
 select pg_relpages('test');
 select pg_relpages('test_pkey');
+
+drop table test;
+drop extension pgstattuple;

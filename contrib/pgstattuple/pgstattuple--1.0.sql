@@ -14,7 +14,7 @@ CREATE FUNCTION pgstattuple(IN relname text,
     OUT free_space BIGINT,		-- free space in bytes
     OUT free_percent FLOAT8)		-- free space in %
 AS 'MODULE_PATHNAME', 'pgstattuple'
-LANGUAGE C STRICT;
+LANGUAGE C STRICT NOT FENCED;
 
 CREATE FUNCTION pgstattuple(IN reloid oid,
     OUT table_len BIGINT,		-- physical table length in bytes
@@ -27,7 +27,7 @@ CREATE FUNCTION pgstattuple(IN reloid oid,
     OUT free_space BIGINT,		-- free space in bytes
     OUT free_percent FLOAT8)		-- free space in %
 AS 'MODULE_PATHNAME', 'pgstattuplebyid'
-LANGUAGE C STRICT;
+LANGUAGE C STRICT NOT FENCED;
 
 CREATE FUNCTION pgstatindex(IN relname text,
     OUT version INT,
@@ -41,9 +41,9 @@ CREATE FUNCTION pgstatindex(IN relname text,
     OUT avg_leaf_density FLOAT8,
     OUT leaf_fragmentation FLOAT8)
 AS 'MODULE_PATHNAME', 'pgstatindex'
-LANGUAGE C STRICT;
+LANGUAGE C STRICT NOT FENCED;
 
 CREATE FUNCTION pg_relpages(IN relname text)
 RETURNS BIGINT
 AS 'MODULE_PATHNAME', 'pg_relpages'
-LANGUAGE C STRICT;
+LANGUAGE C STRICT NOT FENCED;
