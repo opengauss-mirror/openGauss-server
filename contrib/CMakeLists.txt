@@ -64,6 +64,7 @@ if("${USE_LIBXML}" STREQUAL "ON")
     add_subdirectory(gms_xmlgen)
 endif()
 
+add_subdirectory(hstore)
 add_subdirectory(test_decoding)
 add_subdirectory(mppdb_decoding)
 if("${ENABLE_NEON}" STREQUAL "ON")
@@ -112,17 +113,9 @@ endif()
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/fuzzystrmatch)
     add_subdirectory(fuzzystrmatch)
 endif()
-# Build all target extensions when their source directories are available.
-# address_standardizer also installs address_standardizer_data_us.
-foreach(extension pgcrypto pg_stat_statements pg_trgm hstore citext
-    btree_gist btree_gin ltree pgstattuple
-    pg_repack pg_prewarm uuid-ossp tsm_system_rows tsm_system_time
-    hypopg index_advisor pg_cron pgmq supabase_vault address_standardizer
-    pgaudit http pg_net pg_hashids pgjwt pgtap pg_visibility amcheck)
-    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${extension}/CMakeLists.txt)
-        add_subdirectory(${extension})
-    endif()
-endforeach()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/pg_trgm)
+    add_subdirectory(pg_trgm)
+endif()
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/jieba_tokenizer)
     add_subdirectory(jieba_tokenizer)
 endif()
