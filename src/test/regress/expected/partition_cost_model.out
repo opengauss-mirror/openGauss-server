@@ -105,13 +105,12 @@ explain (costs off, verbose on) select /*+indexscan(test_hash_ht idx_hash_global
 
 set partition_page_estimation = on;
 explain  (costs off, verbose on)  select a,b,c from test_hash_ht where a = 50;
-                        QUERY PLAN                         
------------------------------------------------------------
- Partitioned Seq Scan on partition_cost_model.test_hash_ht
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Index Scan using idx_hash_global on partition_cost_model.test_hash_ht
    Output: a, b, c
-   Filter: (test_hash_ht.a = 50)
-   Selected Partitions:  10
-(4 rows)
+   Index Cond: (test_hash_ht.a = 50)
+(3 rows)
 
 explain  (costs off, verbose on) select /*+indexscan(test_hash_ht idx_hash_global)*/ a,b,c from test_hash_ht where a = 50;
                               QUERY PLAN                               
