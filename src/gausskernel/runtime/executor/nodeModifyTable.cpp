@@ -1924,6 +1924,11 @@ ldelete:
                 goto end;
             }
 
+            /* REPLACE can find a conflicting tuple invisible to the transaction snapshot. */
+            if (node->isReplace) {
+                ExecCheckTIDVisible(fake_relation, estate, fake_relation, tupleid);
+            }
+
             if (result_relation_desc->rd_isblockchain) {
                 hash_del = get_user_tupleid_hash(fake_relation, tupleid);
             }
