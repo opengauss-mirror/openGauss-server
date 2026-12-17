@@ -204,12 +204,11 @@ bool SelectForUpdateFusion::execute(long max_rows, char *completionTag)
 unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRelInfo *result_rel_info)
 {
     Tuple tuple = NULL;
-    Tuple tmptup = NULL;
     unsigned long nprocessed = 0;
     Relation partRel = NULL;
     Partition part = NULL;
 
-    uint64 start_row = m_local.m_scan->start_row;
+    const int64 startRow = m_local.m_scan->start_row;
     uint64 get_rows = m_local.m_scan->get_rows;
 
     TM_Result result;
@@ -228,37 +227,13 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
     securec_check(errorno, "\0", "\0");
 
     newtuple.t_data = &(tbuf.hdr);
-    while (m_local.m_position < (long)start_row && (tuple = m_local.m_scan->getTuple()) != NULL) {
-        m_local.m_position++;
-    }
-    if (m_local.m_position < (long)start_row) {
-        Assert(tuple == NULL);
-        get_rows = 0;
-        m_local.m_isCompleted = true;
-    }
 
     while (nprocessed < (unsigned long)get_rows && (tuple = m_local.m_scan->getTuple()) != NULL) {
         m_local.m_scan->UpdateCurrentRel(&rel);
         CHECK_FOR_INTERRUPTS();
-        tableam_tops_deform_tuple(tuple, RelationGetDescr(rel), m_local.m_values, m_local.m_isnull);
-
-        for (int i = 0; i < m_global->m_tupDesc->natts; i++) {
-            Assert(m_global->m_attrno[i] > 0);
-            m_local.m_tmpvals[i] = m_local.m_values[m_global->m_attrno[i] - 1];
-            m_local.m_tmpisnull[i] = m_local.m_isnull[m_global->m_attrno[i] - 1];
-        }
-
-        tmptup = (HeapTuple)tableam_tops_form_tuple(m_global->m_tupDesc, m_local.m_tmpvals, m_local.m_tmpisnull,
-            rel->rd_tam_ops);
-
-        Assert(tmptup != NULL);
+        Tuple copyTuple = NULL;
 
         {
-            (void)ExecStoreTuple(tmptup, /* tuple to store */
-                m_local.m_reslot,        /* slot to store in */
-                InvalidBuffer,           /* TO DO: survey */
-                false);                  /* don't pfree this pointer */
-
             List* planRowMarkList = m_global->m_planstmt->rowMarks;
             ListCell* planRowMarkCell = NULL;
             LockWaitPolicy waitPolicy = LockWaitBlock;
@@ -271,7 +246,6 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
             }
 
             Relation destRel = RELATION_IS_PARTITIONED(rel) ? partRel : rel;
-            tableam_tslot_getsomeattrs(m_local.m_reslot, m_global->m_tupDesc->natts);
             newtuple.t_self = ((HeapTuple)tuple)->t_self;
             result = tableam_tuple_lock(destRel, &newtuple, &buffer,
                 GetCurrentCommandId(true), LockTupleExclusive, waitPolicy, &tmfd,
@@ -286,10 +260,7 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
 
             ReleaseBuffer(buffer);
 
-            if (result == TM_SelfModified || result == TM_SelfUpdated) {
-                continue;
-            }
-            if(result == TM_WouldBlock && waitPolicy == LockWaitSkip) {
+            if (result == TM_WouldBlock && waitPolicy == LockWaitSkip) {
                 continue;
             }
 
@@ -316,16 +287,9 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
                      * process.
                      */
 
-                    /* already deleted by self; nothing to do */
-                    ExecClearTuple(m_local.m_reslot);
-                    break;
+                    continue;
 
                 case TM_Ok:
-                    /* done successfully */
-                    nprocessed++;
-                    m_local.m_position++;
-                    (*m_local.m_receiver->receiveSlot)(m_local.m_reslot, m_local.m_receiver);
-                    ExecClearTuple(m_local.m_reslot);
                     break;
 
                 case TM_Updated: {
@@ -337,50 +301,20 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
                         Assert(!ItemPointerEquals(&((HeapTuple)tuple)->t_self, &tmfd.ctid));
                     }
 
-                    bool *isnullfornew = NULL;
-                    Datum *valuesfornew = NULL;
-                    Tuple copyTuple;
                     m_c_local.m_estate->es_snapshot = GetActiveSnapshot();
                     copyTuple = tableam_tuple_lock_updated(m_c_local.m_estate->es_output_cid,
                         destRel, LockTupleExclusive, &tmfd.ctid, tmfd.xmax,
                         m_c_local.m_estate->es_snapshot, true, waitPolicy);
                     if (copyTuple == NULL) {
                         /* Continue scanning after a deletion or a skipped lock. */
-                        break;
+                        continue;
                     }
-                    valuesfornew = (Datum *)palloc0(RelationGetDescr(rel)->natts * sizeof(Datum));
-                    isnullfornew = (bool *)palloc0(RelationGetDescr(rel)->natts * sizeof(bool));
-
-                    tableam_tops_deform_tuple(copyTuple, RelationGetDescr(rel), valuesfornew, isnullfornew);
-
-                    if (m_local.m_scan->EpqCheck(valuesfornew, isnullfornew) == false) {
-                        pfree_ext(valuesfornew);
-                        pfree_ext(isnullfornew);
-                        break;
+                    tableam_tops_deform_tuple(copyTuple, RelationGetDescr(rel), m_local.m_values, m_local.m_isnull);
+                    if (!m_local.m_scan->EpqCheck(m_local.m_values, m_local.m_isnull)) {
+                        tableam_tops_free_tuple(copyTuple);
+                        continue;
                     }
-
-                    for (int i = 0; i < m_global->m_tupDesc->natts; i++) {
-                        m_local.m_tmpvals[i] = valuesfornew[m_global->m_attrno[i] - 1];
-                        m_local.m_tmpisnull[i] = isnullfornew[m_global->m_attrno[i] - 1];
-                    }
-
-                    tmptup = tableam_tops_form_tuple(m_global->m_tupDesc, m_local.m_tmpvals, m_local.m_tmpisnull,
-                        rel->rd_tam_ops);
-                    Assert(tmptup != NULL);
-
-                    (void)ExecStoreTuple(tmptup, /* tuple to store */
-                        m_local.m_reslot,        /* slot to store in */
-                        InvalidBuffer,           /* TO DO: survey */
-                        false);                  /* don't pfree this pointer */
-
-                    tableam_tslot_getsomeattrs(m_local.m_reslot, m_global->m_tupDesc->natts);
-                    nprocessed++;
-                    m_local.m_position++;
-                    (*m_local.m_receiver->receiveSlot)(m_local.m_reslot, m_local.m_receiver);
                     ((HeapTuple)tuple)->t_self = tmfd.ctid;
-                    tuple = copyTuple;
-                    pfree(valuesfornew);
-                    pfree(isnullfornew);
                     break;
                 }
 
@@ -390,12 +324,38 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
                             errmsg("could not serialize access due to concurrent update")));
                     }
                     Assert(ItemPointerEquals(&((HeapTuple)tuple)->t_self, &tmfd.ctid));
-                    break;
+                    continue;
                 default:
                     elog(ERROR, "unrecognized heap_lock_tuple status: %u", result);
                     break;
             }
         }
+
+        /* Like Limit above LockRows, count only locked rows that passed any required recheck. */
+        m_local.m_position++;
+        if (m_local.m_position <= startRow) {
+            tableam_tops_free_tuple(copyTuple);
+            continue;
+        }
+
+        if (copyTuple == NULL) {
+            tableam_tops_deform_tuple(tuple, RelationGetDescr(rel), m_local.m_values, m_local.m_isnull);
+        }
+        for (int i = 0; i < m_global->m_tupDesc->natts; i++) {
+            Assert(m_global->m_attrno[i] > 0);
+            m_local.m_tmpvals[i] = m_local.m_values[m_global->m_attrno[i] - 1];
+            m_local.m_tmpisnull[i] = m_local.m_isnull[m_global->m_attrno[i] - 1];
+        }
+
+        Tuple outputTuple = tableam_tops_form_tuple(m_global->m_tupDesc, m_local.m_tmpvals, m_local.m_tmpisnull,
+            rel->rd_tam_ops);
+        Assert(outputTuple != NULL);
+        (void)ExecStoreTuple(outputTuple, m_local.m_reslot, InvalidBuffer, true);
+        tableam_tslot_getsomeattrs(m_local.m_reslot, m_global->m_tupDesc->natts);
+        nprocessed++;
+        (*m_local.m_receiver->receiveSlot)(m_local.m_reslot, m_local.m_receiver);
+        ExecClearTuple(m_local.m_reslot);
+        tableam_tops_free_tuple(copyTuple);
     }
     (void)ExecClearTuple(m_local.m_reslot);
     return nprocessed;
