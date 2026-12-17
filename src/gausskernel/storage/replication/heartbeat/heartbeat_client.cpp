@@ -141,6 +141,16 @@ static void ProcessHeartbeatPacketClient(int epollFd, int events, void *arg, voi
         return;
     }
 
+    int peerRole = GetHeartbeatPeerRole(&inPacket);
+    if (!IsHeartbeatPeerRoleMatched(peerRole)) {
+        ereport(LOG, (errmsg("heartbeat peer role %d is not matched with local role, rebuild the connection.",
+                             peerRole)));
+        HeartbeatClient *client = (HeartbeatClient *)con->arg;
+        client->DisConnect();
+        *releasedConnPtr = con;
+        return;
+    }
+
     con->lastActiveTime = GetCurrentTimestamp();
     UpdateLastHeartbeatTime(con->remoteHost, con->channelIdentifier, con->lastActiveTime);
 }

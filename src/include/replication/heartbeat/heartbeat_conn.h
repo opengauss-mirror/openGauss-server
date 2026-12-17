@@ -69,10 +69,12 @@ HeartbeatConnection* MakeConnection(int fd, PurePort* port);
 int EventAdd(int epoll_handle, int events, HeartbeatConnection* conn);
 void EventDel(int epollFd, HeartbeatConnection* conn);
 bool SendHeartbeatPacket(const HeartbeatConnection* conn);
+int GetHeartbeatPeerRole(const HeartbeatPacket* packet);
 bool SendPacket(const HeartbeatConnection* con, const char* buf, size_t len);
 PurePort* ConnectCreate(int serverFd);
 void ConnCloseAndFree(HeartbeatConnection* conn);
 void RemoveConn(HeartbeatConnection* con);
 void UpdateLastHeartbeatTime(const char* remoteHost, int remotePort, TimestampTz timestamp);
+bool IsHeartbeatPeerRoleMatched(int peerRole);
 
 #endif /* _HEARTBEAT_CONN_H */
