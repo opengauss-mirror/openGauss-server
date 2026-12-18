@@ -1690,7 +1690,7 @@ static void InitSqlConfigureNamesBool()
             gettext_noop("Enables indexscan optimization."),
             NULL},
             &u_sess->attr.attr_common.enable_indexscan_optimization,
-            false,
+            true,
             NULL,
             NULL,
             NULL},
