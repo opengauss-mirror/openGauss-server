@@ -1764,12 +1764,7 @@ check_tup_satisfies_update:
          * to ensure tuple can be updated even though cid == curcid
          */
         alreadyLocked = IsTupleLockedByUs(tuple, isSelectForUpdate ? xwait : lockerXid, mode);
-        if (alreadyLocked) {
-            result = TM_Ok;
-            goto cleanup;
-        }
-
-        if (result != TM_Ok) {
+        if (!alreadyLocked && result != TM_Ok) {
             /* wait for remaining updater/locker to terminate */
             if (!UHeapWait(relation, *buffer, &utuple, mode, waitPolicy, updateXid, lockerXid, updateSubXid, lockerSubXid,
                 &hasTupLock, &multixidIsMyself, waitSec)) {
@@ -1778,7 +1773,22 @@ check_tup_satisfies_update:
             }
         }
 
-        result = TM_Ok;
+        /*
+         * A lock we own or can share does not make an in-place update visible
+         * to the scan. Recheck each join match, but only after resolving lock
+         * conflicts with the requested wait policy. EPQ already has the latest row.
+         */
+        if (isSelectForUpdate && !eval && TransactionIdIsValid(lockerXid) &&
+            tdinfo.td_slot != UHEAPTUP_SLOT_FROZEN && !TransactionIdOlderThanFrozenXid(updateXid) &&
+            !TransactionIdIsCurrentTransactionId(updateXid) && UHeapTransactionIdDidCommit(updateXid) &&
+            !CommittedXidVisibleInSnapshot(updateXid, snapshot, *buffer)) {
+            result = TM_Updated;
+        } else {
+            result = TM_Ok;
+            if (alreadyLocked) {
+                goto cleanup;
+            }
+        }
     } else if ((result == TM_Updated && utuple.disk_tuple != NULL) || result == TM_SelfUpdated) {
         UHeapCopyTupleWithBuffer(&utuple, tuple);
     }

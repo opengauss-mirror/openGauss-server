@@ -439,7 +439,7 @@ static void report_two_error_messages(Step* step1, Step* step2)
 {
     char* prefix = NULL;
 
-    prefix = ((char*)malloc(strlen(step1->name)) + strlen(step2->name) + 2);
+    prefix = (char*)malloc(strlen(step1->name) + strlen(step2->name) + 2);
     sprintf(prefix, "%s %s", step1->name, step2->name);
 
     if (step1->errormsg) {

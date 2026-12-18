@@ -59,6 +59,7 @@ test: add_views
 
 #test replace into
 test: replaceinto
+test: ustore_replace_rollback
 
 test: udf_crem
 test: create_c_function
