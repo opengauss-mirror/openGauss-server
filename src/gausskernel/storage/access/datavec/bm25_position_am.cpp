@@ -2111,17 +2111,8 @@ bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedTe
         PositionTileSnapshots snapshots;
         CorpusStats corpus{};
     };
-    BackendScopedOwner<Scratch> owner;
-    auto& scratch = owner.Get();
-    ScanMemoryBudget memory(ScanMemoryProduct(static_cast<uint64_t>(
-        u_sess->attr.attr_memory.work_mem), 1024));
+    Scratch scratch;
     ScanCounters counters{};
-    counters.memoryBudget = &memory;
-    // Protect every captured immutable extent until its DF has been copied.
-    // This is deliberately physical index statistics, independent of snapshot
-    // visibility; callers still test each result row using that snapshot.
-    PositionPageLock recycle(index, POSITION_RECYCLE_GUARD_BLOCK);
-    recycle.Acquire(ShareLock);
     PositionCorpusStats totals{};
     if (!ReadPositionCorpusStats(index, &totals) || !totals.available) {
         return false;
@@ -2135,7 +2126,6 @@ bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedTe
             scratch.directory.analyzerVersion != static_cast<uint64_t>(analyzerVersion)) {
             RaiseCorruption(index);
         }
-        ChargeScanMemory(&counters, ScanMemoryProduct(query.terms.size(), sizeof(uint64_t)));
         scratch.corpus.documentFrequencies.reserve(query.terms.size());
         for (const auto& term : query.terms) {
             CHECK_FOR_INTERRUPTS();
@@ -2170,9 +2160,6 @@ bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedTe
             frequency = std::min(frequency, totals.documents);
         }
         *output = std::move(scratch.corpus);
-    } catch (const ScanMemoryBudgetExceeded&) {
-        ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-            errmsg("positional BM25 index statistics exceed work_mem")));
     } catch (const std::bad_alloc&) {
         ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
             errmsg("out of memory reading positional BM25 index statistics")));
@@ -2309,7 +2296,7 @@ IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkD
                 }
                 bool changed = false;
                 const DirectoryRef replacement = RewriteTerm(index, root, refs, callback, callbackState, &changed,
-                    nullptr, nullptr, maintainCorpus ? &removed : nullptr);
+                    nullptr, nullptr, nullptr, maintainCorpus ? &removed : nullptr);
                 if (changed) {
                     bucketChanged = true;
                     if (replacement.Empty()) {
@@ -2323,7 +2310,7 @@ IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkD
             for (auto term = bucket.legacy.begin(); term != bucket.legacy.end();) {
                 bool changed = false;
                 const DirectoryRef replacement = RewriteTerm(index, root, term->second, callback,
-                    callbackState, &changed, nullptr, nullptr, maintainCorpus ? &removed : nullptr);
+                    callbackState, &changed, nullptr, nullptr, nullptr, maintainCorpus ? &removed : nullptr);
                 if (!changed) {
                     ++term;
                 } else if (replacement.Empty()) {

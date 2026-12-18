@@ -172,7 +172,7 @@ void CopyTotals(const CorpusSource& source, CorpusStats& corpus)
 CorpusSource& SelectSource(StatementCache& cache, const QueryEntry& entry, Oid index,
     const CorpusStats& corpus, ScanCounters* counters = nullptr)
 {
-    ChargeScanMemory(counters, 2 * sizeof(CorpusSource) + 128);
+    (void)counters;
     cache.sources.emplace_back();
     auto& source = cache.sources.back();
     source.rte = entry.rte;
@@ -342,6 +342,7 @@ bool GetPositionCorpusSource(EState* estate, const Bm25PositionExpr* expr,
 const PreparedPositionQuery& BindPositionIndexCorpus(EState* estate, const Bm25PositionExpr* expr,
     Datum query, Oid index, const CorpusStats& corpus, ScanCounters* counters)
 {
+    (void)counters;
     try {
         PreparePositionQuery(estate, expr, query, false);
         auto& cache = GetCache(estate);
@@ -374,14 +375,6 @@ const PreparedPositionQuery& BindPositionIndexCorpus(EState* estate, const Bm25P
         // Exhaustion selects the retained ordinary plan. Reserve everything
         // before publishing any source/pins, so that exception leaves this
         // statement's existing scoring state unchanged.
-        if (source == nullptr) {
-            ChargeScanMemory(counters, 2 * sizeof(CorpusSource) + 128);
-        }
-        for (const auto& term : result.terms.terms) {
-            if (source == nullptr || source->nativeDf.find(term.text) == source->nativeDf.end()) {
-                ChargeScanMemory(counters, ScanMemorySum(256, ScanMemoryProduct(term.text.size(), 2)));
-            }
-        }
         if (source == nullptr) {
             // The native attempt releases its own relation reference on
             // fallback/end. Keep the scoring source stable beyond that point.
