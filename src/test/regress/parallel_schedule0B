@@ -252,6 +252,7 @@ test: aggregates_hypothetical
 # test sql by pass
 test: bypass_simplequery_support
 test: bypass_preparedexecute_support
+test: opfusion_epq
 test: sqlbypass_partition
 test: sqlbypass_partition_prepare
 

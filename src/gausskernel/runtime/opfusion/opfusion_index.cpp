@@ -46,10 +46,7 @@ void IndexFusion::BuildNullTestScanKey(Expr* clause, Expr* leftop, ScanKey this_
     NullTest* ntest = (NullTest*)clause;
     int flags;
 
-    leftop = ntest->arg;
-
-    if (leftop != NULL && IsA(leftop, RelabelType))
-        leftop = ((RelabelType*)leftop)->arg;
+    leftop = StripFusionRelabelType(ntest->arg);
 
     Assert(leftop != NULL);
 
@@ -121,9 +118,7 @@ void IndexFusion::IndexBuildScanKey(List* indexqual)
         /*
          * leftop should be the index key Var, possibly relabeled
          */
-        leftop = (Expr*)get_leftop(clause);
-        if (leftop && IsA(leftop, RelabelType))
-            leftop = ((RelabelType*)leftop)->arg;
+        leftop = StripFusionRelabelType((Expr*)get_leftop(clause));
 
         Assert(leftop != NULL);
 
@@ -147,10 +142,7 @@ void IndexFusion::IndexBuildScanKey(List* indexqual)
         /*
          * rightop is the constant or variable comparison value
          */
-        rightop = (Expr*)get_rightop(clause);
-        if (rightop != NULL && IsA(rightop, RelabelType)) {
-            rightop = ((RelabelType*)rightop)->arg;
-        }
+        rightop = StripFusionRelabelType((Expr*)get_rightop(clause));
 
         Assert(rightop != NULL);
 
@@ -182,51 +174,47 @@ bool IndexFusion::EpqCheck(Datum* values, const bool* isnull)
 {
     ListCell* lc = NULL;
     int i = 0;
-    AttrNumber att_num = 0;
     foreach (lc, m_epq_indexqual) {
-        if (IsA(lfirst(lc), NullTest)) {
-            NullTest* nullexpr = (NullTest*)lfirst(lc);
-            NullTestType nulltype = nullexpr->nulltesttype;
-            Expr* leftop = nullexpr->arg;
-            if (leftop != NULL && IsA(leftop, RelabelType))
-                leftop = ((RelabelType*)leftop)->arg;
-
-            Assert(leftop != NULL);
-            att_num = ((Var*)leftop)->varattno - 1;
-            switch (nulltype) {
+        Expr* qual = (Expr*)lfirst(lc);
+        AttrNumber attno = GetFusionIndexAttr(qual);
+        Assert(attno > 0);
+        const int attrIndex = attno - 1;
+        if (IsA(qual, NullTest)) {
+            NullTestType nullType = ((NullTest*)qual)->nulltesttype;
+            switch (nullType) {
                 case IS_NULL:
-                    if (isnull[att_num] == false) {
+                    if (isnull[attrIndex] == false) {
                         return false;
                     }
                     break;
                 case IS_NOT_NULL:
-                    if (isnull[att_num] == true) {
+                    if (isnull[attrIndex] == true) {
                         return false;
                     }
                     break;
                 default:
                     ereport(ERROR,
                         (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
-                            errmsg("unrecognized nulltesttype: %d", (int)nulltype)));
+                            errmsg("unrecognized nulltesttype: %d", (int)nullType)));
                     break;
             }
-        } else if (IsA(lfirst(lc), OpExpr)) {
-            OpExpr* opexpr = (OpExpr*)lfirst(lc);
-            Expr* leftop = (Expr*)linitial(opexpr->args);
-            if (leftop != NULL && IsA(leftop, RelabelType))
-                leftop = ((RelabelType*)leftop)->arg;
-
-            Assert(IsA(leftop, Var));
-            att_num = ((Var*)leftop)->varattno - 1;
-
-            if (OidFunctionCall2(opexpr->opfuncid, values[att_num], m_scanKeys[i].sk_argument) == false) {
+        } else {
+            Assert(IsA(qual, OpExpr));
+            ScanKey key = &m_scanKeys[i];
+            bool argIsNull = (key->sk_flags & SK_ISNULL) != 0;
+            if (key->sk_func.fn_strict && (isnull[attrIndex] || argIsNull)) {
                 return false;
             }
-        } else {
-            Assert(0);
-            ereport(ERROR,
-                (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
-                    errmsg("unsupport bypass indexqual type: %d", (int)(((Node*)(lfirst(lc)))->type))));
+
+            const int binaryOpArgs = 2;
+            LOCAL_FCINFO(fcinfo, binaryOpArgs);
+            InitFunctionCallInfoData(*fcinfo, &key->sk_func, binaryOpArgs, key->sk_collation, NULL, NULL);
+            fcinfo->args[0] = {values[attrIndex], isnull[attrIndex]};
+            fcinfo->args[1] = {key->sk_argument, argIsNull};
+            Datum result = FunctionCallInvoke(fcinfo);
+            if (fcinfo->isnull || !DatumGetBool(result)) {
+                return false;
+            }
         }
         i++;
     }

@@ -67,11 +67,7 @@ IndexOnlyScanFusion::IndexOnlyScanFusion(IndexOnlyScan* node, PlannedStmt* plans
             Assert(IsA(lfirst(lc), OpExpr));
 
             OpExpr* opexpr = (OpExpr*)lfirst(lc);
-            Expr* var = (Expr*)lsecond(opexpr->args);
-
-            if (IsA(var, RelabelType)) {
-                var = ((RelabelType*)var)->arg;
-            }
+            Expr* var = StripFusionRelabelType((Expr*)lsecond(opexpr->args));
 
             if (IsA(var, Param)) {
                 Param* param = (Param*)var;

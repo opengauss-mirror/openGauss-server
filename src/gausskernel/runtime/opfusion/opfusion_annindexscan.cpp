@@ -68,11 +68,7 @@ AnnIndexScanFusion::AnnIndexScanFusion(AnnIndexScan* node, PlannedStmt* planstmt
             Assert(IsA(lfirst(lc), OpExpr));
 
             OpExpr* opexpr = (OpExpr*)lfirst(lc);
-            Expr* var = (Expr*)lsecond(opexpr->args);
-
-            if (IsA(var, RelabelType)) {
-                var = ((RelabelType*)var)->arg;
-            }
+            Expr* var = StripFusionRelabelType((Expr*)lsecond(opexpr->args));
 
             if (IsA(var, Param)) {
                 Param* param = (Param*)var;
@@ -318,9 +314,7 @@ void AnnIndexScanFusion::IndexOrderByKey(List* indexqual)
         /*
          * leftop should be the index key Var, possibly relabeled
          */
-        leftop = (Expr*)get_leftop(clause);
-        if (leftop && IsA(leftop, RelabelType))
-            leftop = ((RelabelType*)leftop)->arg;
+        leftop = StripFusionRelabelType((Expr*)get_leftop(clause));
 
         Assert(leftop != NULL);
 
@@ -344,10 +338,7 @@ void AnnIndexScanFusion::IndexOrderByKey(List* indexqual)
         /*
          * rightop is the constant or variable comparison value
          */
-        rightop = (Expr*)get_rightop(clause);
-        if (rightop != NULL && IsA(rightop, RelabelType)) {
-            rightop = ((RelabelType*)rightop)->arg;
-        }
+        rightop = StripFusionRelabelType((Expr*)get_rightop(clause));
 
         Assert(rightop != NULL);
 
@@ -557,11 +548,7 @@ void AnnIndexScanFusion::ResetAnnIndexScanFusion(AnnIndexScan* node, PlannedStmt
             Assert(IsA(lfirst(lc), OpExpr));
 
             OpExpr* opexpr = (OpExpr*)lfirst(lc);
-            Expr* var = (Expr*)lsecond(opexpr->args);
-
-            if (IsA(var, RelabelType)) {
-                var = ((RelabelType*)var)->arg;
-            }
+            Expr* var = StripFusionRelabelType((Expr*)lsecond(opexpr->args));
 
             if (IsA(var, Param)) {
                 Param* param = (Param*)var;
