@@ -1498,6 +1498,36 @@ static void preprocess_ru_is_under_start_with(PlannerInfo* root)
     }
 }
 
+/*
+ * MERGE's query target list numbers the join output. Only the UPDATE action
+ * identifies the assigned columns by attribute number. Check it before
+ * preprocess_targetlist() fills in the unchanged columns.
+ */
+static bool MergeUpdatesPartitionKey(PlannerInfo* root)
+{
+    Query* parse = root->parse;
+    RangeTblEntry* target = rt_fetch(parse->mergeTarget_relation, parse->rtable);
+    if (!target->ispartrel) {
+        return false;
+    }
+
+    ListCell* lc = NULL;
+    foreach (lc, parse->mergeActionList) {
+        MergeAction* action = (MergeAction*)lfirst(lc);
+        if (action->commandType != CMD_UPDATE) {
+            continue;
+        }
+
+        bool hasPartKey = false;
+        bool partKeyConst = false;
+        targetListHasPartitionKey(root, action->targetList, target->relid, &hasPartKey, &partKeyConst);
+        if (hasPartKey) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* --------------------
  * subquery_planner
  *	  Invokes the planner on a subquery.  We recurse to here for each
@@ -2136,6 +2166,7 @@ Plan* subquery_planner(PlannerGlobal* glob, Query* parse, PlannerInfo* parent_ro
         plan = inheritance_planner(root);
         plan->isinherit = true;
     } else {
+        bool partKeyUpdated = parse->commandType == CMD_MERGE && MergeUpdatesPartitionKey(root);
         plan = internal_grouping_planner(root, tuple_fraction);
         /*
         * Make sure the topmost plan node's targetlist exposes the original
@@ -2168,7 +2199,6 @@ Plan* subquery_planner(PlannerGlobal* glob, Query* parse, PlannerInfo* parent_ro
             List* rowMarks = NIL;
             Relation mainRel = NULL;
             Oid taleOid = rt_fetch(linitial_int(parse->resultRelations), parse->rtable)->relid;
-            bool partKeyUpdated = false;
             bool partKeyConst = false;
             bool useMultiInsert = false;
 
@@ -2180,7 +2210,7 @@ Plan* subquery_planner(PlannerGlobal* glob, Query* parse, PlannerInfo* parent_ro
                 /* don't support partition key optimization for expr partition key(we may fit it in the future) */
                 partKeyConst = RELATION_IS_PARTITIONED(mainRel) && simpleInsert &&
                     u_sess->attr.attr_sql.enable_partition_oid_caching && PartExprKeyIsNull(mainRel, NULL);
-                if (RELATION_IS_PARTITIONED(mainRel)) {
+                if (parse->commandType != CMD_MERGE && RELATION_IS_PARTITIONED(mainRel)) {
                     targetListHasPartitionKey(root, parse->targetList, taleOid, &partKeyUpdated, &partKeyConst);
                 }
                 useMultiInsert = simpleInsert && UseMultiInsert(parse, plan, mainRel);

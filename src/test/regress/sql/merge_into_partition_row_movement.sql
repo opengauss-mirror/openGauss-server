@@ -179,4 +179,29 @@ end;
 select c1, c2, to_char(c3, 'yyyy-mm-dd') from t1 partition (p1) order by c1;
 select c1, c2, to_char(c3, 'yyyy-mm-dd') from t1 partition (p2) order by c1;
 
+-- The partition key is attribute 4, while the MERGE join has only three visible columns.
+create table t_drop (id int, d1 int, d2 int, pk int)
+partition by range (pk)
+(
+    partition p1 values less than (100),
+    partition p2 values less than (200)
+) disable row movement;
+alter table t_drop drop column d1;
+alter table t_drop drop column d2;
+insert into t_drop values (1, 10);
+
+\pset format unaligned
+merge into t_drop t using (select 1 as id) s on (t.id = s.id)
+when matched then update set pk = 150;
+select id, pk from t_drop partition (p1);
+
+alter table t_drop enable row movement;
+merge into t_drop t using (select 1 as id) s on (t.id = s.id)
+when matched then update set pk = 150;
+select id, pk from t_drop partition (p1);
+select id, pk from t_drop partition (p2);
+select id, pk from t_drop where pk = 150;
+\pset format aligned
+drop table t_drop;
+
 drop schema merge_into_partition_row_movement cascade;
