@@ -13,6 +13,7 @@ struct Bm25PositionSourceDiagnostic {
     AttrNumber attribute;
     std::int64_t analyzer;
     std::int64_t stats;
+    Oid statsIndex;
 };
 
 struct Bm25PositionScanDiagnostic {

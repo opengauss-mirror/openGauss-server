@@ -258,8 +258,14 @@ void Explain(ExtensiblePlanState* extension, List*, ExplainState* es)
         List* versions = NIL;
         for (int i = 0; i < state->diagnostic.sourceCount; ++i) {
             const auto& source = state->diagnostic.sources[i];
-            versions = lappend(versions, psprintf("attnum %d: analyzer " INT64_FORMAT ", stats " INT64_FORMAT,
-                source.attribute, static_cast<int64>(source.analyzer), static_cast<int64>(source.stats)));
+            if (OidIsValid(source.statsIndex)) {
+                versions = lappend(versions, psprintf("attnum %d: analyzer " INT64_FORMAT
+                    ", index %u, generation " INT64_FORMAT, source.attribute,
+                    static_cast<int64>(source.analyzer), source.statsIndex, static_cast<int64>(source.stats)));
+            } else {
+                versions = lappend(versions, psprintf("attnum %d: analyzer " INT64_FORMAT ", stats " INT64_FORMAT,
+                    source.attribute, static_cast<int64>(source.analyzer), static_cast<int64>(source.stats)));
+            }
         }
         ExplainPropertyList("BM25 Source Versions", versions, es);
         list_free_deep(versions);

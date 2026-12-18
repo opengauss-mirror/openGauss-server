@@ -9,6 +9,7 @@
 #include <array>
 #include <cstring>
 #include <list>
+#include <map>
 #include <new>
 
 #include "access/datavec/bm25_position_eval.h"
@@ -18,6 +19,7 @@
 #include "knl/knl_session.h"
 #include "miscadmin.h"
 #include "parser/parsetree.h"
+#include "storage/lmgr.h"
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
 
@@ -35,6 +37,20 @@ struct QueryEntry {
     PreparedPositionQuery prepared{};
 };
 
+struct CorpusSource {
+    Index rte = 0;
+    AttrNumber attr = 0;
+    Oid user = InvalidOid;
+    std::int64_t analyzer = 0;
+    Oid index = InvalidOid;
+    std::int64_t generation = 0;
+    std::uint64_t documents = 0;
+    std::uint64_t totalTerms = 0;
+    // Only native scoring terms are pinned for the statement lifetime.
+    // Arbitrary SQL query texts retain the bounded eight-entry cache below.
+    std::map<std::string, std::uint64_t> nativeDf;
+};
+
 struct StatementCache {
     MemoryContextCallback callback;
     Snapshot snapshot = nullptr;
@@ -42,6 +58,7 @@ struct StatementCache {
     double b = 0;
     unsigned long long clock = 0;
     std::array<QueryEntry, 8> queries;
+    std::list<CorpusSource> sources;
     std::list<LoadedAnalyzer> analyzers;
     AnalyzedText document{};
     std::vector<const std::vector<std::uint64_t>*> positions;
@@ -75,6 +92,7 @@ StatementCache& GetCache(EState* estate)
         for (auto& entry : cache->queries) {
             entry.rte = 0;
         }
+        cache->sources.clear();
     }
     return *cache;
 }
@@ -134,10 +152,100 @@ QueryEntry& Lookup(StatementCache& cache, const Bm25PositionExpr* expr, text* qu
     return *oldest;
 }
 
+CorpusSource* FindSource(StatementCache& cache, Index rte, AttrNumber attr, Oid user, std::int64_t analyzer)
+{
+    for (auto& source : cache.sources) {
+        if (source.rte == rte && source.attr == attr && source.user == user && source.analyzer == analyzer) {
+            return &source;
+        }
+    }
+    return nullptr;
+}
+
+void CopyTotals(const CorpusSource& source, CorpusStats& corpus)
+{
+    corpus.version = source.generation;
+    corpus.documents = source.documents;
+    corpus.totalTerms = source.totalTerms;
+}
+
+CorpusSource& SelectSource(StatementCache& cache, const QueryEntry& entry, Oid index,
+    const CorpusStats& corpus, ScanCounters* counters = nullptr)
+{
+    ChargeScanMemory(counters, 2 * sizeof(CorpusSource) + 128);
+    cache.sources.emplace_back();
+    auto& source = cache.sources.back();
+    source.rte = entry.rte;
+    source.attr = entry.attr;
+    source.user = entry.user;
+    source.analyzer = entry.prepared.analyzer.version;
+    source.index = index;
+    source.generation = corpus.version;
+    source.documents = corpus.documents;
+    source.totalTerms = corpus.totalTerms;
+    return source;
+}
+
+void FinishScores(StatementCache& cache, QueryEntry& entry, Oid index)
+{
+    auto& result = entry.prepared;
+    auto& corpus = entry.corpus;
+    result.parameters = ScoringParameters{cache.k1, cache.b, corpus.AverageLength()};
+    result.statsVersion = corpus.version;
+    result.statsIndex = index;
+    if (!result.parameters.IsValid() || corpus.documentFrequencies.size() != result.terms.terms.size()) {
+        ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("invalid positional BM25 corpus statistics")));
+    }
+    result.idf.resize(result.terms.terms.size());
+    for (std::size_t i = 0; i < result.idf.size(); ++i) {
+        result.idf[i] = ComputeIdf(corpus.documents, corpus.documentFrequencies[i]);
+    }
+    entry.scoreReady = true;
+}
+
 void LoadScores(StatementCache& cache, Relation heap, AttrNumber attr, QueryEntry& entry, bool publishedOnly)
 {
     auto& result = entry.prepared;
     auto& corpus = entry.corpus;
+    auto* source = FindSource(cache, entry.rte, entry.attr, entry.user, result.analyzer.version);
+    if (source != nullptr && OidIsValid(source->index)) {
+        bool missing = false;
+        for (const auto& term : result.terms.terms) {
+            if (source->nativeDf.find(term.text) == source->nativeDf.end()) {
+                missing = true;
+                break;
+            }
+        }
+        if (missing) {
+            Oid selected = InvalidOid;
+            // A selected source must remain selected even if a later capture
+            // exceeds work_mem. The caller cannot silently change its corpus.
+            if (!ReadColumnIndexCorpus(heap, attr, cache.snapshot, result.analyzer,
+                result.terms, source->index, &corpus, &selected) || selected != source->index) {
+                ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    errmsg("the selected positional BM25 statistics index is unavailable")));
+            }
+        } else {
+            corpus.documentFrequencies.resize(result.terms.terms.size());
+        }
+        CopyTotals(*source, corpus);
+        for (std::size_t i = 0; i < result.terms.terms.size(); ++i) {
+            const auto pinned = source->nativeDf.find(result.terms.terms[i].text);
+            corpus.documentFrequencies[i] = pinned != source->nativeDf.end() ? pinned->second :
+                std::min(corpus.documentFrequencies[i], corpus.documents);
+        }
+        FinishScores(cache, entry, source->index);
+        return;
+    }
+    if (source == nullptr && !publishedOnly) {
+        Oid selected = InvalidOid;
+        if (ReadColumnIndexCorpus(heap, attr, cache.snapshot, result.analyzer,
+            result.terms, InvalidOid, &corpus, &selected)) {
+            source = &SelectSource(cache, entry, selected, corpus);
+            FinishScores(cache, entry, source->index);
+            return;
+        }
+    }
     if (!ReadPublishedCorpus(heap, attr, cache.snapshot, result.analyzer, result.terms, &corpus)) {
         if (publishedOnly) {
             return;
@@ -147,16 +255,10 @@ void LoadScores(StatementCache& cache, Relation heap, AttrNumber attr, QueryEntr
                 errmsg("cannot construct an authorized corpus for positional BM25 scoring")));
         }
     }
-    result.parameters = ScoringParameters{cache.k1, cache.b, corpus.AverageLength()};
-    result.statsVersion = corpus.version;
-    if (!result.parameters.IsValid() || corpus.documentFrequencies.size() != result.terms.terms.size()) {
-        ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("invalid positional BM25 corpus statistics")));
+    if (source == nullptr) {
+        SelectSource(cache, entry, InvalidOid, corpus);
     }
-    result.idf.resize(result.terms.terms.size());
-    for (std::size_t i = 0; i < result.idf.size(); ++i) {
-        result.idf[i] = ComputeIdf(corpus.documents, corpus.documentFrequencies[i]);
-    }
-    entry.scoreReady = true;
+    FinishScores(cache, entry, InvalidOid);
 }
 
 void MapDocumentTerms(StatementCache& cache, const AnalyzedText& query)
@@ -195,6 +297,7 @@ const PreparedPositionQuery& PreparePositionQuery(EState* estate, const Bm25Posi
                 AnalyzeDatum(entry.prepared.analyzer, value, true, entry.prepared.terms);
                 entry.raw.assign(VARDATA_ANY(value), VARSIZE_ANY_EXHDR(value));
                 entry.prepared.statsVersion = 0;
+                entry.prepared.statsIndex = InvalidOid;
                 entry.prepared.idf.clear();
                 entry.scoreReady = false;
                 entry.user = user;
@@ -218,6 +321,129 @@ const PreparedPositionQuery& PreparePositionQuery(EState* estate, const Bm25Posi
         return entry.prepared;
     } catch (const std::bad_alloc&) {
         ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory preparing positional BM25 query")));
+    }
+    pg_unreachable();
+}
+
+bool GetPositionCorpusSource(EState* estate, const Bm25PositionExpr* expr,
+    std::int64_t analyzer, Oid* index, CorpusStats* totals)
+{
+    auto& cache = GetCache(estate);
+    auto* source = FindSource(cache, expr->rteIndex, expr->attno, GetUserId(), analyzer);
+    if (source == nullptr) {
+        return false;
+    }
+    *index = source->index;
+    CopyTotals(*source, *totals);
+    totals->documentFrequencies.clear();
+    return true;
+}
+
+const PreparedPositionQuery& BindPositionIndexCorpus(EState* estate, const Bm25PositionExpr* expr,
+    Datum query, Oid index, const CorpusStats& corpus, ScanCounters* counters)
+{
+    try {
+        PreparePositionQuery(estate, expr, query, false);
+        auto& cache = GetCache(estate);
+        auto* value = DatumGetTextPP(query);
+        const Oid user = GetUserId();
+        auto& entry = Lookup(cache, expr, value, user);
+        if (reinterpret_cast<const char*>(value) != DatumGetPointer(query)) {
+            pfree(value);
+        }
+        auto& result = entry.prepared;
+        if (!OidIsValid(index) || corpus.version <= 0 ||
+            (corpus.documents == 0 ? corpus.totalTerms != 0 : corpus.totalTerms < corpus.documents) ||
+            corpus.documentFrequencies.size() != result.terms.terms.size()) {
+            ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+                errmsg("invalid positional BM25 index corpus statistics")));
+        }
+        RangeTblEntry* rte = CheckSource(estate, expr);
+        Relation heap = heap_open(rte->relid, AccessShareLock);
+        if ((OidIsValid(rte->checkAsUser) && rte->checkAsUser != user) || rte->security_barrier ||
+            rte->securityQuals != NIL || !CanUseSharedCorpus(heap, expr->attno)) {
+            ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                errmsg("positional BM25 scoring requires an authorized column corpus")));
+        }
+        heap_close(heap, AccessShareLock);
+        auto* source = FindSource(cache, entry.rte, entry.attr, entry.user, result.analyzer.version);
+        if (source != nullptr && source->index != index) {
+            ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                errmsg("cannot replace the selected positional BM25 scoring source")));
+        }
+        // Exhaustion selects the retained ordinary plan. Reserve everything
+        // before publishing any source/pins, so that exception leaves this
+        // statement's existing scoring state unchanged.
+        if (source == nullptr) {
+            ChargeScanMemory(counters, 2 * sizeof(CorpusSource) + 128);
+        }
+        for (const auto& term : result.terms.terms) {
+            if (source == nullptr || source->nativeDf.find(term.text) == source->nativeDf.end()) {
+                ChargeScanMemory(counters, ScanMemorySum(256, ScanMemoryProduct(term.text.size(), 2)));
+            }
+        }
+        if (source == nullptr) {
+            // The native attempt releases its own relation reference on
+            // fallback/end. Keep the scoring source stable beyond that point.
+            LockRelationOid(index, AccessShareLock);
+            source = &SelectSource(cache, entry, index, corpus);
+        }
+        for (std::size_t i = 0; i < result.terms.terms.size(); ++i) {
+            const auto& term = result.terms.terms[i].text;
+            if (source->nativeDf.find(term) != source->nativeDf.end()) {
+                continue;
+            }
+            auto df = std::min(corpus.documentFrequencies[i], source->documents);
+            // A scalar expression may already have scored one of these terms
+            // before native preparation. Preserve its still-cached DF too.
+            if (entry.scoreReady && result.statsIndex == index) {
+                df = std::min(entry.corpus.documentFrequencies[i], source->documents);
+            } else {
+                for (const auto& previous : cache.queries) {
+                    if (!previous.scoreReady || previous.rte != entry.rte || previous.attr != entry.attr ||
+                        previous.user != entry.user || previous.prepared.analyzer.version != source->analyzer ||
+                        previous.prepared.statsIndex != index) {
+                        continue;
+                    }
+                    const auto& terms = previous.prepared.terms.terms;
+                    const auto found = std::lower_bound(terms.begin(), terms.end(), term,
+                        [](const AnalyzedTerm& candidate, const std::string& key) { return candidate.text < key; });
+                    if (found != terms.end() && found->text == term) {
+                        df = std::min(previous.corpus.documentFrequencies[found - terms.begin()], source->documents);
+                        break;
+                    }
+                }
+            }
+            source->nativeDf.emplace(term, df);
+        }
+        // A later ordinary projection/recheck can hit an already scored query
+        // text, including a different phrase containing the same word. Refresh
+        // those bounded cache entries too, rather than bypassing the new pins.
+        for (auto& previous : cache.queries) {
+            if (!previous.scoreReady || previous.rte != entry.rte || previous.attr != entry.attr ||
+                previous.user != entry.user || previous.prepared.analyzer.version != source->analyzer ||
+                previous.prepared.statsIndex != index) {
+                continue;
+            }
+            const auto& terms = previous.prepared.terms.terms;
+            for (std::size_t i = 0; i < terms.size(); ++i) {
+                const auto pinned = source->nativeDf.find(terms[i].text);
+                if (pinned != source->nativeDf.end()) {
+                    previous.corpus.documentFrequencies[i] = pinned->second;
+                    previous.prepared.idf[i] = ComputeIdf(source->documents, pinned->second);
+                }
+            }
+        }
+        CopyTotals(*source, entry.corpus);
+        entry.corpus.documentFrequencies.resize(result.terms.terms.size());
+        for (std::size_t i = 0; i < result.terms.terms.size(); ++i) {
+            entry.corpus.documentFrequencies[i] = source->nativeDf.find(result.terms.terms[i].text)->second;
+        }
+        FinishScores(cache, entry, index);
+        entry.used = ++cache.clock;
+        return result;
+    } catch (const std::bad_alloc&) {
+        ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory binding positional BM25 index statistics")));
     }
     pg_unreachable();
 }

@@ -59,13 +59,6 @@ CREATE INDEX bm25_match_a ON bm25_match_test.docs USING bm25(a) WITH (positions 
 CREATE INDEX bm25_match_b ON bm25_match_test.docs USING bm25(b) WITH (positions = on);
 -- Exercise an online append as well as the build-time postings.
 INSERT INTO bm25_match_test.docs VALUES (11, 'Apple BANANA', 'alpha beta', 'keep');
-DO $stats$
-BEGIN
-    -- This TopK implementation requires published statistics for scored columns.
-    PERFORM pg_catalog.bm25_position_refresh_stats('bm25_match_test.docs'::regclass, 2::smallint);
-END;
-$stats$;
-
 CREATE FUNCTION bm25_match_test.check_match(label text, predicate text, expected integer[],
     require_topk boolean DEFAULT true) RETURNS void LANGUAGE plpgsql AS $check$
 DECLARE

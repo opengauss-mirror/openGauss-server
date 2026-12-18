@@ -15,6 +15,7 @@
 #include "access/datavec/bm25_aux_index.h"
 #include "access/datavec/bm25_aux_position.h"
 #include "access/datavec/bm25_position_am.h"
+#include "access/datavec/bm25_position_catalog.h"
 #include "access/datavec/bm25_position_eval.h"
 #include "access/datavec/bm25_position_expr.h"
 #include "access/datavec/bm25_plain_topk.h"
@@ -540,19 +541,21 @@ public:
     }
 
 private:
-    void ReportSource(AttrNumber attribute, std::int64_t analyzer, std::int64_t stats)
+    void ReportSource(AttrNumber attribute, std::int64_t analyzer, std::int64_t stats,
+        Oid statsIndex = InvalidOid)
     {
         for (int i = 0; i < diagnostic_.sourceCount; ++i) {
             auto& source = diagnostic_.sources[i];
             if (source.attribute == attribute && source.analyzer == analyzer) {
                 if (stats != 0) {
                     source.stats = stats;
+                    source.statsIndex = statsIndex;
                 }
                 return;
             }
         }
         if (diagnostic_.sourceCount < Bm25PositionScanDiagnostic::MAX_SOURCES) {
-            diagnostic_.sources[diagnostic_.sourceCount++] = {attribute, analyzer, stats};
+            diagnostic_.sources[diagnostic_.sourceCount++] = {attribute, analyzer, stats, statsIndex};
         }
     }
 
@@ -608,13 +611,36 @@ private:
         if (score && !CanUseSharedCorpus(heap_, expr->attno)) {
             return Fail("no authorized shared BM25 corpus");
         }
-        // PreparePositionQuery owns a small replaceable statement cache.
-        prepared = PreparePositionQuery(plan->state, expr, query, score, true);
+        // Tokenize first. A positional index with metapage statistics can
+        // provide BM25 parameters directly, while legacy indexes retain the
+        // published catalog path.
+        prepared = PreparePositionQuery(plan->state, expr, query, false);
+        Oid statsIndex = InvalidOid;
+        if (score && !prepared.terms.terms.empty()) {
+            CorpusStats corpus{};
+            if (ReadColumnIndexCorpus(heap_, expr->attno, snapshot_, prepared.analyzer,
+                prepared.terms, RelationGetRelid((*index)->relation), &corpus, &statsIndex)) {
+                IndexReader* selected = nullptr;
+                for (const auto& reader : attempt_.indexes) {
+                    if (RelationGetRelid(reader->relation) == statsIndex) {
+                        selected = reader.get();
+                        break;
+                    }
+                }
+                if (selected == nullptr) {
+                    return Fail("selected BM25 statistics index is not available to the native scan");
+                }
+                *index = selected;
+                prepared = BindPositionIndexCorpus(plan->state, expr, query, statsIndex, corpus, &counters_);
+            } else {
+                prepared = PreparePositionQuery(plan->state, expr, query, true, true);
+            }
+        }
         ResetExprContext(econtext);
         if (score && !prepared.terms.terms.empty() && prepared.statsVersion == 0) {
             return Fail("no published BM25 corpus statistics in the statement snapshot");
         }
-        ReportSource(expr->attno, prepared.analyzer.version, prepared.statsVersion);
+        ReportSource(expr->attno, prepared.analyzer.version, prepared.statsVersion, prepared.statsIndex);
         return true;
     }
 

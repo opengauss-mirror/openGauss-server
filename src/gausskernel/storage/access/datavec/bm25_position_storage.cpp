@@ -36,6 +36,18 @@ constexpr Size RETIRED_ENTRIES_OFFSET = RETIRED_HEAD_OFFSET + sizeof(uint32_t);
 constexpr Size RETIRED_REF_BYTES = directory_detail::SLOTTED_REF_BYTES;
 constexpr Size RETIRED_META_BYTES = MAXALIGN(RETIRED_ENTRIES_OFFSET + RETIRED_CAPACITY * RETIRED_REF_BYTES);
 static_assert(MAXALIGN(SizeOfPageHeaderData) + RETIRED_META_BYTES <= BLCKSZ, "retired queue must fit on metapage");
+// Append the corpus extension after the unchanged retirement ring. Legacy
+// metapages remain readable, and a directory publication preserves its layout.
+constexpr uint32_t CORPUS_MAGIC = 0x43533242;  // B2SC
+constexpr uint32_t CORPUS_VERSION = 1;
+constexpr uint64_t CORPUS_MAX_GENERATION = static_cast<uint64_t>(INT64_MAX);
+constexpr Size CORPUS_OFFSET = RETIRED_META_BYTES;
+constexpr Size CORPUS_DOCUMENTS_OFFSET = CORPUS_OFFSET + 8;
+constexpr Size CORPUS_TERMS_OFFSET = CORPUS_DOCUMENTS_OFFSET + sizeof(uint64_t);
+constexpr Size CORPUS_GENERATION_OFFSET = CORPUS_TERMS_OFFSET + sizeof(uint64_t);
+constexpr Size CORPUS_META_BYTES = CORPUS_GENERATION_OFFSET + sizeof(uint64_t);
+static_assert(MAXALIGN(SizeOfPageHeaderData) + CORPUS_META_BYTES <= BLCKSZ,
+    "corpus counts and retirement queue must fit on metapage");
 constexpr Size BUCKET_HEAD_PREFIX_BYTES = 12;
 constexpr Size BUCKET_HEAD_REF_BYTES = directory_detail::SLOTTED_REF_BYTES;
 constexpr Size BUCKET_HEAD_BYTES = BUCKET_HEAD_PREFIX_BYTES + POSITION_DIRECTORY_BUCKETS * BUCKET_HEAD_REF_BYTES;
@@ -129,9 +141,77 @@ static bool IsValidRetiredExtent(const StorageExtent& extent)
     return extent.firstSlot > 0 && extent.firstSlot <= MaxOffsetNumber && IsValidExtent(extent, MAX_PACKED_BYTES);
 }
 
+static bool HasCorpusMeta(Page page)
+{
+    return ValidatePageHeader(page, PageKind::Meta, CORPUS_META_BYTES);
+}
+
 static bool HasRetiredMeta(Page page)
 {
-    return ValidatePageHeader(page, PageKind::Meta, RETIRED_META_BYTES);
+    return ValidatePageHeader(page, PageKind::Meta, RETIRED_META_BYTES) || HasCorpusMeta(page);
+}
+
+static bool ValidCorpusCounts(uint64_t documents, uint64_t totalTerms)
+{
+    return totalTerms >= documents && (documents != 0 || totalTerms == 0);
+}
+
+static bool DecodeCorpusMeta(Page page, PositionCorpusStats& result)
+{
+    if (!HasCorpusMeta(page)) {
+        return false;
+    }
+    const auto* content = reinterpret_cast<const uint8_t*>(PageGetContents(page));
+    if (ReadHeaderField(content, CORPUS_OFFSET) != CORPUS_MAGIC ||
+        ReadHeaderField(content, CORPUS_OFFSET + 4) != CORPUS_VERSION) {
+        return false;
+    }
+    PositionCorpusStats decoded;
+    decoded.documents = block_detail::ReadFixed(content + CORPUS_DOCUMENTS_OFFSET, sizeof(uint64_t));
+    decoded.totalTerms = block_detail::ReadFixed(content + CORPUS_TERMS_OFFSET, sizeof(uint64_t));
+    decoded.generation = block_detail::ReadFixed(content + CORPUS_GENERATION_OFFSET, sizeof(uint64_t));
+    if (decoded.generation == 0 || decoded.generation > CORPUS_MAX_GENERATION ||
+        !ValidCorpusCounts(decoded.documents, decoded.totalTerms)) {
+        return false;
+    }
+    decoded.available = true;
+    result = decoded;
+    return true;
+}
+
+static void SetCorpusMeta(Page page, uint64_t documents, uint64_t totalTerms, uint64_t generation)
+{
+    auto* content = reinterpret_cast<uint8_t*>(PageGetContents(page));
+    if (!HasRetiredMeta(page)) {
+        // A newly initialized root has no retirement ring. Its initial extension
+        // starts an empty ring; extended roots retain all 512 entries verbatim.
+        std::fill(content + META_BYTES, content + RETIRED_META_BYTES, 0);
+    }
+    SetHeader(page, PageKind::Meta, CORPUS_META_BYTES);
+    WriteHeaderField(content, CORPUS_OFFSET, CORPUS_MAGIC);
+    WriteHeaderField(content, CORPUS_OFFSET + 4, CORPUS_VERSION);
+    block_detail::WriteFixed(content + CORPUS_DOCUMENTS_OFFSET, sizeof(uint64_t), documents);
+    block_detail::WriteFixed(content + CORPUS_TERMS_OFFSET, sizeof(uint64_t), totalTerms);
+    block_detail::WriteFixed(content + CORPUS_GENERATION_OFFSET, sizeof(uint64_t), generation);
+}
+
+static bool AddCorpusDelta(uint64_t current, int64_t delta, uint64_t& result)
+{
+    if (delta >= 0) {
+        const auto amount = static_cast<uint64_t>(delta);
+        if (amount > UINT64_MAX - current) {
+            return false;
+        }
+        result = current + amount;
+    } else {
+        // Negating INT64_MIN would overflow before its conversion to uint64.
+        const auto amount = static_cast<uint64_t>(-(delta + 1)) + 1;
+        if (amount > current) {
+            return false;
+        }
+        result = current - amount;
+    }
+    return true;
 }
 
 static Size RetiredEntryOffset(uint32_t head, uint32_t ordinal)
@@ -148,7 +228,8 @@ static StorageExtent ReadRetiredEntry(const uint8_t* content, uint32_t head, uin
 
 static void SetMeta(Page page, uint64_t generation, const StorageExtent& extent)
 {
-    SetHeader(page, PageKind::Meta, HasRetiredMeta(page) ? RETIRED_META_BYTES : META_BYTES);
+    const Size bytes = HasCorpusMeta(page) ? CORPUS_META_BYTES : HasRetiredMeta(page) ? RETIRED_META_BYTES : META_BYTES;
+    SetHeader(page, PageKind::Meta, bytes);
     uint8_t* content = reinterpret_cast<uint8_t*>(PageGetContents(page));
     WriteHeaderField(content, 12, extent.firstBlock);
     WriteHeaderField(content, 16, extent.byteSize);
@@ -165,6 +246,10 @@ static bool DecodeMeta(Page page, StorageRoot& result)
     result.retiredCount = hasRetired ? ReadHeaderField(content, RETIRED_COUNT_OFFSET) : 0;
     if (result.retiredCount > RETIRED_CAPACITY ||
         (hasRetired && ReadHeaderField(content, RETIRED_HEAD_OFFSET) >= RETIRED_CAPACITY)) {
+        return false;
+    }
+    PositionCorpusStats stats;
+    if (HasCorpusMeta(page) && !DecodeCorpusMeta(page, stats)) {
         return false;
     }
     result.directory = StorageExtent(ReadHeaderField(content, 12), ReadHeaderField(content, 16));
@@ -593,6 +678,7 @@ void InitPositionStorage(Relation index)
     Page page = GenericXLogRegisterBuffer(state, buffer, GENERIC_XLOG_FULL_IMAGE);
     PageInit(page, BLCKSZ, 0);
     SetMeta(page, 0, StorageExtent());
+    SetCorpusMeta(page, 0, 0, 1);
     GenericXLogFinish(state);
     UnlockReleaseBuffer(buffer);
     UnlockRelationForExtension(index, ExclusiveLock);
@@ -1011,6 +1097,106 @@ StorageRoot ReadPositionRoot(Relation index, ScanCounters* counters)
         InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
     }
     return root;
+}
+
+bool ReadPositionCorpusStats(Relation index, PositionCorpusStats* output)
+{
+    Assert(output != nullptr);
+    *output = PositionCorpusStats();
+    Buffer buffer = ReadPositionBuffer(index, POSITION_STORAGE_META_BLOCK, BUFFER_LOCK_SHARE);
+    const Page page = BufferGetPage(buffer);
+    StorageRoot root = {};
+    if (!DecodeMeta(page, root)) {
+        UnlockReleaseBuffer(buffer);
+        InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
+    }
+    const bool available = HasCorpusMeta(page);
+    PositionCorpusStats stats;
+    const bool valid = !available || DecodeCorpusMeta(page, stats);
+    UnlockReleaseBuffer(buffer);
+    if (!valid) {
+        InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
+    }
+    *output = stats;
+    return available;
+}
+
+bool AdjustPositionCorpusStats(Relation index, int64_t documentDelta, int64_t termDelta, bool building)
+{
+    CheckPermanentStorage(index);
+    Buffer buffer = ReadPositionBuffer(index, POSITION_STORAGE_META_BLOCK, BUFFER_LOCK_EXCLUSIVE);
+    Page page = BufferGetPage(buffer);
+    StorageRoot root = {};
+    if (!DecodeMeta(page, root)) {
+        UnlockReleaseBuffer(buffer);
+        InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
+    }
+    if (!HasCorpusMeta(page)) {
+        UnlockReleaseBuffer(buffer);
+        return false;
+    }
+    PositionCorpusStats stats;
+    if (!DecodeCorpusMeta(page, stats)) {
+        UnlockReleaseBuffer(buffer);
+        InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
+    }
+    if (documentDelta == 0 && termDelta == 0) {
+        UnlockReleaseBuffer(buffer);
+        return true;
+    }
+    uint64_t documents = 0;
+    uint64_t totalTerms = 0;
+    if (!AddCorpusDelta(stats.documents, documentDelta, documents) ||
+        !AddCorpusDelta(stats.totalTerms, termDelta, totalTerms) ||
+        !ValidCorpusCounts(documents, totalTerms) || stats.generation == CORPUS_MAX_GENERATION) {
+        UnlockReleaseBuffer(buffer);
+        ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+            errmsg("BM25 position corpus count or generation is out of range")));
+    }
+    GenericXLogState* state = building ? nullptr : GenericXLogStart(index);
+    page = building ? page : GenericXLogRegisterBuffer(state, buffer, 0);
+    SetCorpusMeta(page, documents, totalTerms, stats.generation + 1);
+    BM25CommitBuf(buffer, &state, building);
+    return true;
+}
+
+bool SetPositionCorpusStats(Relation index, uint64_t documents, uint64_t totalTerms, bool building)
+{
+    CheckPermanentStorage(index);
+    if (!ValidCorpusCounts(documents, totalTerms)) {
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid BM25 position corpus totals")));
+    }
+    Buffer buffer = ReadPositionBuffer(index, POSITION_STORAGE_META_BLOCK, BUFFER_LOCK_EXCLUSIVE);
+    Page page = BufferGetPage(buffer);
+    StorageRoot root = {};
+    if (!DecodeMeta(page, root)) {
+        UnlockReleaseBuffer(buffer);
+        InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
+    }
+    const bool available = HasCorpusMeta(page);
+    if (!available) {
+        UnlockReleaseBuffer(buffer);
+        return false;
+    }
+    PositionCorpusStats stats;
+    if (available && !DecodeCorpusMeta(page, stats)) {
+        UnlockReleaseBuffer(buffer);
+        InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
+    }
+    if (available && stats.documents == documents && stats.totalTerms == totalTerms) {
+        UnlockReleaseBuffer(buffer);
+        return true;
+    }
+    if (stats.generation == CORPUS_MAX_GENERATION) {
+        UnlockReleaseBuffer(buffer);
+        ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+            errmsg("BM25 position corpus statistics generation is out of range")));
+    }
+    GenericXLogState* state = building ? nullptr : GenericXLogStart(index);
+    page = building ? page : GenericXLogRegisterBuffer(state, buffer, 0);
+    SetCorpusMeta(page, documents, totalTerms, stats.generation + 1);
+    BM25CommitBuf(buffer, &state, building);
+    return true;
 }
 
 void EnqueuePositionRetired(Relation index, const std::vector<StorageExtent>& candidates)

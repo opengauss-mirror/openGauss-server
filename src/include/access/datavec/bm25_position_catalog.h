@@ -67,6 +67,14 @@ bool CanUseSharedCorpus(Relation heap, AttrNumber attribute);
 bool ReadPublishedCorpus(Relation heap, AttrNumber attribute, Snapshot snapshot, const LoadedAnalyzer& analyzer,
     const AnalyzedText& query, CorpusStats* output);
 
+// Read the physical corpus maintained by one usable positional index. Once a
+// statement selects an index it passes that OID back, rather than changing its
+// scoring source while evaluating later expressions. A selected index's
+// AccessShareLock is retained until transaction end, preventing concurrent
+// REINDEX or replacement of that physical source.
+bool ReadColumnIndexCorpus(Relation heap, AttrNumber attribute, Snapshot snapshot, const LoadedAnalyzer& analyzer,
+    const AnalyzedText& query, Oid preferredIndex, CorpusStats* output, Oid* sourceIndex);
+
 // Compute only the DFs required by this query. Returns false where a separate security-aware plan is required.
 bool ComputeColumnCorpus(Relation heap, AttrNumber attribute, Snapshot snapshot, const LoadedAnalyzer& analyzer,
     const AnalyzedText& query, CorpusStats* output);

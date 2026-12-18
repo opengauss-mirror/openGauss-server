@@ -37,6 +37,15 @@ struct StorageRoot {
     uint32_t retiredCount = 0;
 };
 
+// Index-level physical corpus counts, not a heap MVCC snapshot. The generation
+// is independent of the directory topology generation in StorageRoot.
+struct PositionCorpusStats {
+    uint64_t documents = 0;
+    uint64_t totalTerms = 0;
+    uint64_t generation = 0;
+    bool available = false;
+};
+
 // The root stores the address of one page containing independently published
 // bucket references. The writer must hold the logical bucket or topology lock.
 void InitPositionBucketHeads(Relation index, TermDirectory& directory);
@@ -76,6 +85,16 @@ private:
 void InitPositionStorage(Relation index);
 bool IsPositionStorage(Relation index);
 StorageRoot ReadPositionRoot(Relation index, ScanCounters* counters = nullptr);
+// Known legacy metapages have no corpus counts: return false without treating
+// their missing fields as an empty corpus. Unknown or malformed metadata errors.
+bool ReadPositionCorpusStats(Relation index, PositionCorpusStats* output);
+// Return false for a legacy metapage. Counts and their generation change in one
+// short page-latch/WAL operation; caller supplies one physical-document delta.
+bool AdjustPositionCorpusStats(Relation index, int64_t documentDelta, int64_t termDelta, bool building = false);
+// The caller must exclude concurrent count changes while replacing totals.
+// Return false for a known legacy format; it must retain its legacy statistics
+// path until rebuilt. This API never fabricates counts for an existing index.
+bool SetPositionCorpusStats(Relation index, uint64_t documents, uint64_t totalTerms, bool building = false);
 // Only enqueue packed extents after unlinking their last published reference.
 void EnqueuePositionRetired(Relation index, const std::vector<StorageExtent>& candidates);
 // The caller must exclude readers before freeing the popped extents.

@@ -13,18 +13,33 @@
 
 namespace bm25_position {
 
+struct ScanCounters;
+
 struct PreparedPositionQuery {
     LoadedAnalyzer analyzer;
     AnalyzedText terms;
     ScoringParameters parameters;
     std::vector<double> idf;
     std::int64_t statsVersion;
+    Oid statsIndex = InvalidOid;
 };
 
 // Input is a non-NULL text Datum and expr has a final planned RTE number.
 // The reference is borrowed and can be invalidated by a subsequent lookup.
 const PreparedPositionQuery& PreparePositionQuery(EState* estate, const Bm25PositionExpr* expr,
     Datum query, bool score, bool publishedOnly = false);
+
+// Return a previously selected scoring source for this statement column. An
+// invalid index identifies the legacy catalog/heap corpus. Totals are frozen
+// when first selected, independently of the replaceable query-text cache.
+bool GetPositionCorpusSource(EState* estate, const Bm25PositionExpr* expr,
+    std::int64_t analyzer, Oid* index, CorpusStats* totals);
+
+// Native scans supply the corpus captured with their already budgeted posting
+// directories. Pin its parameters/DFs in the statement cache so SQL rechecks and
+// an ordinary fallback use the same scoring inputs after query-cache eviction.
+const PreparedPositionQuery& BindPositionIndexCorpus(EState* estate, const Bm25PositionExpr* expr,
+    Datum query, Oid index, const CorpusStats& corpus, ScanCounters* counters = nullptr);
 
 } // namespace bm25_position
 #endif

@@ -9,6 +9,8 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <limits>
+#include <unordered_set>
 
 #include "access/datavec/bm25.h"
 #include "access/datavec/bm25_aux_index.h"
@@ -134,6 +136,14 @@ struct BuildState {
     AnalyzedText document;
     size_t batchBytes = 0;
     double indexed = 0;
+    uint64_t documents = 0;
+    uint64_t totalTerms = 0;
+};
+
+struct RemovedCorpusCounts {
+    uint64_t documents = 0;
+    uint64_t totalTerms = 0;
+    std::unordered_set<RowKey> keys;
 };
 
 template <typename T>
@@ -170,6 +180,17 @@ static void RaiseLimit()
 {
     ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         errmsg("positional BM25 index data exceeds a storage limit")));
+}
+
+static bool AddCorpusCounts(uint64_t& documents, uint64_t& totalTerms, uint64_t addedDocuments,
+    uint64_t addedTerms)
+{
+    if (documents > UINT64_MAX - addedDocuments || totalTerms > UINT64_MAX - addedTerms) {
+        return false;
+    }
+    documents += addedDocuments;
+    totalTerms += addedTerms;
+    return true;
 }
 
 static DirectoryRef ToDirectoryRef(const StorageExtent& extent)
@@ -521,7 +542,8 @@ static bool CanRemove(RowKey key, IndexBulkDeleteCallback callback, void* state)
 
 static DirectoryRef RewriteTerm(Relation index, const StorageRoot& root, const std::vector<DirectoryRef>& refs,
     IndexBulkDeleteCallback callback, void* state, bool* changed, PositionIOBudget* budget = nullptr,
-    std::vector<StorageExtent>* retired = nullptr, CopyWriteStats* stats = nullptr)
+    std::vector<StorageExtent>* retired = nullptr, CopyWriteStats* stats = nullptr,
+    RemovedCorpusCounts* removed = nullptr)
 {
     TermSegments directories;
     PositionTileSnapshots snapshots;
@@ -607,6 +629,13 @@ static DirectoryRef RewriteTerm(Relation index, const StorageRoot& root, const s
         }
         target = key + 1;
         if (firstDeleted != 0 && (key == firstDeleted || (key > firstDeleted && CanRemove(key, callback, state)))) {
+            if (removed != nullptr && removed->keys.insert(key).second) {
+                TermFrequency frequency;
+                if (cursor.Read(key, frequency) != ScanStep::Found ||
+                    !AddCorpusCounts(removed->documents, removed->totalTerms, 1, frequency.documentLength)) {
+                    RaiseCorruption(index);
+                }
+            }
             continue;
         }
         TermFrequency frequency;
@@ -1328,6 +1357,9 @@ static void BuildCallback(Relation index, HeapTuple heapTuple, Datum* values, co
         return;
     }
     const size_t bytes = DocumentBytes(state.document);
+    if (!AddCorpusCounts(state.documents, state.totalTerms, 1, state.document.length)) {
+        RaiseLimit();
+    }
     if (!state.batch.empty() && state.batchBytes + bytes > BUILD_BATCH_BYTES) {
         PublishBatch(index, static_cast<uint64_t>(state.analyzer.version), state.batch);
         state.batchBytes = 0;
@@ -1348,6 +1380,8 @@ struct ParallelBuildShared {
     slock_t mutex;
     double heapTuples;
     double indexTuples;
+    uint64_t documents;
+    uint64_t totalTerms;
     bool brokenHotChain;
 };
 
@@ -1386,6 +1420,8 @@ struct WorkerBuildState {
     AnalyzedText document;
     std::vector<uint8_t> encodedDocument;
     double indexed = 0;
+    uint64_t documents = 0;
+    uint64_t totalTerms = 0;
 };
 
 static void SortPostingCallback(Relation, HeapTuple heapTuple, Datum* values, const bool* isnull, bool, void* opaque)
@@ -1397,6 +1433,9 @@ static void SortPostingCallback(Relation, HeapTuple heapTuple, Datum* values, co
     const MemoryContext previous = MemoryContextSwitchTo(state.tupleContext);
     if (ReadDocument(values[0], state.shared->analyzer, state.document)) {
         const Datum key = Int64GetDatum(static_cast<int64>(MakeKey(&heapTuple->t_self)));
+        if (!AddCorpusCounts(state.documents, state.totalTerms, 1, state.document.length)) {
+            RaiseLimit();
+        }
         // Workers only write their temporary sort runs. The leader builds the
         // auxiliary relation with the native bulk loader after they finish.
         EncodeAuxPositionDocument(state.document, state.encodedDocument);
@@ -1469,8 +1508,13 @@ static void PositionParallelBuildWorker(const BgWorkerContext* context)
     SpinLockAcquire(&shared->mutex);
     shared->heapTuples += tuples;
     shared->indexTuples += state.indexed;
+    const bool countsFit = AddCorpusCounts(shared->documents, shared->totalTerms,
+        state.documents, state.totalTerms);
     shared->brokenHotChain |= info->ii_BrokenHotChain;
     SpinLockRelease(&shared->mutex);
+    if (!countsFit) {
+        RaiseLimit();
+    }
     MemoryContextDelete(work);
     index_close(index, NoLock);
     heap_close(heap, NoLock);
@@ -1685,7 +1729,7 @@ static void EndPositionParallelBuild(ParallelBuildShared* shared)
 static bool BuildPositionParallel(Relation heap, Relation index, Relation auxiliary, IndexInfo* info,
     const LoadedAnalyzer& analyzer,
     int requested, MemoryContext work, const StorageRoot& root, const TermDirectory& directory,
-    double& tuples, double& indexed)
+    double& tuples, double& indexed, uint64_t& documents, uint64_t& totalTerms)
 {
     const int workMem = u_sess->attr.attr_memory.maintenance_work_mem;
     const MemoryContext sharedContext = INSTANCE_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_STORAGE);
@@ -1725,6 +1769,8 @@ static bool BuildPositionParallel(Relation heap, Relation index, Relation auxili
             ExecDropSingleTupleTableSlot(slot);
             tuples = shared->heapTuples;
             indexed = shared->indexTuples;
+            documents = shared->documents;
+            totalTerms = shared->totalTerms;
             info->ii_BrokenHotChain |= shared->brokenHotChain;
             built = true;
         }
@@ -1741,7 +1787,8 @@ static bool BuildPositionParallel(Relation heap, Relation index, Relation auxili
 
 static void BuildPositionSortedSerial(Relation heap, Relation index, Relation auxiliary, IndexInfo* info,
     const LoadedAnalyzer& analyzer,
-    MemoryContext work, const StorageRoot& root, const TermDirectory& directory, double& tuples, double& indexed)
+    MemoryContext work, const StorageRoot& root, const TermDirectory& directory, double& tuples, double& indexed,
+    uint64_t& documents, uint64_t& totalTerms)
 {
     ParallelBuildShared shared{};
     shared.analyzer = analyzer;
@@ -1757,6 +1804,8 @@ static void BuildPositionSortedSerial(Relation heap, Relation index, Relation au
     tuplesort_end(state.sort);
     ExecDropSingleTupleTableSlot(state.slot);
     indexed = state.indexed;
+    documents = state.documents;
+    totalTerms = state.totalTerms;
 }
 
 static void CheckHeap(Relation heap, Relation index, const IndexInfo* info)
@@ -1923,13 +1972,19 @@ bool ReadPositionTermDirectory(Relation index, const StorageRoot& root, TermDire
 
 bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const TermDirectory& directory,
     const std::string& term, std::vector<std::vector<BlockDirectoryEntry>>& segments, ScanCounters* counters,
-    PositionTileSnapshots* tiles)
+    PositionTileSnapshots* tiles, bool* disjointTree)
 {
+    if (disjointTree != nullptr) {
+        *disjointTree = false;
+    }
     const size_t number = TermBucketNumber(term);
     if (directory.HasDiskHashBuckets()) {
         const DirectoryRef slot = LookupPositionBucketTerm(index, root, directory, number, term, counters);
         if (slot.Empty()) {
             segments.clear();
+            if (disjointTree != nullptr) {
+                *disjointTree = true;
+            }
             return true;
         }
         std::vector<DirectoryRef> refs;
@@ -1937,6 +1992,9 @@ bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const Ter
             return false;
         }
         if (refs.size() == 1 && IsPostingTreeRef(index, root, refs.front(), counters)) {
+            if (disjointTree != nullptr) {
+                *disjointTree = true;
+            }
             if (tiles == nullptr) {
                 return false;
             }
@@ -1961,7 +2019,12 @@ bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const Ter
         }
         std::vector<uint8_t> firstBytes;
         if (!ReadPossibleTileDirectory(index, root, refs.front(), firstBytes, counters)) {
-            return ReadSegmentRefs(index, root, refs, segments, counters, nullptr, nullptr, std::move(firstBytes));
+            const bool loaded = ReadSegmentRefs(index, root, refs, segments, counters, nullptr, nullptr,
+                std::move(firstBytes));
+            if (loaded && disjointTree != nullptr) {
+                *disjointTree = true;
+            }
+            return loaded;
         }
         if (tiles == nullptr) {
             return false;
@@ -1999,6 +2062,9 @@ bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const Ter
         if (!entries.empty()) {
             segments.insert(segments.begin(), std::move(entries));
         }
+        if (disjointTree != nullptr) {
+            *disjointTree = true;
+        }
         return true;
     }
     BucketDirectory bucket;
@@ -2008,14 +2074,109 @@ bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const Ter
     const auto slot = bucket.slots.find(term);
     if (slot != bucket.slots.end()) {
         std::vector<DirectoryRef> refs;
-        return ReadTermSlot(index, root, slot->second, refs, counters) &&
+        const bool loaded = ReadTermSlot(index, root, slot->second, refs, counters) &&
             ReadSegmentRefs(index, root, refs, segments, counters);
+        if (loaded && disjointTree != nullptr) {
+            *disjointTree = true;
+        }
+        return loaded;
     }
     const auto old = bucket.legacy.find(term);
     if (old != bucket.legacy.end()) {
-        return ReadSegmentRefs(index, root, old->second, segments, counters);
+        const bool loaded = ReadSegmentRefs(index, root, old->second, segments, counters);
+        if (loaded && disjointTree != nullptr) {
+            *disjointTree = true;
+        }
+        return loaded;
     }
     segments.clear();
+    if (disjointTree != nullptr) {
+        *disjointTree = true;
+    }
+    return true;
+}
+
+bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedText& query, CorpusStats* output)
+{
+    if (output == nullptr) {
+        return false;
+    }
+    if (snapshot == nullptr || !IsMVCCSnapshot(snapshot)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("positional BM25 index statistics require an MVCC snapshot")));
+    }
+    struct Scratch {
+        TermDirectory directory;
+        TermSegments segments;
+        PositionTileSnapshots snapshots;
+        CorpusStats corpus{};
+    };
+    BackendScopedOwner<Scratch> owner;
+    auto& scratch = owner.Get();
+    ScanMemoryBudget memory(ScanMemoryProduct(static_cast<uint64_t>(
+        u_sess->attr.attr_memory.work_mem), 1024));
+    ScanCounters counters{};
+    counters.memoryBudget = &memory;
+    // Protect every captured immutable extent until its DF has been copied.
+    // This is deliberately physical index statistics, independent of snapshot
+    // visibility; callers still test each result row using that snapshot.
+    PositionPageLock recycle(index, POSITION_RECYCLE_GUARD_BLOCK);
+    recycle.Acquire(ShareLock);
+    PositionCorpusStats totals{};
+    if (!ReadPositionCorpusStats(index, &totals) || !totals.available) {
+        return false;
+    }
+    try {
+        const StorageRoot root = ReadPositionRoot(index, &counters);
+        int64_t analyzerVersion = 0;
+        if (!ReadPositionTermDirectory(index, root, scratch.directory, &counters) ||
+            !scratch.directory.HasDiskHashBuckets() ||
+            !ResolveIndexAnalyzer(index, snapshot, &analyzerVersion) ||
+            scratch.directory.analyzerVersion != static_cast<uint64_t>(analyzerVersion)) {
+            RaiseCorruption(index);
+        }
+        ChargeScanMemory(&counters, ScanMemoryProduct(query.terms.size(), sizeof(uint64_t)));
+        scratch.corpus.documentFrequencies.reserve(query.terms.size());
+        for (const auto& term : query.terms) {
+            CHECK_FOR_INTERRUPTS();
+            scratch.segments.clear();
+            scratch.snapshots.clear();
+            bool disjointTree = false;
+            if (!LoadPositionTermSegments(index, root, scratch.directory, term.text,
+                scratch.segments, &counters, &scratch.snapshots, &disjointTree) || !disjointTree) {
+                RaiseCorruption(index);
+            }
+            uint64_t frequency = 0;
+            for (const auto& segment : scratch.segments) {
+                for (const auto& block : segment) {
+                    if (frequency > UINT64_MAX - block.header.postingCount) {
+                        RaiseCorruption(index);
+                    }
+                    frequency += block.header.postingCount;
+                }
+            }
+            scratch.corpus.documentFrequencies.push_back(frequency);
+        }
+        // Fix all scoring parameters together after the captures. A concurrent
+        // insert/vacuum can make the physical counts differ briefly; clamp DF
+        // to N so that BM25 IDF remains well-defined in that interval.
+        if (!ReadPositionCorpusStats(index, &totals) || !totals.available) {
+            RaiseCorruption(index);
+        }
+        scratch.corpus.version = static_cast<int64_t>(totals.generation);
+        scratch.corpus.documents = totals.documents;
+        scratch.corpus.totalTerms = totals.totalTerms;
+        for (auto& frequency : scratch.corpus.documentFrequencies) {
+            frequency = std::min(frequency, totals.documents);
+        }
+        *output = std::move(scratch.corpus);
+    } catch (const ScanMemoryBudgetExceeded&) {
+        ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+            errmsg("positional BM25 index statistics exceed work_mem")));
+    } catch (const std::bad_alloc&) {
+        ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
+            errmsg("out of memory reading positional BM25 index statistics")));
+    }
     return true;
 }
 
@@ -2057,11 +2218,18 @@ IndexBuildResult* BuildPositionIndex(Relation heap, Relation index, IndexInfo* i
     }
     double tuples = 0;
     double indexed = 0;
+    uint64_t documents = 0;
+    uint64_t totalTerms = 0;
     const int workers = PlanCreateIndexWorkers(heap, info);
     const bool built = workers > 0 &&
-        BuildPositionParallel(heap, index, auxiliary, info, state.analyzer, workers, work, root, directory, tuples, indexed);
+        BuildPositionParallel(heap, index, auxiliary, info, state.analyzer, workers, work, root, directory, tuples, indexed,
+            documents, totalTerms);
     if (!built) {
-        BuildPositionSortedSerial(heap, index, auxiliary, info, state.analyzer, work, root, directory, tuples, indexed);
+        BuildPositionSortedSerial(heap, index, auxiliary, info, state.analyzer, work, root, directory, tuples, indexed,
+            documents, totalTerms);
+    }
+    if (!SetPositionCorpusStats(index, documents, totalTerms, true)) {
+        RaiseCorruption(index);
     }
     if (RelationNeedsWAL(index)) {
         // The new relfilenode is still private; publish only the final page images.
@@ -2092,6 +2260,14 @@ bool InsertPositionIndex(Relation index, Relation heap, Datum value, ItemPointer
         WriteAuxPositionDocument(heap, auxiliary, tid, state.document);
         index_close(auxiliary, NoLock);
         PublishPreparedDocument(index, static_cast<uint64_t>(analyzerVersion), MakeKey(tid), state.document, work);
+        if (state.document.length > static_cast<uint64_t>(INT64_MAX) ||
+            !AdjustPositionCorpusStats(index, 1, static_cast<int64_t>(state.document.length))) {
+            // Legacy positional indexes predate the metapage counters. They
+            // continue using their catalog statistics until rebuilt.
+            if (state.document.length > static_cast<uint64_t>(INT64_MAX)) {
+                RaiseLimit();
+            }
+        }
     }
     MemoryContextDelete(work);
     return false; // No uniqueness constraint.
@@ -2114,6 +2290,9 @@ IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkD
         bool modified = false;
         const bool stableHeads = directory.HasStableBucketHeads();
         const bool diskHash = directory.HasDiskHashBuckets();
+        RemovedCorpusCounts removed;
+        PositionCorpusStats corpus{};
+        const bool maintainCorpus = ReadPositionCorpusStats(index, &corpus) && corpus.available;
         for (size_t n = 0; n < POSITION_DIRECTORY_BUCKETS; ++n) {
             if (!stableHeads && directory.buckets[n].Empty()) {
                 continue;
@@ -2129,7 +2308,8 @@ IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkD
                     RaiseCorruption(index);
                 }
                 bool changed = false;
-                const DirectoryRef replacement = RewriteTerm(index, root, refs, callback, callbackState, &changed);
+                const DirectoryRef replacement = RewriteTerm(index, root, refs, callback, callbackState, &changed,
+                    nullptr, nullptr, maintainCorpus ? &removed : nullptr);
                 if (changed) {
                     bucketChanged = true;
                     if (replacement.Empty()) {
@@ -2143,7 +2323,7 @@ IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkD
             for (auto term = bucket.legacy.begin(); term != bucket.legacy.end();) {
                 bool changed = false;
                 const DirectoryRef replacement = RewriteTerm(index, root, term->second, callback,
-                    callbackState, &changed);
+                    callbackState, &changed, nullptr, nullptr, maintainCorpus ? &removed : nullptr);
                 if (!changed) {
                     ++term;
                 } else if (replacement.Empty()) {
@@ -2172,6 +2352,14 @@ IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkD
         // Legacy roots publish all replacements through one root switch.
         if (modified && !TryPublishPositionRoot(index, root, WriteRootDirectory(index, directory))) {
             RaiseCorruption(index);
+        }
+        if (maintainCorpus && (removed.documents != 0 || removed.totalTerms != 0)) {
+            if (removed.documents > static_cast<uint64_t>(INT64_MAX) ||
+                removed.totalTerms > static_cast<uint64_t>(INT64_MAX) ||
+                !AdjustPositionCorpusStats(index, -static_cast<int64_t>(removed.documents),
+                    -static_cast<int64_t>(removed.totalTerms))) {
+                RaiseCorruption(index);
+            }
         }
     } catch (const std::bad_alloc&) {
         ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory cleaning up positional BM25")));
