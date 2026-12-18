@@ -118,7 +118,7 @@ void UpdateFusion::InitBaseParam(List* targetList)
     OpExpr* opexpr = NULL;
 
     foreach (lc, targetList) {
-        /* ignore ctid + tablebucketid or ctid at last */
+        /* Skip the trailing ctid and, for partitioned tables, tableoid. */
         if (i >= m_global->m_natts) {
             break;
         }
@@ -183,7 +183,6 @@ void UpdateFusion::InitGlobals()
     Relation rel = heap_open(m_global->m_reloid, RowExclusiveLock);
     m_global->m_table_type = RelationIsUstoreFormat(rel) ? TAM_USTORE : TAM_HEAP;
     m_global->m_exec_func_ptr = (OpFusionExecfuncType)&UpdateFusion::ExecUpdate;
-    m_global->m_is_bucket_rel = RELATION_OWN_BUCKET(rel);
     m_global->m_natts = RelationGetDescr(rel)->natts;
     m_global->m_tupDesc = CreateTupleDescCopy(RelationGetDescr(rel));
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
@@ -191,16 +190,11 @@ void UpdateFusion::InitGlobals()
     heap_close(rel, NoLock);
 
 #ifdef USE_ASSERT_CHECKING
-    if (m_global->m_is_bucket_rel) {
-        /* ctid + tablebucketid: 2 system columns are appended. */
+    /* Partitioned tables include both ctid and tableoid. */
+    if (indexscan->scan.isPartTbl) {
         Assert(m_global->m_natts + 2 <= list_length(indexscan->scan.plan.targetlist) + hash_col_num);
     } else {
-        /* ctid */
-        if (indexscan->scan.isPartTbl) {
-            Assert(m_global->m_natts + 2 <= list_length(indexscan->scan.plan.targetlist) + hash_col_num);
-        } else {
-            Assert(m_global->m_natts + 1 <= list_length(indexscan->scan.plan.targetlist) + hash_col_num);
-        }
+        Assert(m_global->m_natts + 1 <= list_length(indexscan->scan.plan.targetlist) + hash_col_num);
     }
 #endif
     /* init target, include param and const */
@@ -319,8 +313,6 @@ unsigned long UpdateFusion::ExecUpdate(Relation rel, ResultRelInfo* result_rel_i
     Tuple tup = NULL;
     unsigned long nprocessed = 0;
     List* recheck_indexes = NIL;
-    Relation bucket_rel = NULL;
-    int2 bucketid = InvalidBktId;
     Relation partRel = NULL;
     Partition part = NULL;
 
@@ -340,24 +332,12 @@ lreplace:
         Relation destRel = RELATION_IS_PARTITIONED(rel) ? partRel : rel;
         Relation parentRel = RELATION_IS_PARTITIONED(rel) ? rel : NULL;
 
-        if (bucket_rel != NULL) {
-            bucketCloseRelation(bucket_rel);
-        }
-
         m_local.m_scan->UpdateCurrentRel(&rel);
-        if (m_global->m_is_bucket_rel) {
-            Assert(((HeapTuple)tup)->t_bucketId ==
-                computeTupleBucketId(result_rel_info->ri_RelationDesc, (HeapTuple)tup));
-            bucketid = ((HeapTuple)tup)->t_bucketId;
-            bucket_rel = InitBucketRelation(bucketid, rel, part);
-        }
-
-        Relation ledger_dest_rel = (bucket_rel == NULL) ? destRel : bucket_rel;
-        if (ledger_dest_rel->rd_isblockchain && (!RelationIsUstoreFormat(ledger_dest_rel))) {
+        if (destRel->rd_isblockchain && (!RelationIsUstoreFormat(destRel))) {
             HeapTuple tmp_tup = (HeapTuple)tup;
             MemoryContext oldContext = MemoryContextSwitchTo(m_local.m_tmpContext);
-            hash_del = get_user_tuple_hash((HeapTuple)oldtup, RelationGetDescr(ledger_dest_rel));
-            tup = set_user_tuple_hash(tmp_tup, ledger_dest_rel, NULL);
+            hash_del = get_user_tuple_hash((HeapTuple)oldtup, RelationGetDescr(destRel));
+            tup = set_user_tuple_hash(tmp_tup, destRel, NULL);
             (void)MemoryContextSwitchTo(oldContext);
             tableam_tops_free_tuple(tmp_tup);
         }
@@ -398,7 +378,7 @@ lreplace:
             temp_values = m_local.m_reslot->tts_values;
             m_local.m_reslot->tts_values = m_local.m_values;
             bool update_fix_result = ExecComputeStoredUpdateExpr(result_rel_info, m_c_local.m_estate, m_local.m_reslot,
-                tup, CMD_UPDATE, tupleid, (part == NULL ? InvalidOid : part->pd_id), bucketid);
+                tup, CMD_UPDATE, tupleid, (part == NULL ? InvalidOid : part->pd_id));
             if (!update_fix_result) {
                 if (tup != m_local.m_reslot->tts_tuple) {
                     tableam_tops_free_tuple(tup);
@@ -431,14 +411,13 @@ lreplace:
         bool isgpi = false;
         ConflictInfoData conflictInfo;
         Oid conflictPartOid = InvalidOid;
-        int2 conflictBucketid = InvalidBktId;
         if (m_c_local.m_estate->es_plannedstmt && m_c_local.m_estate->es_plannedstmt->hasIgnore &&
-            !ExecCheckIndexConstraints(m_local.m_reslot, m_c_local.m_estate, ledger_dest_rel, part, &isgpi, bucketid,
-                                       &conflictInfo, &conflictPartOid, &conflictBucketid)) {
-            // check whether the conflicted info is the update tuple. If not, report warning and return.
+            !ExecCheckIndexConstraints(m_local.m_reslot, m_c_local.m_estate, destRel, part, &isgpi,
+                                       &conflictInfo, &conflictPartOid)) {
+            /* Ignore a conflict with the tuple being updated. */
             if (!ItemPointerEquals(&((HeapTuple)tup)->t_self, &conflictInfo.conflictTid)) {
                 ereport(WARNING, (errmsg("duplicate key value violates unique constraint in table \"%s\"",
-                                         RelationGetRelationName(ledger_dest_rel))));
+                                         RelationGetRelationName(destRel))));
                 break;
             }
         }
@@ -446,8 +425,8 @@ lreplace:
         bool update_indexes = false;
         TupleTableSlot* oldslot = NULL;
         Bitmapset *modifiedIdxAttrs = NULL;
-        result = tableam_tuple_update(bucket_rel == NULL ? destRel : bucket_rel,
-            bucket_rel == NULL ? parentRel : rel,
+        result = tableam_tuple_update(destRel,
+            parentRel,
             &((HeapTuple)tup)->t_self,
             tup,
             GetCurrentCommandId(true),
@@ -488,9 +467,9 @@ lreplace:
                 }
                 /* If an index column is updated, then we insert a new index entry. */
 
-                if (ledger_dest_rel->rd_isblockchain) {
+                if (destRel->rd_isblockchain) {
                     MemoryContext oldContext = MemoryContextSwitchTo(m_local.m_tmpContext);
-                    modifyHist = hist_table_record_update(ledger_dest_rel, (HeapTuple)tup, hash_del, &res_hash);
+                    modifyHist = hist_table_record_update(destRel, (HeapTuple)tup, hash_del, &res_hash);
                     (void)MemoryContextSwitchTo(oldContext);
                 }
                 if (result_rel_info->ri_NumIndices > 0 && update_indexes)
@@ -501,15 +480,13 @@ lreplace:
                     exec_index_tuples_state.p = RELATION_IS_PARTITIONED(rel) ? part : NULL;
                     exec_index_tuples_state.conflict = NULL;
                     exec_index_tuples_state.rollbackIndex = false;
-                    recheck_indexes = tableam_tops_exec_update_index_tuples(m_local.m_reslot, oldslot,
-                        bucket_rel == NULL ? destRel : bucket_rel,
-                        NULL, tup, &((HeapTuple)oldtup)->t_self, exec_index_tuples_state, bucketid, modifiedIdxAttrs);
+                    recheck_indexes = tableam_tops_exec_update_index_tuples(m_local.m_reslot, oldslot, destRel,
+                        NULL, tup, &((HeapTuple)oldtup)->t_self, exec_index_tuples_state, modifiedIdxAttrs);
                 }
 #ifdef ENABLE_HTAP
-                Relation fake_relation = (bucket_rel == NULL) ? destRel : bucket_rel;
-                if (ExecNeedImcsWriteHook(result_rel_info, fake_relation)) {
-                    IMCStoreUpdateHook(RelationGetRelid(fake_relation), tableam_tops_get_t_self(fake_relation, oldtup),
-                        tableam_tops_get_t_self(fake_relation, tup));
+                if (ExecNeedImcsWriteHook(result_rel_info, destRel)) {
+                    IMCStoreUpdateHook(RelationGetRelid(destRel), tableam_tops_get_t_self(destRel, oldtup),
+                        tableam_tops_get_t_self(destRel, tup));
                 }
 #endif
                 if (oldslot) {
@@ -535,7 +512,7 @@ lreplace:
                 ItemPointerData tid = tmfd.ctid;
                 m_c_local.m_estate->es_snapshot = GetActiveSnapshot();
                 copyTuple = tableam_tuple_lock_updated(m_c_local.m_estate->es_output_cid,
-                    bucket_rel == NULL ? destRel : bucket_rel,
+                    destRel,
                     LockTupleExclusive,
                     &tid,
                     tmfd.xmax,
@@ -609,10 +586,6 @@ lreplace:
     m_local.m_isCompleted = true;
     m_local.m_scan->End(true);
     ExecDoneStepInFusion(m_c_local.m_estate);
-
-    if (bucket_rel != NULL) {
-        bucketCloseRelation(bucket_rel);
-    }
 
     if (u_sess->hook_cxt.rowcountHook) {
         ((RowcountHook)(u_sess->hook_cxt.rowcountHook))(nprocessed);

@@ -62,13 +62,11 @@ static void RelationPointerToNULL(Relation rel)
     rel->rd_amcache = NULL;
     rel->rd_indcollation = NULL;
     rel->rd_fdwroutine = NULL;
-    rel->rd_bucketkey = NULL;
     rel->partMap = NULL;
     rel->pgstat_info = NULL;
     rel->rd_locator_info = NULL;
     rel->sliceMap = NULL;
-    rel->parent = NULL;
-    /* double linked list node, partition and bucket relation would be stored in fakerels list of resource owner */
+    /* The resource owner tracks partition relations in its fakerels list. */
     rel->node.prev = NULL;
     rel->node.next = NULL;
 }
@@ -279,21 +277,6 @@ static void CopyRelationIndexAccessInfo(Relation newrel, Relation rel, MemoryCon
     newrel->rd_amcache = NULL;
 }
 
-static RelationBucketKey *CopyRelationBucketKey(Relation rel)
-{
-    if (rel->rd_bucketkey == NULL) {
-        return NULL;
-    }
-    RelationBucketKey *rd_bucketkey = (RelationBucketKey *)palloc(sizeof(RelationBucketKey));
-    rd_bucketkey->bucketKey = int2vectorCopy(rel->rd_bucketkey->bucketKey);
-    int n_column = rel->rd_bucketkey->bucketKey->dim1;
-    int n_col_len = sizeof(Oid) * n_column;
-    rd_bucketkey->bucketKeyType = (Oid *)palloc(n_col_len);
-    errno_t rc = memcpy_s(rd_bucketkey->bucketKeyType, n_col_len, rel->rd_bucketkey->bucketKeyType, n_col_len);
-    securec_check(rc, "", "");
-    return rd_bucketkey;
-}
-
 static PartitionMap *CopyRangePartitionMap(RangePartitionMap *src_rpm)
 {
     RangePartitionMap *dst_rpm = (RangePartitionMap *)palloc(sizeof(RangePartitionMap));
@@ -431,7 +414,7 @@ Relation CopyRelationData(Relation newrel, Relation rel, MemoryContext rules_cxt
      * otherwise, do the copy work here
      * if the variable changed, there is no lock and no rel inval msg,
      * set it zero and reinit it when copy into local */
-#define RD_SIZE 608
+#define RD_SIZE 592
     Assert(sizeof(RelationData) == RD_SIZE);
     /* all copied exclude pointer */
     *newrel = *rel;
@@ -479,8 +462,6 @@ Relation CopyRelationData(Relation newrel, Relation rel, MemoryContext rules_cxt
     /* not inited by relcache */
     newrel->rd_fdwroutine = NULL;
 
-    newrel->rd_bucketkey = CopyRelationBucketKey(rel);
-
     newrel->partMap = (PartitionMap *)CopyPartitionMap(rel->partMap);
 
     newrel->pgstat_info = NULL;
@@ -508,8 +489,6 @@ void GlobalTabDefCache::Insert(Relation rel, uint32 hash_value)
     }
     Assert((m_is_shared && g_instance.global_sysdbcache.HashSearchSharedRelation(rel->rd_id)) ||
            ((!m_is_shared && !g_instance.global_sysdbcache.HashSearchSharedRelation(rel->rd_id))));
-
-    Assert(rel->rd_bucketkey != (RelationBucketKey *)&(rel->rd_bucketkey));
 
     GlobalRelationEntry *entry = CreateEntry(rel);
     PthreadRWlockWrlock(LOCAL_SYSDB_RESOWNER, &m_obj_locks[hash_index]);
@@ -671,12 +650,6 @@ Relation BuildRelationFromPartRel(Relation rel, Partition part, bytea* merge_rel
     relation->rd_rel->relcudescidx = part->pd_part->relcudescidx;
     relation->rd_rel->reldeltarelid = part->pd_part->reldeltarelid;
     relation->rd_rel->reldeltaidx = part->pd_part->reldeltaidx;
-
-    relation->rd_bucketoid = rel->rd_bucketoid;
-    if (REALTION_BUCKETKEY_INITED(rel))
-        relation->rd_bucketkey = CopyRelationBucketKey(rel);
-    else
-        relation->rd_bucketkey = NULL;
 
     relation->rd_att = CopyTupleDesc(rel->rd_att);
     relation->rd_att->tdrefcount = 0;

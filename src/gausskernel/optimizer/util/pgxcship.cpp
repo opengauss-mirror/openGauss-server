@@ -3850,7 +3850,7 @@ static bool has_shippable_insert_rte(RangeTblEntry* rte)
     if (rte->sublink_pull_up || rte->subquery_pull_up)
         return false;
 
-    if (rte->isbucket || rte->relhasbucket || rte->lateral || rte->isexcluded)
+    if (rte->lateral || rte->isexcluded)
         return false;
 
     if (rte->correlated_with_recursive_cte)

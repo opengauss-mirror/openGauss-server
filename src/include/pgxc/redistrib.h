@@ -88,22 +88,15 @@ extern RedistribState* makeRedistribState(Oid relOid);
 extern void FreeRedistribState(RedistribState* state);
 extern void FreeRedistribCommand(RedistribCommand* command);
 
-extern List* AlterTableSetRedistribute(Relation rel, RedisRelAction action, char* merge_list,
-                                       bool alterAppendmode = false);
+extern List* AlterTableSetRedistribute(Relation rel, RedisRelAction action, bool alterAppendmode = false);
 extern void AlterTableSetPartRelOptions(
-    Relation rel, List* defList, AlterTableType operation, LOCKMODE lockmode, char *merge_list, RedisRelAction action);
+    Relation rel, List* defList, AlterTableType operation, LOCKMODE lockmode, RedisRelAction action);
 extern void RelationGetCtids(Relation rel, ItemPointer start_ctid, ItemPointer end_ctid);
 extern uint32 RelationGetEndBlock(Relation rel);
 extern void get_redis_rel_ctid(
     const char* rel_name, const char* partition_name, RedisCtidType ctid_type, ItemPointer result);
-#ifdef ENABLE_MULTIPLE_NODES
-extern void CheckRedistributeOption(List* options, Oid* rel_cn_oid, RedisHtlAction* action, char** merge_list,
-                                    Relation rel, bool* alterAppendmode);
-#else
 extern void CheckRedistributeOption(List* options, Oid* rel_cn_oid, RedisHtlAction* action, Relation rel,
                                     bool* alterAppendmode);
-#endif
-
 
 extern bool set_proc_redis(void);
 extern bool reset_proc_redis(void);
@@ -112,7 +105,6 @@ extern void RemoveRedisRelOptionsFromList(List** reloptions);
 extern Node* eval_redis_func_direct(Relation rel, bool is_func_get_start_ctid, int num_of_slice = 0, int slice_index = 0);
 extern List* add_ctid_string_to_reloptions(List *def_list, const char *item_name, ItemPointer ctid);
 extern ItemPointer eval_redis_func_direct_slice(ItemPointer start_ctid, ItemPointer end_ctid, bool is_func_get_start_ctid, int num_of_slices, int slice_index);
-extern void reset_merge_list_on_pgxc_class(Relation rel);
 
 /*
  * ItemPointerGetBlockNumber

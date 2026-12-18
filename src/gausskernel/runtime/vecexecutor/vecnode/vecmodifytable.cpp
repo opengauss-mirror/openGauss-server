@@ -422,7 +422,7 @@ static void RecordDataForDeleteDelta(
             if (is_partitioned) {
                 target_rel_oid = DatumGetObjectId(*(partid_values + i));
             }
-            RecordDeletedTuple(target_rel_oid, InvalidBktId, tuple_id, node->delete_delta_rel);
+            RecordDeletedTuple(target_rel_oid, tuple_id, node->delete_delta_rel);
         }
     }
 }

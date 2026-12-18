@@ -76,7 +76,6 @@
 #include "optimizer/planmain.h"
 #include "optimizer/prep.h"
 #include "optimizer/planner.h"
-#include "optimizer/bucketpruning.h"
 #include "optimizer/sqlpatch.h"
 #include "parser/analyze.h"
 #include "parser/parsetree.h"
@@ -2065,11 +2064,6 @@ CachedPlan* GetWiseCachedPlan(CachedPlanSource* plansource,
         }
         plan->is_saved = true;
     }
-#ifdef ENABLE_MULTIPLE_NODES
-    if (!customplan) {
-        setCachedPlanBucketId(plan, boundParams);
-    }
-#endif
 #ifdef ENABLE_MOT
     /* set plan storageEngineType */
     plan->storageEngineType = plansource->storageEngineType;
@@ -2327,11 +2321,6 @@ CachedPlan* GetCachedPlan(CachedPlanSource* plansource, ParamListInfo boundParam
         }
         plan->is_saved = true;
     }
-#ifdef ENABLE_MULTIPLE_NODES
-    if (!customplan) {
-        setCachedPlanBucketId(plan, boundParams);
-    }
-#endif
 #ifdef ENABLE_MOT
     Assert(plan->storageEngineType == plansource->storageEngineType);
     Assert(plan->mot_jit_context == plansource->mot_jit_context);

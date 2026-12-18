@@ -37,7 +37,7 @@ void CopyPartitionData(Partition dest_partition, Partition src_partition)
      * if not, set it zero when copy, and reinit it when local get the copy result
      * if the variable changed, there is no lock and no part inval msg,
      * set it zero and reinit it when copy into local */
-    Assert(sizeof(PartitionData) == 168);
+    Assert(sizeof(PartitionData) == 152);
     *dest_partition = *src_partition;
     /* init all pointers to NULL, so we can free memory correctly when meeting exception */
     PartitionPointerToNULL(dest_partition);

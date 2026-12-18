@@ -261,7 +261,6 @@ typedef struct knl_session_attr_storage {
     int max_size_xlog_force_prune;
 
     bool enable_defer_calculate_snapshot;
-    bool enable_hashbucket;
     bool enable_segment;
 
     /* for GTT */

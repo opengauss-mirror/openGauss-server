@@ -80,7 +80,6 @@ typedef struct f_smgr {
     void (*smgr_immedsync)(SMgrRelation reln, ForkNumber forknum);
     void (*smgr_async_read)(SMgrRelation reln, ForkNumber forknum, AioDispatchDesc_t **dList, int32 dn);
     void (*smgr_async_write)(SMgrRelation reln, ForkNumber forknum, AioDispatchDesc_t **dList, int32 dn);
-    void (*smgr_move_buckets)(const RelFileNodeBackend &dest, const RelFileNodeBackend &src, List *bList);
 } f_smgr;
 #endif
 static const f_smgr smgrsw[] = {
@@ -102,8 +101,7 @@ static const f_smgr smgrsw[] = {
       mdtruncate,
       mdimmedsync,
       mdasyncread,
-      mdasyncwrite,
-      NULL
+      mdasyncwrite
     },
 
     /* undo file */
@@ -145,8 +143,7 @@ static const f_smgr smgrsw[] = {
         seg_truncate,
         seg_immedsync,
         seg_async_read,
-        seg_async_write,
-        seg_move_buckets
+        seg_async_write
     },
 
     /* extreme-rto standby read */
@@ -166,7 +163,6 @@ static const f_smgr smgrsw[] = {
         exrto_writeback,
         exrto_nblocks,
         exrto_truncate,
-        NULL,
         NULL,
         NULL,
         NULL
@@ -408,15 +404,6 @@ SMgrRelation smgropen(const RelFileNode& rnode, BackendId backend, int col /* = 
 
             /* it has no owner yet */
             dlist_push_tail(getUnownedReln(), &reln->node);
-
-            /* If it is a bucket smgr node, it should be linked in its parent smgr node */
-            dlist_init(&reln->bucket_smgr_head);
-            if (IsBucketFileNode(rnode)) {
-                RelFileNode parent_rnode = rnode;
-                parent_rnode.bucketNode = SegmentBktId;
-                SMgrRelation parent_smgr = smgropen(parent_rnode, backend);
-                dlist_push_tail(&parent_smgr->bucket_smgr_head, &reln->bucket_smgr_node);
-            }
         }
         TryFreshSmgrCache(reln);
 
@@ -521,14 +508,6 @@ bool smgrexists(SMgrRelation reln, ForkNumber forknum, BlockNumber blockNum)
 }
 
 /*
- * Hashbucket table's SMgrRelation may have children as smgr nodes of each bucket
- */
-static bool smgrhaschildern(SMgrRelation reln)
-{
-    return IsSegmentFileNode(reln->smgr_rnode.node) && !dlist_is_empty(&reln->bucket_smgr_head);
-}
-
-/*
  *  smgrclose() -- Close and delete an SMgrRelation object.
  */
 void smgrclose(SMgrRelation reln, BlockNumber blockNum)
@@ -557,21 +536,6 @@ void smgrclose(SMgrRelation reln, BlockNumber blockNum)
     if (owner == NULL) {
         dlist_delete(&reln->node);
         DListNodeInit(&reln->node);
-    }
-
-    if (IsBucketFileNode(reln->smgr_rnode.node)) {
-        dlist_delete(&reln->bucket_smgr_node);
-        DListNodeInit(&reln->bucket_smgr_node);
-    }
-
-    if (smgrhaschildern(reln)) {
-        /* If this smgr node is a bucket relation node, it should close all its childern. */
-        dlist_mutable_iter iter;
-        dlist_foreach_modify(iter, &reln->bucket_smgr_head)
-        {
-            SMgrRelation rel = dlist_container(SMgrRelationData, bucket_smgr_node, iter.cur);
-            smgrclose(rel);
-        }
     }
 
     if (hash_search(GetSMgrRelationHash(), (void *)&(reln->smgr_rnode), HASH_REMOVE, NULL) == NULL) {
@@ -604,29 +568,9 @@ void smgrcloseall(void)
         return;
     }
 
-    bool smgr_has_children = false;
     hash_seq_init(&status, GetSMgrRelationHash());
-
     while ((reln = (SMgrRelation)hash_seq_search(&status)) != NULL) {
-        if (smgrhaschildern(reln)) {
-            /*
-             * if the smgr node has children, it may incur close of all its children.
-             * we can not close it in the first loop, otherwise the hashtable iterator is broken.
-             */
-            smgr_has_children = true;
-        } else {
-            smgrclose(reln);
-        }
-    }
-
-    if (smgr_has_children) {
-        hash_seq_init(&status, GetSMgrRelationHash());
-
-        while ((reln = (SMgrRelation)hash_seq_search(&status)) != NULL) {
-            /* In the second loop, there are only hash bucket parent nodes existing in the hashtable. */
-            Assert(IsSegmentFileNode(reln->smgr_rnode.node));
-            smgrclose(reln);
-        }
+        smgrclose(reln);
     }
 }
 
@@ -1142,26 +1086,10 @@ void smgrimmedsync(SMgrRelation reln, ForkNumber forknum)
 }
 
 
-/*
- *	smgrmovebuckets() -- Move buckets between two relation.
- */
-void smgrmovebuckets(SMgrRelation reln1, SMgrRelation reln2, List *bList)
-{
-    (*(smgrsw[reln1->smgr_which].smgr_move_buckets))(reln1->smgr_rnode, reln2->smgr_rnode, bList);
-}
-
 void partition_create_new_storage(Relation rel, Partition part, const RelFileNodeBackend &filenode,
     bool keep_old_relfilenode)
 {
-    if (RelationIsCrossBucketIndex(rel) || IsCreatingCrossBucketIndex(part)) {
-        RelationData dummyrel;
-        dummyrel.rd_id = InvalidOid;
-        dummyrel.newcbi = true;
-        RelationCreateStorage(filenode.node, rel->rd_rel->relpersistence, rel->rd_rel->relowner, rel->rd_bucketoid,
-                              &dummyrel);
-    } else {
-        RelationCreateStorage(filenode.node, rel->rd_rel->relpersistence, rel->rd_rel->relowner, rel->rd_bucketoid);
-    }
+    RelationCreateStorage(filenode.node, rel->rd_rel->relpersistence, rel->rd_rel->relowner);
     smgrclosenode(filenode);
 
     /*
@@ -1186,13 +1114,7 @@ void partition_create_new_storage(Relation rel, Partition part, const RelFileNod
  */
 void AtEOXact_SMgr(void)
 {
-    /*
-     * We rely on smgrclose() to remove each one from the list.
-     *
-     * We do not use dlist_foreach_modify because closing hash bucket parent nodes
-     * incurs closing all its children node. dlist_foreach_modify does not allow
-     * removing the adjacent nodes.
-     */
+    /* smgrclose() removes each relation from the unowned list. */
     dlist_head *unowned_reln = getUnownedReln();
     while (!dlist_is_empty(unowned_reln)) {
         dlist_node *cur = unowned_reln->head.next;

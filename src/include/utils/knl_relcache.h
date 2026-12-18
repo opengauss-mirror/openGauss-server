@@ -48,7 +48,7 @@ extern const FormData_pg_attribute Desc_pg_user_status[Natts_pg_user_status];
 extern void RelationDestroyRelation(Relation relation, bool remember_tupdesc);
 extern void RelationClearRelation(Relation relation, bool rebuild);
 extern void RelationReloadIndexInfo(Relation relation);
-extern Relation RelationBuildDesc(Oid targetRelId, bool insertIt, bool buildkey = true);
+extern Relation RelationBuildDesc(Oid targetRelId, bool insertIt);
 
 extern void formrdesc(const char *relationName, Oid relationReltype, bool isshared, bool hasoids, int natts,
                       const FormData_pg_attribute *attrs);

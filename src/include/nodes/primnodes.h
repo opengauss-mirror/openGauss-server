@@ -111,8 +111,6 @@ typedef struct RangeVar {
     bool ispartition;    /* for partition action */
     bool issubpartition;    /* for subpartition action */
     List* partitionKeyValuesList;
-    bool isbucket;       /* is the RangeVar means a hash bucket id ? */
-    List* buckets;       /* the corresponding bucketid list */
     int length;
 #ifdef ENABLE_MOT
     Oid foreignOid;

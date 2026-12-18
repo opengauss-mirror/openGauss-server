@@ -603,7 +603,6 @@ typedef enum NodeTag {
     T_DropWeakPasswordDictionaryStmt,
     T_CreatePackageStmt,
     T_CreatePackageBodyStmt,
-    T_AddTableIntoCBIState,
 
     T_CreateAmStmt,
     T_AlterTriggerStmt,
@@ -890,8 +889,6 @@ typedef enum NodeTag {
     /* Synonym */
     T_CreateSynonymStmt,
     T_DropSynonymStmt,
-
-    T_BucketInfo,
 
     /* Encrypted Column */
     T_ClientLogicGlobalParam,

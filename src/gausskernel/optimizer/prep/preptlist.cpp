@@ -191,13 +191,6 @@ List* preprocess_targetlist(PlannerInfo* root, List* tlist)
                 tle = makeTargetEntry((Expr*)var, list_length(tlist) + 1, pstrdup(resname), true);
                 tlist = lappend(tlist, tle);
             }
-            if (rte->relhasbucket) {
-                var = makeVar(rc->rti, BucketIdAttributeNumber, INT2OID, -1, InvalidBktId, 0);
-                ret = snprintf_s(resname, sizeof(resname), sizeof(resname) - 1, "tablebucketid%u", rc->rowmarkId);
-                securec_check_ss(ret, "", "");
-                tle = makeTargetEntry((Expr*)var, list_length(tlist) + 1, pstrdup(resname), true);
-                tlist = lappend(tlist, tle);
-            }
 
             /*
              * Add table's distribute columns to targetlist for FOR UPDATE/SHARE

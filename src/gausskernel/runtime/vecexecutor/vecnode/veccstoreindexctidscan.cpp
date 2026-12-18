@@ -396,19 +396,9 @@ VectorBatch* ExecCstoreIndexCtidScan(CStoreIndexCtidScanState* state)
         tids = sort->m_tids;
 
         if (!sort->m_tidEnd) {
-            /* check if need to switch hash bucket */
-            if (unlikely(hbkt_idx_need_switch_bkt(scandesc, node->ss.ps.hbktScanSlot.currSlot))) {
-                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("hash bucket is not supported in column store.")));
-            }
             while (doscan) {
                 tids->Reset(true);
-                if (likely(!RELATION_OWN_BUCKET(scandesc->indexRelation))) {
-                    ntids = index_column_getbitmap(scandesc, (const void*)sort, tids);
-                } else {
-                    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        errmsg("hash bucket is not supported in column store.")));
-                }
+                ntids = index_column_getbitmap(scandesc, (const void*)sort, tids);
                 CHECK_FOR_INTERRUPTS();
 
                 doscan = ExecIndexAdvanceArrayKeys(node->biss_ArrayKeys, node->biss_NumArrayKeys);

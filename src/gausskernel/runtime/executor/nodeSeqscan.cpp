@@ -210,24 +210,18 @@ TupleTableSlot* SeqNext(SeqScanState* node);
 
 static void ExecInitNextPartitionForSeqScan(SeqScanState* node);
 
-template<TableAmType type, bool hashBucket, bool pushdown>
+template<TableAmType type, bool pushdown>
 FORCE_INLINE
 void seq_scan_getnext_template(TableScanDesc scan,  TupleTableSlot* slot, ScanDirection direction,
     bool* has_cur_xact_write)
 {
     Tuple tuple;
-    if(hashBucket) {
-        /* fall back to orign slow function. */
-        tuple =  scan_handler_tbl_getnext(scan, direction, NULL, has_cur_xact_write);
-    } else if (pushdown) {
+    if (pushdown) {
         tuple = ndp_tableam->scan_getnexttuple(scan, direction, slot);
-    } else if(type == TAM_HEAP) {
-        tuple =  (Tuple)heap_getnext(scan, direction, has_cur_xact_write);
+    } else if (type == TAM_HEAP) {
+        tuple = (Tuple)heap_getnext(scan, direction, has_cur_xact_write);
     } else {
-        tuple =  (Tuple)UHeapGetNext(scan, direction, has_cur_xact_write);
-    }
-    if (hashBucket) {
-        scan = ((HBktTblScanDesc)scan)->currBktScan;
+        tuple = (Tuple)UHeapGetNext(scan, direction, has_cur_xact_write);
     }
     if (tuple != NULL) {
          Assert(slot != NULL);
@@ -834,12 +828,10 @@ static SeqScanState *ExecInitSeqScanBatchMode(SeqScan *node, SeqScanState* scans
          * 1. the relation scan method is not sample.
          * 2. the columns in target list and qual are supported by column store.
          * 3. the relation is not a system relation.
-         * 4. the relaseion is not a hash bucket relation.
          */
         if (node->tablesample ||
             !CheckColumnsSuportedByBatchMode(scanstate->ps.plan->targetlist, node->plan.qual) ||
-            currentRelation->rd_id < FirstNormalObjectId ||
-            RELATION_OWN_BUCKET(currentRelation)) {
+            currentRelation->rd_id < FirstNormalObjectId) {
             node->scanBatchMode = false;
         }
     }
@@ -911,39 +903,19 @@ static SeqScanState *ExecInitSeqScanBatchMode(SeqScan *node, SeqScanState* scans
 
 static inline void InitSeqNextMtd(SeqScan* node, SeqScanState* scanstate)
 {
-    if (!node->tablesample) {
-        scanstate->ScanNextMtd = SeqNext;
-        if (scanstate->ss_currentScanDesc != NULL && scanstate->ss_currentScanDesc->ndp_pushdown_optimized) {
-            if (RELATION_OWN_BUCKET(scanstate->ss_currentRelation)) {
-                if (scanstate->ss_currentRelation->rd_tam_ops == TableAmHeap)
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_HEAP, true, true>;
-                else
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_USTORE, true, true>;
-            } else {
-                if (scanstate->ss_currentRelation->rd_tam_ops == TableAmHeap)
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_HEAP, false, true>;
-                else
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_USTORE, false, true>;
-            }
-        } else {
-            if (RELATION_OWN_BUCKET(scanstate->ss_currentRelation)) {
-                if (scanstate->ss_currentRelation->rd_tam_ops == TableAmHeap)
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_HEAP, true, false>;
-                else
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_USTORE, true, false>;
-            } else {
-                if (scanstate->ss_currentRelation->rd_tam_ops == TableAmHeap)
-                    scanstate->fillNextSlotFunc = seq_scan_getnext;
-                else
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_USTORE, false, false>;
-            }
-        }
-    } else {
-        if (RELATION_OWN_BUCKET(scanstate->ss_currentRelation)) {
-            scanstate->ScanNextMtd = HbktSeqSampleNext;
-            return;
-        }
+    Relation currentRelation = scanstate->ss_currentRelation;
+    if (node->tablesample) {
         scanstate->ScanNextMtd = SeqSampleNext;
+        return;
+    }
+
+    scanstate->ScanNextMtd = SeqNext;
+    const bool isHeap = currentRelation->rd_tam_ops == TableAmHeap;
+    if (scanstate->ss_currentScanDesc != NULL && scanstate->ss_currentScanDesc->ndp_pushdown_optimized) {
+        scanstate->fillNextSlotFunc = isHeap ? seq_scan_getnext_template<TAM_HEAP, true> :
+            seq_scan_getnext_template<TAM_USTORE, true>;
+    } else {
+        scanstate->fillNextSlotFunc = isHeap ? seq_scan_getnext : seq_scan_getnext_template<TAM_USTORE, false>;
     }
 }
 
@@ -1251,12 +1223,8 @@ SeqScanState* ExecInitSeqScan(SeqScan* node, EState* estate, int eflags)
         }
         elog(DEBUG1, "PMZ-InitScan: using fallback mode for seq scan");
         if (scanstate->ss_currentScanDesc != NULL) {
-            if (scanstate->ss_currentScanDesc->rs_rd != NULL &&
-                RELATION_CREATE_BUCKET(scanstate->ss_currentScanDesc->rs_rd)) {
-            } else {
-                scanstate->ss_currentScanDesc->lastVar = -1;
-                scanstate->ss_currentScanDesc->boolArr = NULL;
-            }
+            scanstate->ss_currentScanDesc->lastVar = -1;
+            scanstate->ss_currentScanDesc->boolArr = NULL;
         } else {
             ((Plan *) node)->flatList = NULL;
             elog(DEBUG1, "PMZ-InitScan: No scan descriptor");
@@ -1366,7 +1334,7 @@ void ExecReScanSeqScan(SeqScanState* node)
             scan = node->ss_currentScanDesc;
         }
     } else if (scan != NULL) {
-        scan_handler_tbl_rescan(scan, NULL, node->ss_currentRelation);
+        scan_handler_tbl_rescan(scan, NULL);
     }
 
     /* Runtime pruning can leave no physical scan, but the executor state still needs resetting. */

@@ -341,7 +341,6 @@ extern void release_pgfdw_conn();
 extern int pgxc_node_send_userpl(PGXCNodeHandle* handle, int userpl);
 extern int pgxc_node_send_userpl(PGXCNodeHandle* handle, int64 userpl);
 extern int pgxc_node_send_cpconf(PGXCNodeHandle* handle, char* data);
-extern int  pgxc_send_bucket_map(PGXCNodeHandle* handle, uint2* bucketMap, int dnNodeIdx, int bucketCnt);
 extern bool light_node_receive(PGXCNodeHandle* handle);
 extern bool light_node_receive_from_logic_conn(PGXCNodeHandle* handle);
 extern int pgxc_node_pgstat_send(PGXCNodeHandle* handle, char tag);

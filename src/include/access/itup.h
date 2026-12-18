@@ -149,7 +149,6 @@ extern IndexTuple UBTreeIndexTruncateTuple(TupleDesc tupleDescriptor, IndexTuple
     bool itup_extended);
 extern IndexTuple CopyIndexTuple(IndexTuple source);
 extern Oid index_getattr_tableoid(Relation irel, IndexTuple itup);
-extern int2 index_getattr_bucketid(Relation irel, IndexTuple itup);
 extern IndexTuple CopyIndexTupleAndReserveSpace(IndexTuple source, Size reserved_size);
 
 #endif /* ITUP_H */

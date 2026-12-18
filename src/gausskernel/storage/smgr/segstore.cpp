@@ -96,9 +96,6 @@
  * or write, we check whether the timeline recorded in the current SMgrRelation object is equal to the global timeline.
  * Not equal means the risk of inconsistence, and we should update the SMgrRelation cache. The solution seem to be too
  * aggressive to invalidate all SMgrRelation objects. But 'unlink' is not frequent in real system.
- * Currently, all cases are listed as follow:
- *      1. drop table.
- *      2. delete a list of buckets during redistributing.
  */
 
 BlockNumber SegCfsLogicToPhysicMapping(SMgrRelation reln, ForkNumber forknum,
@@ -144,8 +141,6 @@ void UnlockSegmentHeadPartition(Oid spcNode, Oid dbNode, BlockNumber head)
     LWLockRelease(lock);
 }
 
-#define IsBucketSMgrRelation(reln) IsBucketFileNode((reln)->smgr_rnode.node)
-
 #define ReadSegmentBuffer(spc, blockno)                                                                                \
     ReadBufferFast((spc), EXTENT_GROUP_RNODE((spc), SEGMENT_HEAD_EXTENT_SIZE, 0), MAIN_FORKNUM, (blockno), RBM_NORMAL)
 
@@ -160,7 +155,7 @@ void UnlockSegmentHeadPartition(Oid spcNode, Oid dbNode, BlockNumber head)
 
 /*
  * Only enable failover rollback for the analyzed normal segment head paths.
- * Bucket, level0 and maintenance paths keep their original error/retry behavior.
+ * Level0 and maintenance paths keep their original error/retry behavior.
  */
 static inline bool SSSegMetaPageReadCancelPending()
 {
@@ -281,22 +276,6 @@ BlockNumber SegPhysicalToLogicBlkno(BlockNumber physical_blkno)
     }
     Assert(logic_blkno != InvalidBlockNumber);
     return logic_blkno;
-}
-
-void log_move_segment_buckets(xl_seg_bktentry_tag_t *mapentry, uint32 nentry, Buffer buffer)
-{
-    XLogAtomicOpRegisterBuffer(buffer, REGBUF_NO_IMAGE, SPCXLOG_SEG_MOVE_BUCKETS, XLOG_COMMIT_UNLOCK_RELEASE_BUFFER);
-    XLogAtomicOpRegisterBufData((char *)&nentry, sizeof(uint32));
-    XLogAtomicOpRegisterBufData((char *)mapentry, sizeof(xl_seg_bktentry_tag_t) * nentry);
-}
-
-void log_move_segment_redisinfo(SegRedisInfo *dredis, SegRedisInfo *sredis, Buffer dbuffer, Buffer sbuffer)
-{
-    XLogAtomicOpRegisterBuffer(dbuffer, REGBUF_NO_IMAGE, SPCXLOG_BUCKET_ADD_REDISINFO, XLOG_COMMIT_UNLOCK_RELEASE_BUFFER);
-    XLogAtomicOpRegisterBufData((char *)dredis, sizeof(SegRedisInfo));
-
-    XLogAtomicOpRegisterBuffer(sbuffer, REGBUF_NO_IMAGE, SPCXLOG_BUCKET_ADD_REDISINFO, XLOG_COMMIT_UNLOCK_RELEASE_BUFFER);
-    XLogAtomicOpRegisterBufData((char *)sredis, sizeof(SegRedisInfo));
 }
 
 RelFileNode EXTENT_GROUP_RNODE(SegSpace *spc, ExtentSize extentSize, uint2 opt)
@@ -502,13 +481,8 @@ SegPageLocation seg_logic_to_physic_mapping(SMgrRelation reln, SegmentHead *seg_
 /*
  * Segment Head Basic Function
  *
- * Normal tables and hashbucket tables have totally different implementations about segment head. Thus,
- * we provide a set of segment head related functions to hide implementation details for upper layers.
- *
- * alloc_segment:
- *      allocate a segment. A normal table allocates an extent and use the first block as segment head.
- *      A hashbucket table needs to initialize head map entries. Segment head for buckets is not allocated
- *      in this period.
+ * seg_alloc_segment:
+ *      allocate an extent and use its first block as the segment head.
  * open_segment:
  *      open a segment means setting some values in the SMgrRelationData so that we can use next time.
  *      Currently, we only record the block number of the segment head.
@@ -516,10 +490,9 @@ SegPageLocation seg_logic_to_physic_mapping(SMgrRelation reln, SegmentHead *seg_
  *      load the segment head into buffer
  */
 static Buffer read_head_buffer(SMgrRelation reln, ForkNumber forknum, bool create);
-static bool open_segment(SMgrRelation reln, ForkNumber forknum, bool create, XLogRecPtr lsn = InvalidXLogRecPtr);
+static bool open_segment(SMgrRelation reln, ForkNumber forknum, bool create);
 
 /* Normal Table Segment Head API */
-static bool normal_open_segment(SMgrRelation reln, int forknum, bool create);
 static BlockNumber normal_alloc_segment(Oid tablespace_id, Oid database_id, BlockNumber preassigned_block,
                                         ExtentInversePointer iptr, bool is_heap_seg_head=false);
 
@@ -591,7 +564,6 @@ static bool normal_open_segment(SMgrRelation reln, int forknum, bool create)
     BlockNumber fork_head_blocknum = InvalidBlockNumber;
     Buffer main_buffer;
     SegmentHead *main_head;
-    bool enableCancel = !IsBucketSMgrRelation(reln) && ENABLE_DMS;
     bool old = false;
 
     if (forknum == MAIN_FORKNUM) {
@@ -602,11 +574,11 @@ static bool normal_open_segment(SMgrRelation reln, int forknum, bool create)
 
     /* Ensure the main fork is opened */
     open_segment(reln, MAIN_FORKNUM, false);
-    if (enableCancel) {
+    if (ENABLE_DMS) {
         old = SSEnableSegMetaPageReadCancel();
     }
     main_buffer = ReadSegmentBuffer(reln->seg_space, reln->seg_desc[MAIN_FORKNUM]->head_blocknum);
-    if (enableCancel) {
+    if (ENABLE_DMS) {
         SSRestoreSegMetaPageReadCancel(old);
     }
     if (BufferIsInvalid(main_buffer)) {
@@ -626,13 +598,9 @@ static bool normal_open_segment(SMgrRelation reln, int forknum, bool create)
     }
 
     if (ENABLE_DMS) {
-        if (enableCancel) {
-            old = SSEnableSegMetaPageReadCancel();
-        }
+        old = SSEnableSegMetaPageReadCancel();
         LockBuffer(main_buffer, BUFFER_LOCK_SHARE);
-        if (enableCancel) {
-            SSRestoreSegMetaPageReadCancel(old);
-        }
+        SSRestoreSegMetaPageReadCancel(old);
         if (SSSegMetaPageReadCancelPending()) {
             /* Main-fork head lock failed; release this head buffer and return to open_segment. */
             SegReleaseBuffer(main_buffer);
@@ -788,25 +756,9 @@ static void free_segment_extents(SegSpace *spc, ForkNumber forknum, Buffer head_
 }
 
 /*
- * The pattern for free segment is almost the same, thus we extract a single function.
- * The procedure is as follow:
- * 1. Free extents in the segment on by one. Each time we free the last extent and reduce "nextents" in segment
- *    head by 1. Each step is atomic, and generates one XLog. If system crashes at any point, the recovery procedure
- *    can continue to free the rest of extents, as long as it knows the segment head.
- * 2. In the end, there is only one extent in the segment not freed, i.e., the extent contains the segment head.
- *    There must be an "owner" that points to this segment. For example, if the segment is used for a non-main fork,
- *    the owner is "fork_head" in the main fork segment head; if the segment is used for a bucket, the owner is
- *    "head_block" in the corresponding MapBlock. Free the last extent and reset the owner pointer are wrapped in
- *    one atomic step, generating one XLog.
- *
- * The parameter
- *    segment_buffer: represents the buffer of the segment head to be freed. It should be pinned, but
- * not locked before invoking this function.
- *    owner_buffer: represents the buffer containing the owner pointer. It should be locked exclusive before
- * invocation, and will be marked as dirty within this function.
- *    offset: means the the owner pointer's location in the owner buffer. The page head size is not calculated by the
- * offset.
- *
+ * Free a non-main fork one extent at a time so recovery can resume from its
+ * segment head. Free the head and clear the main fork's fork_head entry in
+ * one atomic WAL operation. The caller holds exclusive locks on both buffers.
  */
 static void free_one_segment(SegSpace *spc, ForkNumber forknum, Buffer segment_buffer, BlockNumber head_blocknum,
                              Buffer owner_buffer, off_t offset)
@@ -860,400 +812,6 @@ static void normal_unlink_segment(SegSpace *spc, const RelFileNode &rnode, Buffe
     LockBuffer(main_head_buffer, BUFFER_LOCK_UNLOCK);
 }
 
-/* Bucket Segment Head API */
-static BlockNumber bucket_alloc_segment(Oid tablespace_id, Oid database_id, BlockNumber preassigned_block);
-static bool bucket_open_segment(SMgrRelation reln, int forknum, bool create, XLogRecPtr lsn);
-
-/*
- * main_buffer should be locked outside
- */
-static void bucket_ensure_mapblock(SegSpace *spc, Buffer main_buffer, uint32 blockid, XLogRecPtr lsn)
-{
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(BufferGetPage(main_buffer));
-    SegmentCheck(IsBucketMainHead(main_head));
-    if (main_head->bkt_map[blockid] == 0) {
-        // BktHeadMapBlock is not initialized.
-        BufferDesc *buf_desc = GetBufferDescriptor(main_buffer - 1);
-        BlockNumber main_head_blocknum = buf_desc->tag.blockNum;
-
-        XLogAtomicOpStart();
-
-        ExtentInversePointer iptr = {.flag = SPC_INVRSPTR_ASSEMBLE_FLAG(BUCKET_MAP, blockid),
-                                     .owner = main_head_blocknum};
-        BlockNumber newmap_block =
-            spc_alloc_extent(spc, SEGMENT_HEAD_EXTENT_SIZE, MAIN_FORKNUM, InvalidBlockNumber, iptr);
-        main_head->bkt_map[blockid] = newmap_block;
-
-        Buffer map_buffer = ReadSegmentBuffer_RBM_ZERO(spc, newmap_block);
-        LockBuffer(map_buffer, BUFFER_LOCK_EXCLUSIVE);
-        bucket_init_map_page(map_buffer, lsn);
-        XLogAtomicOpRegisterBuffer(map_buffer, REGBUF_WILL_INIT, SPCXLOG_BUCKET_INIT_MAPBLOCK,
-                                   XLOG_COMMIT_UNLOCK_RELEASE_BUFFER);
-        XLogAtomicOpRegisterBufData((char *)&lsn, sizeof(XLogRecPtr));
-
-        XLogAtomicOpRegisterBuffer(main_buffer, REGBUF_KEEP_DATA, SPCXLOG_BUCKET_ADD_MAPBLOCK,
-                                   XLOG_COMMIT_KEEP_BUFFER_STATE);
-        XLogAtomicOpRegisterBufData((char *)&blockid, sizeof(uint32));
-        XLogAtomicOpRegisterBufData((char *)&newmap_block, sizeof(BlockNumber));
-
-        XLogAtomicOpCommit();
-    }
-}
-/*
- * Given a bucket id, calculate the position of its map entry. The main head does not require any lock
- * at first try, because the map entry position is static after it is initialized.
- *
- * input:
- *  - main_buffer
- *  - bucketid
- *  - forknum
- * output:
- *  - map_blocknum
- *  - map_entry_id
- */
-static void bucket_get_mapentry(BktMainHead *main_head, int4 bucketid, int forknum, BlockNumber *map_blocknum,
-                                int *map_entry_id)
-{
-    SegmentCheck(IsBucketMainHead(main_head));
-    int k = forknum * MAX_BUCKETMAPLEN + bucketid;
-    int blockid = k / BktMapEntryNumberPerBlock;
-    *map_entry_id = k % BktMapEntryNumberPerBlock;
-    *map_blocknum = main_head->bkt_map[blockid];
-    SegmentCheck(*map_blocknum != 0);
-}
-
-void bucket_init_map_page(Buffer map_buffer, XLogRecPtr lsn)
-{
-    Page map_page = BufferGetPage(map_buffer);
-    SegPageInit(map_page, BLCKSZ);
-
-    BktHeadMapBlock *map_block = (BktHeadMapBlock *)PageGetContents(map_page);
-    map_block->magic = BUCKETMAP_MAGIC;
-    map_block->lsn = lsn;
-    for (uint32 j = 0; j < BktMapEntryNumberPerBlock; j++) {
-        map_block->head_block[j] = InvalidBlockNumber;
-    }
-    ((PageHeader)map_page)->pd_lower += sizeof(BktHeadMapBlock);
-}
-
-static BlockNumber bucket_alloc_segment(Oid tablespace_id, Oid database_id, BlockNumber preassigned_block)
-{
-    SegSpace *spc = spc_open(tablespace_id, database_id, true);
-
-    ExtentInversePointer iptr = {.flag = SPC_INVRSPTR_ASSEMBLE_FLAG(BUCKET_SEGMENT, 0), .owner = InvalidBlockNumber};
-
-    /* Allocate BktMainHead first */
-    XLogAtomicOpStart();
-    BlockNumber main_head_blocknum =
-        spc_alloc_extent(spc, SEGMENT_HEAD_EXTENT_SIZE, MAIN_FORKNUM, InvalidBlockNumber, iptr);
-    Buffer main_head_buffer = ReadSegmentBuffer_RBM_ZERO(spc, main_head_blocknum);
-    LockBuffer(main_head_buffer, BUFFER_LOCK_EXCLUSIVE);
-
-    Page main_head_page = BufferGetPage(main_head_buffer);
-    SegPageInit(main_head_page, BLCKSZ);
-    ((PageHeader)main_head_page)->pd_lower += sizeof(BktMainHead);
-
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(main_head_page);
-    XLogRecPtr lsn = GetXLogInsertRecPtr();
-    main_head->magic = BUCKET_SEGMENT_MAGIC;
-    main_head->lsn = lsn;
-    main_head->redis_info.redis_xid = InvalidTransactionId;
-    main_head->redis_info.nwords = 0;
-
-    XLogAtomicOpRegisterBuffer(main_head_buffer, REGBUF_WILL_INIT, SPCXLOG_INIT_BUCKET_HEAD,
-                               XLOG_COMMIT_KEEP_BUFFER_STATE);
-    XLogAtomicOpRegisterBufData((char *)&lsn, sizeof(XLogRecPtr));
-    XLogAtomicOpCommit();
-
-    for (uint32 i = 0; i < BktMapBlockNumber; i++) {
-        bucket_ensure_mapblock(spc, main_head_buffer, i, lsn);
-    }
-
-    SegUnlockReleaseBuffer(main_head_buffer);
-
-    return main_head_blocknum;
-}
-
-static inline void bucket_load_main_head(SegSpace *spc, BlockNumber blocknum, Buffer *buffer, BktMainHead **head)
-{
-    *buffer = ReadSegmentBuffer(spc, blocknum);
-    *head = (BktMainHead *)PageGetContents(BufferGetPage(*buffer));
-}
-
-static bool bucket_open_segment(SMgrRelation reln, int forknum, bool create, XLogRecPtr lsn)
-{
-    if (reln->seg_desc[forknum] != NULL) {
-        return true;
-    }
-    Buffer main_buffer;
-    BktMainHead *main_head;
-    bucket_load_main_head(reln->seg_space, reln->smgr_rnode.node.relNode, &main_buffer, &main_head);
-    SegmentCheck(IsBucketMainHead(main_head));
-    int4 bucketid = reln->smgr_rnode.node.bucketNode;
-
-    /* find the map block */
-    BlockNumber map_blocknum;
-    int map_entry_id;
-    bucket_get_mapentry(main_head, bucketid, forknum, &map_blocknum, &map_entry_id);
-
-    if (map_blocknum == InvalidBlockNumber)
-    {
-        SegmentCheck(XLogRecPtrIsValid(lsn));
-        SegReleaseBuffer(main_buffer);
-        return false;
-    }
-
-    /* get the entry */
-    Buffer map_buffer = ReadSegmentBuffer(reln->seg_space, map_blocknum);
-    LockBuffer(map_buffer, BUFFER_LOCK_SHARE);
-    BktHeadMapBlock *map_block = (BktHeadMapBlock *)PageGetContents(BufferGetPage(map_buffer));
-
-    if (XLogRecPtrIsValid(lsn) && (XLByteLE(lsn, map_block->lsn) || map_block->magic != BUCKETMAP_MAGIC)) {
-        SegUnlockReleaseBuffer(map_buffer);
-        SegReleaseBuffer(main_buffer);
-        return false;
-    }
-
-    BlockNumber head_blocknum = map_block->head_block[map_entry_id];
-
-    if (head_blocknum == InvalidBlockNumber) {
-        /* the entry is not initialized */
-        if (create == false) {
-            SegUnlockReleaseBuffer(map_buffer);
-            SegReleaseBuffer(main_buffer);
-            return false;
-        }
-
-        /* release the shared lock first to avoid dead lock */
-        LockBuffer(map_buffer, BUFFER_LOCK_UNLOCK);
-        LockBuffer(map_buffer, BUFFER_LOCK_EXCLUSIVE);
-
-        head_blocknum = map_block->head_block[map_entry_id];
-        /*
-         * check the map entry again in case of someone else allocating the segment head between the lock
-         * require/acquire above
-         */
-        if (head_blocknum == InvalidBlockNumber) {
-            XLogAtomicOpStart();
-            ExtentInversePointer iptr = {
-                .flag = SPC_INVRSPTR_ASSEMBLE_FLAG(BUCKET_HEAD,
-                                                   forknum * MAX_BUCKETMAPLEN + reln->smgr_rnode.node.bucketNode),
-                .owner = reln->smgr_rnode.node.relNode};
-            head_blocknum = normal_alloc_segment(reln->smgr_rnode.node.spcNode, reln->smgr_rnode.node.dbNode,
-                                                 InvalidBlockNumber, iptr);
-            map_block->head_block[map_entry_id] = head_blocknum;
-
-            XLogAtomicOpRegisterBuffer(map_buffer, REGBUF_KEEP_DATA, SPCXLOG_BUCKET_ADD_BKTHEAD,
-                                       XLOG_COMMIT_KEEP_BUFFER_STATE);
-            XLogAtomicOpRegisterBufData((char *)&map_entry_id, sizeof(int));
-            XLogAtomicOpRegisterBufData((char *)&head_blocknum, sizeof(BlockNumber));
-            XLogAtomicOpCommit();
-            SEGMENTTEST(FREE_EXTENT_INSERT_ONE_BUCKET, (errmsg("FREE_EXTENT_INSERT_ONE_BUCKET %s: "
-                "all values insert into one bucket!\n", g_instance.attr.attr_common.PGXCNodeName)));
-        }
-    }
-
-    SegmentDesc *seg_desc =
-        (SegmentDesc *)MemoryContextAlloc(LocalSmgrStorageMemoryCxt(false), sizeof(SegmentDesc));
-    seg_desc->head_blocknum = head_blocknum;
-    seg_desc->timeline = seg_get_drop_timeline();
-    SegmentCheck(head_blocknum >= DF_MAP_GROUP_SIZE);
-    reln->seg_desc[forknum] = seg_desc;
-
-    SegUnlockReleaseBuffer(map_buffer);
-    SegReleaseBuffer(main_buffer);
-
-    return true;
-}
-
-static void bucket_unlink_one_bucket(SegSpace *spc, const RelFileNode &rnode)
-{
-    Buffer main_buffer;
-    BktMainHead *main_head;
-    bucket_load_main_head(spc, rnode.relNode, &main_buffer, &main_head);
-    SegmentCheck(IsBucketMainHead(main_head));
-
-    LockBuffer(main_buffer, BUFFER_LOCK_SHARE);
-    for (int i = 0; i <= SEGMENT_MAX_FORKNUM; i++) {
-        /* Locate the segment head for this fork */
-        BlockNumber map_blocknum;
-        int map_entry_id;
-        bucket_get_mapentry(main_head, rnode.bucketNode, i, &map_blocknum, &map_entry_id);
-        if (map_blocknum != 0) {
-            Buffer map_buffer = ReadSegmentBuffer(spc, map_blocknum);
-            LockBuffer(map_buffer, BUFFER_LOCK_EXCLUSIVE);
-            BktHeadMapBlock *map_block = (BktHeadMapBlock *)PageGetContents(BufferGetPage(map_buffer));
-            SegmentCheck(IsBucketMapBlock(map_block));
-            BlockNumber head_blocknum = map_block->head_block[map_entry_id];
-
-            if (head_blocknum != InvalidBlockNumber) {
-                Buffer head_buffer = ReadSegmentBuffer(spc, head_blocknum);
-                LockBuffer(head_buffer, BUFFER_LOCK_EXCLUSIVE);
-                off_t offset = offsetof(BktHeadMapBlock, head_block) + sizeof(BlockNumber) * map_entry_id;
-                free_one_segment(spc, i, head_buffer, head_blocknum, map_buffer, offset);
-
-                SegUnlockReleaseBuffer(head_buffer);
-            }
-            SegUnlockReleaseBuffer(map_buffer);
-        }
-    }
-    SegUnlockReleaseBuffer(main_buffer);
-}
-
-/*
- * main_buffer is pinned and locked before invocation
- */
-static void bucket_free_one_mapblock(SegSpace *spc, Buffer main_buffer, uint32 map_id)
-{
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(BufferGetPage(main_buffer));
-    SegmentCheck(IsBucketMainHead(main_head));
-    BlockNumber map_blocknum = main_head->bkt_map[map_id];
-
-    main_head->bkt_map[map_id] = InvalidBlockNumber;
-    XLogAtomicOpStart();
-    spc_free_extent(spc, SEGMENT_HEAD_EXTENT_SIZE, MAIN_FORKNUM, map_blocknum);
-
-    XLogAtomicOpRegisterBuffer(main_buffer, REGBUF_KEEP_DATA, SPCXLOG_BUCKET_FREE_MAPBLOCK,
-                               XLOG_COMMIT_KEEP_BUFFER_STATE);
-    XLogAtomicOpRegisterBufData((char *)&map_id, sizeof(uint32));
-    XLogAtomicOpCommit();
-}
-
-/*
- * Scan all map entry to find valid segment head and release them
- */
-static void bucket_unlink_segment(SegSpace *spc, RelFileNode rnode, Buffer main_buffer)
-{
-    BlockNumber seghead = rnode.relNode;
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(BufferGetPage(main_buffer));
-    bool freebucket = true;
-    uint32 *redis_map = NULL;
-    bool redis_committed = false;
-    /*
-     * For scale-in senario, there are 4 different conditions we should deal with:
-     * 1 If redis xid is committed then,
-     *   a. when we drop dest bucket relation, just drop all buckets.
-     *   b. when we drop source bucket relation, nothing should be dropped.
-     * 2 If redis xid is Aborted then,
-     *   a. when we drop dest bucket relation, buckets in source bucket relation should not be dropped.
-     *   b. when we drop source bucket relation, just drop all buckets.
-     */
-    if (TransactionIdIsValid(main_head->redis_info.redis_xid)) {
-        /* We get here means the redis transaction is over */
-        SegmentCheck(!TransactionIdIsInProgress(main_head->redis_info.redis_xid));
-        /*
-         * oldestXid cannot be updated when cluster is resizeing, so we assuming
-         * that oldestXid bigger than redis_xid means cluster resizeing is over,
-         * we can drop all the buckets safely.
-         */
-        if (TransactionIdPrecedes(t_thrd.xact_cxt.ShmemVariableCache->oldestXid, main_head->redis_info.redis_xid)) {
-            if (TransactionIdDidCommit(main_head->redis_info.redis_xid)) {
-                /* case 1b */
-                if (main_head->redis_info.nwords == 0) {
-                    freebucket = false;
-                }
-                redis_committed = true;
-            } else if (main_head->redis_info.nwords != 0) {
-                /* case 2a */
-                SegmentCheck(main_head->redis_info.nwords == BktBitMaxMapCnt);
-                redis_map = main_head->redis_info.words;
-            }
-        }
-        ereport(LOG,
-            (errmsg("rnode <%u %u %u %u>, xid [%lu, %lu, %lu], redis nwords %u, redis is [%s]",
-                rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode,
-                t_thrd.xact_cxt.ShmemVariableCache->oldestXid,
-                main_head->redis_info.redis_xid,
-                GetCurrentTransactionIdIfAny(),
-                main_head->redis_info.nwords,
-                redis_committed ? "committed" : "abort")));
-    }
-
-    LockBuffer(main_buffer, BUFFER_LOCK_EXCLUSIVE);
-
-    for (uint32 i = 0; i < BktMapBlockNumber; i++) {
-        BlockNumber map_blocknum = main_head->bkt_map[i];
-        if (BlockNumberIsValid(map_blocknum)) {
-            Buffer map_buffer = ReadSegmentBuffer(spc, map_blocknum);
-            LockBuffer(map_buffer, BUFFER_LOCK_EXCLUSIVE);
-            BktHeadMapBlock *map_block = (BktHeadMapBlock *)PageGetContents(BufferGetPage(map_buffer));
-            SegmentCheck(IsBucketMapBlock(map_block));
-            for (uint32 k = 0; freebucket && k < BktMapEntryNumberPerBlock; k++) {
-                BlockNumber head_blocknum = map_block->head_block[k];
-                if (head_blocknum != InvalidBlockNumber) {
-                    if (redis_map && GET_BKT_MAP_BIT(redis_map, i * BktMapEntryNumberPerBlock + k)) {
-                        continue;
-                    }
-                    /* Release the segment */
-                    Buffer head_buffer = ReadSegmentBuffer(spc, head_blocknum);
-                    LockBuffer(head_buffer, BUFFER_LOCK_EXCLUSIVE);
-                    off_t offset = offsetof(BktHeadMapBlock, head_block) + sizeof(BlockNumber) * k;
-                    ForkNumber forknum = (i * BktMapEntryNumberPerBlock + k) / MAX_BUCKETMAPLEN;
-                    free_one_segment(spc, forknum, head_buffer, head_blocknum, map_buffer, offset);
-                    SEGMENTTEST(FREE_EXTENT_DROP_BUCKETS, (errmsg("FREE_EXTENT_DROP_BUCKETS %s: "
-                        "drop some buckets,remain buckets can drop !\n", g_instance.attr.attr_common.PGXCNodeName)));
-                    SegUnlockReleaseBuffer(head_buffer);
-                }
-            }
-            SegUnlockReleaseBuffer(map_buffer);
-            bucket_free_one_mapblock(spc, main_buffer, i);
-        }
-    }
-
-    XLogAtomicOpStart();
-    spc_free_extent(spc, SEGMENT_HEAD_EXTENT_SIZE, MAIN_FORKNUM, seghead);
-    XLogAtomicOpCommit();
-
-    LockBuffer(main_buffer, BUFFER_LOCK_UNLOCK);
-}
-
-BlockNumber bucket_totalblocks(SMgrRelation reln, ForkNumber forknum, Buffer main_buffer)
-{
-    SMgrOpenSpace(reln);
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(BufferGetPage(main_buffer));
-    SegSpace *spc = reln->seg_space;
-
-    LockBuffer(main_buffer, BUFFER_LOCK_SHARE);
-
-    BlockNumber result = 0;
-    BlockNumber map_blocknum, last_map_blocknum = InvalidBlockNumber;
-    int map_entry_id;
-    Buffer map_buffer = InvalidBuffer;
-
-    for (int i = 0; i < MAX_BUCKETMAPLEN; i++) {
-        bucket_get_mapentry(main_head, i, forknum, &map_blocknum, &map_entry_id);
-        if (map_blocknum != last_map_blocknum) {
-            if (map_buffer != InvalidBuffer) {
-                SegUnlockReleaseBuffer(map_buffer);
-            }
-            map_buffer = ReadSegmentBuffer(spc, map_blocknum);
-            LockBuffer(map_buffer, BUFFER_LOCK_SHARE);
-            last_map_blocknum = map_blocknum;
-        }
-
-        BktHeadMapBlock *map_block = (BktHeadMapBlock *)PageGetContents(BufferGetPage(map_buffer));
-        SegmentCheck(IsBucketMapBlock(map_block));
-        BlockNumber head_blocknum = map_block->head_block[map_entry_id];
-
-        if (head_blocknum != InvalidBlockNumber) {
-            Buffer head_buffer = ReadSegmentBuffer(spc, head_blocknum);
-            SegmentHead *seg_head = (SegmentHead *)PageGetContents(BufferGetPage(head_buffer));
-
-            LockBuffer(head_buffer, BUFFER_LOCK_SHARE);
-            result += seg_head->nblocks;
-
-            SegUnlockReleaseBuffer(head_buffer);
-        }
-    }
-
-    if (map_buffer != InvalidBuffer) {
-        SegUnlockReleaseBuffer(map_buffer);
-    }
-    LockBuffer(main_buffer, BUFFER_LOCK_UNLOCK);
-
-    return result;
-}
-
 SegPageLocation seg_get_physical_location(RelFileNode rnode, ForkNumber forknum, BlockNumber blocknum,
                                           bool check_standby)
 {
@@ -1266,7 +824,7 @@ SegPageLocation seg_get_physical_location(RelFileNode rnode, ForkNumber forknum,
 
     reln = smgropen(rnode, InvalidBackendId);
     Buffer buffer = read_head_buffer(reln, forknum, false);
-    if (!IsBucketSMgrRelation(reln) && BufferIsInvalid(buffer) && SSSegMetaPageReadCancelPending()) {
+    if (BufferIsInvalid(buffer) && SSSegMetaPageReadCancelPending()) {
         /* Head read failed at this stack bottom; no head buffer is held, so report ERROR here. */
         SSReportSegPageReadCancel("seg_get_physical_location", rnode, forknum);
     }
@@ -1274,16 +832,10 @@ SegPageLocation seg_get_physical_location(RelFileNode rnode, ForkNumber forknum,
     volatile BufferDesc *buf = GetBufferDescriptor(buffer - 1);
     bool locked = LWLockHeldByMe(buf->content_lock);
     if (!(ENABLE_DMS && locked)) {
-        bool enableCancel = !IsBucketSMgrRelation(reln);
-        bool old = false;
-        if (enableCancel) {
-            old = SSEnableSegMetaPageReadCancel();
-        }
+        bool old = SSEnableSegMetaPageReadCancel();
         LockBuffer(buffer, BUFFER_LOCK_SHARE);
-        if (enableCancel) {
-            SSRestoreSegMetaPageReadCancel(old);
-        }
-        if (!IsBucketSMgrRelation(reln) && SSSegMetaPageReadCancelPending()) {
+        SSRestoreSegMetaPageReadCancel(old);
+        if (SSSegMetaPageReadCancelPending()) {
             /* Head lock failed; release the head buffer before reporting at this stack bottom. */
             SegReleaseBuffer(buffer);
             SSReportSegPageReadCancel("seg_get_physical_location", rnode, forknum);
@@ -1300,29 +852,18 @@ SegPageLocation seg_get_physical_location(RelFileNode rnode, ForkNumber forknum,
     return loc;
 }
 
-/*
- * Allocate a segment
- *
- * This function is an atomic funciton, i.e., it will generate one xlog.
- */
-BlockNumber seg_alloc_segment(Oid tablespace_id, Oid database_id, bool isbucket, BlockNumber preassigned_block)
+/* Allocate a segment in one atomic WAL operation. */
+BlockNumber seg_alloc_segment(Oid tablespace_id, Oid database_id, BlockNumber preassigned_block)
 {
     BlockNumber result;
     LockTableSpace(tablespace_id, database_id, ShareLock);
     (void)GetCurrentTransactionId();
-    if (isbucket) {
-        /*
-         * bucket_alloc_segment is divided into serveral atomic operations internal, so we do not wrap it here.
-         */
-        result = bucket_alloc_segment(tablespace_id, database_id, preassigned_block);
-    } else {
-        ExtentInversePointer iptr = {.flag = SPC_INVRSPTR_ASSEMBLE_FLAG(SEGMENT_HEAD, 0), .owner = InvalidBlockNumber};
-        XLogAtomicOpStart();
-        result = normal_alloc_segment(tablespace_id, database_id, preassigned_block, iptr, true);
-        SEGMENTTEST(FREE_EXTENT_CREATE_SEGMENT_UNCOMMIT, (errmsg("FREE_EXTENT_CREATE_SEGMENT_UNCOMMIT %s: alloc segment success, "
-            "transation uncommit can drop segment!\n", g_instance.attr.attr_common.PGXCNodeName)));
-        XLogAtomicOpCommit();
-    }
+    ExtentInversePointer iptr = {.flag = SPC_INVRSPTR_ASSEMBLE_FLAG(SEGMENT_HEAD, 0), .owner = InvalidBlockNumber};
+    XLogAtomicOpStart();
+    result = normal_alloc_segment(tablespace_id, database_id, preassigned_block, iptr, true);
+    SEGMENTTEST(FREE_EXTENT_CREATE_SEGMENT_UNCOMMIT, (errmsg("FREE_EXTENT_CREATE_SEGMENT_UNCOMMIT %s: alloc segment success, "
+        "transation uncommit can drop segment!\n", g_instance.attr.attr_common.PGXCNodeName)));
+    XLogAtomicOpCommit();
     UnlockTableSpace(tablespace_id, database_id, ShareLock);
     return result;
 }
@@ -1335,7 +876,7 @@ BlockNumber seg_alloc_segment(Oid tablespace_id, Oid database_id, bool isbucket,
  *
  * If the segment exists or it is created successfully, return true; otherwise return false.
  */
-static bool open_segment(SMgrRelation reln, ForkNumber forknum, bool create, XLogRecPtr lsn)
+static bool open_segment(SMgrRelation reln, ForkNumber forknum, bool create)
 {
     if (!IsNormalForknum(forknum)) {
         SegmentCheck(!create);
@@ -1359,11 +900,7 @@ static bool open_segment(SMgrRelation reln, ForkNumber forknum, bool create, XLo
     ASSERT_NORMAL_FORK(forknum);
     SMgrOpenSpace(reln);
     SegmentCheck(reln->seg_space != NULL);
-    if (IsBucketSMgrRelation(reln)) {
-        return bucket_open_segment(reln, forknum, create, lsn);
-    } else {
-        return normal_open_segment(reln, forknum, create);
-    }
+    return normal_open_segment(reln, forknum, create);
 }
 
 /*
@@ -1380,15 +917,9 @@ static Buffer read_head_buffer(SMgrRelation reln, ForkNumber forknum, bool creat
         return InvalidBuffer;
     }
     SegmentCheck(reln->seg_desc[forknum] != NULL);
-    bool enableCancel = !IsBucketSMgrRelation(reln);
-    bool old = false;
-    if (enableCancel) {
-        old = SSEnableSegMetaPageReadCancel();
-    }
+    bool old = SSEnableSegMetaPageReadCancel();
     Buffer buffer = ReadSegmentBuffer(reln->seg_space, reln->seg_desc[forknum]->head_blocknum);
-    if (enableCancel) {
-        SSRestoreSegMetaPageReadCancel(old);
-    }
+    SSRestoreSegMetaPageReadCancel(old);
 
     if (SSNeedHandleInvalidSegMetaPageRead(buffer)) {
         /* Propagate metadata read cancel to the caller that owns the segment-head context. */
@@ -1397,18 +928,17 @@ static Buffer read_head_buffer(SMgrRelation reln, ForkNumber forknum, bool creat
 
 #ifdef USE_ASSERT_CHECKING
     SegmentHead *head = (SegmentHead *)PageGetContents(BufferGetPage(buffer));
-    uint64 header_magic = head->magic;
-    SegmentCheck((header_magic == SEGMENT_HEAD_MAGIC || header_magic == BUCKET_SEGMENT_MAGIC));
+    SegmentCheck(IsNormalSegmentHead(head));
 #endif
 
     return buffer;
 }
 
-static Buffer read_head_buffer_redo(SMgrRelation reln, ForkNumber forknum, XLogRecPtr lsn)
+static Buffer read_head_buffer_redo(SMgrRelation reln, ForkNumber forknum)
 {
     ASSERT_NORMAL_FORK(forknum);
 
-    bool exist = open_segment(reln, forknum, false, lsn);
+    bool exist = open_segment(reln, forknum, false);
     if (!exist) {
         return InvalidBuffer;
     }
@@ -1426,27 +956,20 @@ static void seg_unlink_segment(const RelFileNode &rnode)
     SegSpace *spc = spc_open(rnode.spcNode, rnode.dbNode, false);
     SegmentCheck(spc != NULL);
 
-    if (!IsBucketFileNode(rnode)) {
-        Buffer buffer = ReadSegmentBuffer(spc, rnode.relNode);
-        SegmentHead *head = (SegmentHead *)PageGetContents(BufferGetBlock(buffer));
-
-        if (head->magic == SEGMENT_HEAD_MAGIC) {
-            // normal table
-            SEGMENTTEST(FREE_SEGMENT_DROP_SEGMENT, (errmsg("FREE_SEGMENT_DROP_SEGMENT %s: "
-                "drop segment tb success!\n", g_instance.attr.attr_common.PGXCNodeName)));
-            normal_unlink_segment(spc, rnode, buffer);
-        } else if (head->magic == BUCKET_SEGMENT_MAGIC) {
-            // Delete all buckets in the table
-            bucket_unlink_segment(spc, rnode, buffer);
-        } else {
-            SegmentCheck(false);
-        }
-
-        SegReleaseBuffer(buffer);
-    } else {
-        // Delete one bucket
-        bucket_unlink_one_bucket(spc, rnode);
+    if (rnode.bucketNode != SegmentBktId) {
+        return;
     }
+
+    Buffer buffer = ReadSegmentBuffer(spc, rnode.relNode);
+    SegmentHead *head = (SegmentHead *)PageGetContents(BufferGetBlock(buffer));
+    if (head->magic == SEGMENT_HEAD_MAGIC) {
+        SEGMENTTEST(FREE_SEGMENT_DROP_SEGMENT, (errmsg("FREE_SEGMENT_DROP_SEGMENT %s: "
+            "drop segment tb success!\n", g_instance.attr.attr_common.PGXCNodeName)));
+        normal_unlink_segment(spc, rnode, buffer);
+    } else {
+        SegmentCheck(false);
+    }
+    SegReleaseBuffer(buffer);
 }
 
 static inline void LOG_SMGR_API(RelFileNodeBackend smgr_rnode, ForkNumber forknum, BlockNumber blocknum,
@@ -1714,15 +1237,9 @@ SMGR_READ_STATUS seg_read(SMgrRelation reln, ForkNumber forknum, BlockNumber blo
             /* Head read failed before locking; return retry to ReadBuffer_common. */
             return SMGR_RD_RETRY;
         }
-        bool enableCancel = !IsBucketSMgrRelation(reln);
-        bool old = false;
-        if (enableCancel) {
-            old = SSEnableSegMetaPageReadCancel();
-        }
+        bool old = SSEnableSegMetaPageReadCancel();
         LockBuffer(seg_buffer, BUFFER_LOCK_SHARE);
-        if (enableCancel) {
-            SSRestoreSegMetaPageReadCancel(old);
-        }
+        SSRestoreSegMetaPageReadCancel(old);
         if (t_thrd.dms_cxt.page_need_retry) {
             /* Head lock/read requested retry; release this head buffer before returning upward. */
             t_thrd.dms_cxt.page_need_retry = false;
@@ -1887,11 +1404,10 @@ BlockNumber seg_nblocks(SMgrRelation reln, ForkNumber forknum)
     LOG_SMGR_API(reln->smgr_rnode, forknum, InvalidBlockNumber, "seg_nblocks");
 
     ASSERT_NORMAL_FORK(forknum);
-    bool enableCancel = !IsBucketSMgrRelation(reln);
 
     bool seg_exist = open_segment(reln, forknum, false);
     if (!seg_exist) {
-        if (enableCancel && SSSegMetaPageReadCancelPending()) {
+        if (SSSegMetaPageReadCancelPending()) {
             /* open_segment unwound a head read; seg_nblocks is the safe ERROR boundary. */
             SSReportSegPageReadCancel("seg_nblocks", reln->smgr_rnode.node, forknum);
         }
@@ -1899,7 +1415,7 @@ BlockNumber seg_nblocks(SMgrRelation reln, ForkNumber forknum)
     }
 
     Buffer seg_buffer = read_head_buffer(reln, forknum, false);
-    if (enableCancel && BufferIsInvalid(seg_buffer) && SSSegMetaPageReadCancelPending()) {
+    if (BufferIsInvalid(seg_buffer) && SSSegMetaPageReadCancelPending()) {
         /* Head read failed at this stack bottom; no head buffer is held, so report ERROR here. */
         SSReportSegPageReadCancel("seg_nblocks", reln->smgr_rnode.node, forknum);
     }
@@ -1907,15 +1423,10 @@ BlockNumber seg_nblocks(SMgrRelation reln, ForkNumber forknum)
     SegmentHead *seg_head = (SegmentHead *)PageGetContents(BufferGetBlock(seg_buffer));
     SegmentCheck(IsNormalSegmentHead(seg_head));
 
-    bool old = false;
-    if (enableCancel) {
-        old = SSEnableSegMetaPageReadCancel();
-    }
+    bool old = SSEnableSegMetaPageReadCancel();
     LockBuffer(seg_buffer, BUFFER_LOCK_SHARE);
-    if (enableCancel) {
-        SSRestoreSegMetaPageReadCancel(old);
-    }
-    if (enableCancel && SSSegMetaPageReadCancelPending()) {
+    SSRestoreSegMetaPageReadCancel(old);
+    if (SSSegMetaPageReadCancelPending()) {
         /* Head lock failed; release the head buffer before reporting at this stack bottom. */
         SegReleaseBuffer(seg_buffer);
         SSReportSegPageReadCancel("seg_nblocks", reln->smgr_rnode.node, forknum);
@@ -1931,95 +1442,14 @@ void seg_truncate(SMgrRelation reln, ForkNumber forknum, BlockNumber nblocks)
     SegmentCheck(0);
 }
 
-void seg_move_buckets(const RelFileNodeBackend &dest, const RelFileNodeBackend &src, List *bucketList)
-{
-    LOG_SMGR_API(dest, InvalidForkNumber, InvalidBlockNumber, "seg_move_buckets");
-    uint32 i,j;
-    uint32 nentry;
-    ListCell *cell = NULL;
-    BktMainHead *shead, *dhead;
-    Buffer dbuffer, sbuffer;
-    xl_seg_bktentry_tag_t mapentry[BktMapEntryNumberPerBlock];
-    TransactionId redis_xid = GetCurrentTransactionId();
-
-    /* make sure they are sharing the same segspc */
-    SegmentCheck(dest.node.spcNode == src.node.spcNode && dest.node.dbNode == src.node.dbNode);
-    SegSpace *spc = spc_open(dest.node.spcNode, dest.node.dbNode, false);
-
-    bucket_load_main_head(spc, dest.node.relNode, &dbuffer, &dhead);
-    bucket_load_main_head(spc, src.node.relNode, &sbuffer, &shead);
-
-    LockBuffer(dbuffer, BUFFER_LOCK_EXCLUSIVE);
-    LockBuffer(sbuffer, BUFFER_LOCK_EXCLUSIVE);
-    XLogAtomicOpStart();
-
-    /* Add redis info for both source and dest bucket segment header */
-    dhead->redis_info.redis_xid  = redis_xid;
-    shead->redis_info.redis_xid  = redis_xid;
-    dhead->redis_info.nwords = BktBitMaxMapCnt;
-    shead->redis_info.nwords = 0;
-    for (i = 0; i < BktBitMaxMapCnt; i++) {
-        dhead->redis_info.words[i] = 0;
-        shead->redis_info.words[i] = 0;
-    }
-
-    /* start to do bucket segment move */
-    for (i = 0; i < BktMapBlockNumber; i++) {
-        SegmentCheck(dhead->bkt_map[i] != InvalidBlockNumber);
-        SegmentCheck(shead->bkt_map[i] != InvalidBlockNumber);
-        nentry = 0;
-        Buffer smapbuffer = ReadSegmentBuffer(spc, shead->bkt_map[i]);
-        Buffer dmapbuffer = ReadSegmentBuffer(spc, dhead->bkt_map[i]);
-        BktHeadMapBlock *smapblock = (BktHeadMapBlock *)PageGetContents(BufferGetPage(smapbuffer));
-        BktHeadMapBlock *dmapblock = (BktHeadMapBlock *)PageGetContents(BufferGetPage(dmapbuffer));
-        LockBuffer(smapbuffer, BUFFER_LOCK_EXCLUSIVE);
-        LockBuffer(dmapbuffer, BUFFER_LOCK_EXCLUSIVE);
-
-        for (j = 0; j < BktMapEntryNumberPerBlock; j++) {
-            int buckets = i * BktMapEntryNumberPerBlock + j;
-            int2 bucketId = buckets % MAX_BUCKETMAPLEN;
-            if (bucketId == 0) {
-                cell = list_head(bucketList);
-            }
-            /* check if bucketid in move bucket list */
-            if (!PointerIsValid(cell) || ((int2)lfirst_oid(cell) != bucketId)) {
-                continue;
-            }
-            cell = lnext(cell);
-            if (smapblock->head_block[j] != InvalidBlockNumber) {
-                SET_BKT_MAP_BIT(dhead->redis_info.words, bucketId);
-                mapentry[nentry].bktentry_id = j;
-                mapentry[nentry++].bktentry_header = smapblock->head_block[j];
-                /* Copy bucket entry from source to dest */
-                dmapblock->head_block[j] = smapblock->head_block[j];
-            } else if (buckets < MAX_BUCKETMAPLEN) {
-                SegmentCheck(0);
-            }
-        }
-
-        if (nentry != 0) {
-            /* XLOG stuff */
-            log_move_segment_buckets(mapentry, nentry, dmapbuffer);
-        } else {
-            /* release lock by ourself */
-            SegUnlockReleaseBuffer(dmapbuffer);
-        }
-        SegUnlockReleaseBuffer(smapbuffer);
-    }
-
-    log_move_segment_redisinfo(&dhead->redis_info, &shead->redis_info, dbuffer, sbuffer);
-    XLogAtomicOpCommit();
-}
-
-XLogRecPtr seg_get_headlsn(SegSpace *spc, BlockNumber blockNum, bool isbucket)
+XLogRecPtr seg_get_headlsn(SegSpace *spc, BlockNumber blockNum)
 {
     Buffer buffer = ReadSegmentBuffer(spc, blockNum);
     LockBuffer(buffer, BUFFER_LOCK_SHARE);
     SegmentHead *head = (SegmentHead *)PageGetContents(BufferGetPage(buffer));
-    uint64 magic = isbucket ? BUCKET_SEGMENT_MAGIC : SEGMENT_HEAD_MAGIC;
     XLogRecPtr lsn = InvalidXLogRecPtr;
 
-    if (PageIsSegmentVersion(BufferGetPage(buffer)) && head->magic == magic) {
+    if (PageIsSegmentVersion(BufferGetPage(buffer)) && IsNormalSegmentHead(head)) {
         lsn = head->lsn;
         SegmentCheck(XLogRecPtrIsValid(lsn));
     }
@@ -2080,19 +1510,7 @@ BlockNumber seg_totalblocks(SMgrRelation reln, ForkNumber forknum)
     }
     ASSERT_NORMAL_FORK(forknum);
 
-    Buffer seg_buffer = read_head_buffer(reln, MAIN_FORKNUM, false);
-    SegmentCheck(BufferIsValid(seg_buffer));
-    SegmentHead *seg_head = (SegmentHead *)PageGetContents(BufferGetBlock(seg_buffer));
-
-    BlockNumber res = 0;
-    if (seg_head->magic == BUCKET_SEGMENT_MAGIC) {
-        res = bucket_totalblocks(reln, forknum, seg_buffer);
-    } else {
-        res = seg_fork_totalblocks(reln, forknum);
-    }
-
-    SegReleaseBuffer(seg_buffer);
-    return res;
+    return seg_fork_totalblocks(reln, forknum);
 }
 
 bool seg_fork_exists(SegSpace *spc, SMgrRelation reln, ForkNumber forknum, const XLogPhyBlock *pblk,
@@ -2113,17 +1531,16 @@ bool seg_fork_exists(SegSpace *spc, SMgrRelation reln, ForkNumber forknum, const
     }
 
     /* check if  main relation is still here */
-    XLogRecPtr seglsn = seg_get_headlsn(spc, rnode.relNode, IsBucketFileNode(rnode));
+    XLogRecPtr seglsn = seg_get_headlsn(spc, rnode.relNode);
 
     if (XLogRecPtrIsInvalid(seglsn) || XLByteLE(pblk->lsn, seglsn)) {
         /* segment header is reused */
         return false;
     }
 
-    /* check if relation or bucket's fork is still here */
-    Buffer seg_buffer = read_head_buffer_redo(reln, forknum, pblk->lsn);
+    /* Check whether the requested fork still exists. */
+    Buffer seg_buffer = read_head_buffer_redo(reln, forknum);
     if (!BufferIsValid(seg_buffer)) {
-        /* bucket or fork is dropped */
         return false;
     }
 

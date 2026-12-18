@@ -124,7 +124,6 @@ Node* MultiExecBitmapOr(BitmapOrState* node)
      */
     for (i = 0; i < nplans; i++) {
         PlanState* subnode = bitmapplans[i];
-        subnode->hbktScanSlot.currSlot = node->ps.hbktScanSlot.currSlot;
         TIDBitmap* subresult = NULL;
 
         /*
@@ -139,7 +138,6 @@ Node* MultiExecBitmapOr(BitmapOrState* node)
                 long maxbytes = u_sess->attr.attr_memory.work_mem * 1024L;
                 result = tbm_create(maxbytes,
                                     RelationIsGlobalIndex(((BitmapIndexScanState *)subnode)->biss_RelationDesc),
-                                    RelationIsCrossBucketIndex(((BitmapIndexScanState *)subnode)->biss_RelationDesc),
                                     RelationIsPartitioned(((BitmapIndexScanState *)subnode)->biss_RelationDesc),
                                     isUstore);
             }

@@ -87,7 +87,6 @@
 #include "executor/node/nodeHash.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
-#include "optimizer/bucketpruning.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizerdebug.h"
@@ -1097,7 +1096,7 @@ static double single_leaf_index_tuples(PlannerInfo* root, IndexPath* path, doubl
     if (rel->partItrs != 1 || rel->pruning_result == NULL || rel->pruning_result->expr != NULL ||
         rel->statisticFlag != TABLE_LEVEL_STATISTIC || path->path.pathtype != T_IndexScan ||
         path->path.param_info != NULL || path->path.dop > 1 || !index->ispartitionedindex || index->isGlobal ||
-        index->crossbucket || index->relam != BTREE_AM_OID || index->nkeycolumns != 1 || index->indexprs != NIL ||
+        index->relam != BTREE_AM_OID || index->nkeycolumns != 1 || index->indexprs != NIL ||
         index->indpred != NIL || list_length(path->indexquals) != 1) {
         return tuples;
     }
@@ -1739,7 +1738,7 @@ static Cost pruned_bitmap_recheck_cost(PlannerInfo* root, RelOptInfo* rel, Index
 {
     IndexOptInfo* index = path->indexinfo;
     if (index->relam != BTREE_AM_OID || !index->ispartitionedindex || index->isGlobal ||
-        index->crossbucket || index->indexprs != NIL || rel->pruning_result == NULL ||
+        index->indexprs != NIL || rel->pruning_result == NULL ||
         rel->pruning_result->expr != NULL || rel->partItrs != 1) {
         return 0.0;
     }
@@ -1797,7 +1796,6 @@ void cost_bitmap_heap_scan(
     double T;
     bool disable_path = (!u_sess->attr.attr_sql.enable_bitmapscan) ||
         enable_parametrized_path(root, baserel, (Path*)path);
-    bool canCrossBucket = (baserel->bucketInfo == NULL);
     bool ispartitionedindex = baserel->isPartitionedTable;
 
     /* Should only be applied to base relations */
@@ -1832,12 +1830,6 @@ void cost_bitmap_heap_scan(
             disable_path = true;
         }
     }
-
-    /* If the bitmap path contains both crossbucket and non-crossbucket index, set enable_bitmapscan to off */
-    if (baserel->bucketInfo != NULL && CheckBitmapHeapPathIsCrossbucket(bitmapqual)) {
-        canCrossBucket = true;
-    }
-    disable_path |= (!canCrossBucket);  /* Disable path if cannot crossbucket */
 
     if (disable_path) {
         startup_cost += g_instance.cost_cxt.disable_cost;

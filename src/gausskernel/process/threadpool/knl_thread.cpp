@@ -568,11 +568,6 @@ static void knl_t_xact_init(knl_t_xact_context* xact_cxt)
     xact_cxt->MyXactDidWrite = false;
 
     xact_cxt->useLocalSnapshot = false;
-
-    xact_cxt->PGXCBucketMap = NULL;
-    xact_cxt->PGXCBucketCnt = 0;
-    xact_cxt->PGXCGroupOid = InvalidOid;
-    xact_cxt->PGXCNodeId = -1;
     xact_cxt->inheritFileNode = false;
     xact_cxt->executeSubxactUndo = false;
     xact_cxt->XactXidStoreForCheck = InvalidTransactionId;

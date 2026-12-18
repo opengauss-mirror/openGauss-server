@@ -1,5 +1,4 @@
-create table Heap_TAB_COPY1(id int, name varchar(200), price double precision) 
-	with (hashbucket = off);
+create table Heap_TAB_COPY1(id int, name varchar(200), price double precision);
 	
 insert into Heap_TAB_COPY1 select 0, 'NAME-'||0, 0 from generate_series(1, 5) as v;	
 

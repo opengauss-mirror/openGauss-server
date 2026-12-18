@@ -161,22 +161,7 @@ void IndexOnlyScanFusion::Init(long max_rows)
     }
 
     m_reslot = MakeSingleTupleTableSlot(m_tupDesc, false, m_tupDesc->td_tam_ops);
-    ScanState* scanstate = makeNode(ScanState); // need release
-    scanstate->ps.plan =  (Plan *)m_node;
-
-    /*
-     * for hash bucket pruning with Global Plan cache, we should build a temp EState object
-     * to passing param info which is used to cal buckets in further hbkt_idx_beginscan.
-     */
-    if (ENABLE_GPC && RELATION_CREATE_BUCKET(m_rel)) {
-        EState tmpstate;
-        tmpstate.es_param_list_info = m_params;
-        scanstate->ps.state = &tmpstate;
-        m_scandesc = scan_handler_idx_beginscan(m_rel, m_index, GetActiveSnapshot(), m_keyNum, 0, scanstate); // add scanstate pointer ? // add scanstate pointer ?
-        scanstate->ps.state = NULL;
-    } else {
-        m_scandesc = scan_handler_idx_beginscan(m_rel, m_index, GetActiveSnapshot(), m_keyNum, 0, scanstate); // add scanstate pointer ?
-    }
+    m_scandesc = scan_handler_idx_beginscan(m_rel, m_index, GetActiveSnapshot(), m_keyNum, 0, NULL);
 
     if (PointerIsValid(m_scandesc)) {
         m_VMBuffer = InvalidBuffer;
@@ -184,7 +169,7 @@ void IndexOnlyScanFusion::Init(long max_rows)
         indexdesc->xs_want_itup = true;
     }
 
-    scan_handler_idx_rescan_local(m_scandesc, m_keyNum > 0 ? m_scanKeys : NULL, m_keyNum, NULL, 0);
+    scan_handler_idx_rescan(m_scandesc, m_keyNum > 0 ? m_scanKeys : NULL, m_keyNum, NULL, 0);
 
     m_epq_indexqual = m_node->indexqual;
 
@@ -225,12 +210,11 @@ TupleTableSlot *IndexOnlyScanFusion::getTupleSlotInternal()
     ItemPointer tid;
     Relation rel = m_index;
     bool isUStore = RelationIsUstoreFormat(m_rel);
-    bool bucket_changed = false;
     TupleTableSlot* tmpreslot = NULL;
     tmpreslot = MakeSingleTupleTableSlot(RelationGetDescr(m_scandesc->heapRelation),
         false, m_scandesc->heapRelation->rd_tam_ops);
 
-    while ((tid = scan_handler_idx_getnext_tid(m_scandesc, *m_direction, &bucket_changed)) != NULL) {
+    while ((tid = scan_handler_idx_getnext_tid(m_scandesc, *m_direction)) != NULL) {
         HeapTuple tuple = NULL;
 
         IndexScanDesc indexdesc = GetIndexScanDesc(m_scandesc);
@@ -262,20 +246,6 @@ TupleTableSlot *IndexOnlyScanFusion::getTupleSlotInternal()
                 }
             }
         } else {
-            if (!ExecCBIFixHBktRel(m_scandesc, &m_VMBuffer)) {
-                continue;
-            }
-
-            /*
-             * For local bucket index, reset vm buffer here if
-             * the underlying bucket relation was changed.
-             */
-            if (bucket_changed && (m_VMBuffer != InvalidBuffer)) {
-                ReleaseBuffer(m_VMBuffer);
-                m_VMBuffer = InvalidBuffer;
-                bucket_changed = false;
-            }
-
             /* UStore don't have visibility map */
             if (isUStore || is_index_only_disabled_in_astore() ||
                 !visibilitymap_test(indexdesc->heapRelation, ItemPointerGetBlockNumber(tid), &m_VMBuffer)) {

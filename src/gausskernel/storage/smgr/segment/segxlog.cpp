@@ -56,43 +56,6 @@ static void redo_truncate(XLogReaderState *record)
     }
 }
 
-/*
- * Move a list of buckets.
- */
-static void redo_move_buckets(Buffer buffer, const char *data)
-{
-    xl_seg_bktentry_tag_t *bktentry;
-    uint32 nentry;
-
-    nentry = *(uint32 *)data;
-    bktentry = (xl_seg_bktentry_tag_t *)(data + sizeof(uint32));
-
-    BktHeadMapBlock *mapblock = (BktHeadMapBlock *)PageGetContents(BufferGetPage(buffer));
-    for (uint32 i = 0; i < nentry; i++) {
-        uint32 mapentry_id = bktentry[i].bktentry_id;
-        mapblock->head_block[mapentry_id] = bktentry[i].bktentry_header;
-    }
-}
-
-/*
- * Record redis info for bucket relation.
- */
-static void redo_bucket_add_redisinfo(Buffer buffer, const char *data)
-{
-    SegRedisInfo *redis_info  = (SegRedisInfo *)data;
-
-    if (redis_info->nwords  == 0) {
-        BufferDesc *buf_desc = GetBufferDescriptor(buffer - 1);
-        Relation reln = CreateFakeRelcacheEntry(buf_desc->tag.rnode);
-
-        RelationOpenSmgr(reln);
-        flush_all_buffers(reln, InvalidOid);
-        FreeFakeRelcacheEntry(reln);
-    }
-
-    BktMainHead *head = (BktMainHead *)PageGetContents(BufferGetPage(buffer));
-    head->redis_info  = *redis_info;
-}
 
 static void redo_unset_bitmap(Buffer buffer, const char *data)
 {
@@ -223,52 +186,6 @@ static void redo_unlink_seghead_ptr(Buffer buffer, const char *data)
 
     BlockNumber *owner_pointer = (BlockNumber *)((char *)PageGetContents(BufferGetPage(buffer)) + offset);
     *owner_pointer = InvalidBlockNumber;
-}
-
-static void redo_init_bucket_main_head(Buffer buffer, const char *data)
-{
-    Page main_head_page = BufferGetPage(buffer);
-    SegPageInit(main_head_page, BLCKSZ);
-    ((PageHeader)main_head_page)->pd_lower += sizeof(BktMainHead);
-
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(main_head_page);
-    main_head->magic = BUCKET_SEGMENT_MAGIC;
-    main_head->lsn = *(XLogRecPtr *)data;
-    main_head->redis_info.redis_xid = InvalidTransactionId;
-    main_head->redis_info.nwords = 0;
-}
-
-static void redo_bucket_free_mapblock(Buffer buffer, const char *data)
-{
-    uint32 map_id = *(uint32 *)data;
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(BufferGetPage(buffer));
-    main_head->bkt_map[map_id] = InvalidBlockNumber;
-}
-
-static void redo_bucket_add_mapblock(Buffer buffer, const char *data)
-{
-    uint32 blockid = *(uint32 *)data;
-    data += sizeof(uint32);
-    BlockNumber mapblock = *(BlockNumber *)data;
-
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(BufferGetPage(buffer));
-    main_head->bkt_map[blockid] = mapblock;
-}
-
-static void redo_bucket_init_mapblock(Buffer buffer, const char *data)
-{
-    XLogRecPtr lsn = *(XLogRecPtr *)data;
-    bucket_init_map_page(buffer, lsn);
-}
-
-static void redo_bucket_add_bkthead(Buffer buffer, const char *data)
-{
-    int map_entry_id = *(int *)data;
-    data += sizeof(int);
-    BlockNumber head_block = *(BlockNumber *)data;
-
-    BktHeadMapBlock *map_block = (BktHeadMapBlock *)PageGetContents(BufferGetPage(buffer));
-    map_block->head_block[map_entry_id] = head_block;
 }
 
 static void redo_space_update_hwm(Buffer buffer, const char *data)
@@ -453,8 +370,6 @@ void redo_xlog_deal_alloc_seg(uint8 opCode, Buffer buffer, const char* data, int
             return;
         }
         redo_xlog_log_alloc_seg(buffer, xid);
-    } else if (opCode == SPCXLOG_INIT_BUCKET_HEAD) {
-        redo_xlog_log_alloc_seg(buffer, xid);
     } else if (opCode == SPCXLOG_FREE_BITMAP) {
         redo_xlog_forget_alloc_seg(buffer, data, data_len);
     } else if (opCode == SPCXLOG_SHRINK_SEGHEAD_UPDATE) {
@@ -484,24 +399,10 @@ void redo_atomic_xlog_dispatch(uint8 opCode, RedoBufferInfo *redo_buf, const cha
         redo_seghead_add_fork_segment(buffer, data);
     } else if (opCode == SPCXLOG_UNLINK_SEGHEAD_PTR) {
         redo_unlink_seghead_ptr(buffer, data);
-    } else if (opCode == SPCXLOG_INIT_BUCKET_HEAD) {
-        redo_init_bucket_main_head(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_FREE_MAPBLOCK) {
-        redo_bucket_free_mapblock(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_ADD_MAPBLOCK) {
-        redo_bucket_add_mapblock(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_INIT_MAPBLOCK) {
-        redo_bucket_init_mapblock(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_ADD_BKTHEAD) {
-        redo_bucket_add_bkthead(buffer, data);
     } else if (opCode == SPCXLOG_SPACE_UPDATE_HWM) {
         redo_space_update_hwm(buffer, data);
     } else if (opCode == SPCXLOG_SET_INVERSE_POINTER) {
         redo_set_inverse_pointer(buffer, data);
-    } else if (opCode == SPCXLOG_SEG_MOVE_BUCKETS) {
-        redo_move_buckets(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_ADD_REDISINFO) {
-        redo_bucket_add_redisinfo(buffer, data);
     } else {
         SegmentCheck(opCode == SPCXLOG_SHRINK_SEGHEAD_UPDATE);
         redo_shrink_seghead_update(buffer, data);

@@ -333,9 +333,7 @@ typedef struct LVRelStats {
     double tuples_bypassed;     /* bypassed dead items when do_index_vacuuming is false*/
     BlockNumber nonempty_pages; /* actually, last nonempty page + 1 */
     /* TIDs of tuples we intend to delete */
-    /* NB: this list is ordered by (bktId, TID) */
     VacDeadItemsInfo dead_items_info;
-    int curr_heap_start;
     int num_index_scans;
     TransactionId latestRemovedXid;
     bool lock_waiter_detected;
@@ -343,13 +341,11 @@ typedef struct LVRelStats {
     double* new_idx_tuples;
     bool* idx_estimated;
     Oid currVacuumPartOid;    /* current lazy vacuum partition oid */
-    int2 currVacuumBktId;     /* current lazy vacuum bucket id */
-    oidvector* bucketlist;
     bool hasKeepInvisbleTuples;
     /*
      * index vacuum will be bypassed when the following factors satisfied:
      * 1. lazy vacuum in non-aggresive mode.
-     * 2. don't support dead tuples belong to different relations or buckets.
+     * 2. the relation has indexes.
      * 3. no index scan has been done.
      * 4. scanned_pages and memory usage of dead tuples are too small.
      *
@@ -541,7 +537,6 @@ extern void dead_items_add(LVRelStats* vacrelstats, BlockNumber blkno,
 extern void dead_items_cleanup(LVRelStats* vacrelstats);
 extern void dead_items_reset(LVRelStats* vacrelstats);
 extern void vacuum_log_cleanup_info(Relation rel, LVRelStats *vacrelstats);
-extern void CBIOpenLocalCrossbucketIndex(Relation onerel, LOCKMODE lockmode, int* nindexes, Relation** iRel);
 extern int GetVacuumLogLevel(void);
 
 // used by aianalyzer only

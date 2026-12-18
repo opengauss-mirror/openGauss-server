@@ -3939,19 +3939,6 @@ static int comparetup_index_btree(const SortTuple* a, const SortTuple* b, Tuples
         }
     }
 
-    if (RelationIsCrossBucketIndex(state->indexRel)) {
-        /* only index has crossbucket semantics */
-        int2 bucketid1 = index_getattr_bucketid(state->indexRel, tuple1);
-        Assert(bucketid1 != InvalidBktId);
-        int2 bucketid2 = index_getattr_bucketid(state->indexRel, tuple2);
-        Assert(bucketid2 != InvalidBktId);
-
-        if (bucketid1 != bucketid2) {
-            return (bucketid1 < bucketid2) ? -1 : 1;
-        }
-
-    }
-
     return 0;
 }
 

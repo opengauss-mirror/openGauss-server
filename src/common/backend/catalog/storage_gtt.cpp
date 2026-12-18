@@ -1241,7 +1241,7 @@ static void CreateGTTRelFiles(const ResultRelInfo* resultRelInfo)
     /* remove junk files when other session exited unexpected */
     UnlinkJunkRelFile(relation);
     RelationCreateStorage(
-        relation->rd_node, RELPERSISTENCE_GLOBAL_TEMP, relation->rd_rel->relowner, InvalidOid, relation);
+        relation->rd_node, RELPERSISTENCE_GLOBAL_TEMP, relation->rd_rel->relowner, relation);
     for (i = 0; i < resultRelInfo->ri_NumIndices; i++) {
         Relation index = resultRelInfo->ri_IndexRelationDescs[i];
         /* remove junk files when other session exited unexpected */
@@ -1258,7 +1258,7 @@ static void CreateGTTRelFiles(const ResultRelInfo* resultRelInfo)
         UnlinkJunkRelFile(toastrel);
 
         RelationCreateStorage(
-            toastrel->rd_node, RELPERSISTENCE_GLOBAL_TEMP, toastrel->rd_rel->relowner, InvalidOid, toastrel);
+            toastrel->rd_node, RELPERSISTENCE_GLOBAL_TEMP, toastrel->rd_rel->relowner, toastrel);
 
         ListCell* indlist = NULL;
         foreach (indlist, RelationGetIndexList(toastrel)) {

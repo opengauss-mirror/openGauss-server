@@ -70,12 +70,6 @@ typedef struct CeHeapInfo {
     int4 attnum;
 } CeHeapInfo;
 
-typedef struct HashBucketInfo {
-	oidvector  *bucketlist;
-	int2vector *bucketcol;
-	Oid          bucketOid;
-} HashBucketInfo;
-
 typedef struct SliceConstInfo {
     char* sliceName;
     int sliceNum;
@@ -88,7 +82,6 @@ extern Relation heap_create(const char *relname,
                                 Oid reltablespace,
                                 Oid relid,
                                 Oid relfilenode,
-                                Oid bucketOid,
                                 TupleDesc tupDesc,
                                 char relkind,
                                 char relpersistence,
@@ -104,7 +97,6 @@ extern Relation heap_create(const char *relname,
                                 TableAmType tam_type,
                                 int8 relindexsplit = 0,
                                 StorageType storage_type = HEAP_DISK,
-                                bool newcbi = false,
                                 Oid accessMethodObjectId = 0);
 
 extern bool heap_is_matview_init_state(Relation rel);
@@ -115,10 +107,8 @@ heapCreatePartition(const char* part_name,
                           Oid part_tablespace,
                           Oid part_id,
                           Oid partFileNode,
-                          Oid bucketOid,
                           Oid ownerid,
                           StorageType storage_type,
-                          bool newcbi = false,
                           Datum reloptions = Datum(0));
 
 
@@ -143,7 +133,6 @@ extern Oid heap_create_with_catalog(const char *relname,
                          bool allow_system_table_mods,
                          PartitionState *partTableState,
                          int8 row_compress,
-                         HashBucketInfo *bucketinfo,
                          bool record_dependce = true,
                          List* ceLst = NULL,
                          StorageType storage_type = HEAP_DISK,
@@ -166,22 +155,22 @@ extern void dropDeltaTableOnPartition(Oid partId);
 extern void heapDropPartitionToastList(List* toastList);
 extern void heapDropPartitionList(Relation rel, List* partitionList);
 extern Oid heapAddRangePartition(Relation pgPartRel, Oid partTableOid,  Oid partTablespace,
-                                 Oid bucketOid, RangePartitionDefState *newPartDef, Oid ownerid, Datum reloptions,
+                                 RangePartitionDefState *newPartDef, Oid ownerid, Datum reloptions,
                                  const bool* isTimestamptz, StorageType storage_type, LOCKMODE partLockMode, int2vector* subpartition_key = NULL, bool isSubPartition = false,
                                  PartitionExprKeyInfo *partExprKeyInfo = NULL, char partStrategy = PART_STRATEGY_RANGE);
 
 extern Oid HeapAddListPartition(Relation pgPartRel, Oid partTableOid,  Oid partTablespace,
-                                Oid bucketOid, ListPartitionDefState *newPartDef, Oid ownerid, Datum reloptions,
+                                ListPartitionDefState *newPartDef, Oid ownerid, Datum reloptions,
                                 const bool* isTimestamptz, StorageType storage_type, int2vector* subpartition_key = NULL, bool isSubPartition = false,
                                 PartitionExprKeyInfo *partExprKeyInfo = NULL);
 
 extern Oid HeapAddHashPartition(Relation pgPartRel, Oid partTableOid,  Oid partTablespace,
-                                Oid bucketOid, HashPartitionDefState *newPartDef, Oid ownerid, Datum reloptions,
+                                HashPartitionDefState *newPartDef, Oid ownerid, Datum reloptions,
                                 const bool* isTimestamptz, StorageType storage_type, int2vector* subpartition_key = NULL, bool isSubPartition = false,
                                 PartitionExprKeyInfo *partExprKeyInfo = NULL);
 extern Node *MakeDefaultSubpartition(PartitionState *partitionState, PartitionDefState *partitionDefState);
 extern List *addNewSubPartitionTuplesForPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespace,
-    Oid bucketOid, Oid ownerid, Datum reloptions, const bool *isTimestamptz, StorageType storage_type,
+    Oid ownerid, Datum reloptions, const bool *isTimestamptz, StorageType storage_type,
     PartitionState *partitionState, Node *partitionDefState, LOCKMODE partLockMode);
 
 extern Oid GetPartTablespaceOidForSubpartition(Oid reltablespace, const char* partTablespacename);
@@ -199,7 +188,6 @@ extern void heap_truncate(List *relids);
 extern void heap_truncate_one_rel(Relation rel);
 extern void heap_truncate_check_FKs(List *relations, bool tempTables);
 extern List *heap_truncate_find_FKs(List *relationIds);
-extern void InsertTablebucketidAttribute(Oid relOid);
 extern void InsertPgAttributeTuple(Relation pg_attribute_rel, Form_pg_attribute new_attribute,
                                    Form_pg_attribute_extra attrExtra, CatalogIndexState indstate);
 
@@ -240,11 +228,9 @@ extern void CheckAttributeType(const char *attname, Oid atttypid, Oid attcollati
 /* Functions related to distribution data of relations */
 extern void AddRelationDistribution(const char *relname, Oid relid, DistributeBy *distributeby, 
 	PGXCSubCluster *subcluster, List *parentOids, TupleDesc descriptor, bool isinstallationgroup,
-        bool isbucket = false, int bucketmaplen = 0);
+        int bucketmaplen = 0);
 extern void GetRelationDistributionItems(Oid relid, DistributeBy *distributeby, TupleDesc descriptor, char *locatortype,
     int *hashalgorithm, int *hashbuckets, AttrNumber *attnum);
-extern HashBucketInfo *GetRelationBucketInfo(DistributeBy *distributeby, TupleDesc tupledsc, 
-    bool *createbucket, bool enable_createbucket);
 extern void TryReuseIndex(Oid oldId, IndexStmt *stmt);
 extern void tryReusePartedIndex(Oid oldId, IndexStmt *stmt, Relation rel);
 extern Oid *GetRelationDistributionNodes(PGXCSubCluster *subcluster, int *numnodes);

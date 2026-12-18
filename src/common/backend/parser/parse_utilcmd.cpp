@@ -133,8 +133,7 @@ typedef struct {
 static void transformColumnDefinition(CreateStmtContext* cxt, ColumnDef* column, bool preCheck);
 static void transformTableConstraint(CreateStmtContext* cxt, Constraint* constraint);
 static void transformTableLikeClause(CreateStmtContext* cxt, TableLikeClause* table_like_clause,
-                                     bool preCheck, bool isFirstNode, bool isRowTable,
-                                     TransformTableType transformType);
+                                     bool preCheck, bool isFirstNode, bool isRowTable);
 /* decide if serial column should be copied under analyze */
 static bool IsCreatingSeqforAnalyzeTempTable(CreateStmtContext* cxt);
 static void transformTableLikePartitionProperty(Relation relation, HeapTuple partitionTableTuple,
@@ -638,7 +637,6 @@ Oid *namespaceid, bool isFirstNode)
     bool seeDIdentity = false;
     foreach (elements, stmt->tableElts) {
         TableLikeClause* tbl_like_clause = NULL;
-        TransformTableType transformType = TRANSFORM_INVALID;
         Node* element = (Node*)lfirst(elements);
         cxt.uuids = stmt->uuids;
 
@@ -709,15 +707,7 @@ Oid *namespaceid, bool isFirstNode)
                     }
                 }
 #endif
-                if (!(tbl_like_clause->options & CREATE_TABLE_LIKE_RELOPTIONS)) {
-                    //transformType is only use in hashbucket data transfer
-                    if (is_ledger_hashbucketstore(stmt->options)) {
-                        transformType = TRANSFORM_TO_HASHBUCKET;
-                    } else {
-                        transformType = TRANSFORM_TO_NONHASHBUCKET;
-                    }
-                }
-                transformTableLikeClause(&cxt, (TableLikeClause*)element, !isFirstNode && preCheck, isFirstNode, is_row_table, transformType);
+                transformTableLikeClause(&cxt, (TableLikeClause*)element, !isFirstNode && preCheck, isFirstNode, is_row_table);
                 if (stmt->relation->relpersistence != RELPERSISTENCE_TEMP &&
                     tbl_like_clause->relation->relpersistence == RELPERSISTENCE_TEMP)
                     ereport(ERROR,
@@ -2082,8 +2072,7 @@ static PartitionState *transformTblSubpartition(Relation relation, HeapTuple par
  * <srctable>.
  */
 static void transformTableLikeClause(CreateStmtContext* cxt, TableLikeClause* table_like_clause,
-                                     bool preCheck, bool isFirstNode, bool isRowTable,
-                                     TransformTableType transformType)
+                                     bool preCheck, bool isFirstNode, bool isRowTable)
 {
     AttrNumber parent_attno;
     Relation relation;
@@ -2727,7 +2716,7 @@ static void transformTableLikeClause(CreateStmtContext* cxt, TableLikeClause* ta
             parent_index = index_open(parent_index_oid, AccessShareLock);
 
             /* Build CREATE INDEX statement to recreate the parent_index */
-            index_stmt = generateClonedIndexStmt(cxt, parent_index, attmap, tupleDesc->natts, relation, transformType);
+            index_stmt = generateClonedIndexStmt(cxt, parent_index, attmap, tupleDesc->natts, relation);
 
             /* Copy comment on index, if requested */
             if (table_like_clause->options & CREATE_TABLE_LIKE_COMMENTS) {
@@ -2783,7 +2772,7 @@ static void transformTableLikeClause(CreateStmtContext* cxt, TableLikeClause* ta
     if (table_like_clause->options & CREATE_TABLE_LIKE_DISTRIBUTION) {
         cxt->distributeby = (IS_PGXC_COORDINATOR) ?
                         (hideTag ? GetHideTagDistribution(tupleDesc) : getTableDistribution(relation->rd_id)) :
-                        getTableHBucketDistribution(relation);
+                        NULL;
     }
 #endif
 
@@ -3180,29 +3169,12 @@ static bool* getPartIndexUsableStat(Relation indexRelation)
     return usable;
 }
 
-void GenerateClonedIndexHbucketTransfer(Relation rel, IndexStmt* index, TransformTableType transformType, bool constainsExp)
-{
-    if (PointerIsValid(rel) && RelationInClusterResizing(rel) && RELATION_HAS_BUCKET(rel) &&
-        transformType == TRANSFORM_TO_NONHASHBUCKET) {
-        if (index->options != NULL && is_contain_crossbucket(index->options)) {
-            index->options = list_delete_name(index->options, "crossbucket");
-        }
-    }
-
-    if (PointerIsValid(rel) && RelationInClusterResizing(rel) && !RELATION_HAS_BUCKET(rel) &&
-        transformType == TRANSFORM_TO_HASHBUCKET) {
-        if (constainsExp || index->whereClause) {
-            index->options = lappend(index->options, makeDefElem("crossbucket", (Node*)makeString("off")));
-        }
-    }
-
-}
 /*
  * Generate an IndexStmt node using information from an already existing index
  * "source_idx".  Attribute numbers should be adjusted according to attmap.
  */
 IndexStmt* generateClonedIndexStmt(
-    CreateStmtContext* cxt, Relation source_idx, const AttrNumber* attmap, int attmap_length, Relation rel, TransformTableType transformType)
+    CreateStmtContext* cxt, Relation source_idx, const AttrNumber* attmap, int attmap_length, Relation rel)
 {
     Oid source_relid = RelationGetRelid(source_idx);
     FormData_pg_attribute* attrs = RelationGetDescr(source_idx)->attrs;
@@ -3498,7 +3470,6 @@ IndexStmt* generateClonedIndexStmt(
 
         index->whereClause = pred_tree;
     }
-    GenerateClonedIndexHbucketTransfer(rel, index, transformType, indexprs != NULL);
     /* Clean up */
     ReleaseSysCache(ht_idxrel);
 
@@ -4065,7 +4036,7 @@ static IndexStmt* transformIndexConstraint(Constraint* constraint, CreateStmtCon
                     idxElem->nulls_ordering = SORTBY_NULLS_DEFAULT;
                 } else {
                     attform = SystemAttributeDefinition(attnum, heap_rel->rd_rel->relhasoids,
-                        RELATION_HAS_BUCKET(heap_rel), RELATION_HAS_UIDS(heap_rel));
+                        false, RELATION_HAS_UIDS(heap_rel));
                     attname = pstrdup(NameStr(attform->attname));
                 }
 
@@ -4120,7 +4091,7 @@ static IndexStmt* transformIndexConstraint(Constraint* constraint, CreateStmtCon
                     attform = &heap_rel->rd_att->attrs[attnum - 1];
                 } else {
                     attform = SystemAttributeDefinition(attnum, heap_rel->rd_rel->relhasoids,
-                        RELATION_HAS_BUCKET(heap_rel), RELATION_HAS_UIDS(heap_rel));
+                        false, RELATION_HAS_UIDS(heap_rel));
                 }
                 attname = pstrdup(NameStr(attform->attname));
                 constraint->including = lappend(constraint->including, makeString(attname));
@@ -4544,7 +4515,6 @@ IndexStmt* transformIndexStmt(Oid relid, IndexStmt* stmt, const char* queryStrin
     ParseState* pstate = NULL;
     RangeTblEntry* rte = NULL;
     ListCell* l = NULL;
-    int crossbucketopt = -1; /* -1 means the SQL statement doesn't contain crossbucket option */
 
     /* Set up pstate */
     pstate = make_parsestate(NULL);
@@ -4569,11 +4539,6 @@ IndexStmt* transformIndexStmt(Oid relid, IndexStmt* stmt, const char* queryStrin
         stmt->isGlobal = true;
     }
 
-    /* set to crossbucket flag as necessary */
-    if (RELATION_HAS_BUCKET(rel) && !stmt->crossbucket) {
-        stmt->crossbucket = get_crossbucket_option(&stmt->options, stmt->isGlobal, stmt->accessMethod, &crossbucketopt);
-    }
-
     bool isColStore = RelationIsColStore(rel);
     if (stmt->accessMethod == NULL) {
         if (!isColStore) {
@@ -4594,10 +4559,6 @@ IndexStmt* transformIndexStmt(Oid relid, IndexStmt* stmt, const char* queryStrin
                 ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("Global partition index does not support column store.")));
             }
-            if (crossbucketopt > 0) {
-                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        errmsg("cross-bucket index does not support column store")));
-            }
             if (stmt->isconstraint && (stmt->unique || stmt->primary)) {
                 /* cstore unique and primary key only support cbtree */
                 stmt->accessMethod = CSTORE_BTREE_INDEX_TYPE;
@@ -4616,16 +4577,6 @@ IndexStmt* transformIndexStmt(Oid relid, IndexStmt* stmt, const char* queryStrin
         if (isColStore) {
             ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("Global partition index does not support column store.")));
-        }
-    } else if (crossbucketopt > 0) {
-        if (pg_strcasecmp(stmt->accessMethod, DEFAULT_INDEX_TYPE) != 0) {
-            /* report error when presenting crossbucket option with non-btree access method */
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("cross-bucket index only supports btree")));
-        }
-        if (isColStore) {
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("cross-bucket index does not support column store")));
         }
     } else {
         const bool isPsortMothed = (0 == pg_strcasecmp(stmt->accessMethod, DEFAULT_CSTORE_INDEX_TYPE));
@@ -6995,7 +6946,7 @@ Oid generateClonedIndex(Relation source_idx, Relation source_relation, char* tem
         attmap[i] = i + 1;
 
     /* generate an index statement */
-    index_stmt = generateClonedIndexStmt(&cxt, source_idx, attmap, attmap_length, NULL, TRANSFORM_INVALID);
+    index_stmt = generateClonedIndexStmt(&cxt, source_idx, attmap, attmap_length, NULL);
 
     if (tempIndexName != NULL)
         index_stmt->idxname = tempIndexName;

@@ -696,11 +696,11 @@ extern IndexUniqueCheck ExecGetIndexUniqueCheck(
     Relation heapRelation, Relation indexRelation, bool hasConflict);
 extern List* ExecInsertIndexTuples(
     TupleTableSlot* slot, ItemPointer tupleid, EState* estate, Relation targetPartRel,
-    Partition p, int2 bucketId, bool* conflict, Bitmapset *modifiedIdxAttrs, bool inplaceUpdated = false,
+    Partition p, bool* conflict, Bitmapset *modifiedIdxAttrs, bool inplaceUpdated = false,
     List *arbiterIndexes = NULL);
 extern bool ExecCheckIndexConstraints(TupleTableSlot *slot, EState *estate, Relation targetRel, Partition p,
-                                      bool *isgpi, int2 bucketId, ConflictInfoData *conflictInfo,
-                                      Oid *conflictPartOid = NULL, int2 *conflictBucketId = NULL,
+                                      bool *isgpi, ConflictInfoData *conflictInfo,
+                                      Oid *conflictPartOid = NULL,
                                       List *arbiterIndexes = NULL);
 
 extern void ExecDeleteIndexTuples(TupleTableSlot* slot, ItemPointer tupleid, EState* estate,

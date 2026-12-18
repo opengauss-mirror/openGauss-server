@@ -40,10 +40,9 @@ typedef struct pgstattuple_type {
 
 static inline void pgstat_check_storage(Relation rel)
 {
-    if (RelationIsPartitioned(rel) || RelationIsColStore(rel) || RelationIsSegmentTable(rel) ||
-        RELATION_OWN_BUCKET(rel)) {
+    if (RelationIsPartitioned(rel) || RelationIsColStore(rel) || RelationIsSegmentTable(rel)) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        errmsg("pgstattuple requires a non-partitioned, non-bucket, non-segment row relation")));
+                        errmsg("pgstattuple requires a non-partitioned, non-segment row relation")));
     }
 }
 

@@ -550,7 +550,6 @@ static void ThreadInvalidSmgr(SharedInvalidationMessage* msg)
 static void ThreadInvalidHbktSmgr(SharedInvalidationMessage* msg)
 {
     RelFileNodeBackend rnode;
-    /* Hash bucket table is always regular relations */
     rnode.backend = InvalidBackendId;
     RelFileNodeCopy(rnode.node, msg->hbksm.rnode, (int) msg->hbksm.bucketId);
     smgrclosenode(rnode);
@@ -678,7 +677,6 @@ static void LocalExecuteInvalidationMessage(SharedInvalidationMessage* msg)
     } else if (msg->id == SHAREDINVALHBKTSMGR_ID) {
         RelFileNodeBackend rnode;
 
-        /* Hash bucket table is always regular relations  */
         rnode.backend = InvalidBackendId;
         RelFileNodeCopy(rnode.node, msg->hbksm.rnode, (int) msg->hbksm.bucketId);
         smgrclosenode(rnode);

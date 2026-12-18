@@ -114,7 +114,6 @@
 #include "vecexecutor/vectorbatch.h"
 #include "access/xlogproc.h"
 #include "access/multi_redo_api.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "gstrace/gstrace_infra.h"
 #include "gstrace/access_gstrace.h"
 #include "ddes/dms/ss_transaction.h"
@@ -1691,12 +1690,11 @@ Datum fastgetattr_with_dict(HeapTuple tup, int attnum, TupleDesc tupleDesc, bool
  *		expected to check whether the relkind is something it can handle.
  * ----------------
  */
-Relation relation_open(Oid relationId, LOCKMODE lockmode, int2 bucketId)
+Relation relation_open(Oid relationId, LOCKMODE lockmode)
 {
     Relation r;
 
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
-    Assert(bucketId < SegmentBktId);
     if (IsAbortedTransactionBlockState()) {
         force_backtrace_messages = true;
         ereport(ERROR,
@@ -1742,10 +1740,6 @@ Relation relation_open(Oid relationId, LOCKMODE lockmode, int2 bucketId)
     OnlineDDLRelationSetup(r);
     pgstat_initstats(r);
 
-    if (BUCKET_NODE_IS_VALID(bucketId)) {
-        Assert(RELATION_OWN_BUCKET(r));
-        r = bucketGetRelation(r, NULL, bucketId);
-    }
     return r;
 }
 
@@ -1887,22 +1881,13 @@ Relation relation_openrv_extended(
  */
 void relation_close(Relation relation, LOCKMODE lockmode)
 {
-    Relation rel = relation;
-    LockRelId relid;
-
-    if (RelationIsBucket(relation)) {
-        rel = relation->parent;
-        Assert(RELATION_OWN_BUCKET(rel));
-        bucketCloseRelation(relation);
-    }
-
-    Assert(PointerIsValid(rel));
+    Assert(PointerIsValid(relation));
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
 
-    relid = rel->rd_lockInfo.lockRelId;
+    LockRelId relid = relation->rd_lockInfo.lockRelId;
 
     /* The relcache does the real work... */
-    RelationClose(rel);
+    RelationClose(relation);
 
     if (lockmode != NoLock) {
         UnlockRelationId(&relid, lockmode);
@@ -1918,11 +1903,11 @@ void relation_close(Relation relation, LOCKMODE lockmode)
  *		storage.)
  * ----------------
  */
-Relation heap_open(Oid relationId, LOCKMODE lockmode, int2 bucketid)
+Relation heap_open(Oid relationId, LOCKMODE lockmode)
 {
     Relation r;
 
-    r = relation_open(relationId, lockmode, bucketid);
+    r = relation_open(relationId, lockmode);
     if (RelationIsIndex(r)) {
         ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is an index", RelationGetRelationName(r))));
     } else if (r->rd_rel->relkind == RELKIND_COMPOSITE_TYPE) {
@@ -5455,7 +5440,7 @@ TM_Result heap_update(Relation relation, Relation parentRelation, ItemPointer ot
         /*
          * For partitioned table , we use the parent relation to calc hot_attrs.
          */
-        Assert(RELATION_IS_PARTITIONED(parentRelation) || RELATION_OWN_BUCKET(parentRelation));
+        Assert(RELATION_IS_PARTITIONED(parentRelation));
         hot_attrs = RelationGetIndexAttrBitmap(parentRelation, INDEX_ATTR_BITMAP_ALL);
         key_attrs = RelationGetIndexAttrBitmap(parentRelation, INDEX_ATTR_BITMAP_KEY);
         id_attrs = RelationGetIndexAttrBitmap(parentRelation, INDEX_ATTR_BITMAP_IDENTITY_KEY);
@@ -9180,7 +9165,6 @@ XLogRecPtr log_logical_newcu(RelFileNode* rnode, ForkNumber forkNum, int attid, 
     xl_heap_logical_newpage xlrec;
     XLogRecPtr recptr;
 
-    Assert(!IsBucketFileNode(*rnode));
     /* NO ELOG(ERROR) from here till newpage op is logged */
     START_CRIT_SECTION();
 
@@ -10069,56 +10053,11 @@ void heap3_redo(XLogReaderState* record)
     }
 }
 
-static HTAB* heap_bucketid_hashtbl_create()
-{
-    HASHCTL hashCtrl;
-    HTAB* hashtbl = NULL;
-    errno_t rc;
-
-    rc = memset_s(&hashCtrl, sizeof(hashCtrl), 0, sizeof(hashCtrl));
-    securec_check(rc, "", "");
-    hashCtrl.hcxt = (MemoryContext)CurrentMemoryContext;
-    hashCtrl.hash = tag_hash;
-    hashCtrl.keysize = sizeof(int4);
-    hashCtrl.entrysize = sizeof(int4);
-
-    hashtbl = hash_create("CopyFromFlushHashTable", 64, &hashCtrl, (HASH_CONTEXT | HASH_FUNCTION | HASH_ELEM));
-    return hashtbl;
-}
-
 static void heap_do_sync_disk(Relation rel)
 {
-    HTAB *hashtbl = NULL;
-    if (RELATION_CREATE_BUCKET(rel)) {
-        hashtbl = heap_bucketid_hashtbl_create();
-    }
-
-    FlushRelationBuffers(rel, hashtbl);
+    FlushRelationBuffers(rel);
     RelationOpenSmgr(rel);
-
-    if (hashtbl == NULL) {
-        smgrimmedsync(rel->rd_smgr, MAIN_FORKNUM);
-    } else {
-        HASH_SEQ_STATUS status;
-        int *bucketnode = NULL;
-        hash_seq_init(&status, hashtbl);
-        RelFileNode rd_node = rel->rd_node;
-        while ((bucketnode = (int4 *)hash_seq_search(&status)) != NULL) {
-            if (*bucketnode == InvalidBktId) {
-                continue;
-            }
-            rd_node.bucketNode = *bucketnode;
-            /* FlushRelationBuffers will have opened rd_smgr */
-#ifdef ENABLE_NEON
-            SMgrRelation oreln = smgropen(rd_node, InvalidBackendId, 0, rel->rd_rel->relpersistence);
-#else
-            SMgrRelation oreln = smgropen(rd_node, InvalidBackendId);
-#endif /* ENABLE_NEON */
-            smgrimmedsync(oreln, MAIN_FORKNUM);
-            smgrclose(oreln);
-        }
-        hash_destroy(hashtbl);
-    }
+    smgrimmedsync(rel->rd_smgr, MAIN_FORKNUM);
 }
 
 /*
@@ -10159,8 +10098,6 @@ void heap_sync_internal(Relation rel, Oid toastHeapOid, LOCKMODE lockmode)
  */
 void heap_sync(Relation rel, LOCKMODE lockmode)
 {
-    Assert(!RelationIsBucket(rel));
-
     bool heapIsPartitioned = RELATION_IS_PARTITIONED(rel);
     LOCKMODE toastLockmode = (lockmode == NoLock) ? NoLock : AccessShareLock;
 
@@ -10340,7 +10277,7 @@ Partition partitionOpenWithRetry(Relation relation, Oid partition_id, LOCKMODE l
  *			: on the partiiton already.)
  * Notes		:
  */
-Partition partitionOpen(Relation relation, Oid partitionOid, LOCKMODE lockmode, int2 bucket_id)
+Partition partitionOpen(Relation relation, Oid partitionOid, LOCKMODE lockmode)
 {
     Partition p;
 
@@ -10353,7 +10290,6 @@ Partition partitionOpen(Relation relation, Oid partitionOid, LOCKMODE lockmode, 
 
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
     Assert(PointerIsValid(relation));
-    Assert(bucket_id < SegmentBktId);
 
     Oid parentOid = partid_get_parentid(partitionOid);
     if (!OidIsValid(parentOid)) {
@@ -10438,9 +10374,6 @@ Partition partitionOpen(Relation relation, Oid partitionOid, LOCKMODE lockmode, 
 #ifdef PGXC
     }
 #endif
-    if (bucket_id != InvalidBktId) {
-        p = bucketGetPartition(p, bucket_id);
-    }
     return p;
 }
 
@@ -10648,15 +10581,9 @@ Partition PartitionOpenWithPartitionno(Relation relation, Oid partitionOid,
  * Notes: it is often sensible to hold a lock beyond partitionClose; in that case,
  * the lock is released automatically at xact end.
  */
-void partitionClose(Relation relation, Partition partition, LOCKMODE lockmode)
+void partitionClose(Relation relation, Partition part, LOCKMODE lockmode)
 {
     PartitionIdentifier* partID = NULL;
-    Partition part = partition;
-
-    if (PartitionIsBucket(partition)) {
-        part = partition->parent;
-        bucketClosePartition(partition);
-    }
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
     Assert(PointerIsValid(relation));
     Assert(PointerIsValid(part));

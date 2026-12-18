@@ -24,13 +24,6 @@
 #include "executor/executor.h"
 #include "storage/smgr/segment.h"
 
-static const char *ExtentUsageName[] = {"Not used", "Non-bucket table segment head", "Non-bucket table fork head",
-                                        "Bucket table main head", "Bucket table map block", "Bucket segment head",
-                                        "Data extent",
-
-                                        /* must be last one */
-                                        "Invalid Usage Type"};
-
 IpBlockLocation GetIpBlock(BlockNumber extent, uint32 extent_size)
 {
     /* Exclude MapHead */
@@ -63,12 +56,18 @@ IpBlockLocation GetIpBlock(BlockNumber extent, uint32 extent_size)
 
 const char *GetExtentUsageName(ExtentInversePointer iptr)
 {
-    int usage = SPC_INVRSPTR_GET_USAGE(iptr);
-    if (usage >= INVALID_EXTNT_USAGE) {
-        usage = INVALID_EXTNT_USAGE;
+    switch (SPC_INVRSPTR_GET_USAGE(iptr)) {
+        case NOT_USED:
+            return "Not used";
+        case SEGMENT_HEAD:
+            return "Non-bucket table segment head";
+        case FORK_HEAD:
+            return "Non-bucket table fork head";
+        case DATA_EXTENT:
+            return "Data extent";
+        default:
+            return "Invalid Usage Type";
     }
-
-    return ExtentUsageName[usage];
 }
 
 /* Inverse pointer read buffer */
@@ -137,7 +136,9 @@ ExtentInversePointer GetInversePointer(SegExtentGroup *seg, BlockNumber extent, 
     ExtentInversePointer *eips = (ExtentInversePointer *)PageGetContents(BufferGetBlock(*buf));
     ExtentInversePointer res = eips[loc.offset];
     LockBuffer(*buf, BUFFER_LOCK_UNLOCK);
-    SegmentCheck(InversePointerIsValid(res));
+    /* Allow diagnostics and owner lookup to read reserved on-disk values. */
+    ExtentUsageType usage = SPC_INVRSPTR_GET_USAGE(res);
+    SegmentCheck(usage > NOT_USED && usage < INVALID_EXTNT_USAGE);
 
     return res;
 }

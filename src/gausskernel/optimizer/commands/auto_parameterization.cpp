@@ -53,7 +53,6 @@
 #include "opfusion/opfusion.h"
 #include "opfusion/opfusion_util.h"
 #include "opfusion/opfusion_insert.h"
-#include "optimizer/bucketpruning.h"
 #include "access/printtup.h"
 #include "commands/auto_parameterization.h"
 

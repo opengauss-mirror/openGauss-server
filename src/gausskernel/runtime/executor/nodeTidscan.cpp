@@ -55,7 +55,7 @@
         ((Var*)(node))->varlevelsup == 0)
 
 static TupleTableSlot* ExecTidScan(PlanState* state);
-static void TidListCreateByRecursion(TidScanState* tidstate, bool isBucket);
+static void TidListCreateByRecursion(TidScanState* tidstate);
 /* one element in tss_tidexprs */
 typedef struct TidExpr
 {
@@ -65,7 +65,7 @@ typedef struct TidExpr
 } TidExpr;
 
 static void TidExprListInit(TidScanState *tidstate);
-static void TidListCreateByFlatten(TidScanState* tidstate, bool isBucket);
+static void TidListCreateByFlatten(TidScanState* tidstate);
 static int ItemptrComparator(const void* a, const void* b);
 static TupleTableSlot* TidNext(TidScanState* node);
 static void ExecInitNextPartitionForTidScan(TidScanState* node);
@@ -142,7 +142,7 @@ TidExprListInit(TidScanState *tidstate)
  *
  * (The result is actually an array, not a list.)
  */
-static void TidListCreateByFlatten(TidScanState* tidstate, bool isBucket)
+static void TidListCreateByFlatten(TidScanState* tidstate)
 {
     ExprContext* econtext = tidstate->ss.ps.ps_ExprContext;
     BlockNumber nblocks;
@@ -157,14 +157,10 @@ static void TidListCreateByFlatten(TidScanState* tidstate, bool isBucket)
      * be possible for someone to truncate away the blocks we intend to
      * visit.)
      */
-    if (isBucket) {
-        nblocks = MaxBlockNumber;
+    if (tidstate->ss.isPartTbl) {
+        nblocks = RelationGetNumberOfBlocks(tidstate->ss.ss_currentPartition);
     } else {
-        if (tidstate->ss.isPartTbl) {
-            nblocks = RelationGetNumberOfBlocks(tidstate->ss.ss_currentPartition);
-        } else {
-            nblocks = RelationGetNumberOfBlocks(tidstate->ss.ss_currentRelation);
-        }
+        nblocks = RelationGetNumberOfBlocks(tidstate->ss.ss_currentRelation);
     }
 
     /*
@@ -264,7 +260,7 @@ static void TidListCreateByFlatten(TidScanState* tidstate, bool isBucket)
  *
  * (The result is actually an array, not a list.)
  */
-static void TidListCreateByRecursion(TidScanState* tidstate, bool isBucket)
+static void TidListCreateByRecursion(TidScanState* tidstate)
 {
     List* eval_list = tidstate->tss_tidexprs;
     ExprContext* econtext = tidstate->ss.ps.ps_ExprContext;
@@ -280,14 +276,10 @@ static void TidListCreateByRecursion(TidScanState* tidstate, bool isBucket)
      * be possible for someone to truncate away the blocks we intend to
      * visit.)
      */
-    if (isBucket) {
-        nblocks = MaxBlockNumber;
+    if (tidstate->ss.isPartTbl) {
+        nblocks = RelationGetNumberOfBlocks(tidstate->ss.ss_currentPartition);
     } else {
-        if (tidstate->ss.isPartTbl) {
-            nblocks = RelationGetNumberOfBlocks(tidstate->ss.ss_currentPartition);
-        } else {
-            nblocks = RelationGetNumberOfBlocks(tidstate->ss.ss_currentRelation);
-        }
+        nblocks = RelationGetNumberOfBlocks(tidstate->ss.ss_currentRelation);
     }
 
     /*
@@ -453,61 +445,6 @@ static void MoveToNextTid(TidScanState* node, bool is_backward)
     }
 }
 
-static TupleTableSlot* HbktTidFetchTuple(TidScanState* node, bool bBackward)
-{
-    Assert(node != NULL);
-
-    Buffer buffer = InvalidBuffer;
-    int num_tids = node->tss_NumTids;
-    HeapTuple tuple = &(node->tss_htup);
-    ItemPointerData* tid_list = node->tss_TidList;
-    TupleTableSlot* slot = node->ss.ss_ScanTupleSlot;
-    Snapshot snapshot = node->ss.ps.state->es_snapshot;
-    HBktTblScanDesc hp_scan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-
-    Assert(hp_scan != NULL);
-
-    while (hp_scan->currBktRel != NULL) {
-        InitTidPtr(node, bBackward);
-
-        while (node->tss_TidPtr >= 0 && node->tss_TidPtr < num_tids) {
-            tuple->t_self = tid_list[node->tss_TidPtr];
-            Relation bkt_rel = hp_scan->currBktRel;
-            tuple->t_tableOid = RelationGetRelid(bkt_rel);
-            tuple->t_bucketId = RelationGetBktid(bkt_rel);
-            /* if fetch failed in heap_fetch, the tuple->t_data is cleaned, so
-             * when we change to another hash bucket, it should be assigned again
-             */
-            tuple->t_data = &(node->tss_ctbuf_hdr);
-            Assert(tuple->t_data != NULL);
-
-            if (node->tss_isCurrentOf) {
-                tableam_tuple_get_latest_tid(bkt_rel, snapshot, &tuple->t_self);
-            }
-
-            /* before fetch tuple, ensure that the bucket relation to be fetched has tuples */
-            if (RelationGetNumberOfBlocks(bkt_rel) > ItemPointerGetBlockNumber(&(tuple->t_self)) && tableam_tuple_fetch(bkt_rel, snapshot, tuple, &buffer, false, NULL)) {
-                (void)ExecStoreTuple(tuple, slot, buffer, false);
-                ReleaseBuffer(buffer);
-                return slot;
-            }
-            MoveToNextTid(node, bBackward);
-        }
-        /* switch to the next bucket relation and reset the tidptr, because we should
-         * find the tids from the first one in the new hash bucket relation */
-        if (!hbkt_tbl_tid_nextbucket(hp_scan)) {
-            break;
-        }
-
-        /* Reset the tidPtr */
-        node->tss_TidPtr = -1;
-
-        CHECK_FOR_INTERRUPTS();
-    }
-
-    return ExecClearTuple(slot);
-}
-
 bool HeapFetchRowVersion(TidScanState* node, Relation relation,
                           ItemPointer tid,
                           Snapshot snapshot,
@@ -620,9 +557,9 @@ static TupleTableSlot* TidNext(TidScanState* node)
      */
     if (node->tss_TidList == NULL) {
         if (estate->es_is_flt_frame) {
-            TidListCreateByFlatten(node, RELATION_CREATE_BUCKET(heap_relation));
+            TidListCreateByFlatten(node);
         } else {
-            TidListCreateByRecursion(node, RELATION_CREATE_BUCKET(heap_relation));
+            TidListCreateByRecursion(node);
         }
     }
 
@@ -639,11 +576,7 @@ static TupleTableSlot* TidNext(TidScanState* node)
      */
     b_backward = ScanDirectionIsBackward(direction);
 
-    if (RELATION_CREATE_BUCKET(heap_relation)) {
-        return HbktTidFetchTuple(node, b_backward);
-    } else {
-        return TidFetchTuple(node, b_backward, heap_relation);
-    }
+    return TidFetchTuple(node, b_backward, heap_relation);
 }
 
 /*
@@ -700,8 +633,6 @@ void ExecReScanTidScan(TidScanState* node)
     node->tss_TidPtr = -1;
 
     if (node->ss.isPartTbl && !(((Scan *)node->ss.ps.plan)->partition_iterator_elimination)) {
-        scan_handler_tbl_end_tidscan((TableScanDesc)(node->ss.ss_currentScanDesc));
-
         if (PointerIsValid(node->ss.partitions)) {
             /* switch to next partition for scan */
             ExecInitNextPartitionForTidScan(node);
@@ -731,7 +662,6 @@ void ExecEndTidScan(TidScanState* node)
     (void)ExecClearTuple(node->ss.ps.ps_ResultTupleSlot);
     (void)ExecClearTuple(node->ss.ss_ScanTupleSlot);
 
-    scan_handler_tbl_end_tidscan((TableScanDesc)(node->ss.ss_currentScanDesc));
     if (node->ss.isPartTbl) {
         if (PointerIsValid(node->ss.partitions)) {
             /* switch node->ss.ss_currentRelation to partitioned relation */
@@ -865,17 +795,11 @@ TidScanState* ExecInitTidScan(TidScan* node, EState* estate, int eflags)
 
                     releaseDummyRelation(&partitiontrel);
                     tidstate->ss.ss_currentPartition = currentSubPartitionRel;
-                    tidstate->ss.ss_currentScanDesc =
-                        scan_handler_tbl_begin_tidscan(currentSubPartitionRel, (ScanState *)tidstate);
                 } else {
                     tidstate->ss.ss_currentPartition = partitiontrel;
-                    tidstate->ss.ss_currentScanDesc =
-                        scan_handler_tbl_begin_tidscan(partitiontrel, (ScanState *)tidstate);
                 }
             }
         }
-    } else {
-        tidstate->ss.ss_currentScanDesc = scan_handler_tbl_begin_tidscan(current_relation, (ScanState*)tidstate);
     }
 
     /*
@@ -952,10 +876,8 @@ static void ExecInitNextPartitionForTidScan(TidScanState* node)
 
         releaseDummyRelation(&(current_partitionrel));
         node->ss.ss_currentPartition = currentSubPartitionRel;
-        node->ss.ss_currentScanDesc = scan_handler_tbl_begin_tidscan(currentSubPartitionRel, (ScanState*)node);
     } else {
         node->ss.ss_currentPartition = current_partitionrel;
-        node->ss.ss_currentScanDesc = scan_handler_tbl_begin_tidscan(current_partitionrel, (ScanState*)node);
     }
 }
 

@@ -138,8 +138,6 @@ static bool _equalRangeVar(const RangeVar* a, const RangeVar* b)
     COMPARE_SCALAR_FIELD(ispartition);
     COMPARE_SCALAR_FIELD(issubpartition);
     COMPARE_NODE_FIELD(partitionKeyValuesList);
-    COMPARE_SCALAR_FIELD(isbucket);
-    COMPARE_NODE_FIELD(buckets);
     COMPARE_SCALAR_FIELD(withVerExpr);
     COMPARE_NODE_FIELD(partitionNameList);
     COMPARE_NODE_FIELD(indexhints);
@@ -3240,10 +3238,6 @@ static bool _equalRangeTblEntry(const RangeTblEntry* a, const RangeTblEntry* b)
     COMPARE_NODE_FIELD(securityQuals);
     COMPARE_SCALAR_FIELD(subquery_pull_up);
     COMPARE_SCALAR_FIELD(correlated_with_recursive_cte);
-    COMPARE_SCALAR_FIELD(relhasbucket);
-    COMPARE_SCALAR_FIELD(isbucket);
-    COMPARE_SCALAR_FIELD(bucketmapsize);
-    COMPARE_NODE_FIELD(buckets);
     COMPARE_SCALAR_FIELD(isexcluded);
     COMPARE_SCALAR_FIELD(sublink_pull_up);
     COMPARE_SCALAR_FIELD(is_ustore);

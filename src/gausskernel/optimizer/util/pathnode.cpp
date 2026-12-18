@@ -2376,43 +2376,6 @@ bool CheckBitmapHeapPathContainGlobalOrLocal(Path* bitmapqual)
 }
 
 /*
- * CheckBitmapHeapPathIsCrossbucket
- * Check if a given bit map qual path is/can Crossbucket.
- * return true if bitmap heap is crossbucket.
- */
-bool CheckBitmapHeapPathIsCrossbucket(Path* bitmapqual)
-{
-    if (IsA(bitmapqual, BitmapAndPath)) {
-        BitmapAndPath* apath = (BitmapAndPath*)bitmapqual;
-        ListCell* l = NULL;
-
-        foreach (l, apath->bitmapquals) {
-            if(!CheckBitmapHeapPathIsCrossbucket((Path*)lfirst(l))) {
-                return false;
-            }
-        }
-    } else if (IsA(bitmapqual, BitmapOrPath)) {
-        BitmapOrPath* opath = (BitmapOrPath*)bitmapqual;
-        ListCell* l = NULL;
-
-        foreach (l, opath->bitmapquals) {
-            if(!CheckBitmapHeapPathIsCrossbucket((Path*)lfirst(l))) {
-                return false;
-            }
-        }
-    } else if (IsA(bitmapqual, IndexPath)) {
-        return ((IndexPath*)bitmapqual)->indexinfo->crossbucket;
-    } else {
-        ereport(ERROR,
-            (errmodule(MOD_OPT),
-                errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
-                errmsg("unrecognized node type: %d", nodeTag(bitmapqual))));
-    }
-
-    return true;
-}
-
-/*
  * Support partiton index unusable.
  * Check if the index in bitmap heap path is unusable. Contains at least one, return false.
  * Hypothetical index does not support partition index unusable.

@@ -132,13 +132,6 @@ extern void ResourceOwnerForgetPartitionRef(ResourceOwner owner,
 extern void ResourceOwnerRememberFakerelRef(ResourceOwner owner, Relation fakerel);
 extern void ResourceOwnerForgetFakerelRef(ResourceOwner owner, Relation fakerel);
 
-/* support for fakepart refcount management */
-extern void ResourceOwnerEnlargeFakepartRefs(ResourceOwner owner);
-extern void ResourceOwnerRememberFakepartRef(ResourceOwner owner,
-                                                        Partition fakepart);
-extern void ResourceOwnerForgetFakepartRef(ResourceOwner owner,
-                                                     Partition fakerel);
-
 /* support for plancache refcount management */
 extern void ResourceOwnerEnlargePlanCacheRefs(ResourceOwner owner);
 extern void ResourceOwnerRememberPlanCacheRef(ResourceOwner owner, CachedPlan* plan);

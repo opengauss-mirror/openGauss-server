@@ -49,7 +49,6 @@ typedef struct TBMIterator TBMIterator;
 typedef struct {
     BlockNumber blockno; /* page number containing tuples */
     Oid partitionOid;
-    int2 bucketid;
     int ntuples;         /* -1 indicates lossy result */
     bool recheck;        /* should the tuples be rechecked? */
     /* Note: recheck is always true if ntuples < 0 */
@@ -72,8 +71,8 @@ typedef struct {
  */
 typedef struct TMBHandler {
     /* page generic handlers */
-    void (*_add_tuples)(TIDBitmap*, const ItemPointer, int, bool, Oid, int2);
-    void (*_add_page)(TIDBitmap*, BlockNumber, Oid, int2);
+    void (*_add_tuples)(TIDBitmap*, const ItemPointer, int, bool, Oid);
+    void (*_add_page)(TIDBitmap*, BlockNumber, Oid);
 
     /* page operator handlers */
     void (*_union)(TIDBitmap*, const TIDBitmap*);
@@ -84,7 +83,7 @@ typedef struct TMBHandler {
 } TBMHandler;
 
 /* function prototypes in nodes/tidbitmap.c */
-extern TIDBitmap* tbm_create(long maxbytes, bool is_global_part = false, bool is_crossbucket = false, bool is_partitioned = false, bool is_ustore = false);
+extern TIDBitmap* tbm_create(long maxbytes, bool is_global_part = false, bool is_partitioned = false, bool is_ustore = false);
 extern void tbm_free(TIDBitmap* tbm);
 extern long tbm_calculate_entries(double maxbytes, bool complex_key);
 
@@ -96,7 +95,6 @@ extern void tbm_end_iterate(TBMIterator* iterator);
 extern void tbm_set_global(TIDBitmap* tbm, bool val);
 extern bool tbm_is_global(const TIDBitmap* tbm);
 extern bool tbm_is_empty(const TIDBitmap* tbm);
-extern bool tbm_is_crossbucket(const TIDBitmap* tbm);
 extern TBMHandler tbm_get_handler(TIDBitmap* tbm);
 
 #endif /* TIDBITMAP_H */

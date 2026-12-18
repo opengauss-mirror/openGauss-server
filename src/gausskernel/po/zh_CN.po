@@ -4639,52 +4639,16 @@ msgstr "请使用'DISTRIBUTE BY'子句指定合适的数据分布列。"
 msgid "Invalid distribution type"
 msgstr "无效的分布类型"
 
-#: ../common/backend/catalog/heap.cpp:2266
-#, c-format
-msgid "Create hash table directly on DN is not allowed."
-msgstr "不允许直接在DN上创建哈希表。"
-
-#: ../common/backend/catalog/heap.cpp:2268
-#, c-format
-msgid "Create table without bucket when directly created on dn."
-msgstr "直接在dn上创建没有桶的表。"
-
-#: ../common/backend/catalog/heap.cpp:2275
-#, c-format
-msgid "Create hash table but there is no valid PGXCBucketMap."
-msgstr "创建哈希表, 但无有效的PGXCBucketMap。"
-
-#: ../common/backend/catalog/heap.cpp:2285
-#, c-format
-msgid "Create table without bucket when PGXCNodeId is MAX_DN_NODE_NUM."
-msgstr "PGXCNodeId为MAX_DN_NODE_NUM时创建无桶表。"
-
-#: ../common/backend/catalog/heap.cpp:2290
-#: ../common/backend/catalog/heap.cpp:2402
-#, c-format
-msgid "Invalid BucketMap or wrong NodeId(%d)"
-msgstr "无效的BucketMap或错误的NodeId(%d)"
-
 #: ../common/backend/catalog/heap.cpp:2311
 #, c-format
 msgid "There is no hash distributable column"
 msgstr "没有哈希可分配列"
-
-#: ../common/backend/catalog/heap.cpp:2355
-#, c-format
-msgid "Column %s is not a hash distributable data type"
-msgstr "列 %s 不是hash可分发数据类型"
 
 #: ../common/backend/catalog/heap.cpp:2361
 #: optimizer/commands/tablecmds.cpp:22850
 #, c-format
 msgid "duplicate partition key: %s"
 msgstr "重复分区键: %s"
-
-#: ../common/backend/catalog/heap.cpp:2372
-#, c-format
-msgid "distributeby no hash is invalid with hashbucket"
-msgstr "没有hash的分布是无效的hashbucket"
 
 #: ../common/backend/catalog/heap.cpp:2433
 #: ../common/backend/parser/analyze.cpp:4818
@@ -5487,11 +5451,6 @@ msgstr "mergingBtreeIndexes, 只有btree索引可以被合并"
 #, c-format
 msgid "target merging index \"%s\" already contains data"
 msgstr "目标合并索引\"%s\"已包含数据"
-
-#: ../common/backend/catalog/index.cpp:7513
-#, c-format
-msgid "index %u set reloptions wait_clean_cbi success"
-msgstr "索引 %u 设置reloptions wait_clean_cbi成功"
 
 #
 #: ../common/backend/catalog/index.cpp:7578
@@ -6534,36 +6493,6 @@ msgstr "重命名操作符 %s 不允许, 因为它依赖于另一个对象。"
 msgid "cache lookup failed for existing[%d]!"
 msgstr "缓存查找现有的[%d]失败!"
 
-#: ../common/backend/catalog/pg_hashbucket.cpp:96
-#, c-format
-msgid "trying to delete a bucket cache entry that does not exist"
-msgstr "试图删除不存在的桶缓存项"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:304
-#, c-format
-msgid "searchHashBucketByOid cache lookup failed for bucket %u"
-msgstr "searchHashBucketByOid缓存查找bucket %u失败"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:315
-#, c-format
-msgid "null bucket for tuple %u"
-msgstr "元组 %u 的空桶"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:342
-#, c-format
-msgid "searchBucketMapSizeByOid cache lookup failed for bucket %u"
-msgstr "searchBucketMapSizeByOid缓存查找桶%u失败"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:353
-#, c-format
-msgid "null bucketmap size for tuple %u"
-msgstr "元组 %u 的null bucketmap大小"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:465
-#, c-format
-msgid "got null for pgxc_class option %u"
-msgstr "pgxc_class选项%u为空"
-
 #: ../common/backend/catalog/pg_hashbucket.cpp:729
 #, c-format
 msgid "failed to parse digtal number in string: %m"
@@ -6589,41 +6518,6 @@ msgstr "无效的hashbucketId语法"
 #, c-format
 msgid "invalid bucket id syntax"
 msgstr "无效的桶id语法"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:966
-#, c-format
-msgid "index key column's number is not a 1-D smallint array"
-msgstr "索引键列的编号不是一维smallint数组"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:1157
-#, c-format
-msgid "The relation's index(%u) is unusable, will create new relfilenode, transferType is %d, isBucket is %d."
-msgstr "该关系的索引(%u)不可用, 将创建新的relfilenode, transferType为 %d ,  isBucket为 %d "
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:1314
-#, c-format
-msgid "bucket length is same but they have different buckets"
-msgstr "桶长相同, 但桶不同"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:1408
-#, c-format
-msgid "Cannot drop all buckets"
-msgstr "不能删除所有桶"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:1416
-#, c-format
-msgid "Invalid bucket id %u, max bucket id is %d"
-msgstr "无效桶id %u , 最大桶id为 %d"
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:1680
-#, c-format
-msgid "The %dth partition of relation(%u) is not exists."
-msgstr "第 %d 个关系的划分(%u)不存在."
-
-#: ../common/backend/catalog/pg_hashbucket.cpp:1682
-#, c-format
-msgid "The partition's index(%u) of relation(%u) is unusable, will skip move bucket"
-msgstr "分区的索引(%u)的关系(%u)是不可用的, 将跳过移动桶"
 
 #: ../common/backend/catalog/pg_job.cpp:172
 #, c-format
@@ -8112,15 +8006,10 @@ msgstr "当计算列表/范围分布的数据节点oid时, 节点号为零."
 msgid "invalid relpersistence: %c"
 msgstr "无效的relpersistence: %c"
 
-#: ../common/backend/catalog/storage.cpp:244
+#: common/backend/catalog/storage.cpp
 #, c-format
-msgid "Relation Create Storage, rnode %u/%u/%u/%u, bucketOid: %u, rel->newcbi: %d"
-msgstr "创建存储, rnode %u/%u/%u/%u, bucketOid: %u, rel->newcbi: %d"
-
-#: ../common/backend/catalog/storage.cpp:286
-#, c-format
-msgid "Bucket Create Storage, bucket dim: %d"
-msgstr "桶创建存储, 桶深: %d"
+msgid "Relation Create Storage, rnode %u/%u/%u/%u"
+msgstr "创建存储, rnode %u/%u/%u/%u"
 
 #: ../common/backend/catalog/storage.cpp:401
 #, c-format
@@ -13709,16 +13598,6 @@ msgstr "pstate不能为空"
 msgid "permission denied to select from foreign table in security mode"
 msgstr "在安全模式下拒绝从外表进行选择的权限"
 
-#: ../common/backend/parser/parse_relation.cpp:1454
-#, c-format
-msgid "table is normal,cannot contains buckets(0,1,2...)"
-msgstr "表正常, 不能包含桶(0,1,2…)"
-
-#: ../common/backend/parser/parse_relation.cpp:1459
-#, c-format
-msgid "relation \"%s\" does not have hash buckets"
-msgstr "关系\"%s\"没有哈希桶"
-
 #
 #: ../common/backend/parser/parse_relation.cpp:1517
 #, c-format
@@ -14743,21 +14622,10 @@ msgstr "PRIMARY KEY/UNIQUE约束列必须包含分区KEY"
 msgid "Global partition index does not support column store."
 msgstr "全局分区索引不支持列存储."
 
-#: ../common/backend/parser/parse_utilcmd.cpp:4272
-#: ../common/backend/parser/parse_utilcmd.cpp:4301
-#, c-format
-msgid "cross-bucket index does not support column store"
-msgstr "跨桶索引不支持列存储"
-
 #: ../common/backend/parser/parse_utilcmd.cpp:4287
 #, c-format
 msgid "Global partition index only support btree and ubtree."
 msgstr "全局分区索引只支持btree和ubtree."
-
-#: ../common/backend/parser/parse_utilcmd.cpp:4297
-#, c-format
-msgid "cross-bucket index only supports btree"
-msgstr "跨桶索引只支持btree"
 
 #: ../common/backend/parser/parse_utilcmd.cpp:4324
 #, c-format
@@ -27724,11 +27592,6 @@ msgstr "关系 \"%s\" 期望 %d 属性, 但未找到 [%s]"
 msgid "relation->rd_rel->relisshared %d"
 msgstr "relation->rd_rel->relisshared %d"
 
-#: ../common/backend/utils/cache/relcache.cpp:2484
-#, c-format
-msgid "bucket key column's number is not a 1-D smallint array"
-msgstr "bucket key column 的编号不是一维 smallint 数组"
-
 #: ../common/backend/utils/cache/relcache.cpp:2587
 #, c-format
 msgid "could not find pg_class entry for %u"
@@ -34113,10 +33976,6 @@ msgstr "启用 sclock 服务器休眠模式"
 #: ../common/backend/utils/misc/guc/guc_storage.cpp:1175
 msgid "Use to enabel dorado replication in share storage mode."
 msgstr "用于启用共享存储模式下的 dorado 复制功能。"
-
-#: ../common/backend/utils/misc/guc/guc_storage.cpp:1189
-msgid "create hash bucket table, only used in debug mode"
-msgstr "创建哈希桶表, 仅在调试模式下使用"
 
 #: ../common/backend/utils/misc/guc/guc_storage.cpp:1203
 msgid "Enable auto csn barrier creation."
@@ -50332,40 +50191,10 @@ msgstr "被删除的列%d在行%d的批处理中没有空标量值"
 msgid "Cache lookup failed for relation %u."
 msgstr "缓存查找关系%u失败"
 
-#: optimizer/commands/cluster.cpp:4577
-#, c-format
-msgid "invalid nodeId: %s(%d)"
-msgstr "无效的nodeId: %s(%d)"
-
-#: optimizer/commands/cluster.cpp:4598
-#, c-format
-msgid "Invalid node group member found while doing table switch (%u,%u)"
-msgstr "执行表切换时发现无效节点组成员(%u,%u)"
-
-#: optimizer/commands/cluster.cpp:5080
-#, c-format
-msgid "swap relfilenode: %s(%u)<->%s(%u) on node %s"
-msgstr "交换relfilenode:%s(%u)<->%s(%u)，它位于节点%s"
-
-#: optimizer/commands/cluster.cpp:5092
-#, c-format
-msgid "could not open relation %s(%u) on node %s."
-msgstr "无法打开关系%s(%u)节点上%s"
-
 #: optimizer/commands/cluster.cpp:5179
 #, c-format
 msgid "gs_switch_relfilenode can be only used by redistribution tool."
 msgstr "gs_switch_relfilenode仅供重分发工具使用。"
-
-#: optimizer/commands/cluster.cpp:5585
-#, c-format
-msgid "The partition's index(%u) of relation(%u) is unusable, will create new relfilenode, transferType is %d, isBucket is %d."
-msgstr "分区的索引(%u)的关系(%u)不可用, 将创建新的relfilenode, transferType为%d,  isBucket为%d。"
-
-#: optimizer/commands/cluster.cpp:5651
-#, c-format
-msgid "The %dth partition index of relation(%u) is not exists."
-msgstr "关系(%2$u)第%1$d分区索引不存在。"
 
 #: optimizer/commands/collationcmds.cpp:80
 #, c-format
@@ -54101,43 +53930,6 @@ msgstr "全局分区索引只支持单节点模式。"
 msgid "global partition index not support on work version num less than %u."
 msgstr "在工作版本num小于%u时不支持全局分区索引"
 
-#: optimizer/commands/indexcmds.cpp:868
-#, c-format
-msgid "cannot CREATE INDEX CONCURRENTLY on hash bucket table."
-msgstr "哈希桶表不能并发创建索。"
-
-#: optimizer/commands/indexcmds.cpp:869
-#, c-format
-msgid "CREATE INDEX CONCURRENTLY on hash bucket table is not supported on the current version."
-msgstr "当前版本不支持在哈希桶表上并发创建索引。"
-
-#
-#: optimizer/commands/indexcmds.cpp:870
-#, c-format
-msgid "CREATE INDEX CONCURRENTLY on hash bucket table on the current version."
-msgstr "在当前版本的哈希桶表上并发创建INDEX。"
-
-#
-#: optimizer/commands/indexcmds.cpp:871
-#, c-format
-msgid "Do not CREATE INDEX CONCURRENTLY on hash bucket table on the current version."
-msgstr "不能在当前版本的哈希桶表上并发创建INDEX。"
-
-#: optimizer/commands/indexcmds.cpp:879
-#, c-format
-msgid "cross-bucket index does not support WHERE clause"
-msgstr "跨桶索引不支持WHERE子句"
-
-#: optimizer/commands/indexcmds.cpp:884
-#, c-format
-msgid "cross-bucket index only supports btree access method"
-msgstr "跨桶索引只支持btree访问方法"
-
-#: optimizer/commands/indexcmds.cpp:889
-#, c-format
-msgid "cannot create CONCURRENTLY cross-bucket index"
-msgstr "不能创建CONCURRENTLY跨桶索引"
-
 #: optimizer/commands/indexcmds.cpp:900
 #, c-format
 msgid "dfs value partition table does not support local partitioned indexes "
@@ -54237,11 +54029,6 @@ msgstr "访问方法 \"%s\" 不支持排他约束"
 msgid "Can not use compress option in segment storage."
 msgstr "不能在段存储中使用压缩选项。"
 
-#: optimizer/commands/indexcmds.cpp:1294
-#, c-format
-msgid "Could not create cross-bucket index for non-hashbucket table."
-msgstr "无法为非哈希桶表创建跨桶索引。"
-
 #: optimizer/commands/indexcmds.cpp:1350
 #, c-format
 msgid "Global partition index does not support EXPRESSION index"
@@ -54251,16 +54038,6 @@ msgstr "全局分区索引不支持EXPRESSION索引"
 #, c-format
 msgid "Global and local partition index should not be on same column"
 msgstr "全局和本地分区索引不应该在同一列上"
-
-#: optimizer/commands/indexcmds.cpp:1363
-#, c-format
-msgid "cross-bucket index does not support EXCLUDE constraints"
-msgstr "跨桶索引不支持排除约束"
-
-#: optimizer/commands/indexcmds.cpp:1368
-#, c-format
-msgid "cross-bucket index does not support EXPRESSION"
-msgstr "跨桶索引不支持EXPRESSION"
 
 #: optimizer/commands/indexcmds.cpp:1396
 #, c-format
@@ -54649,20 +54426,10 @@ msgstr "操作符类搜索失败!"
 msgid "Operator class does not exist for index compatible check."
 msgstr "索引兼容检查中不存在操作符类。"
 
-#: optimizer/commands/indexcmds.cpp:5403
-#, c-format
-msgid "cannot use more than %d columns in a global cross-bucket index"
-msgstr "不能在全局跨桶索引中使用超过%d列"
-
 #: optimizer/commands/indexcmds.cpp:5408
 #, c-format
 msgid "cannot use more than %d columns in an global partition index"
 msgstr "不能在全局分区索引中使用超过%d列"
-
-#: optimizer/commands/indexcmds.cpp:5412
-#, c-format
-msgid "cannot use more than %d columns in a cross-bucket index"
-msgstr "不能在跨桶索引中使用超过%d列"
 
 #: optimizer/commands/indexcmds.cpp:5476
 #, c-format
@@ -54867,11 +54634,6 @@ msgstr "关系\"%s\"不是一张普通表"
 #, c-format
 msgid "relation \"%s\" is a system relation"
 msgstr "关系\"%s\"是系统关系"
-
-#: optimizer/commands/matview.cpp:2484
-#, c-format
-msgid "relation \"%s\" has bucket"
-msgstr "关系\"%s\"有桶"
 
 #: optimizer/commands/matview.cpp:2489
 #, c-format
@@ -56889,10 +56651,10 @@ msgstr "当前版本不支持Hasuids!"
 msgid "hasuids is not supported under Shared Storage."
 msgstr "共享存储下不支持hasuids。"
 
-#: optimizer/commands/tablecmds.cpp:2377
+#: optimizer/commands/tablecmds.cpp
 #, c-format
-msgid "hash bucket table not supported in current version!"
-msgstr "当前版本不支持哈希桶表!"
+msgid "segment-page storage is not supported in the current version"
+msgstr "当前版本不支持段页存储"
 
 #: optimizer/commands/tablecmds.cpp:2383
 #, c-format
@@ -56975,17 +56737,6 @@ msgstr "Hasuids仅支持行表"
 msgid "must have at least one column"
 msgstr "必须至少有一列"
 
-#: optimizer/commands/tablecmds.cpp:2696
-#, c-format
-msgid "The subpartition table do not support hashbucket."
-msgstr "子分区表不支持哈希桶。"
-
-#
-#: optimizer/commands/tablecmds.cpp:2698
-#, c-format
-msgid "Do not set up hashbucket."
-msgstr "不要设置哈希桶。"
-
 #: optimizer/commands/tablecmds.cpp:2711
 #, c-format
 msgid "Local OID column not supported in column/timeseries/hasuids store tables."
@@ -57015,16 +56766,6 @@ msgstr "不支持在外表上生成列"
 #, c-format
 msgid "%s on streams are not supported"
 msgstr "不支持流上的%s"
-
-#: optimizer/commands/tablecmds.cpp:2853
-#, c-format
-msgid "distributeby is NULL."
-msgstr "distributeby为空。"
-
-#: optimizer/commands/tablecmds.cpp:2881
-#, c-format
-msgid "The table %s do not support hash bucket"
-msgstr "表%s不支持哈希桶"
 
 #: optimizer/commands/tablecmds.cpp:2898 optimizer/commands/tablecmds.cpp:2913
 #, c-format
@@ -59479,21 +59220,6 @@ msgstr "目标分区的名称\"%s\"已经存在"
 msgid "merge partitions cannot process inusable index relation ''%s''"
 msgstr "合并分区不能处理不可用的索引关系''%s''"
 
-#: optimizer/commands/tablecmds.cpp:26771
-#, c-format
-msgid "ALTER INDEX ADD TABLE only support in pg_redis."
-msgstr "只有pg_redis支持ALTER INDEX ADD TABLE。"
-
-#: optimizer/commands/tablecmds.cpp:26774
-#, c-format
-msgid "alter index add table only support crossbucket index"
-msgstr "修改索引添加表只支持交叉桶索引"
-
-#: optimizer/commands/tablecmds.cpp:26778
-#, c-format
-msgid "ALTER INDEX %s ADD TABLE %s."
-msgstr "改变索引%s添加表%s。"
-
 #: optimizer/commands/tablecmds.cpp:26992
 #, c-format
 msgid "ALTER TABLE EXCHANGE requires an ordinary table"
@@ -59503,16 +59229,6 @@ msgstr "ALTER TABLE EXCHANGE需要一个普通的表"
 #, c-format
 msgid "ALTER TABLE EXCHANGE not support with row level security policy table"
 msgstr "ALTER TABLE EXCHANGE不支持行级安全策略表"
-
-#: optimizer/commands/tablecmds.cpp:27079
-#, c-format
-msgid "ALTER TABLE EXCHANGE requires both ordinary table and partitioned table to have the same hashbucket option(on or off)"
-msgstr "ALTER TABLE EXCHANGE要求普通表和分区表具有相同的哈希桶选项(打开或关闭)"
-
-#: optimizer/commands/tablecmds.cpp:27089
-#, c-format
-msgid "ALTER TABLE EXCHANGE requires both ordinary table and partitioned table to have the same buckets list"
-msgstr "ALTER TABLE EXCHANGE要求普通表和分区表拥有相同的桶列表"
 
 #: optimizer/commands/tablecmds.cpp:27096
 #, c-format
@@ -62231,11 +61947,6 @@ msgstr "\"%s\": 发现%.0f个可删除, %.0f个不可删除的行版本分布于
 msgid "%.0f dead row versions cannot be removed yet. There were %.0f unused item pointers. %u pages are entirely empty. %s."
 msgstr "%.0f个死亡行版本还不能删除。有%.0f个未使用的项指针。 有%u个页面完全是空的。%s。"
 
-#: optimizer/commands/vacuumlazy.cpp:941
-#, c-format
-msgid "Vacuum bucket table %s and set reltuples, old pages: %lf, old tuples: %lf, total pages: %u, scanned pages: %u, scanned tuples: %lf"
-msgstr "清理bucket表%s并设置reltuples, 旧页面: %lf, 旧元组: %lf, 总页数: %u, 扫描页数: %u, 扫描的元组数: %lf"
-
 #: optimizer/commands/vacuumlazy.cpp:1059
 #, c-format
 msgid "vacuum prefetch for %s,  prefetch quantity(%u)"
@@ -63855,11 +63566,6 @@ msgstr "由于缺少信息, 为分区表创建路径失败"
 #, c-format
 msgid "Only Scan operator have patition attribute"
 msgstr "只有扫描操作符具有分区属性"
-
-#: optimizer/plan/createplan.cpp:9449
-#, c-format
-msgid "Only Scan operator have BucketInfo attribute"
-msgstr "只有扫描操作符具有BucketInfo属性"
 
 #: optimizer/plan/createplan.cpp:10070
 #, c-format
@@ -66536,16 +66242,6 @@ msgstr "如果属性数大于%d, 请将enable_functional_dependency设置为OFF�
 #, c-format
 msgid "No more extended statistics slots in table %s, so functional dependency statistics will no be generated."
 msgstr "在表%s中没有更多的扩展统计槽, 因此不会生成函数依赖统计信息."
-
-#: optimizer/util/bucketinfo.cpp:50
-#, c-format
-msgid "buckets id %d of table \"%s\" is outsize range [%d,%d]"
-msgstr "表\"%2$s\"的桶id %1$d是超大范围 [%3$d,%4$d]"
-
-#: optimizer/util/bucketinfo.cpp:63
-#, c-format
-msgid "%d of duplicate bucket id found"
-msgstr "发现%d个重复的桶id"
 
 #: optimizer/util/clauses.cpp:840
 #, c-format
@@ -76956,11 +76652,6 @@ msgstr "无法找到垃圾ctid列"
 msgid "could not find junk tableoid column for partition table."
 msgstr "找不到分区表的垃圾表类列."
 
-#: runtime/executor/execJunk.cpp:248
-#, c-format
-msgid "could not find junk bucketid column for bucketed table."
-msgstr "找不到桶表的junk bucketid列."
-
 #: runtime/executor/execJunk.cpp:276
 #, c-format
 msgid "could not find junk wholerow column"
@@ -77149,11 +76840,6 @@ msgstr "未能为范围索引%u找到ExecRowMark"
 msgid "could not find tableoid junk %s column when build RowMark"
 msgstr "构建RowMark时找不到tableoid junk %s列"
 
-#: runtime/executor/execMain.cpp:2892
-#, c-format
-msgid "could not find bucketid junk %s column when build RowMark"
-msgstr "构建RowMark时找不到bucketid junk %s列"
-
 #: runtime/executor/execMain.cpp:2902
 #, c-format
 msgid "could not find ctid junk %s column when build RowMark"
@@ -77218,11 +76904,6 @@ msgstr "为EvalPlanQual重新检查获取元组失败"
 #, c-format
 msgid "tableoid is null when merge partitioned table"
 msgstr "合并分区表时表oid为空"
-
-#: runtime/executor/execMerge.cpp:144
-#, c-format
-msgid "bucketid is null when merge table"
-msgstr "合并表时bucketid为空"
 
 #
 #: runtime/executor/execMerge.cpp:463
@@ -78238,11 +77919,6 @@ msgstr "LIMIT后的值不能为负数"
 msgid "tableoid is NULL when try to lock current row."
 msgstr "当试图锁定当前行时, tableoid为NULL."
 
-#: runtime/executor/nodeLockRows.cpp:150
-#, c-format
-msgid "bucketid is NULL when try to lock current row."
-msgstr "当尝试锁定当前行时, bucketid为NULL."
-
 #: runtime/executor/nodeLockRows.cpp:176
 #, c-format
 msgid "ExecLockRows:target relation cannot be NULL"
@@ -78531,11 +78207,6 @@ msgstr "junkfilter不应该为NULL"
 #, c-format
 msgid "tableoid is null when update partitioned table"
 msgstr "更新分区表时, tableoid为空"
-
-#: runtime/executor/nodeModifyTable.cpp:3683
-#, c-format
-msgid "bucketid is null when update table"
-msgstr "更新表时bucketid为空"
 
 #: runtime/executor/nodeModifyTable.cpp:3707
 #, c-format
@@ -79177,11 +78848,6 @@ msgstr "无法识别的旁路支持类型:%d"
 msgid "%s: \"%s\"."
 msgstr "%s: \"%s\"."
 
-#: runtime/opfusion/opfusion_util.cpp:1301
-#, c-format
-msgid "Invalid Oid when open hash bucket relation."
-msgstr "当打开哈希桶关系时Oid无效."
-
 #: runtime/vecexecutor/vecexecutor.cpp:80
 #, c-format
 msgid "Unimplemented vector node %s"
@@ -79393,12 +79059,6 @@ msgstr "不支持推送带有非常数外部参数的谓词"
 #, c-format
 msgid "could not find tuple for operator %u"
 msgstr "找不到操作符%u的元组"
-
-#: runtime/vecexecutor/vecnode/veccstoreindexctidscan.cpp:394
-#: runtime/vecexecutor/vecnode/veccstoreindexctidscan.cpp:402
-#, c-format
-msgid "hash bucket is not supported in column store."
-msgstr "列存储中不支持hash桶."
 
 #: runtime/vecexecutor/vecnode/veccstoreindexscan.cpp:265
 #, c-format
@@ -81011,26 +80671,6 @@ msgstr "设置关系选项 encrypt_algo 失败"
 msgid "enable_tde option must be set when encrypt_algo is set"
 msgstr "设置 encrypt_algo 时, 必须设置 enable_tde 选项"
 
-#: storage/access/common/reloptions.cpp:1694
-#, c-format
-msgid "Please Check the setting of [hashbucket] [segment] and [bucketcnt] options"
-msgstr "请检查[hashbucket] [segment]和[bucketcnt]选项的设置"
-
-#: storage/access/common/reloptions.cpp:1695
-#, c-format
-msgid "Their dependencies are as follow [bucketcnt =>] hashbucket[on] => segment[on]"
-msgstr "它们的依赖关系如下[bucketcnt =>] hashbucket[on] => segment[on]"
-
-#: storage/access/common/reloptions.cpp:1701
-#, c-format
-msgid "bucketcnt can only used for hashbucket table, set hashbucket to on by default"
-msgstr "bucketcnt 只能用于hashbucket表, 设置hashbucket为on作为默认值"
-
-#: storage/access/common/reloptions.cpp:1707
-#, c-format
-msgid "hashbucket table need segment storage, set segment to on by default"
-msgstr "哈希表需要段存储, 设置segment为on作为默认值"
-
 #: storage/access/common/reloptions.cpp:1741
 #, c-format
 msgid "Value \"%s\" of option \"compression\" is invalid for timeseries table"
@@ -81329,11 +80969,6 @@ msgstr "当前文本搜索配置不支持选项"
 #, c-format
 msgid "only text search configuration defined with ngram/zhparser parser support options"
 msgstr "只有ngram/zhparser解析器支持定义的文本搜索配置选项"
-
-#: storage/access/common/reloptions.cpp:2998
-#, c-format
-msgid "Invalid crossbucket setting for global partitioned index with hashbucket enabled."
-msgstr "启用hashbucket时全局分区索引的crossbucket设置无效"
 
 #: storage/access/common/reloptions.cpp:3078
 #, c-format
@@ -82041,64 +81676,6 @@ msgstr "索引 \"%s\" 不是一个hash索引"
 msgid "index \"%s\" has wrong hash version"
 msgstr "索引 \"%s\" 有错误的hash版本"
 
-# large_obj.c:58
-#: storage/access/hbstore/hbindex_am.cpp:267
-#, c-format
-msgid "unexpected loading partition %d"
-msgstr "意外加载分区 %d"
-
-#: storage/access/hbstore/hbindex_am.cpp:269
-#, c-format
-msgid "failed to load partition %d"
-msgstr "加载分区 %d 失败"
-
-#: storage/access/hbstore/hbucket_am.cpp:85
-#, c-format
-msgid "buckets id %d of table is outsize range [%d,%d]"
-msgstr "表的桶 id %d 超出范围 [%d,%d]"
-
-#: storage/access/hbstore/hbucket_am.cpp:520
-#, c-format
-msgid "failed to parse bucketid from merge_list: %m"
-msgstr "从 merge_list: %m 解析 bucketid 失败"
-
-#: storage/access/hbstore/hbucket_am.cpp:526
-#, c-format
-msgid "bucketid parsed from merge_list is inivalid: %d"
-msgstr "从merge_list解析出来的bucketid无效:%d"
-
-#: storage/access/hbstore/hbucket_am.cpp:537
-#, c-format
-msgid "failed to parse start ctid from merge_list: %m"
-msgstr "从merge_list: %m中解析起始ctid失败"
-
-#: storage/access/hbstore/hbucket_am.cpp:548
-#, c-format
-msgid "failed to parse end ctid from merge_list: %m"
-msgstr "从merge_list: %m中解析结束ctid失败"
-
-#: storage/access/hbstore/hbucket_am.cpp:618
-#, c-format
-msgid "failed to parse merge list, out of boundary"
-msgstr "解析合并列表失败, 超出边界"
-
-#: storage/access/hbstore/hbucket_am.cpp:660
-#: storage/access/hbstore/hbucket_am.cpp:687
-#, c-format
-msgid "merge_list could not be NULL"
-msgstr "merge_list不能为NULL"
-
-#: storage/access/hbstore/hbucket_am.cpp:737
-#, c-format
-msgid "find merge_str in pgxc_class and is first set %u"
-msgstr "在pgxc_class中找到merge_str, 这是第一个set %u"
-
-#: storage/access/hbstore/hbucket_am.cpp:749
-#: storage/access/hbstore/hbucket_am.cpp:758
-#, c-format
-msgid "not find merge_str in pgxc_class and not first set %u"
-msgstr "在pgxc_class中找不到merge_str, 而不是第一个set %u"
-
 #: storage/access/heap/heapam.cpp:200
 #, c-format
 msgid "start block is %d, nblock is %d, start_ctid is %d, end_ctid is %d, sliceTotal is %d, sliceIndex is %d"
@@ -82748,16 +82325,6 @@ msgstr "当获取分区oid时, gpiScan为空"
 #, c-format
 msgid "Partition %u does not exist"
 msgstr "分区%u不存在"
-
-#: storage/access/index/genam.cpp:820
-#, c-format
-msgid "cbiScan is null, when set bucket id"
-msgstr "当设置桶id时, cbiScan为空"
-
-#: storage/access/index/genam.cpp:829
-#, c-format
-msgid "cbiScan is null, when get bucketid"
-msgstr "当获取bucketid时, cbiScan为空"
 
 #: storage/access/index/indexam.cpp:130 storage/access/index/indexam.cpp:141
 #, c-format
@@ -92755,11 +92322,6 @@ msgstr "正在读取SegPage数据缓冲区 %d with pblk%u-%u"
 #, c-format
 msgid "[%d/%d/%d/%d %d-%d]need_repair."
 msgstr "[%d/%d/%d/%d %d-%d]需要修理."
-
-#: storage/buffer/bufmgr.cpp:2538
-#, c-format
-msgid "bucket and undo segment standby read is not yet supported."
-msgstr "暂不支持存储桶和撤消分段备用读取。"
 
 #: storage/buffer/bufmgr.cpp:2917
 #, c-format
@@ -105171,8 +104733,8 @@ msgstr "SS备用无法执行global_space_shrink"
 
 #: storage/smgr/segment/space.cpp:1326
 #, c-format
-msgid "Segment-page constants: DF_MAP_SIZE: %u, DF_MAP_BIT_CNT: %u, DF_MAP_GROUP_EXTENTS: %u, IPBLOCK_SIZE: %u, EXTENTS_PER_IPBLOCK: %u, IPBLOCK_GROUP_SIZE: %u, BMT_HEADER_LEVEL0_TOTAL_PAGES: %u, BktMapEntryNumberPerBlock: %u, BktMapBlockNumber: %u, BktBitMaxMapCnt: %u"
-msgstr "段页常量:DF_MAP_SIZE:%uDF_MAP_BIT_CNT:%uDF_MAP_GROUP_EXTENTS:%uIPBLOCK_SIZE:%uEXTENTS_PER_IPBLOCK:%uIPBLOCK_GROUP_SIZE:%uBMT_HEADER_LEVEL0_TOTAL_PAGES:%uBktMapEntryNumberPerBlock:%uBktMapBlockNumber:%uBktBitMaxMapCnt:%u"
+msgid "Segment-page constants: DF_MAP_SIZE: %u, DF_MAP_BIT_CNT: %u, DF_MAP_GROUP_EXTENTS: %u, IPBLOCK_SIZE: %u, EXTENTS_PER_IPBLOCK: %u, IPBLOCK_GROUP_SIZE: %u, BMT_HEADER_LEVEL0_TOTAL_PAGES: %u"
+msgstr "段页常量：DF_MAP_SIZE 为 %u，DF_MAP_BIT_CNT 为 %u，DF_MAP_GROUP_EXTENTS 为 %u，IPBLOCK_SIZE 为 %u，EXTENTS_PER_IPBLOCK 为 %u，IPBLOCK_GROUP_SIZE 为 %u，BMT_HEADER_LEVEL0_TOTAL_PAGES 为 %u"
 
 #: storage/smgr/segment/space.cpp:1360
 #, c-format
@@ -105265,8 +104827,8 @@ msgstr "在恢复期间无法进行段地址转换"
 
 #: storage/smgr/segstore.cpp:498
 #, c-format
-msgid "Segment head magic value 0x%lx is invalid,head lsn 0x%lx(maybe wrong). Rnode [%u, %u, %u, %d], head blocknum %u."
-msgstr "Segment head magic value 0x%lx is invalid,head lsn 0x%lx(maybe wrong). Rnode [%u, %u, %u, %d], head blocknum %u."
+msgid "invalid segment head magic 0x%lx for relation %u/%u/%u, block %u"
+msgstr "段头魔数 0x%lx 无效，关系 %u/%u/%u，块号 %u"
 
 #: storage/smgr/segstore.cpp:545
 #, c-format
@@ -105282,21 +104844,6 @@ msgstr "Add fork %d for segment %u, fork head is %u"
 #, c-format
 msgid "FREE_EXTENT_DROP_EXTENTS %s: drop some extents,remain extents can drop !\n"
 msgstr "FREE_EXTENT_DROP_EXTENTS%s:删除一些区段, 剩下的区段可以删除!\n"
-
-#: storage/smgr/segstore.cpp:904
-#, c-format
-msgid "FREE_EXTENT_INSERT_ONE_BUCKET %s: all values insert into one bucket!\n"
-msgstr "FREE_EXTENT_INSERT_ONE_BUCKET %s:所有值都插入到一个桶中!\n"
-
-#: storage/smgr/segstore.cpp:1016
-#, c-format
-msgid "rnode <%u %u %u %u>, xid [%lu, %lu, %lu], redis nwords %u, redis is [%s]"
-msgstr "rnode <%u %u %u %u>,  xid [%lu, %lu, %lu],  redis nwords%u,  redis is [%s]"
-
-#: storage/smgr/segstore.cpp:1046
-#, c-format
-msgid "FREE_EXTENT_DROP_BUCKETS %s: drop some buckets,remain buckets can drop !\n"
-msgstr "FREE_EXTENT_DROP_BUCKETS%s:掉一些桶, 剩下的桶可以掉!\n"
 
 #: storage/smgr/segstore.cpp:1117
 #, c-format

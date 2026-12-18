@@ -128,8 +128,6 @@ static JunkFilter* build_dummy_junk_filter(
         junk_filter->jf_xc_part_id = result_rel_info->ri_partOidAttNum;
     }
 
-    Assert(!RELATION_HAS_BUCKET(result_rel_info->ri_RelationDesc));
-
     if (!IS_SINGLE_NODE)
         junk_filter->jf_xc_node_id = ExecFindJunkAttribute(junk_filter, "xc_node_id");
 

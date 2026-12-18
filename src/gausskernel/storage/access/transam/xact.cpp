@@ -70,7 +70,6 @@
 #include "commands/trigger.h"
 #include "commands/sequence.h"
 #include "commands/verify.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "distributelayer/streamCore.h"
 #include "catalog/storage_xlog.h"
 #include "distributelayer/streamMain.h"
@@ -1315,8 +1314,6 @@ static void AtStart_Memory(void)
     Assert(u_sess->top_transaction_mem_cxt == NULL);
 
     /* Create a toplevel context for the transaction. */
-    Assert(t_thrd.xact_cxt.PGXCBucketMap == NULL);
-
     u_sess->top_transaction_mem_cxt = AllocSetContextCreate(u_sess->top_mem_cxt, "TopTransactionContext",
                                                             ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE,
                                                             ALLOCSET_DEFAULT_MAXSIZE);
@@ -1945,10 +1942,6 @@ static void AtCommit_Memory(void)
         u_sess->pcache_cxt.action = NULL;
     }
 
-    t_thrd.xact_cxt.PGXCBucketMap = NULL;
-    t_thrd.xact_cxt.PGXCBucketCnt = 0;
-    t_thrd.xact_cxt.PGXCGroupOid = InvalidOid;
-    t_thrd.xact_cxt.PGXCNodeId = -1;
     t_thrd.xact_cxt.ActiveLobRelid = InvalidOid;
 
     CStoreMemAlloc::Reset();
@@ -2372,10 +2365,6 @@ static void AtCleanup_Memory(void)
     t_thrd.asy_cxt.upperPendingNotifies = NULL;
 
     CurrentTransactionState->curTransactionContext = NULL;
-    t_thrd.xact_cxt.PGXCBucketMap = NULL;
-    t_thrd.xact_cxt.PGXCBucketCnt = 0;
-    t_thrd.xact_cxt.PGXCGroupOid = InvalidOid;
-    t_thrd.xact_cxt.PGXCNodeId = -1;
 }
 
 /* CleanupSubTransaction stuff */
@@ -3134,7 +3123,6 @@ static void CommitTransaction(bool STP_commit)
 
     AtEOXact_PartitionCache(true);
 
-    AtEOXact_BucketCache(true);
     AtEOXact_OpfusionReuse();
     /*
      * Make catalog changes visible to all backends.  This has to happen after
@@ -3613,7 +3601,6 @@ static void PrepareTransaction(bool STP_commit)
 
     AtEOXact_PartitionCache(true);
 
-    AtEOXact_BucketCache(true);
 
     AtEOXact_OpfusionReuse();
 
@@ -4092,7 +4079,6 @@ static void AbortTransaction(bool PerfectRollback, bool STP_rollback)
         AtEOXact_RelationCache(false);
         AtEOXact_FreeTupleDesc();
         AtEOXact_PartitionCache(false);
-        AtEOXact_BucketCache(false);
         AtEOXact_OpfusionReuse();
         AtEOXact_Inval(false);
         /* Resolve BM25 indexes after aborted catalog changes and cache
@@ -6539,7 +6525,6 @@ static void CommitSubTransaction(bool STP_commit)
     ResourceOwnerRelease(s->curTransactionOwner, RESOURCE_RELEASE_BEFORE_LOCKS, true, false);
     AtEOSubXact_RelationCache(true, s->subTransactionId, s->parent->subTransactionId);
     AtEOSubXact_PartitionCache(true, s->subTransactionId, s->parent->subTransactionId);
-    AtEOSubXact_BucketCache(true, s->subTransactionId, s->parent->subTransactionId);
     AtEOSubXact_Inval(true);
     AtSubCommit_smgr();
 
@@ -6784,7 +6769,6 @@ void AbortSubTransaction(bool STP_rollback)
         ResourceOwnerRelease(s->curTransactionOwner, RESOURCE_RELEASE_BEFORE_LOCKS, false, false);
         AtEOSubXact_RelationCache(false, s->subTransactionId, s->parent->subTransactionId);
         AtEOSubXact_PartitionCache(false, s->subTransactionId, s->parent->subTransactionId);
-        AtEOSubXact_BucketCache(false, s->subTransactionId, s->parent->subTransactionId);
         AtEOSubXact_Inval(false);
         AtSubAbort_smgr();
         ResourceOwnerRelease(s->curTransactionOwner, RESOURCE_RELEASE_LOCKS, false, false);
@@ -7402,7 +7386,6 @@ void unlink_relfiles(_in_ ColFileNode *xnodes, _in_ int nrels, bool is_old_delay
             RelFileNode relFileNode = colFileNode.filenode;
 
             LockRelFileNode(relFileNode, AccessExclusiveLock);
-            /* Column relation not support hash bucket now */
             ColumnRelationDoDeleteFiles(&colFileNode.filenode, colFileNode.forknum, InvalidBackendId,
                                         colFileNode.ownerid);
             UnlockRelFileNode(relFileNode, AccessExclusiveLock);

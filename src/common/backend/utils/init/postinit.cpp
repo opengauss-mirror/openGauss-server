@@ -49,7 +49,6 @@
 #include "catalog/pg_database.h"
 #include "catalog/pg_db_role_setting.h"
 #include "catalog/pg_tablespace.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "communication/commproxy_interface.h"
 #include "executor/executor.h"
 #include "executor/exec/execStream.h"
@@ -2432,8 +2431,6 @@ void PostgresInitializer::InitSysCache()
      * at least entries for pg_database and catalogs used for authentication.
      */
     RelationCacheInitializePhase2();
-
-    BucketCacheInitialize();
 
     InitCatalogCache();
     InitPlanCache();

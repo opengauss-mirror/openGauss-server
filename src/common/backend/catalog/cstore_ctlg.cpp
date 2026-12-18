@@ -268,7 +268,6 @@ bool CreateDeltaTable(Relation rel, Datum reloptions, bool isPartition, CreateSt
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         false,
         NULL,
         HEAP_DISK,
@@ -439,7 +438,6 @@ bool CreateCUDescTable(Relation rel, Datum reloptions, bool isPartition)
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         false);
 
     Assert(cudesc_relid != InvalidOid);

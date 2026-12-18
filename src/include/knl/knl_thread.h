@@ -432,15 +432,6 @@ typedef struct knl_t_xact_context {
 
 #ifdef PGXC
     bool useLocalSnapshot;
-    /*
-     * Hash bucket map of the group.
-     * Used only in the DN for DDL operations.
-     * Allocated from t_thrd.mem_cxt.top_transaction_mem_cxt.
-     */
-    uint2 *PGXCBucketMap;
-    int    PGXCBucketCnt;
-    int    PGXCGroupOid;
-    int    PGXCNodeId;
     bool   inheritFileNode;
     bool enable_lock_cancel;
 #endif

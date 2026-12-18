@@ -678,18 +678,6 @@ static CStoreIndexOr* _copyCStoreIndexOr(const CStoreIndexOr* from)
 }
 
 /*
- * _copyBucketInfo
- */
-static BucketInfo* _copyBucketInfo(const BucketInfo* from)
-{
-    BucketInfo* newnode = makeNode(BucketInfo);
-
-    COPY_NODE_FIELD(buckets);
-
-    return newnode;
-}
-
-/*
  * CopyScanFields
  *
  *		This function copies the fields of the Scan node.  It is used by
@@ -710,8 +698,6 @@ static void CopyScanFields(const Scan* from, Scan* newnode)
     COPY_SCALAR_FIELD(scanBatchMode);
     COPY_SCALAR_FIELD(tableRows);
 
-    /* partition infos */
-    COPY_NODE_FIELD(bucketInfo);
     /* copy remainder of node.*/
     COPY_NODE_FIELD(tablesample);
     CopyMemInfoFields(&from->mem_info, &newnode->mem_info);
@@ -2593,9 +2579,6 @@ static ExecNodes* _copyExecNodes(const ExecNodes* from)
     COPY_SCALAR_FIELD(nodelist_is_nil);
     COPY_NODE_FIELD(original_nodeList);
     COPY_NODE_FIELD(dynamic_en_expr);
-    COPY_SCALAR_FIELD(bucketid);
-    COPY_NODE_FIELD(bucketexpr);
-    COPY_SCALAR_FIELD(bucketrelid);
     newnode->hotkeys = CopyHotKeys(from->hotkeys);
 
     return newnode;
@@ -2657,8 +2640,6 @@ static RangeVar* _copyRangeVar(const RangeVar* from)
     COPY_SCALAR_FIELD(ispartition);
     COPY_SCALAR_FIELD(issubpartition);
     COPY_NODE_FIELD(partitionKeyValuesList);
-    COPY_SCALAR_FIELD(isbucket);
-    COPY_NODE_FIELD(buckets);
 #ifdef ENABLE_MOT
     COPY_SCALAR_FIELD(foreignOid);
 #endif
@@ -3832,13 +3813,6 @@ static RangePartitionStartEndDefState* _copyRangePartitionStartEndDefState(const
     return newnode;
 }
 
-static AddTableIntoCBIState* _copyAddTblIntoCBIState(const AddTableIntoCBIState* from)
-{
-    AddTableIntoCBIState* newnode = makeNode(AddTableIntoCBIState);
-    COPY_NODE_FIELD(relation);
-    return newnode;
-}
-
 /*
  * @@GaussDB@@
  * Target		: data partition
@@ -4109,10 +4083,6 @@ static RangeTblEntry* _copyRangeTblEntry(const RangeTblEntry* from)
     COPY_NODE_FIELD(securityQuals);
     COPY_SCALAR_FIELD(subquery_pull_up);
     COPY_SCALAR_FIELD(correlated_with_recursive_cte);
-    COPY_SCALAR_FIELD(relhasbucket);
-    COPY_SCALAR_FIELD(isbucket);
-    COPY_SCALAR_FIELD(bucketmapsize);
-    COPY_NODE_FIELD(buckets);
     COPY_SCALAR_FIELD(isexcluded);
     COPY_SCALAR_FIELD(sublink_pull_up);
     COPY_SCALAR_FIELD(is_ustore);
@@ -7867,7 +7837,6 @@ static IndexOptInfo *_copyPartialIndexOptInfo(const IndexOptInfo *from)
 
     COPY_SCALAR_FIELD(isGlobal);
     COPY_SCALAR_FIELD(isAnnIndex);
-    COPY_SCALAR_FIELD(crossbucket);
     COPY_SCALAR_FIELD(predOK);
     COPY_SCALAR_FIELD(unique);
     COPY_SCALAR_FIELD(immediate);
@@ -8374,9 +8343,6 @@ void* copyObject(const void* from)
             break;
         case T_Scan:
             retval = _copyScan((Scan*)from);
-            break;
-        case T_BucketInfo:
-            retval = _copyBucketInfo((BucketInfo*)from);
             break;
         case T_SeqScan:
             retval = _copySeqScan((SeqScan*)from);
@@ -9611,9 +9577,6 @@ void* copyObject(const void* from)
             break;
         case T_BloomFilterSet:
             retval = _copyBloomFilterSet((BloomFilterSet*)from);
-            break;
-        case T_AddTableIntoCBIState:
-            retval = _copyAddTblIntoCBIState((AddTableIntoCBIState*)from);
             break;
         case T_AutoIncrement:
             retval = _copyAutoIncrement((AutoIncrement*)from);

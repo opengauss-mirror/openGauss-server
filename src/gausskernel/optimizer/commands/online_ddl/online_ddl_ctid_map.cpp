@@ -210,7 +210,6 @@ ItemPointerData OnlineDDLGetTargetCtid(ItemPointer oldTid, Relation relation, Re
 
     IndexScanDesc indexScanDesc;
     ScanState* scanState = makeNode(ScanState);
-    bool bucketChanged = false;
 
     ScanKeyData scanKey[CTID_MAP_ATTR_NUM];
     const AttrNumber keyNum = 1;
@@ -223,8 +222,8 @@ ItemPointerData OnlineDDLGetTargetCtid(ItemPointer oldTid, Relation relation, Re
     ScanDirection scandirection = ForwardScanDirection;
     indexScanDesc = scan_handler_idx_beginscan(relation, indexRelation, SnapshotNow, keyNum, 0, scanState);
     indexScanDesc->xs_want_itup = true;
-    scan_handler_idx_rescan_local(indexScanDesc, scanKey, keyNum, NULL, 0);
-    if ((tid = scan_handler_idx_getnext_tid(indexScanDesc, scandirection, &bucketChanged)) != NULL) {
+    scan_handler_idx_rescan(indexScanDesc, scanKey, keyNum, NULL, 0);
+    if ((tid = scan_handler_idx_getnext_tid(indexScanDesc, scandirection)) != NULL) {
         IndexScanDesc indexdesc = GetIndexScanDesc(indexScanDesc);
         index_deform_tuple(indexdesc->xs_itup, RelationGetDescr(indexRelation), values, isnull);
 #ifdef USE_ASSERT_CHECKING
@@ -265,7 +264,6 @@ ItemPointerData OnlineDDLGetTargetCtid(ItemPointer oldTid, Oid* partOid, Relatio
 
     IndexScanDesc indexScanDesc;
     ScanState* scanState = makeNode(ScanState);
-    bool bucketChanged = false;
 
     ScanKeyData scanKey[3];
     const AttrNumber keyNum = 2;
@@ -283,9 +281,9 @@ ItemPointerData OnlineDDLGetTargetCtid(ItemPointer oldTid, Oid* partOid, Relatio
     ScanDirection scandirection = ForwardScanDirection;
     indexScanDesc = scan_handler_idx_beginscan(relation, indexRelation, SnapshotNow, keyNum, 0, scanState);
     indexScanDesc->xs_want_itup = true;
-    scan_handler_idx_rescan_local(indexScanDesc, scanKey, keyNum, NULL, 0);
+    scan_handler_idx_rescan(indexScanDesc, scanKey, keyNum, NULL, 0);
 
-    if ((tid = scan_handler_idx_getnext_tid(indexScanDesc, scandirection, &bucketChanged)) != NULL) {
+    if ((tid = scan_handler_idx_getnext_tid(indexScanDesc, scandirection)) != NULL) {
         IndexScanDesc indexdesc = GetIndexScanDesc(indexScanDesc);
         index_deform_tuple(indexdesc->xs_itup, RelationGetDescr(indexRelation), values, isnull);
 #ifdef USE_ASSERT_CHECKING
@@ -321,7 +319,6 @@ void OldCtidGetNewPartitionAndCtid(ItemPointer oldTid, Oid* partOid, ItemPointer
 
     IndexScanDesc indexScanDesc;
     ScanState* scanState = makeNode(ScanState);
-    bool bucketChanged = false;
 
     ScanKeyData scanKey[3];
     const AttrNumber keyNum = 1;
@@ -335,9 +332,9 @@ void OldCtidGetNewPartitionAndCtid(ItemPointer oldTid, Oid* partOid, ItemPointer
     ScanDirection scandirection = ForwardScanDirection;
     indexScanDesc = scan_handler_idx_beginscan(relation, indexRelation, SnapshotNow, keyNum, 0, scanState);
     indexScanDesc->xs_want_itup = true;
-    scan_handler_idx_rescan_local(indexScanDesc, scanKey, keyNum, NULL, 0);
+    scan_handler_idx_rescan(indexScanDesc, scanKey, keyNum, NULL, 0);
 
-    if ((tid = scan_handler_idx_getnext_tid(indexScanDesc, scandirection, &bucketChanged)) != NULL) {
+    if ((tid = scan_handler_idx_getnext_tid(indexScanDesc, scandirection)) != NULL) {
         IndexScanDesc indexdesc = GetIndexScanDesc(indexScanDesc);
         index_deform_tuple(indexdesc->xs_itup, RelationGetDescr(indexRelation), values, isnull);
 #ifdef USE_ASSERT_CHECKING
@@ -382,7 +379,6 @@ bool OldCtidAndPartitionGetNewCtid(ItemPointer oldTid, Oid* partOid, ItemPointer
 
     IndexScanDesc indexScanDesc;
     ScanState* scanState = makeNode(ScanState);
-    bool bucketChanged = false;
 
     ScanKeyData scanKey[3];
     const AttrNumber keyNum = 2;
@@ -400,10 +396,10 @@ bool OldCtidAndPartitionGetNewCtid(ItemPointer oldTid, Oid* partOid, ItemPointer
     ScanDirection scandirection = ForwardScanDirection;
     indexScanDesc = scan_handler_idx_beginscan(relation, indexRelation, SnapshotNow, keyNum, 0, scanState);
     indexScanDesc->xs_want_itup = true;
-    scan_handler_idx_rescan_local(indexScanDesc, scanKey, keyNum, NULL, 0);
+    scan_handler_idx_rescan(indexScanDesc, scanKey, keyNum, NULL, 0);
 
     bool found = false;
-    if ((tid = scan_handler_idx_getnext_tid(indexScanDesc, scandirection, &bucketChanged)) != NULL) {
+    if ((tid = scan_handler_idx_getnext_tid(indexScanDesc, scandirection)) != NULL) {
         IndexScanDesc indexdesc = GetIndexScanDesc(indexScanDesc);
         index_deform_tuple(indexdesc->xs_itup, RelationGetDescr(indexRelation), values, isnull);
 #ifdef USE_ASSERT_CHECKING

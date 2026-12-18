@@ -1941,14 +1941,6 @@ static void rewriteTargetListUD(Query* parsetree, RangeTblEntry* target_rte, Rel
         parsetree->targetList = lappend(parsetree->targetList, tle);
     }
 
-    if (target_relation->rd_rel->relkind == RELKIND_RELATION && RELATION_HAS_BUCKET(target_relation)) {
-        var = makeVar(rtindex, BucketIdAttributeNumber, INT2OID, -1, InvalidBktId, 0);
-        attrname = "tablebucketid";
-        tle = makeTargetEntry((Expr*)var, list_length(parsetree->targetList) + 1, pstrdup(attrname), true);
-        tle->rtindex = rtindex;
-
-        parsetree->targetList = lappend(parsetree->targetList, tle);
-    }
 #ifdef PGXC
     /* Add further attributes required for Coordinator */
     if (IS_PGXC_COORDINATOR && RelationGetLocInfo(target_relation) != NULL &&
@@ -2054,13 +2046,6 @@ void rewriteTargetListMerge(Query* parsetree, Index result_relation, List* range
 
         attrname = "tableoid";
         tle = makeTargetEntry((Expr*)var, list_length(parsetree->targetList) + 1, pstrdup(attrname), true);
-        parsetree->targetList = lappend(parsetree->targetList, tle);
-    }
-    if (RELATION_HAS_BUCKET(rel)) {
-        var = makeVar(parsetree->mergeTarget_relation, BucketIdAttributeNumber, INT2OID, -1, InvalidBktId, 0);
-        attrname = "tablebucketid";
-        tle = makeTargetEntry((Expr*)var, list_length(parsetree->targetList) + 1, pstrdup(attrname), true);
-
         parsetree->targetList = lappend(parsetree->targetList, tle);
     }
 

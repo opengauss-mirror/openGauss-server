@@ -228,7 +228,6 @@ CREATE_HASH_TABLE:
                  */
                 WaitState oldStatus = pgstat_report_waitstatus(STATE_EXEC_HASHJOIN_BUILD_HASH);
                 hashNode->hashtable = hashtable;
-                hashNode->ps.hbktScanSlot.currSlot = node->js.ps.hbktScanSlot.currSlot;
                 (void)MultiExecProcNode((PlanState*)hashNode);
                 (void)pgstat_report_waitstatus(oldStatus);
 

@@ -297,19 +297,15 @@ extern bytea* tsearch_config_reloptions(Datum tsoptions, bool validate, Oid prso
 extern void heaprel_set_compressing_modes(Relation rel, int16* modes);
 extern int8 heaprel_get_compresslevel_from_modes(int16 modes);
 extern int8 heaprel_get_compression_from_modes(int16 modes);
-extern bool get_crossbucket_option(List **options_ptr, bool stmtoptgpi = false, char *accessmethod = NULL,
-    int *crossbucketopt = NULL);
-extern bool is_contain_crossbucket(List *defList);
 extern bool is_cstore_option(char relkind, Datum reloptions);
 
 extern void CheckGetServerIpAndPort(const char* Address, List** AddrList, bool IsCheck, int real_addr_max);
 extern void CheckFoldernameOrFilenamesOrCfgPtah(const char* OptStr, char* OptType);
 extern void CheckWaitCleanGpi(const char* value);
-extern void CheckWaitCleanCbi(const char* value);
 
 extern void ForbidToSetOptionsForSegmentTbl(List *options);
 extern void ForbidToSetOptionsForPSort(List* options);
-extern void ForbidOutUsersToSetInnerOptions(List* user_options);
+extern void ForbidOutUsersToSetInnerOptions(List* user_options, bool isIndexReset = false);
 extern void ForbidToSetOptionsForAttribute(List* options);
 extern void ForbidUserToSetUnsupportedOptions(
     List* options, const char* optnames[], int numoptnames, const char* detail);
@@ -319,6 +315,8 @@ extern void ForbidToAlterOptionsForTdeTbl(List* options);
 extern void ForbidToSetOptionsForUstoreTbl(List *options);
 extern void ForbidToSetOptionsForNotUstoreTbl(List *options);
 extern void ForbidToSetOptionsForRowTbl(List* options);
+extern void CheckCreateTableHashBucketOptions(List* options);
+extern void CheckCreateIndexHashBucketOptions(List* options);
 extern void ForbidUserToSetDefinedOptions(List* options);
 extern void ForbidUserToSetDefinedIndexOptions(Relation rel, List *options);
 extern bool CheckRelOptionValue(Datum options, const char* opt_name);
@@ -326,7 +324,6 @@ extern bool ListALLRelOptions(Datum options);
 extern void forbid_to_set_options_for_timeseries_tbl(List* options);
 extern List* RemoveRelOption(List* options, const char* optName, bool* removed);
 void RowTblCheckCompressionOption(List *options, int8 rowCompress = REL_CMPRS_PAGE_PLAIN);
-void RowTblCheckHashBucketOption(List* options, StdRdOptions* std_opt);
 void ForbidUserToSetCompressedOptions(List *options);
 void SetOneOfCompressOption(DefElem* defElem, TableCreateSupport *tableCreateSupport);
 bool ReadBoolFromDefElem(DefElem* defElem);

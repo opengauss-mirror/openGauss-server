@@ -651,7 +651,6 @@ typedef struct Scan {
     bool isPartTbl;                  /* Does it scan a partitioned table */
     int itrs;                        /* table partition's number for scan */
     PruningResult* pruningInfo;      /* pruning result for where-clause */
-    BucketInfo* bucketInfo;  /* pruning result for buckets */
     ScanDirection partScanDirection; /* specifies the scan ordering */
     /*
      * @hdfs

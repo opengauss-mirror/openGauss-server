@@ -107,13 +107,6 @@ typedef struct tagxl_new_map_group_info {
     uint8 reserved;
 } xl_new_map_group_info_t;
 
-typedef struct tagxl_seg_bktentry_tag {
-    uint32       bktentry_id;
-    BlockNumber  bktentry_header;
-} xl_seg_bktentry_tag_t;
-
-extern void log_move_segment_buckets(xl_seg_bktentry_tag_t *mapentry, uint32 nentry, Buffer buffer);
-extern void log_move_segment_redisinfo(SegRedisInfo *dredis, SegRedisInfo *sredis, Buffer dbuffer, Buffer sbuffer);
 extern void segpage_smgr_redo(XLogReaderState *record);
 extern void segpage_smgr_desc(StringInfo buf, XLogReaderState *record);
 extern const char* segpage_smgr_type_name(uint8 subtype);

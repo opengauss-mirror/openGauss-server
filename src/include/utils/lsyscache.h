@@ -209,7 +209,6 @@ extern int get_pgxc_groupmembers(Oid groupid, Oid** members);
 extern int get_pgxc_groupmembers_redist(Oid groupid, Oid** members);
 extern char get_pgxc_group_redistributionstatus(Oid groupid);
 extern DistributeBy* getTableDistribution(Oid srcRelid);
-extern DistributeBy* getTableHBucketDistribution(Relation rel);
 extern int get_pgxc_classnodes(Oid tableid, Oid** nodes);
 extern Oid get_pgxc_class_groupoid(Oid tableoid);
 extern Oid get_resource_pool_oid(const char* poolname);

@@ -60,8 +60,6 @@ typedef unsigned int Oid;
 #define EXRTO_READ_SPECIAL_LSN (-7)
 #define EXRTO_SEGMENT_STANDBY_READ_BUCKETID (-16384)
 
-#define BUCKET_NODE_IS_VALID(bucket_node) ((bucket_node) > InvalidBktId && (bucket_node) < SegmentBktId)
-#define BUCKET_OID_IS_VALID(bucketOid) ((bucketOid) >= FirstNormalObjectId)
 #define BUCKET_NODE_IS_EXRTO_READ(bucket_node)               \
     ((bucket_node) == EXRTO_SEGMENT_STANDBY_READ_BUCKETID || \
     (bucket_node == EXRTO_READ_SPECIAL_LSN))

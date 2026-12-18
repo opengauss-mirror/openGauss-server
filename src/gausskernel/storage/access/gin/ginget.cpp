@@ -292,7 +292,7 @@ static bool collectMatchBitmap(GinBtreeData *btree, GinBtreeStack *stack, GinSca
             ipd = ginReadTuple(btree->ginstate, scanEntry->attnum, itup, &nipd);
 
             if (!isColStore) {
-                tbm_handler._add_tuples(scanEntry->matchBitmap, ipd, nipd, false, InvalidOid, InvalidBktId);
+                tbm_handler._add_tuples(scanEntry->matchBitmap, ipd, nipd, false, InvalidOid);
             } else {
                 if (scanEntry->matchList == NULL) {
                     scanEntry->matchList = (ItemPointer)palloc(nipd * sizeof(ItemPointerData));
@@ -1642,7 +1642,7 @@ static void scanPendingInsert(IndexScanDesc scan, TIDBitmap *tbm, int64 *ntids)
         MemoryContextReset(so->tempCtx);
 
         if (match) {
-            tbm_handler._add_tuples(tbm, &pos.item, 1, recheck, partHeapOid, InvalidBktId);
+            tbm_handler._add_tuples(tbm, &pos.item, 1, recheck, partHeapOid);
             (*ntids)++;
         }
     }
@@ -1706,9 +1706,9 @@ Datum gingetbitmap(PG_FUNCTION_ARGS)
             break;
 
         if (ItemPointerIsLossyPage(&iptr))
-            tbm_handler._add_page(tbm, ItemPointerGetBlockNumber(&iptr), partHeapOid, InvalidBktId);
+            tbm_handler._add_page(tbm, ItemPointerGetBlockNumber(&iptr), partHeapOid);
         else
-            tbm_handler._add_tuples(tbm, &iptr, 1, recheck, partHeapOid, InvalidBktId);
+            tbm_handler._add_tuples(tbm, &iptr, 1, recheck, partHeapOid);
         ntids++;
     }
 

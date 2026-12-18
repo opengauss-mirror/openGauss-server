@@ -152,33 +152,6 @@ TupleTableSlot* SeqSampleNext(SeqScanState* node)
     }
 }
 
-TupleTableSlot* HbktSeqSampleNext(SeqScanState* node)
-{
-    TupleTableSlot* slot = node->ss_ScanTupleSlot;
-    HeapTuple tuple = NULL;
-    TableScanDesc hb_scan = node->ss_currentScanDesc;
-
-    while (hb_scan != NULL) {
-        tuple = SampleFetchNextTuple(node);
-        if (tuple != NULL) {
-            break;
-        }
-
-        /* try switch to next partition */
-        if (!hbkt_sampling_scan_nextbucket(hb_scan)) {
-            break;
-        }
-
-        (((RowTableSample*)node->sampleScanInfo.tsm_state)->resetSampleScan)();
-    }
-
-    node->ss_ScanTupleSlot->tts_tupleDescriptor->td_tam_ops = node->ss_currentRelation->rd_tam_ops;
-    return ExecMakeTupleSlot(
-            (Tuple) tuple, GetTableScanDesc(node->ss_currentScanDesc, node->ss_currentRelation),
-            slot,
-            node->ss_currentRelation->rd_tam_ops);
-}
-
 /*
  * Description: Get seed value.
  *

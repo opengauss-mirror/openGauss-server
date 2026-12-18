@@ -35,7 +35,6 @@
 #include "utils/partitionmap.h"
 #include "utils/partitionmap_gs.h"
 
-#include "optimizer/bucketinfo.h"
 
 #ifdef USE_SPQ
 /*
@@ -845,8 +844,6 @@ typedef struct RelOptInfo {
     int partItrs_for_index_usable; /* the number of the partitions in pruning_result_for_seqscan */
     struct PruningResult* pruning_result_for_index_unusable;
     int partItrs_for_index_unusable; /* the number of the partitions in pruning_result_for_seqscan */
-    /* information about a partitioned table */
-    BucketInfo *bucketInfo;
 
     /* use "struct Plan" to avoid including plannodes.h here */
     struct Plan* subplan; /* if subquery */
@@ -975,7 +972,6 @@ typedef struct IndexOptInfo {
 
     bool isGlobal;       /* true if index is global partition index */
     bool isAnnIndex;     /* true if index is vector index */
-    bool crossbucket;    /* true if index is crossbucket */
     bool predOK;         /* true if predicate matches query */
     bool unique;         /* true if a unique index */
     bool immediate;      /* is uniqueness enforced immediately? */

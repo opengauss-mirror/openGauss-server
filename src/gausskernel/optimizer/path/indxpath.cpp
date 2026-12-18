@@ -363,7 +363,7 @@ void create_index_paths(PlannerInfo* root, RelOptInfo* rel)
      * restriction list and joinorclauses just use featured index.
      * Add these to bitindexpaths.
      */
-    IndexFeature indexFeature = getIndexFeature(rel->isPartitionedTable, (rel->bucketInfo != NULL));
+    IndexFeature indexFeature = getIndexFeature(rel->isPartitionedTable);
     if (indexFeature != NONFEATURED_INDEX) {
         indexpaths = GenerateBitmapOrPathsWithFeaturedIndex(root, rel, rel->baserestrictinfo, NIL, false, indexFeature);
         bitindexpaths = list_concat(bitindexpaths, indexpaths);
@@ -466,10 +466,11 @@ void create_index_paths(PlannerInfo* root, RelOptInfo* rel)
 
 /*
  * getIndexFeature
- * Get index feature base on baserel feature.
+ * Determine the index feature from the relation or index flags.
  */
-IndexFeature getIndexFeature(bool isPartitioned, bool hasBucket) {
-    return (IndexFeature)((int)isPartitioned | (((int)hasBucket) << 1));
+IndexFeature getIndexFeature(bool isPartitioned)
+{
+    return isPartitioned ? GLOBAL_PARTITION_INDEX : NONFEATURED_INDEX;
 }
 
 /*
@@ -802,16 +803,6 @@ static void get_index_paths(
     }
 }
 
-static inline bool index_relation_has_bucket(IndexOptInfo* index)
-{
-    Assert(index != NULL);
-    Oid heapOid = IndexGetRelation(index->indexoid, NoLock);
-    Relation rel = heap_open(heapOid, NoLock);
-    bool hasBucket = RELATION_HAS_BUCKET(rel);
-    heap_close(rel, NoLock);
-    return hasBucket;
-}
-
 inline bool IsEqRestrict(const RestrictInfo* rinfo)
 {
     Expr* clause = rinfo->clause;
@@ -1056,10 +1047,6 @@ static List* build_index_paths(PlannerInfo* root, RelOptInfo* rel, IndexOptInfo*
         orderbyclausecols = NIL;
     }
 
-    bool relHasbkt = false;
-    if (u_sess->attr.attr_sql.enable_hypo_index == false && index_relation_has_bucket(index)) {
-        relHasbkt = true;
-    }
     /*
      * 3. Check if an index-only scan is possible.	If we're not building
      * plain indexscans, this isn't relevant since bitmap scans don't support
@@ -1079,9 +1066,6 @@ static List* build_index_paths(PlannerInfo* root, RelOptInfo* rel, IndexOptInfo*
      * predicate, OR an index-only scan is possible.
      */
     if (found_clause || useful_pathkeys != NIL || useful_predicate || index_only_scan) {
-        if ((relHasbkt && !index->crossbucket)) {
-            useful_pathkeys = NIL;
-        }
         ipath = create_index_path(root,
             index,
             index_clauses,
@@ -1120,9 +1104,6 @@ static List* build_index_paths(PlannerInfo* root, RelOptInfo* rel, IndexOptInfo*
         index_pathkeys = build_index_pathkeys(root, index, BackwardScanDirection);
         useful_pathkeys = truncate_useless_pathkeys(root, rel, index_pathkeys);
         if (useful_pathkeys != NIL) {
-            if ((relHasbkt && !index->crossbucket)) {
-                useful_pathkeys = NIL;
-            }
             ipath = create_index_path(root,
                 index,
                 index_clauses,
@@ -1210,7 +1191,7 @@ static List* build_paths_for_OR(
             continue;
 
         /* Use indexes based on its feature */
-        IndexFeature feature = getIndexFeature(index->isGlobal, index->crossbucket);
+        IndexFeature feature = getIndexFeature(index->isGlobal);
         if (feature != idx_feature) {
             continue;
         }
@@ -1351,7 +1332,7 @@ List* generate_bitmap_or_paths(
                     break;
                 }
 
-                IndexFeature indexFeature = getIndexFeature(rel->isPartitionedTable, (rel->bucketInfo != NULL));
+                IndexFeature indexFeature = getIndexFeature(rel->isPartitionedTable);
                 if (indexFeature != NONFEATURED_INDEX) {
                     globalIndexList = build_paths_for_OR(root, rel, andargs, all_clauses, indexFeature);
                     /* Recurse in case there are sub-ORs */
@@ -1380,7 +1361,7 @@ List* generate_bitmap_or_paths(
                     break;
                 }
 
-                IndexFeature indexFeature = getIndexFeature(rel->isPartitionedTable, (rel->bucketInfo != NULL));
+                IndexFeature indexFeature = getIndexFeature(rel->isPartitionedTable);
                 if (indexFeature != NONFEATURED_INDEX) {
                     globalIndexList = build_paths_for_OR(root, rel, orargs, all_clauses, indexFeature);
                 }
@@ -1423,7 +1404,7 @@ List* generate_bitmap_or_paths(
  * nor other_clauses contain any join clauses that are not ORs, as we do not
  * re-filter those lists.
  *
- * Notes: For partition/hashbucket table and use featured index.
+ * Use global indexes for partitioned tables.
  */
 List* GenerateBitmapOrPathsWithFeaturedIndex(PlannerInfo* root, RelOptInfo* rel, const List* clauses,
     List* other_clauses, bool restriction_only, IndexFeature idx_feature)

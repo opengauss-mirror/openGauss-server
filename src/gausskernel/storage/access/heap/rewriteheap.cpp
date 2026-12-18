@@ -463,7 +463,7 @@ void end_heap_rewrite(RewriteState state)
      * occurring during the rewriteheap operation won't have fsync'd data we
      * wrote before the checkpoint.
      */
-    if (RelationNeedsWAL(state->rs_new_rel) && !RelationIsBucket(state->rs_new_rel))
+    if (RelationNeedsWAL(state->rs_new_rel))
         heap_sync(state->rs_new_rel);
 
     ADIO_RUN()

@@ -96,8 +96,6 @@ typedef struct PartitionData {
     /* use "struct" here to avoid needing to include pgstat.h: */
     bytea* rd_options;                         /* partition's reloptions */
     struct PgStat_TableStatus* pd_pgstat_info; /* statistics collection area */
-    Partition  parent;
-    bool newcbi;
     PartitionMap* partMap; /* For Level-1 partition of subpartition table */
     struct LocalPartitionEntry *entry;
     CommitSeqNo xmin_csn;  /* the commit sequence number when the xmin of tuple commit */
@@ -205,8 +203,6 @@ typedef struct RelationMetaData {
 #define OptEnabledWaitCleanGpi "y"
 #define OptDisabledWaitCleanGpi "n"
 
-#define OptEnabledWaitCleanCbi "y"
-#define OptDisabledWaitCleanCbi "n"
 
 #define INTERNAL_MASK_DISABLE 0x0
 #define INTERNAL_MASK_ENABLE 0x8000
@@ -538,7 +534,7 @@ static inline bool RelationCreateInCurrXact(Relation rel)
     do {                                          \
         if ((partition)->pd_smgr != NULL) {       \
             smgrclose((partition)->pd_smgr);      \
-            Assert(PartitionIsBucket(partition) || (partition)->pd_smgr == NULL); \
+            Assert((partition)->pd_smgr == NULL); \
         }                                         \
     } while (0)
 
@@ -591,10 +587,6 @@ static inline bool RelationCreateInCurrXact(Relation rel)
 
 #define InvalidPartition ((Partition)NULL)
 
-#define InvalidBktId   (-1)
-#define RelationIsBucket(relation) \
-    ((relation)->rd_node.bucketNode > InvalidBktId && (relation)->rd_node.bucketNode < SegmentBktId)
-
 /*
  * PartitionHasReferenceCountZero
  *		True iff partition reference count is zero.
@@ -635,10 +627,6 @@ extern void PartitionDecrementReferenceCount(Partition part);
 
 #define RelationAmIsBtree(relation) ((relation)->rd_rel->relam == BTREE_AM_OID)
 
-/* assuming crossbucket option is only for BTREE index relation */
-#define RelationIsCrossBucketIndex(relation) \
-    (RelationAmIsBtree(relation) && RELATION_HAS_BUCKET(relation) && RELOPTIONS_CROSSBUCKET((relation)->rd_options))
-
 #define RelationIsSequnce(relation) (RELKIND_SEQUENCE == (relation)->rd_rel->relkind || \
                                      RELKIND_LARGE_SEQUENCE == (relation)->rd_rel->relkind || \
                                      RELKIND_SEQUENCE_GSC == (relation)->rd_rel->relkind || \
@@ -674,14 +662,6 @@ extern void PartitionDecrementReferenceCount(Partition part);
 #define RelationIsNonpartitioned(relation) (PARTTYPE_NON_PARTITIONED_RELATION == (relation)->rd_rel->parttype)
 
 #define RelationIsSegmentTable(relation) ((relation)->rd_node.bucketNode > InvalidBktId)
-
-#define RelationIsPartitionedHashBucketTable(relation) \
-    (RelationIsPartitioned(relation) && RELATION_OWN_BUCKET(relation))
-
-/* indicates whether we are under creating crossbucket index context */
-#define IsCreatingCrossBucketIndex(relation) ((relation)->newcbi)
-
-#define RELOPTIONS_CROSSBUCKET(options) ((options) ? ((StdRdOptions *)(options))->crossbucket : false)
 
 /*
  * RELATION_IS_OTHER_TEMP
@@ -730,47 +710,6 @@ extern void PartitionDecrementReferenceCount(Partition part);
 #define RELATION_SUPPORT_AUTONOMOUS_EXTEND_PARTITION_SMP(relation) \
     (!RelationCreateInCurrXact(relation) && g_instance.attr.attr_storage.max_concurrent_autonomous_transactions > 0)
 #endif
-
-/*
- *   type  bucketOid     bucketKey     meaning
- *    N      INV           INV         relation has no bucket
- *    B       1            KEY         relation has bucket but without bucket storage
- *    S      OID           INV         relation has bucket storage without bucket key
- *    K      OID           KEY         relation has bucket key
- */
-#define REALTION_BUCKETKEY_INITED(relation) \
-        ((relation)->rd_bucketkey != (RelationBucketKey *)&((relation)->rd_bucketkey))
-
-#define REALTION_BUCKETKEY_VALID(relation) \
-        (REALTION_BUCKETKEY_INITED(relation) && PointerIsValid((relation)->rd_bucketkey))
-
-/* type: SKB*/
-#define RELATION_HAS_BUCKET(relation) (OidIsValid((relation)->rd_bucketoid))
-
-/* type: SK */
-#define RELATION_OWN_BUCKET(relation) (RELATION_HAS_BUCKET(relation) && (VirtualBktOid != (relation)->rd_bucketoid))
-
-/* type: K*/
-#define RELATION_OWN_BUCKETKEY(relation)          \
-    (RELATION_OWN_BUCKET(relation)  &&            \
-     RelationIsPartitioned(relation) &&           \
-     !RelationIsCrossBucketIndex(relation) &&     \
-     !IsCreatingCrossBucketIndex(relation))
-
-/* type: SK && Non-part*/
-#ifdef ENABLE_MULTIPLE_NODES
-#define RELATION_CREATE_BUCKET(relation)          \
-    (RelationIsNonpartitioned(relation) &&        \
-     RELATION_OWN_BUCKET(relation) &&             \
-     !RelationIsCrossBucketIndex(relation) &&     \
-     !IsCreatingCrossBucketIndex(relation))
-#else
-#define RELATION_CREATE_BUCKET(relation) false
-#endif
-
-#define RELATION_OWN_BUCKETKEY_COMMON(relation) (RELATION_OWN_BUCKET(relation) && RelationIsPartitioned(relation))
-
-#define RELATION_CREATE_BUCKET_COMMON(relation) (RelationIsNonpartitioned(relation) && RELATION_OWN_BUCKET(relation))
 
 /* if relation has uids */
 #define RELATION_HAS_UIDS(relation) \
@@ -833,14 +772,8 @@ static inline bool IsCompressedByCmprsInPgclass(const RelCompressType cmprInPgcl
 #define RelationGetRelCnOid(relation) \
     ((relation)->rd_options ? ((StdRdOptions*)(relation)->rd_options)->rel_cn_oid : InvalidOid)
 
-#define RelationGetRelMergeList(relation) \
-        StdRdOptionsGetStringData((relation)->rd_options, merge_list, NULL)
-
 #define ParitionGetWaitCleanGpi(partition) StdRdOptionsGetStringData((partition)->rd_options, wait_clean_gpi, OptDisabledWaitCleanGpi)
 #define RelationGetWaitCleanGpi(relation) StdRdOptionsGetStringData((relation)->rd_options, wait_clean_gpi, OptDisabledWaitCleanGpi)
-
-#define IndexGetWaitCleanCbi(relation) \
-    StdRdOptionsGetStringData((relation)->rd_options, wait_clean_cbi, OptDisabledWaitCleanCbi)
 
 /* Partition get reloptions whether have wait_clean_gpi for parition */
 static inline bool PartitionEnableWaitCleanGpi(Partition partition)
@@ -852,14 +785,6 @@ static inline bool PartitionEnableWaitCleanGpi(Partition partition)
     return false;
 }
 
-static inline bool IndexEnableWaitCleanCbi(Relation relation)
-{
-    if (PointerIsValid(relation) && relation->rd_options != NULL && RelationIsCrossBucketIndex(relation) &&
-        pg_strcasecmp(OptEnabledWaitCleanCbi, IndexGetWaitCleanCbi(relation)) == 0) {
-        return true;
-    }
-    return false;
-}
 
 /* Relation get reloptions whether have wait_clean_gpi for relation */
 static inline bool RelationEnableWaitCleanGpi(Relation relation)

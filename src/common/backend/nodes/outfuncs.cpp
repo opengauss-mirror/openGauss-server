@@ -791,9 +791,6 @@ static void _outScanInfo(StringInfo str, Scan* node)
     WRITE_BOOL_FIELD(isPartTbl);
     WRITE_INT_FIELD(itrs);
     WRITE_NODE_FIELD(pruningInfo);
-    if (t_thrd.proc->workingVersionNum >= 92063) {
-        WRITE_NODE_FIELD(bucketInfo);
-    }
     WRITE_ENUM_FIELD(partScanDirection, ScanDirection);
     WRITE_BOOL_FIELD(scan_qual_optimized);
     WRITE_BOOL_FIELD(predicate_pushdown_optimized);
@@ -1253,13 +1250,6 @@ static void _outCStoreIndexAnd(StringInfo str, CStoreIndexAnd* node)
     WRITE_NODE_FIELD(bitmapplans);
 }
 
-static void _outBucketInfo(StringInfo str, BucketInfo* node)
-{
-    WRITE_NODE_TYPE("BUCKETINFO");
-
-    WRITE_NODE_FIELD(buckets);
-}
-
 static void _outScan(StringInfo str, Scan* node)
 {
     WRITE_NODE_TYPE("SCAN");
@@ -1488,26 +1478,6 @@ static void _outExecNodes(StringInfo str, ExecNodes* node)
     WRITE_BOOL_FIELD(nodelist_is_nil);
     WRITE_NODE_FIELD(original_nodeList);
     WRITE_NODE_FIELD(dynamic_en_expr);
-    if (t_thrd.proc->workingVersionNum >= 92106) {
-        WRITE_INT_FIELD(bucketid);
-        WRITE_NODE_FIELD(bucketexpr);
-        WRITE_OID_FIELD(bucketrelid);
-        /*
-         * shipping out for dn, relid will be different on dn,
-         * so relname and relnamespace string will be must.
-         */
-        if (node->bucketrelid >= FirstBootstrapObjectId && IsStatisfyUpdateCompatibility(node->bucketrelid)) {
-            char* rte_relname = NULL;
-            char* rte_relnamespace = NULL;
-
-            getNameById(node->bucketrelid, "RTE", &rte_relnamespace, &rte_relname);
-
-            appendStringInfo(str, " :relname ");
-            _outToken(str, rte_relname);
-            appendStringInfo(str, " :relnamespace ");
-            _outToken(str, rte_relnamespace);
-        }
-    }
 }
 #endif
 
@@ -2494,10 +2464,6 @@ static void _outRangeVar(StringInfo str, RangeVar* node)
         WRITE_BOOL_FIELD(issubpartition);
     }
     WRITE_NODE_FIELD(partitionKeyValuesList);
-    if (t_thrd.proc->workingVersionNum >= 92063) {
-        WRITE_BOOL_FIELD(isbucket);
-        WRITE_NODE_FIELD(buckets);
-    }
     if (TcapFeatureAvail()) {
         WRITE_BOOL_FIELD(withVerExpr);
     }
@@ -5702,14 +5668,6 @@ static void _outRangeTblEntry(StringInfo str, RangeTblEntry* node)
     WRITE_NODE_FIELD(securityQuals);
     WRITE_BOOL_FIELD(subquery_pull_up);
     WRITE_BOOL_FIELD(correlated_with_recursive_cte);
-    if (t_thrd.proc->workingVersionNum >= 92063) {
-        WRITE_BOOL_FIELD(relhasbucket);
-        WRITE_BOOL_FIELD(isbucket);
-        if (t_thrd.proc->workingVersionNum >= SEGMENT_PAGE_VERSION_NUM) {
-            WRITE_INT_FIELD(bucketmapsize);
-        }
-        WRITE_NODE_FIELD(buckets);
-    }
 
     if (t_thrd.proc->workingVersionNum >= UPSERT_ROW_STORE_VERSION_NUM) {
         WRITE_BOOL_FIELD(isexcluded);
@@ -6959,9 +6917,6 @@ static void _outNode(StringInfo str, const void* obj)
                 break;
             case T_Scan:
                 _outScan(str, (Scan*)obj);
-                break;
-            case T_BucketInfo:
-                _outBucketInfo(str, (BucketInfo*)obj);
                 break;
             case T_SeqScan:
                 _outSeqScan(str, (SeqScan*)obj);

@@ -81,7 +81,6 @@
 #include "nodes/print.h"
 #include "optimizer/planner.h"
 #include "optimizer/clauses.h"
-#include "optimizer/bucketpruning.h"
 #include "pgstat.h"
 #include "pg_trace.h"
 #include "parser/analyze.h"
@@ -927,7 +926,7 @@ int SocketBackend(StringInfo inBuf)
         case 'n': /* Committing */
         case 'N': /* Commit csn */
         case 'l': /* get and handle csn for csnminsync */
-        case 'G': /* PGXCBucketMap and PGXCNodeId */
+        case 'G': /* Legacy bucket map */
         case 'j': /* Check gtm mode */
         case 'a': /* Not reach : Trigger shipped to DN */
         case 'k': /* Global session ID */
@@ -5438,12 +5437,6 @@ void exec_bind_message(BindMessage* pqBindMessage, PreparedStatement *pstmt, Cac
             opFusionObj->updatePreAllocParamter(pqBindMessage, psrc, get_param_func);
             opFusionObj->setCurrentOpFusionObj(opFusionObj);
             opFusionObj->storeFusion(portal_name);
-#ifdef ENABLE_MULTIPLE_NODES
-            CachedPlanSource* cps = opFusionObj->m_global->m_psrc;
-            if (cps != NULL && cps->gplan) {
-                setCachedPlanBucketId(cps->gplan, opFusionObj->m_local.m_params);
-            }
-#endif
             /*
              * Send BindComplete.
              */
@@ -11923,12 +11916,6 @@ static void exec_one_in_batch(CachedPlanSource* psrc, ParamListInfo params, int 
             opFusionObj->setCurrentOpFusionObj(opFusionObj);
             opFusionObj->CopyFormats(rformats, numRFormats);
             opFusionObj->storeFusion("");
-#ifdef ENABLE_MULTIPLE_NODES
-            CachedPlanSource* cps = opFusionObj->m_global->m_psrc;
-            if (cps != NULL && cps->gplan) {
-                setCachedPlanBucketId(cps->gplan, params);
-            }
-#endif
             if (OpFusion::process(FUSION_EXECUTE, NULL, 0, completionTag, true, NULL)) {
                 CommandCounterIncrement();
                 return;
@@ -13524,14 +13511,13 @@ static void ProcessCommandLowerZ(StringInfo input_message, volatile bool& send_r
 }
 
 /*
- * ProcessCommandUpperG - Process the 'G' command (MSG_TYPE_PGXC_BUCKET_MAP for PGXCBucketMap and PGXCNodeId)
+ * ProcessCommandUpperG - Consume a legacy bucket map message.
  *
  * @param input_message: The input message buffer containing the command data.
  * @param send_ready_for_query: Flag to indicate if we need to send ready for query message.
  */
 static void ProcessCommandUpperG(StringInfo input_message, volatile bool& send_ready_for_query, bool& query_started)
 {
-    errno_t rc = EOK;
     if (u_sess->top_transaction_mem_cxt == NULL) {
         ereport(
             ERROR, (errcode(ERRCODE_INVALID_TRANSACTION_STATE),
@@ -13541,18 +13527,10 @@ static void ProcessCommandUpperG(StringInfo input_message, volatile bool& send_r
     if (!IS_PGXC_DATANODE)
         ereport(
             ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("Only dn can receive the bucket map")));
-    t_thrd.xact_cxt.PGXCNodeId = pq_getmsgint(input_message, 4);
-    if (t_thrd.xact_cxt.PGXCNodeId != MAX_DN_NODE_NUM) {
-        int len = input_message->len - 4;
-        if (t_thrd.xact_cxt.PGXCBucketCnt != (int)(len / sizeof(uint2))) {
-            pfree_ext(t_thrd.xact_cxt.PGXCBucketMap);
-            t_thrd.xact_cxt.PGXCBucketCnt = len / sizeof(uint2);
-            t_thrd.xact_cxt.PGXCBucketMap =
-                (uint2*)MemoryContextAlloc(u_sess->top_transaction_mem_cxt, len);
 
-        }
-        rc = memcpy_s(t_thrd.xact_cxt.PGXCBucketMap, len, pq_getmsgbytes(input_message, len), len);
-        securec_check(rc, "", "");
+    const unsigned int nodeId = pq_getmsgint(input_message, 4);
+    if (nodeId != MAX_DN_NODE_NUM) {
+        (void)pq_getmsgbytes(input_message, input_message->len - input_message->cursor);
     }
     pq_getmsgend(input_message);
 }

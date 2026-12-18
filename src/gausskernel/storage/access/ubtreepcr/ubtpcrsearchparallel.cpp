@@ -465,9 +465,6 @@ bool UBTreePCRParallelFirstExecScan(IndexScanDesc pcr_scan, ScanDirection dir, B
     if (pcr_scan->xs_want_ext_oid && GPIScanCheckPartOid(pcr_scan->xs_gpi_scan, curr_item->partitionOid)) {
         GPISetCurrPartOid(pcr_scan->xs_gpi_scan, curr_item->partitionOid);
     }
-    if (pcr_scan->xs_want_bucketid && cbi_scan_need_change_bucket(pcr_scan->xs_cbi_scan, curr_item->bucketid)) {
-        cbi_set_bucketid(pcr_scan->xs_cbi_scan, curr_item->bucketid);
-    }
     return true;
 }
 
@@ -489,7 +486,7 @@ bool UBTreePCRParallelFirstExecScan(IndexScanDesc pcr_scan, ScanDirection dir, B
 bool UBTreePCRParallelFirst(IndexScanDesc pcr_scan, ScanDirection dir)
 {
     Relation pcr_rel = pcr_scan->indexRelation;
-    BlockNumber real_blocks = RelationGetNumberOfBlocksInFork(pcr_rel, MAIN_FORKNUM, false);
+    BlockNumber real_blocks = RelationGetNumberOfBlocksInFork(pcr_rel, MAIN_FORKNUM);
     if (real_blocks <= 1) {
         return false;
     }
@@ -604,9 +601,6 @@ bool UBTreePCRParallelNext(IndexScanDesc pcr_scan, ScanDirection dir)
     }
     if (pcr_scan->xs_want_ext_oid && GPIScanCheckPartOid(pcr_scan->xs_gpi_scan, para_curr_item->partitionOid)) {
         GPISetCurrPartOid(pcr_scan->xs_gpi_scan, para_curr_item->partitionOid);
-    }
-    if (pcr_scan->xs_want_bucketid && cbi_scan_need_change_bucket(pcr_scan->xs_cbi_scan, para_curr_item->bucketid)) {
-        cbi_set_bucketid(pcr_scan->xs_cbi_scan, para_curr_item->bucketid);
     }
     return true;
 }

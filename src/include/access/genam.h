@@ -135,7 +135,7 @@ typedef enum IndexUniqueCheck {
  */
 #define IndexScanIsValid(scan) PointerIsValid(scan)
 
-extern Relation index_open(Oid relationId, LOCKMODE lockmode, int2 bucketId=-1);
+extern Relation index_open(Oid relationId, LOCKMODE lockmode);
 extern void index_close(Relation relation, LOCKMODE lockmode);
 
 extern void index_delete(Relation index_relation, Datum* values, const bool* isnull, ItemPointer heap_t_ctid,
@@ -217,19 +217,6 @@ typedef struct GPIScanDescData {
 
 typedef GPIScanDescData* GPIScanDesc;
 
-/*
- * global bucket index access method support routines (in genam.c)
- */
-typedef struct CBIScanDescData {
-    HTAB* fakeRelationTable;     /* fake bucket relation and bucket hash table */
-    Relation parentRelation;     /* parent relation of bucket */
-    Relation fakeBucketRelation; /* fake-relation using bucket */
-    Partition partition;         /* partition use to fake partition rel */
-    int2 bucketid;               /* current bucket id in GPI */
-    int2 mergingBktId;           /* current bucket id of partition merge process */
-} CBIScanDescData;
-typedef CBIScanDescData* CBIScanDesc;
-
 /* Check input partition oid is same as global-partition-index current work partition oid */
 inline bool GPIScanCheckPartOid(GPIScanDesc gpiScan, Oid currScanPartOid)
 {
@@ -244,19 +231,6 @@ extern void GPIScanEnd(GPIScanDesc gpiScan);
 extern bool GPIGetNextPartRelation(GPIScanDesc gpiScan, MemoryContext cxt, LOCKMODE lmode);
 extern void GPISetCurrPartOid(GPIScanDesc gpiScan, Oid partOid);
 extern Oid GPIGetCurrPartOid(const GPIScanDesc gpiScan);
-extern void cbi_scan_init(CBIScanDesc* cbiScan);
-extern void cbi_scan_end(CBIScanDesc cbiScan);
-extern int2 cbi_get_current_bucketid(const CBIScanDesc cbiScan);
-bool cbi_get_bucket_relation(CBIScanDesc cbiScan, MemoryContext cxt);
-extern void cbi_set_bucketid(CBIScanDesc cbiScan, int2 butcketid);
-inline bool cbi_scan_need_change_bucket(CBIScanDesc cbiscan, int2 bucketid)
-{
-    if (!PointerIsValid(cbiscan)) {
-        return false;
-    }
-    return (cbiscan->bucketid != bucketid);
-}
-
 IndexAmRoutine* get_index_amroutine(Oid amhandler, const char* relname);
 
 #endif /* GENAM_H */

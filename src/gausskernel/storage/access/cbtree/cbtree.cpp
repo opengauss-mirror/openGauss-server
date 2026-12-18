@@ -229,7 +229,7 @@ void CheckUniqueOnOtherIdx(Relation index, Relation heapRel, Datum* values, cons
     element.itup = itup;
     element.itemsz = MAXALIGN(IndexTupleSize(itup));
     is_unique = SearchBufferAndCheckUnique(
-        index, itup, UNIQUE_CHECK_YES, heapRel, NULL, NULL, cudescScan, &element, values, isnull);
+        index, itup, UNIQUE_CHECK_YES, heapRel, NULL, cudescScan, &element, values, isnull);
 
     buf = element.buffer;
     stack = element.btStack;

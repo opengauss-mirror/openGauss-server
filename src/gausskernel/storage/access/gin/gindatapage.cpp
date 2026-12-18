@@ -192,7 +192,7 @@ int GinDataLeafPageGetItemsToTbm(Page page, TIDBitmap *tbm)
         uncompressed = dataLeafPageGetUncompressed(page, &nitems);
 
         if (nitems > 0)
-            tbm_handler._add_tuples(tbm, uncompressed, nitems, false, InvalidOid, InvalidBktId);
+            tbm_handler._add_tuples(tbm, uncompressed, nitems, false, InvalidOid);
     }
 
     return nitems;

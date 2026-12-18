@@ -282,9 +282,9 @@ typedef struct TM_FailureData
  */
 
 /* in heap/heapam.c */
-extern Relation relation_open(Oid relationId, LOCKMODE lockmode, int2 bucketId=-1);
+extern Relation relation_open(Oid relationId, LOCKMODE lockmode);
 extern Partition partitionOpenWithRetry(Relation relation, Oid partitionId, LOCKMODE lockmode,  const char * stmt);
-extern Partition partitionOpen(Relation relation, Oid partitionId, LOCKMODE lockmode, int2 bucketId=-1);
+extern Partition partitionOpen(Relation relation, Oid partitionId, LOCKMODE lockmode);
 extern void partitionClose(Relation relation, Partition partition, LOCKMODE lockmode);
 extern Partition tryPartitionOpen(Relation relation, Oid partitionId, LOCKMODE lockmode);
 extern Partition PartitionOpenWithPartitionno(Relation relation, Oid partitionOid,
@@ -294,15 +294,10 @@ extern Relation relation_openrv(const RangeVar* relation, LOCKMODE lockmode);
 extern Relation relation_openrv_extended(const RangeVar* relation, LOCKMODE lockmode, bool missing_ok,
     bool isSupportSynonym = false, StringInfo detailInfo = NULL);
 extern void relation_close(Relation relation, LOCKMODE lockmode);
-#define bucketCloseRelation(bucket)  releaseDummyRelation(&(bucket))
-extern Relation bucketGetRelation(Relation rel, Partition part, int2 bucketId);
-extern Relation heap_open(Oid relationId, LOCKMODE lockmode, int2 bucketid=-1);
+extern Relation heap_open(Oid relationId, LOCKMODE lockmode);
 extern Relation heap_openrv(const RangeVar *relation, LOCKMODE lockmode);
 extern Relation HeapOpenrvExtended(const RangeVar* relation, LOCKMODE lockmode, bool missing_ok,
     bool isSupportSynonym = false, StringInfo detailInfo = NULL);
-extern Partition bucketGetPartition(Partition part, int2 bucketid);
-extern void bucketClosePartition(Partition bucket);
-extern void HeapShrinkRelation(Relation relation);
 
 #define heap_close(r,l)  relation_close(r,l)
 

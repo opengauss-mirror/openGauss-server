@@ -353,7 +353,7 @@
 	{                                                                                              \
 		bool should_free;                                                                          \
 		HeapTuple tuple = ExecFetchSlotHeapTuple(slot, true, &should_free);                        \
-		ExecARInsertTriggers(estate, relinfo,NULL, NULL, tuple, recheck_indexes);                             \
+		ExecARInsertTriggers(estate, relinfo, InvalidOid, tuple, recheck_indexes);                 \
 		if (should_free)                                                                           \
 			heap_freetuple(tuple);                                                                 \
 	} while (0);

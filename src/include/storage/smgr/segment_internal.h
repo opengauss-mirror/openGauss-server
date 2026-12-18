@@ -23,7 +23,6 @@
 #define STORAGE_SEGMENT_INTERNAL_H
 
 #include "c.h"
-#include "pgxc/groupmgr.h"
 #include "postmaster/aiocompleter.h"
 #include "storage/buf/block.h"
 #include "storage/buf/buf.h"
@@ -292,30 +291,22 @@ typedef struct SegmentSpaceStat {
 /*
  * Extent inverse pointer to segment, used for space shrinking.
  *
- * Note: please just append in the last when adding new extent usage type, not modifying current
- * types, otherwise existing systems would crash after upgrading. 'ININVALID_EXTNT_USAGE' is always
- * equal to the last valid type value + 1.
+ * These values occupy the high four bits of the on-disk inverse pointer.
+ * Never renumber them or reuse reserved values. Append new types before INVALID_EXTNT_USAGE.
  */
-enum ExtentUsageType {
-    NOT_USED = 0,   // default
-    SEGMENT_HEAD,   // non-bucket table main segment head
-    FORK_HEAD,      // non-bucket table fork segment head
-    BUCKET_SEGMENT, // segment head for the whole bucket table
-    BUCKET_MAP,     // bucket table map block
-    BUCKET_HEAD,    //  segment head for single bucket
-    DATA_EXTENT,    // extent used to store table data
-
-    INVALID_EXTNT_USAGE, // must always be the last value in this enumerate.
+enum ExtentUsageType : uint32 {
+    NOT_USED = 0,
+    SEGMENT_HEAD = 1,        // main segment head
+    FORK_HEAD = 2,           // auxiliary fork segment head
+    // Values 3 through 5 are reserved for legacy on-disk formats.
+    DATA_EXTENT = 6,         // extent used to store table data
+    INVALID_EXTNT_USAGE = 7, // one past the last valid type
 };
 
 #define SEGMENT_HEAD_MAGIC    0x44414548544e454d
-#define BUCKET_SEGMENT_MAGIC  0x544e454d47455354
-#define BUCKETMAP_MAGIC       0x50414d54454b4355
 #define BMTLEVEL0_MAGIC       0x306c6576654c544d
 
 #define IsNormalSegmentHead(head) (((SegmentHead*)(head))->magic == SEGMENT_HEAD_MAGIC)
-#define IsBucketMainHead(head) (((BktMainHead*)(head))->magic == BUCKET_SEGMENT_MAGIC)
-#define IsBucketMapBlock(head) (((BktHeadMapBlock*)(head))->magic == BUCKETMAP_MAGIC)
 #define IsBMTLevel0Block(head) (((BMTLevel0Page*)(head))->magic == BMTLEVEL0_MAGIC)
 
 typedef struct ExtentInversePointer {
@@ -327,8 +318,7 @@ typedef struct ExtentInversePointer {
  * Extent Inverse Pointer flag is a 32-bit variable, combined as follow (from high to low)
  *  - 4 bits usage type
  *  - 10 bits reserved, set as zero
- *  - 18 bits usage-special data, for example, DATA_EXTENT use it to store extent id. BUCKET_MAP use
- *          it to store map group id. Default is zero.
+ *  - 18 bits of usage-specific data, such as the extent ID or fork number. Default is zero.
  */
 #define SPC_INVRSPTR_USAGE_MASK 0xF0000000U
 #define SPC_INVRSPTR_USAGE_SHIFT 28
@@ -336,8 +326,11 @@ typedef struct ExtentInversePointer {
 #define SPC_INVRSPTR_SPECIAL_DATA_MASK ((1U << 18) - 1)
 #define SPC_INVRSPTR_GET_SPECIAL_DATA(eip) ((eip).flag & SPC_INVRSPTR_SPECIAL_DATA_MASK)
 
-#define InversePointerIsValid(eip)                                                                                     \
-    (SPC_INVRSPTR_GET_USAGE(eip) > NOT_USED && SPC_INVRSPTR_GET_USAGE(eip) < INVALID_EXTNT_USAGE)
+static inline bool InversePointerIsValid(ExtentInversePointer eip)
+{
+    ExtentUsageType usage = SPC_INVRSPTR_GET_USAGE(eip);
+    return usage == SEGMENT_HEAD || usage == FORK_HEAD || usage == DATA_EXTENT;
+}
 
 /* Assemble usage and special_data into one uint32 variable */
 #define SPC_INVRSPTR_ASSEMBLE_FLAG(usage, special_data)                                                                \
@@ -597,55 +590,10 @@ void LockSegmentHeadPartition(Oid spcNode, Oid dbNode, BlockNumber head, LWLockM
 void UnlockSegmentHeadPartition(Oid spcNode, Oid dbNode, BlockNumber head);
 
 /*
- * In hashbucket tables, each bucket has an individual segment (as well as an individual segment head).
- *
- * We use a two-level hiearchy to store bucket segment head locations. A hashbucket table has one BktMainHead
- * block, containing an two-dimension array recording segment heads of each bucket. The first dimension is
- * fork number, and the second dimension is bucket id. Because the array is too long to be stored in one
- * block, we divide the array into continuous BktHeadMapBlock, BktMainHead stores these BktHeadMapBlock location.
- *
- * The layout of hashbucket table are as follow:
- *      BktMainHead -> BktHeadMapBlock-> SegmentHead
- */
-static const uint32 BktMapEntryNumberPerBlock =
-    ((BLCKSZ - MAXALIGN(SizeOfPageHeaderData) - sizeof(uint64) - sizeof(XLogRecPtr)) / (sizeof(BlockNumber)));
-static const uint32 BktMapBlockNumber =
-    ((MAX_BUCKETMAPLEN * (SEGMENT_MAX_FORKNUM + 1) + BktMapEntryNumberPerBlock - 1) / BktMapEntryNumberPerBlock);
-static const uint32 BktBitMaxMapCnt = (MAX_BUCKETMAPLEN / (sizeof(uint32) * 8));
-
-typedef struct BktHeadMapBlock {
-    uint64 magic;
-    XLogRecPtr lsn;
-    BlockNumber head_block[BktMapEntryNumberPerBlock];
-} BktHeadMapBlock;
-
-typedef struct SegRedisInfo {
-    TransactionId redis_xid;
-    uint32  nwords;
-    uint32  reserved;
-    uint32  words[BktBitMaxMapCnt];
-} SegRedisInfo;
-
-
-#define WORDOFF(x)	((x) / (sizeof(uint32) * 8))
-#define BITOFF(x)	((x) % (sizeof(uint32) * 8))
-#define SET_BKT_MAP_BIT(map, x) (map[WORDOFF(x)] |= ((uint32) 1 << (uint32)BITOFF(x)))
-#define GET_BKT_MAP_BIT(map, x) (map[WORDOFF(x)] & ((uint32) 1 << (uint32)BITOFF(x)))
-typedef struct BktMainHead {
-    uint64 magic;
-    XLogRecPtr lsn;
-    SegRedisInfo  redis_info;
-    uint64  reserved;
-    BlockNumber bkt_map[BktMapBlockNumber];
-} BktMainHead;
-
-void bucket_init_map_page(Buffer map_buffer, XLogRecPtr lsn);
-
-/*
  * To create a relation with segment storage, we need invoke the function "seg_alloc_segment" to get a segment head
  * and use its start block number as "relfilenode" which is used to identify the segment later.
  */
-BlockNumber seg_alloc_segment(Oid tablespace_id, Oid database_id, bool isbucket, BlockNumber preassigned_block);
+BlockNumber seg_alloc_segment(Oid tablespace_id, Oid database_id, BlockNumber preassigned_block);
 
 /* Make sure the segment has enough space for blkno */
 void seg_preextend(RelFileNode &rNode, ForkNumber forkNum, BlockNumber blkno);

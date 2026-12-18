@@ -196,11 +196,11 @@ static IndexScanDesc index_beginscan_internal(Relation index_relation, int nkeys
  *		Some callers may prefer to use relation_open directly.
  * ----------------
  */
-Relation index_open(Oid relation_id, LOCKMODE lockmode, int2 bucket_id)
+Relation index_open(Oid relation_id, LOCKMODE lockmode)
 {
     Relation r;
 
-    r = relation_open(relation_id, lockmode, bucket_id);
+    r = relation_open(relation_id, lockmode);
     if (!RelationIsIndex(r)) {
         ereport(
             ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not an index", RelationGetRelationName(r))));
@@ -219,21 +219,13 @@ Relation index_open(Oid relation_id, LOCKMODE lockmode, int2 bucket_id)
  */
 void index_close(Relation relation, LOCKMODE lockmode)
 {
-    Relation rel = relation;
-    LockRelId relid;
-
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
 
-    if (RelationIsBucket(relation)) {
-        rel = relation->parent;
-        Assert(RELATION_OWN_BUCKET(rel));
-        bucketCloseRelation(relation);
-    }
 
-    relid = rel->rd_lockInfo.lockRelId;
+    LockRelId relid = relation->rd_lockInfo.lockRelId;
 
     /* The relcache does the real work... */
-    RelationClose(rel);
+    RelationClose(relation);
 
     if (lockmode != NoLock)
         UnlockRelationId(&relid, lockmode);
@@ -535,9 +527,6 @@ void index_endscan(IndexScanDesc scan)
         GPIScanEnd(scan->xs_gpi_scan);
     }
 
-    if (scan->xs_cbi_scan != NULL) {
-        cbi_scan_end(scan->xs_cbi_scan);
-    }
 
     /* Release the scan data structure itself */
     IndexScanEnd(scan);

@@ -13,11 +13,11 @@
 /*-------------------------------------------------------------------------
  *
  * tidstore.c
- *        TID (bktId + ItemPointerData) storage implementation.
+ *        TID storage implementation.
  *
- * TidStore is a in-memory data structure to store TIDs (bktId + ItemPointerData).
- * Internally it uses a radix tree as the storage for TIDs. The key is the
- * (bktId, BlockNumber) and the value is a bitmap of offsets, BlocktableEntry.
+ * TidStore stores TIDs in an in-memory radix tree keyed by block number.
+ * Each BlocktableEntry stores the offsets for one block, either directly
+ * in the header or in a bitmap.
  *
  * TidStore is not thread-safe for now.
  *
@@ -46,17 +46,6 @@
 /* number of offsets we can store in the header of a BlocktableEntry */
 #define NUM_FULL_OFFSETS (int) ((sizeof(uintptr_t) - sizeof(uint8) - sizeof(int8)) / sizeof(OffsetNumber))
 
-/*
- * Encoding of radix tree's key
- * |-- 16 bits --|-- 16 bits --|-- 32 bits --|
- * |- reserved --|- bucket id -|- block id --|
- */
-#define BKTID_MASK 0xFFFFUL
-#define BLKNO_MASK 0xFFFFFFFFUL
-#define BLKNO_SHIFT (sizeof(BlockNumber) * 8)
-#define COMBINE_KEY(bktId, blkno) (uint64)( ( ( (uint64)((bktId)) & BKTID_MASK ) << BLKNO_SHIFT ) | ( (uint64)((blkno)) & BLKNO_MASK ) )
-#define EXTRACT_BKTID_FROM_KEY(key) (int2)( ( (uint64)((key)) >> BLKNO_SHIFT ) & BKTID_MASK )
-#define EXTRACT_BLKNO_FROM_KEY(key) (BlockNumber)( (uint64)((key)) & BLKNO_MASK )
 /*
  * This is named similarly to PagetableEntry in tidbitmap.c
  * because the two have a similar function.
@@ -144,8 +133,7 @@ struct TidStoreIter
     TidStoreIterResult output;
 };
 
-static void tidstore_iter_extract_tids(TidStoreIter *iter, uint64 key,
-                                       BlocktableEntry *page);
+static void tidstore_iter_extract_offsets(TidStoreIterResult *result, const BlocktableEntry *page);
 
 /*
  * Create a TidStore. The TidStore will live in the memory context that is
@@ -220,18 +208,17 @@ TidStoreDestroy(TidStore *ts)
 }
 
 /*
- * Create or replace an entry for the given (bktId, block) and array of offsets.
+ * Create or replace an entry for the given block and array of offsets.
  *
  * NB: This function is designed and optimized for vacuum's heap scanning
  * phase, so has some limitations:
  *
  * - The offset numbers "offsets" must be sorted in ascending order.
- * - If the (bktId, block) number already exists, the entry will be replaced --
+ * - If the block number already exists, the entry will be replaced --
  *     there is no way to add or remove offsets from an entry.
  */
 void
-TidStoreSetBlockOffsets(TidStore *ts, int2 bktId, BlockNumber blkno,
-                        OffsetNumber *offsets, int num_offsets)
+TidStoreSetBlockOffsets(TidStore *ts, BlockNumber blkno, OffsetNumber *offsets, int num_offsets)
 {
     union
     {
@@ -298,22 +285,19 @@ TidStoreSetBlockOffsets(TidStore *ts, int2 bktId, BlockNumber blkno,
         Assert(page->header.nwords == WORDS_PER_PAGE(offsets[num_offsets - 1]));
     }
 
-    uint64 key = COMBINE_KEY(bktId, blkno);
-    local_ts_set(ts->tree, key, page);
+    local_ts_set(ts->tree, blkno, page);
 }
 
-/* Return true if the given (bktId, TID) is present in the TidStore */
+/* Return true if the given TID is present in the TidStore */
 bool
-TidStoreIsMember(TidStore *ts, int2 bktId, ItemPointer tid)
+TidStoreIsMember(TidStore *ts, ItemPointer tid)
 {
     int            wordnum;
     int            bitnum;
-    BlocktableEntry *page;
-    BlockNumber blk = ItemPointerGetBlockNumber(tid);
+    BlockNumber blkno = ItemPointerGetBlockNumber(tid);
     OffsetNumber off = ItemPointerGetOffsetNumber(tid);
-    uint64 key = COMBINE_KEY(bktId, blk);
 
-    page = local_ts_find(ts->tree, key);
+    BlocktableEntry *page = local_ts_find(ts->tree, blkno);
 
     /* no entry for the blk */
     if (page == NULL)
@@ -373,9 +357,8 @@ TidStoreBeginIterate(TidStore *ts)
 
 
 /*
- * Scan the TidStore and return the TIDs of the next (bktId, block). The offsets in
- * each iteration result are ordered, as are the (bktId, block) numbers over all
- * iterations.
+ * Return the TIDs of the next block. Blocks are visited in ascending order,
+ * and the offsets within each block are also in ascending order.
  */
 TidStoreIterResult *
 TidStoreIterateNext(TidStoreIter *iter)
@@ -388,10 +371,12 @@ TidStoreIterateNext(TidStoreIter *iter)
     if (page == NULL)
         return NULL;
 
-    /* Collect TIDs from the key-value pair */
-    tidstore_iter_extract_tids(iter, key, page);
+    /* Decode the key and collect the offsets from the page entry. */
+    TidStoreIterResult *result = &iter->output;
+    result->blkno = (BlockNumber)key;
+    tidstore_iter_extract_offsets(result, page);
 
-    return &(iter->output);
+    return result;
 }
 
 /*
@@ -417,15 +402,12 @@ TidStoreMemoryUsage(TidStore *ts)
     return local_ts_memory_usage(ts->tree);
 }
 
-/* Extract TIDs from the given key-value pair */
+/* Extract the offsets stored in the page entry. */
 static void
-tidstore_iter_extract_tids(TidStoreIter *iter, uint64 key, BlocktableEntry *page)
+tidstore_iter_extract_offsets(TidStoreIterResult *result, const BlocktableEntry *page)
 {
-    TidStoreIterResult *result = (&iter->output);
     int            wordnum;
 
-    result->bktId = EXTRACT_BKTID_FROM_KEY(key);
-    result->blkno = EXTRACT_BLKNO_FROM_KEY(key);
     result->num_offsets = 0;
 
     if (page->header.nwords == 0)

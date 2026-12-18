@@ -5025,12 +5025,7 @@ alter_table_cmd:
 				}
 			| ADD_P TABLE qualified_name
 				{
-					AlterTableCmd *n = makeNode(AlterTableCmd);
-					AddTableIntoCBIState *s = makeNode(AddTableIntoCBIState);
-					s->relation = $3;
-					n->def = (Node *)s;
-					n->subtype = AT_AddIntoCBI;
-					$$ = (Node *)n;
+					DISTRIBUTED_FEATURE_NOT_SUPPORTED();
 				}
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> {SET DEFAULT <expr>|DROP DEFAULT} */
 			| ALTER opt_column ColId alter_column_default
@@ -26668,9 +26663,7 @@ table_ref_for_no_table_function:	relation_expr		%prec UMINUS
 				}
 			| relation_expr BUCKETS '(' bucket_list ')'
 				{
-					$1->buckets = $4;
-					$1->isbucket = true;
-					$$ = (Node *)$1;
+					DISTRIBUTED_FEATURE_NOT_SUPPORTED();
 				}
 			| relation_expr PARTITION_FOR '(' expr_list ')'
 				{
@@ -26700,10 +26693,7 @@ table_ref_for_no_table_function:	relation_expr		%prec UMINUS
 				}
 			| relation_expr BUCKETS '(' bucket_list ')' index_hint_list
 				{
-					$1->buckets = $4;
-					$1->isbucket = true;
-					$1->indexhints = $6;
-					$$ = (Node *)$1;
+					DISTRIBUTED_FEATURE_NOT_SUPPORTED();
 				}
 			| relation_expr PARTITION_FOR '(' expr_list ')' index_hint_list
 				{
@@ -34288,8 +34278,6 @@ makeRangeVarFromAnyName(List *names, int position, core_yyscan_t yyscanner)
 	r->relpersistence = RELPERSISTENCE_PERMANENT;
 	r->location = position;
 	r->ispartition = false;
-	r->isbucket = false;
-	r->buckets = NIL;
 
 	return r;
 }

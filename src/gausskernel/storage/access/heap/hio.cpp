@@ -165,19 +165,9 @@ static void BulkInsertStateEnsureRelation(BulkInsertState bistate, Relation rela
 void CheckRelation(const Relation relation, int* extraBlocks, int lockWaiters)
 {
     if (RelationIsIndex(relation)) {
-        if (RelationIsBucket(relation)) {
-            /* bucket relation need less extra blocks */
-            *extraBlocks = Min(4, lockWaiters);
-        } else {
-            *extraBlocks = Min(8, lockWaiters);
-        }
+        *extraBlocks = Min(8, lockWaiters);
     } else {
-        if (RelationIsBucket(relation)) {
-               /* bucket relation need less extra blocks */
-               *extraBlocks = Min(256, lockWaiters);
-           } else {
-               *extraBlocks = Min(512, lockWaiters * 20);
-           }
+        *extraBlocks = Min(512, lockWaiters * 20);
     }
 }
 

@@ -1429,8 +1429,7 @@ static Relation AllocateRelationDesc(Form_pg_class relp);
 static void RelationParseRelOptions(Relation relation, HeapTuple tuple);
 static void RelationBuildTupleDesc(Relation relation, bool onlyLoadInitDefVal);
 
-static void RelationInitBucketKey(Relation relation, HeapTuple tuple);
-static void RelationInitBucketInfo(Relation relation, HeapTuple tuple);
+static void RelationInitStorageType(Relation relation, HeapTuple tuple);
 
 static void AttrDefaultFetch(Relation relation);
 static void CheckConstraintFetch(Relation relation, Relation conrel, HeapTuple htup, int *found);
@@ -1441,7 +1440,7 @@ static OpClassCacheEnt* LookupOpclassInfo(Relation relation, Oid operatorClassOi
 static void RelationCacheInitFileRemoveInDir(const char* tblspcpath);
 static void unlink_initfile(const char* initfilename);
 static void meta_rel_init_index_amroutine(Relation relation);
-static Relation RelationBuildDescExtended(Oid targetRelId, bool insertIt, bool buildkey);
+static Relation RelationBuildDescExtended(Oid targetRelId, bool insertIt);
 static void RelationReloadIndexInfoExtended(Relation relation);
 static void ConstraintFetch(Relation relation);
 
@@ -1549,10 +1548,6 @@ static Relation AllocateRelationDesc(Form_pg_class relp)
 
     /* make sure relation is marked as having no open file yet */
     relation->rd_smgr = NULL;
-
-    /* init bucketkey to point itself means bucket key is not build yet */
-    relation->rd_bucketkey = (RelationBucketKey *)&(relation->rd_bucketkey);
-    relation->rd_bucketoid = InvalidOid;
 
     /*
      * Copy the relation tuple form
@@ -2216,8 +2211,6 @@ static Relation CatalogRelationBuildDesc(const char* relationName, Oid relationR
     relation = (Relation)palloc0(sizeof(RelationData));
     /* make sure relation is marked as having no open file yet */
     relation->rd_smgr = NULL;
-    relation->rd_bucketkey = NULL;
-    relation->rd_bucketoid = InvalidOid;
     relation->rd_rel = (Form_pg_class)palloc0(sizeof(FormData_pg_class));
 
     /*
@@ -2342,7 +2335,7 @@ void SetBackendId(Relation relation)
  *		(suggesting we are trying to access a just-deleted relation).
  *		Any other error is reported via elog.
  */
-Relation RelationBuildDesc(Oid targetRelId, bool insertIt, bool buildkey)
+Relation RelationBuildDesc(Oid targetRelId, bool insertIt)
 {
     int offset = 0;
     Relation relation = NULL;
@@ -2351,7 +2344,7 @@ Relation RelationBuildDesc(Oid targetRelId, bool insertIt, bool buildkey)
     offset = PushInvalMsgProcList(targetRelId);
 
     while (true) {
-        relation = RelationBuildDescExtended(targetRelId, insertIt, buildkey);
+        relation = RelationBuildDescExtended(targetRelId, insertIt);
 
         /*
          * If an invalidation arrived mid-build, start over.  Between here and the
@@ -2382,7 +2375,7 @@ Relation RelationBuildDesc(Oid targetRelId, bool insertIt, bool buildkey)
     return relation;
 }
 
-static Relation RelationBuildDescExtended(Oid targetRelId, bool insertIt, bool buildkey)
+static Relation RelationBuildDescExtended(Oid targetRelId, bool insertIt)
 {
     Relation relation;
     HeapTuple pg_class_tuple;
@@ -2546,13 +2539,7 @@ static Relation RelationBuildDescExtended(Oid targetRelId, bool insertIt, bool b
         RelationInitPartitionMap(relation);
     }
 
-    /* fetch bucket info from pgclass tuple */
-    RelationInitBucketInfo(relation, pg_class_tuple);
-
-    /* hash bucket columns cannot be changed, so there is no need to rebuild them */
-    if (buildkey) {
-        RelationInitBucketKey(relation, pg_class_tuple);
-    }
+    RelationInitStorageType(relation, pg_class_tuple);
 
     relation->parentId = InvalidOid;
 
@@ -2599,11 +2586,7 @@ static Relation RelationBuildDescExtended(Oid targetRelId, bool insertIt, bool b
         relation->rd_mlogoid = find_matview_mlog_table(relid);
     }
 
-    /*
-     * Check if rel is in blockchain schema.
-     * Only regular table, partition table, replication table, hash table, hash bucket, list table allowed.
-     * Not allowed column orientation, ORC orientation, timeseries, unlog table, temp table etc.
-     */
+    /* Check for a permanent row-oriented Astore table in a ledger schema. */
     if (relation->rd_id >= FirstNormalObjectId && relation->rd_rel->relkind == RELKIND_RELATION &&
         IsLedgerNameSpace(relation->rd_rel->relnamespace) && !RelationIsUstoreFormat(relation) &&
         relation->rd_rel->relpersistence == RELPERSISTENCE_PERMANENT && RelationIsRowFormat(relation)) {
@@ -2618,135 +2601,12 @@ static Relation RelationBuildDescExtended(Oid targetRelId, bool insertIt, bool b
     return relation;
 }
 
-/*
- * @@GaussDB@@
- * Brief        :
- * Description  : When load RelationData to relcache, intalize Bucket info which
- *                stores bucket oid.
- */
-static void
-RelationInitBucketInfo(Relation relation, HeapTuple tuple)
+/* A non-NULL pg_class.relbucket indicates segment storage. */
+static void RelationInitStorageType(Relation relation, HeapTuple tuple)
 {
-    bool  isNull = false;
-    Datum datum;
-
-    /* fetch relbucketoid from pg_class tuple */
-    datum = heap_getattr(tuple,
-                         Anum_pg_class_relbucket,
-                         GetDefaultPgClassDesc(),
-                         &isNull);
-    if (isNull) {
-        relation->rd_bucketoid = InvalidOid;
-        relation->storage_type = HEAP_DISK;
-    } else {
-        relation->rd_bucketoid = DatumGetObjectId(datum);
-        relation->storage_type = SEGMENT_PAGE;
-        if (relation->rd_bucketoid == VirtualSegmentOid) {
-            relation->rd_bucketoid = InvalidOid;
-        }
-        if (BUCKET_OID_IS_VALID(relation->rd_bucketoid) && RelationIsRelation(relation)) {
-            relation->rd_bucketmapsize = searchBucketMapSizeByOid(relation->rd_bucketoid);
-        } else if (RelationIsRelation(relation) && relation->rd_locator_info != NULL) {
-            relation->rd_bucketmapsize = relation->rd_locator_info->buckets_cnt;
-        }
-    }
+    bool isNull = heap_attisnull(tuple, Anum_pg_class_relbucket, GetDefaultPgClassDesc());
+    relation->storage_type = isNull ? HEAP_DISK : SEGMENT_PAGE;
 }
-
-int16 *relationGetHBucketKey(HeapTuple tuple, int *nColumn)
-{
-    Datum       bkey_raw;
-    bool        isNull = false;
-    ArrayType  *bkey_columns = NULL;
-
-    Assert(PointerIsValid(nColumn));
-    /* Get the raw data which contain patition key's columns */
-    bkey_raw = heap_getattr(tuple,
-                            Anum_pg_class_relbucketkey,
-                            GetDefaultPgClassDesc(),
-                            &isNull);
-    /* if the raw value of bucket key is null, then set bucketkey to NULL*/
-    if (isNull) {
-	*nColumn = 0;
-        return NULL;
-    }
-
-    /*  convert Datum to ArrayType*/
-    bkey_columns = DatumGetArrayTypeP(bkey_raw);
-
-    /* Get number of bucket key columns from int2verctor*/
-    *nColumn = ARR_DIMS(bkey_columns)[0];
-
-    /*CHECK: the ArrayType of bucket key is valid*/
-    if (ARR_NDIM(bkey_columns) != 1 ||
-                            *nColumn < 0 ||
-                            ARR_HASNULL(bkey_columns) ||
-                            ARR_ELEMTYPE(bkey_columns) != INT2OID) {
-        ereport(ERROR,
-               (errcode(ERRCODE_ARRAY_ELEMENT_ERROR),
-               errmsg("bucket key column's number is not a 1-D smallint array")));
-    }
-
-    /* Get int2 array of bucket key column numbers*/
-    return (int16 *)ARR_DATA_PTR(bkey_columns);
-}
-
-/*
- * @@GaussDB@@
- * Brief        :
- * Description  : When load RelationData to relcache, intalize BucketKey which
- *                stores bucket key column number.
- * Notes        : We must note than the bucket key cannot be changed so we don't
- *                need to reload it.
- */
-static void
-RelationInitBucketKey(Relation relation, HeapTuple tuple)
-{
-    MemoryContext  old_context = NULL;
-    int2vector *bkey = NULL;
-    Oid        *bkeytype = NULL;
-    int16      *attNum = NULL;
-    int         nColumn;
-    FormData_pg_attribute *rel_attrs = RelationGetDescr(relation)->attrs;
-
-    if (!RelationIsRelation(relation) ||
-        !OidIsValid(relation->rd_bucketoid)) {
-        relation->rd_bucketkey = NULL;
-        return;
-    }
-
-    /* Get int2 array of bucket key column numbers*/
-    attNum = relationGetHBucketKey(tuple, &nColumn);
-
-    /* if the raw value of bucket key is null, then set bucketkey to NULL*/
-    if (attNum == NULL) {
-        relation->rd_bucketkey = NULL;
-        return;
-    }
-
-    /* build Bucket key */
-    old_context = MemoryContextSwitchTo(LocalMyDBCacheMemCxt());
-
-    /* Initialize int2verctor structure for attribute number array of bucket key*/
-    bkey = buildint2vector(NULL, nColumn);
-    bkeytype = (Oid*)palloc0(sizeof(Oid)*nColumn);
-
-    /* specify value to int2verctor and build type oid array*/
-    for (int i = 0; i < nColumn; i++) {
-        bkey->values[i] = attNum[i];
-        for (int j = 0; j < RelationGetDescr(relation)->natts; j++) {
-            if (attNum[i] == rel_attrs[j].attnum) {
-                bkeytype[i] = rel_attrs[j].atttypid;
-                break;
-            }
-        }
-    }
-    relation->rd_bucketkey = (RelationBucketKey*) palloc0(sizeof(RelationBucketKey));
-    relation->rd_bucketkey->bucketKey = bkey;
-    relation->rd_bucketkey->bucketKeyType = bkeytype;
-
-    (void)MemoryContextSwitchTo(old_context);
-}
-
 
 /*
  * Initialize the physical addressing info (RelFileNode) for a relcache entry
@@ -3283,8 +3143,6 @@ extern void formrdesc(const char* relationName, Oid relationReltype, bool isshar
 
     /* make sure relation is marked as having no open file yet */
     relation->rd_smgr = NULL;
-    relation->rd_bucketkey = NULL;
-    relation->rd_bucketoid = InvalidOid;
 
     /*
      * initialize reference count: 1 because it is nailed in cache
@@ -3505,7 +3363,7 @@ Relation RelationIdGetRelation(Oid relationId)
      * no reldesc in the cache, so have RelationBuildDesc() build one and add
      * it.
      */
-    rd = RelationBuildDesc(relationId, true, true);
+    rd = RelationBuildDesc(relationId, true);
     if (RelationIsValid(rd)) {
         RelationIncrementReferenceCount(rd);
         /* Insert TDE key to buffer cache for tde table */
@@ -3536,7 +3394,7 @@ Relation RelationIdGetRelation(Oid relationId)
 void RelationIncrementReferenceCount(Relation rel)
 {
     /* The partition as a relation should be added to fakerelrefs rather than relrefs. */
-    if (RelationIsPartition(rel) || RelationIsBucket(rel)) {
+    if (RelationIsPartition(rel)) {
         return;
     }
 
@@ -3553,7 +3411,7 @@ void RelationIncrementReferenceCount(Relation rel)
 void RelationDecrementReferenceCount(Relation rel)
 {
     /* The partition as a relation should be added to fakerelrefs rather than relrefs. */
-    if (RelationIsPartition(rel) || RelationIsBucket(rel)) {
+    if (RelationIsPartition(rel)) {
         return;
     }
     Assert(rel->rd_refcnt > 0);
@@ -3714,8 +3572,7 @@ static void RelationReloadIndexInfoExtended(Relation relation)
     if (relation->rd_options)
         pfree_ext(relation->rd_options);
     RelationParseRelOptions(relation, pg_class_tuple);
-    /* fetch bucket info from pgclass tuple */
-    RelationInitBucketInfo(relation, pg_class_tuple);
+    RelationInitStorageType(relation, pg_class_tuple);
 
     /* We must recalculate physical address in case it changed */
     RelationInitPhysicalAddr(relation);
@@ -3876,11 +3733,6 @@ void RelationDestroyRelation(Relation relation, bool remember_tupdesc)
     if (relation->partMap) {
         DestroyPartitionMap(relation->partMap);
     }
-    if (REALTION_BUCKETKEY_VALID(relation)) {
-        pfree_ext(relation->rd_bucketkey->bucketKey);
-        pfree_ext(relation->rd_bucketkey->bucketKeyType);
-        pfree_ext(relation->rd_bucketkey);
-    }
 
     if (relation->rd_locator_info) {
         FreeRelationLocInfo(relation->rd_locator_info);
@@ -4037,7 +3889,6 @@ void RelationClearRelation(Relation relation, bool rebuild)
         bool keep_tupdesc = false;
         bool keep_rules = false;
         bool keep_partmap = false;
-        bool buildkey = !REALTION_BUCKETKEY_INITED(relation);
 
         /* Build temporary entry, but don't link it into hashtable */
         if (EnableLocalSysCache()) {
@@ -4045,7 +3896,7 @@ void RelationClearRelation(Relation relation, bool rebuild)
             newrel = t_thrd.lsc_cxt.lsc->tabdefcache.SearchRelationFromGlobalCopy<false>(save_relid);
         }
         if (!RelationIsValid(newrel)) {
-            newrel = RelationBuildDesc(save_relid, false, buildkey);
+            newrel = RelationBuildDesc(save_relid, false);
         }
 
         /*
@@ -4150,13 +4001,6 @@ void RelationClearRelation(Relation relation, bool rebuild)
             SWAPFIELD(PartitionMap*, partMap);
         }
 
-        if (!buildkey) {
-            /* no need to rebuild bucket key info, so just preserve it */
-            SWAPFIELD(RelationBucketKey*, rd_bucketkey);
-        } else {
-            /* no need to free rd_bucketkey from relation */
-            newrel->rd_bucketkey = NULL;
-        }
         /* preserve old tupledesc and rules if no logical change */
         if (keep_tupdesc)
             SWAPFIELD(TupleDesc, rd_att);
@@ -4169,11 +4013,6 @@ void RelationClearRelation(Relation relation, bool rebuild)
         /* pgstat_info must be preserved */
         SWAPFIELD(struct PgStat_TableStatus*, pgstat_info);
 
-        /* newcbi flag and its related information must be preserved */
-        if (newrel->newcbi) {
-            SWAPFIELD(bool, newcbi);
-            relation->rd_node.bucketNode = newrel->rd_node.bucketNode;
-        }
         SWAPFIELD(LocalRelationEntry*, entry);
 #undef SWAPFIELD
 
@@ -4541,11 +4380,6 @@ TransactionId PartGetRelFrozenxid64(Partition part)
     return relfrozenxid64;
 }
 
-Oid RelationGetBucketOid(Relation relation)
-{
-    return relation->rd_bucketoid;
-}
-
 /* Remember old tupleDescs when processing invalid messages */
 
 void RememberToFreeTupleDescAtEOX(TupleDesc td)
@@ -4889,9 +4723,6 @@ Relation RelationBuildLocalRelation(const char* relname, Oid relnamespace, Tuple
 
     /* make sure relation is marked as having no open file yet */
     rel->rd_smgr = NULL;
-    /* init bucketkey to point itself means bucket key is not build yet */
-    rel->rd_bucketkey = (RelationBucketKey *)&(rel->rd_bucketkey);
-    rel->rd_bucketoid = InvalidOid;
 
     /* mark it nailed if appropriate */
     rel->rd_isnailed = nailit;
@@ -5133,7 +4964,6 @@ void RelationSetNewRelfilenode(Relation relation, TransactionId freezeXid, Multi
     bool replaces[Natts_pg_class];
     errno_t rc = EOK;
     bool modifyPgClass = !RELATION_IS_GLOBAL_TEMP(relation);
-    bool isbucket;
     /* Indexes, sequences must have Invalid frozenxid; other rels must not */
     Assert(((RelationIsIndex(relation) || RELKIND_IS_SEQUENCE(relation->rd_rel->relkind))
                    ? freezeXid == InvalidTransactionId
@@ -5145,11 +4975,10 @@ void RelationSetNewRelfilenode(Relation relation, TransactionId freezeXid, Multi
         newrelfilenode = GetNewRelFileNode(relation->rd_rel->reltablespace, NULL, relation->rd_rel->relpersistence);
     } else {
         /* segment storage */
-        isbucket = BUCKET_OID_IS_VALID(relation->rd_bucketoid) && !RelationIsCrossBucketIndex(relation);
         Oid database_id = (ConvertToRelfilenodeTblspcOid(relation->rd_rel->reltablespace) == GLOBALTABLESPACE_OID) ?
             InvalidOid : u_sess->proc_cxt.MyDatabaseId;
         newrelfilenode = seg_alloc_segment(ConvertToRelfilenodeTblspcOid(relation->rd_rel->reltablespace),
-            database_id, isbucket, InvalidBlockNumber);
+            database_id, InvalidBlockNumber);
     }
 
     // We must consider cudesc relation and delta relation when it is a CStore relation
@@ -5208,14 +5037,7 @@ void RelationSetNewRelfilenode(Relation relation, TransactionId freezeXid, Multi
     newrnode.node.relNode = newrelfilenode;
     newrnode.backend = relation->rd_backend;
 
-    if (RelationIsCrossBucketIndex(relation)) {
-        relation->newcbi = true;
-    }
-
-    RelationCreateStorage(newrnode.node, relation->rd_rel->relpersistence,
-        relation->rd_rel->relowner,
-        RelationIsPartitioned(relation) ? InvalidOid : relation->rd_bucketoid,
-        relation);
+    RelationCreateStorage(newrnode.node, relation->rd_rel->relpersistence, relation->rd_rel->relowner, relation);
     smgrclosenode(newrnode);
     if (RelationUsesSpaceType(relation->rd_rel->relpersistence) == SP_TEMP) {
         make_tmptable_cache_key(newrelfilenode);
@@ -5328,8 +5150,7 @@ RelFileNodeBackend CreateNewRelfilenode(Relation relation, TransactionId freezeX
     newrnode.node = relation->rd_node;
     newrnode.node.relNode = newrelfilenode;
     newrnode.backend = relation->rd_backend;
-    RelationCreateStorage(
-        newrnode.node, relation->rd_rel->relpersistence, relation->rd_rel->relowner, relation->rd_bucketoid);
+    RelationCreateStorage(newrnode.node, relation->rd_rel->relpersistence, relation->rd_rel->relowner);
     smgrclosenode(newrnode);
 
     return newrnode;
@@ -5353,9 +5174,6 @@ RelFileNodeBackend CreateNewRelfilenodePart(Relation parent, Partition part)
     newrnode.node = part->pd_node;
     newrnode.node.relNode = newrelfilenode;
     newrnode.backend = parent->rd_backend;
-    if (RelationIsCrossBucketIndex(parent)) {
-        part->newcbi = true;
-    }
 
     partition_create_new_storage(parent, part, newrnode, true);
 
@@ -6398,25 +6216,6 @@ List* RelationGetSpecificKindIndexList(Relation relation, bool isGlobal)
     return result;
 }
 
-List* RelationGetLocalCbiList(Relation relation)
-{
-    ListCell* indList = NULL;
-    List* result = NULL;
-    List* indexOidList = RelationGetIndexList(relation);
-    /* Ask the relcache to produce a list of the indexes of the rel */
-    foreach (indList, indexOidList) {
-        Oid indexId = lfirst_oid(indList);
-        Relation currentIndex;
-        /* Open the index relation; use exclusive lock, just to be sure */
-        currentIndex = index_open(indexId, AccessShareLock);
-        if (RelationIsCrossBucketIndex(currentIndex) && !RelationIsGlobalIndex(currentIndex)) {
-            result = insert_ordered_oid(result, indexId);
-        }
-        index_close(currentIndex, AccessShareLock);
-    }
-    list_free_ext(indexOidList);
-    return result;
-}
 
 /*
  * RelationGetIndexList -- get a list of OIDs of indexes on this relation
@@ -6462,7 +6261,7 @@ List* RelationGetIndexList(Relation relation, bool inc_unused)
     Oid candidateIndex = InvalidOid;
     Datum replident = (Datum)0;
 
-    Assert(!RelationIsBucket(relation) && !RelationIsPartition(relation));
+    Assert(!RelationIsPartition(relation));
 
     /* Quick exit if we already computed the list. */
     if (relation->rd_indexvalid != 0 && !inc_unused)
@@ -6645,7 +6444,7 @@ int RelationGetIndexNum(Relation relation)
     List* result = NULL;
     Oid oidIndex;
 
-    Assert(!RelationIsBucket(relation) && !RelationIsPartition(relation));
+    Assert(!RelationIsPartition(relation));
 
     /* Quick exit if we already computed the list. */
     if (relation->rd_indexvalid != 0)
@@ -6800,7 +6599,7 @@ Oid RelationGetOidIndex(Relation relation)
      * assertion.)
      */
     Assert(relation->rd_rel->relhasoids);
-    Assert(!RelationIsBucket(relation) && !RelationIsPartition(relation));
+    Assert(!RelationIsPartition(relation));
     if (relation->rd_indexvalid == 0) {
         /* RelationGetIndexList does the heavy lifting. */
         ilist = RelationGetIndexList(relation);
@@ -6842,17 +6641,7 @@ Oid RelationGetReplicaIndex(Relation relation)
     Relation parentRelation;
     Oid replidindex;
 
-    if (RelationIsBucket(relation)) {
-        parentRelation = relation->parent;
-        if (!RelationIsValid(parentRelation)) {
-            Assert(false);
-            ereport(ERROR,
-                (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                    errmsg("could not open parent relation with OID %u", relation->parentId)));
-        }
-        replidindex = RelationGetReplicaIndex(parentRelation);
-        return replidindex;
-    } else if (RelationIsPartition(relation)) {
+    if (RelationIsPartition(relation)) {
         if (RelationIsSubPartitionOfSubPartitionTable(relation)) {
             parentRelation = RelationIdGetRelation(relation->grandparentId);
         } else {
@@ -7071,7 +6860,7 @@ Bitmapset* RelationGetIndexAttrBitmap(Relation relation, IndexAttrBitmapKind att
     Oid relreplindex;
     MemoryContext oldcxt;
 
-    Assert(!RelationIsBucket(relation) && !RelationIsPartition(relation));
+    Assert(!RelationIsPartition(relation));
     /* Quick exit if we already computed the result. */
     if (relation->rd_indexattr != NULL) {
         switch (attrKind) {
@@ -7998,8 +7787,6 @@ static bool load_relcache_init_file(bool shared)
          * Reset transient-state fields in the relcache entry
          */
         rel->rd_smgr = NULL;
-        rel->rd_bucketkey = NULL;
-        rel->rd_bucketoid = InvalidOid;
         if (rel->rd_isnailed)
             rel->rd_refcnt = 1;
         else
@@ -8955,10 +8742,7 @@ Relation tuple_get_rel(HeapTuple pg_class_tuple, LOCKMODE lockmode, TupleDesc tu
     RelationParseRelOptions(relation, pg_class_tuple);
     /* get row level security policies for this relation */
     relation->rd_rlsdesc = NULL;
-    /* fetch bucket info from pgclass tuple */
-    RelationInitBucketInfo(relation, pg_class_tuple);
-    /* hash bucket columns cannot be changed, so there is no need to rebuild them */
-    RelationInitBucketKey(relation, pg_class_tuple);
+    RelationInitStorageType(relation, pg_class_tuple);
     relation->parentId = InvalidOid;
     /* initialize the relation lock manager information */
     RelationInitLockInfo(relation); /* see lmgr.c */

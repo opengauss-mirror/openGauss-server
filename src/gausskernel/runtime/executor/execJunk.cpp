@@ -298,18 +298,6 @@ void ExecInitJunkAttr(EState* estate, CmdType operation, List* targetlist, Resul
                 j->jf_xc_part_id = result_rel_info->ri_partOidAttNum;
             }
 
-            if (RELATION_HAS_BUCKET(result_rel_info->ri_RelationDesc)) {
-                AttrNumber bucketIdAttNum = ExecFindJunkAttribute(j, "tablebucketid");
-                if (!AttributeNumberIsValid(bucketIdAttNum)) {
-                    ereport(ERROR,
-                        (errmodule(MOD_EXECUTOR),
-                            (errcode(ERRCODE_INVALID_ATTRIBUTE),
-                                errmsg("could not find junk bucketid column for bucketed table."))));
-                }
-
-                result_rel_info->ri_bucketIdAttNum = bucketIdAttNum;
-                j->jf_xc_bucket_id = result_rel_info->ri_bucketIdAttNum;
-            }
 #ifdef PGXC
             if (IS_PGXC_COORDINATOR && RelationGetLocInfo(result_rel_info->ri_RelationDesc)) {
                 /*

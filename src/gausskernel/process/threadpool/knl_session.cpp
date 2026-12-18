@@ -1136,8 +1136,10 @@ static void knl_u_storage_init(knl_u_storage_context* storage_cxt)
         storage_cxt->holdSessionLock[i] = false;
     }
     storage_cxt->twoPhaseCommitInProgress = false;
+#ifdef ENABLE_MULTIPLE_NODES
     storage_cxt->dumpHashbucketIdNum = 0;
     storage_cxt->dumpHashbucketIds = NULL;
+#endif
 
     /* session local buffer */
     storage_cxt->NLocBuffer = 0; /* until buffers are initialized */
@@ -1414,10 +1416,8 @@ static void knl_u_cache_init(knl_u_cache_context* cache_cxt)
 
     cache_cxt->PartitionIdCache = NULL;
     cache_cxt->PartRelCache = NULL;
-    cache_cxt->BucketIdCache = NULL;
     cache_cxt->PartRelCacheNeedEOXActWork = false;
     cache_cxt->PartCacheNeedEOXActWork = false;
-    cache_cxt->bucket_cache_need_eoxact_work = false;
     cache_cxt->cachedSequenceOidIsAutoInc = false;
     cache_cxt->dn_hash_table = NULL;
 }

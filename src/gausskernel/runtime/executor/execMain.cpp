@@ -3104,15 +3104,6 @@ ExecAuxRowMark *ExecBuildAuxRowMark(ExecRowMark *erm, List *targetlist)
             }
         }
 
-        if (RELATION_OWN_BUCKET(erm->relation)) {
-            rc = snprintf_s(resname, sizeof(resname), sizeof(resname) - 1, "tablebucketid%u", erm->rowmarkId);
-            securec_check_ss(rc, "\0", "\0");
-            aerm->tbidAttNo = ExecFindJunkAttributeInTlist(targetlist, resname);
-            if (!AttributeNumberIsValid(aerm->tbidAttNo)) {
-                ereport(ERROR, (errcode(ERRCODE_NULL_JUNK_ATTRIBUTE),
-                    errmsg("could not find bucketid junk %s column when build RowMark", resname)));
-            }
-        }
         /* always need ctid for real relations */
         rc = snprintf_s(resname, sizeof(resname), sizeof(resname) - 1, "ctid%u", erm->rowmarkId);
         securec_check_ss(rc, "\0", "\0");
@@ -3779,7 +3770,6 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
         bool isNull = false;
         HeapTupleData tuple;
         Oid tableoid = InvalidOid;
-        int2 bucketid = InvalidBktId;
 
         if (RowMarkRequiresRowShareLock(erm->markType)) {
             ereport(ERROR,
@@ -3824,13 +3814,6 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
                 tableoid = DatumGetObjectId(datum);
             }
 
-            if (RELATION_OWN_BUCKET(erm->relation)) {
-                datum = ExecGetJunkAttribute(epqstate->origslot, aerm->tbidAttNo, &isNull);
-                if (isNull) {
-                    continue;
-                }
-                bucketid = DatumGetObjectId(datum);
-            }
             /* fetch the tuple's ctid */
             datum = ExecGetJunkAttribute(epqstate->origslot, aerm->ctidAttNo, &isNull);
             /* non-locked rels could be on the inside of outer joins */
@@ -3843,7 +3826,7 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
             tuple.t_data = &tbuf.hdr;
 
             if (RELATION_IS_PARTITIONED(erm->relation)) {
-                Partition p = partitionOpen(erm->relation, tableoid, NoLock, bucketid);
+                Partition p = partitionOpen(erm->relation, tableoid, NoLock);
                 Relation fakeRelation = partitionGetRelation(erm->relation, p);
 
                 Snapshot snapshot = tableam_eval_planqual_fetch_snapshot(fakeRelation, epqstate);
@@ -3857,20 +3840,14 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
                 releaseDummyRelation(&fakeRelation);
                 partitionClose(erm->relation, p, NoLock);
             } else {
-                Relation fakeRelation = erm->relation;
-                if (RELATION_OWN_BUCKET(erm->relation)) {
-                    Assert(bucketid != InvalidBktId);
-                    fakeRelation = bucketGetRelation(erm->relation, NULL, bucketid);
-                }
+                Snapshot snapshot = tableam_eval_planqual_fetch_snapshot(erm->relation, epqstate);
 
-                Snapshot snapshot = tableam_eval_planqual_fetch_snapshot(fakeRelation, epqstate);
-
-                if (!tableam_tuple_fetch(fakeRelation, snapshot, &tuple, &buffer, true, NULL)) {
+                if (!tableam_tuple_fetch(erm->relation, snapshot, &tuple, &buffer, true, NULL)) {
                     Page page = BufferGetPage(buffer);
                     ItemPointer tid = &tuple.t_self;
                     OffsetNumber offnum = ItemPointerGetOffsetNumber(tid);
                     if (offnum < FirstOffsetNumber || offnum >
-                            tableam_tops_page_get_max_offsetnumber(fakeRelation, page)) {
+                            tableam_tops_page_get_max_offsetnumber(erm->relation, page)) {
                         ereport(LOG, (errcode(ERRCODE_FETCH_DATA_FAILED),
                             errmsg("out of range items")));
                     } else {
@@ -3880,10 +3857,6 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
                     ReleaseBuffer(buffer);
                     ereport(ERROR, (errcode(ERRCODE_FETCH_DATA_FAILED),
                         errmsg("failed to fetch tuple")));
-                }
-
-                if (RELATION_OWN_BUCKET(erm->relation)) {
-                    bucketCloseRelation(fakeRelation);
                 }
             }
 

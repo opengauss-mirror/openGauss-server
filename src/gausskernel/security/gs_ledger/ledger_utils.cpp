@@ -496,20 +496,6 @@ bool is_ledger_rowstore(List *defList)
     return true;
 }
 
-bool is_ledger_hashbucketstore(List *defList)
-{
-    ListCell *lc = NULL;
-    /* Scan list to see if hashbucket store. */
-    foreach (lc, defList) {
-        DefElem* def = (DefElem*)lfirst(lc);
-        if (pg_strcasecmp(def->defname, "bucketcnt") == 0 ||
-            (pg_strcasecmp(def->defname, "hashbucket") == 0 &&
-            defGetBoolean(def))) {
-            return true;
-        }
-    }
-    return false;
-}
 /*
  * check_ledger_attrs_support -- check attrs is ledger supported.
  *

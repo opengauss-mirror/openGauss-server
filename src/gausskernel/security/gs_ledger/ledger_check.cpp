@@ -59,25 +59,11 @@ static uint64 gen_usertable_hash_sum(Relation rel)
     TupleDesc desc = rel->rd_att;
     Snapshot snapshot = GetActiveSnapshot();
     TableScanDesc scan;
-    if (RELATION_CREATE_BUCKET(rel)) {
-        Relation bucket_rel = NULL;
-        oidvector *bucket_list = searchHashBucketByOid(rel->rd_bucketoid);
-        for (int i = 0; i < bucket_list->dim1; i++) {
-            bucket_rel = bucketGetRelation(rel, NULL, bucket_list->values[i]);
-            scan = heap_beginscan(bucket_rel, snapshot, 0, NULL);
-            while ((tuple = heap_getnext(scan, ForwardScanDirection)) != NULL) {
-                rel_hash += DatumGetUInt64(heap_getattr(tuple, hash_natt + 1, desc, &is_null));
-            }
-            heap_endscan(scan);
-            bucketCloseRelation(bucket_rel);
-        }
-    } else {
-        scan = heap_beginscan(rel, snapshot, 0, NULL);
-        while ((tuple = heap_getnext(scan, ForwardScanDirection)) != NULL) {
-            rel_hash += DatumGetUInt64(heap_getattr(tuple, hash_natt + 1, desc, &is_null));
-        }
-        heap_endscan(scan);
+    scan = heap_beginscan(rel, snapshot, 0, NULL);
+    while ((tuple = heap_getnext(scan, ForwardScanDirection)) != NULL) {
+        rel_hash += DatumGetUInt64(heap_getattr(tuple, hash_natt + 1, desc, &is_null));
     }
+    heap_endscan(scan);
     return rel_hash;
 }
 

@@ -1440,20 +1440,6 @@ static void InitStorageConfigureNamesBool()
             NULL,
             NULL},
 
-#ifdef USE_ASSERT_CHECKING
-        {{"enable_hashbucket",
-            PGC_SUSET,
-            NODE_DISTRIBUTE,
-            UNGROUPED,
-            gettext_noop("create hash bucket table, only used in debug mode"),
-            NULL},
-            &u_sess->attr.attr_storage.enable_hashbucket,
-            false,
-            NULL,
-            NULL,
-            NULL},
-#endif
-
 #ifdef ENABLE_MULTIPLE_NODES
         {{"auto_csn_barrier",
             PGC_SIGHUP,

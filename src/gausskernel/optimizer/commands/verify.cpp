@@ -37,7 +37,6 @@
 #include "catalog/pgxc_class.h"
 #include "catalog/storage.h"
 #include "catalog/storage_gtt.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "commands/cluster.h"
 #include "commands/tablespace.h"
 #include "commands/verify.h"
@@ -1498,7 +1497,6 @@ static bool VerifyRowRelComplete(Relation rel, VerifyDesc* checkCudesc)
 static bool VerifyRowRelFull(VacuumStmt* stmt, Relation rel, VerifyDesc* checkCudesc)
 {
     bool (*verifyfunc)(Relation, VerifyDesc*);
-    Relation bucketRel = NULL;
 
     if ((unsigned int)stmt->options & VACOPT_FAST) {
         verifyfunc = &VerifyRowRelFast;
@@ -1509,20 +1507,7 @@ static bool VerifyRowRelFull(VacuumStmt* stmt, Relation rel, VerifyDesc* checkCu
         return true;
     }
 
-    if (RELATION_CREATE_BUCKET(rel)) {
-        oidvector* bucketlist = searchHashBucketByOid(rel->rd_bucketoid);
-        Assert(checkCudesc == NULL);
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            bucketRel = bucketGetRelation(rel, NULL, bucketlist->values[i]);
-            if (verifyfunc(bucketRel, NULL) == false) {
-                bucketCloseRelation(bucketRel);
-                return false;
-            }
-            bucketCloseRelation(bucketRel);
-        }
-        return true;
-    } else
-        return verifyfunc(rel, checkCudesc);
+    return verifyfunc(rel, checkCudesc);
 }
 
 

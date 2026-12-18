@@ -42,9 +42,6 @@ extern void ExecEndPlan(PlanState* planstate, EState* estate);
 
 inline bool check_attisnull_exist(ResultRelInfo* ResultRelInfo, TupleTableSlot* slot);
 
-static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tupleid, EState* estate,
-    Relation targetPartRel, Partition p, int2 bucketId, bool* conflict,
-    Bitmapset* modifiedIdxAttrs);
 static TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot, EState* estate, bool canSetTag);
 
 void InsertFusion::InitBaseParam(List* targetList) {
@@ -128,7 +125,6 @@ void InsertFusion::InitGlobals()
     m_global->m_exec_func_ptr = (OpFusionExecfuncType)&InsertFusion::ExecInsert;
 
     m_global->m_natts = RelationGetDescr(rel)->natts;
-    m_global->m_is_bucket_rel = RELATION_OWN_BUCKET(rel);
     m_global->m_tupDesc = CreateTupleDescCopy(RelationGetDescr(rel));
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
     heap_close(rel, AccessShareLock);
@@ -296,15 +292,12 @@ PartKeyExprResult ComputePartKeyExprTuple(Relation rel, EState *estate, TupleTab
 }
 
 static void ExecReleaseResource(Tuple tuple, TupleTableSlot *slot, ResultRelInfo *result_rel_info, EState *estate,
-                                Relation bucket_rel, Relation rel, Partition part, Relation partRel)
+                                Relation rel, Partition part, Relation partRel)
 {
     tableam_tops_free_tuple(tuple);
     (void)ExecClearTuple(slot);
     ExecCloseIndices(result_rel_info);
     ExecDoneStepInFusion(estate);
-    if (bucket_rel != NULL) {
-        bucketCloseRelation(bucket_rel);
-    }
     if (RELATION_IS_PARTITIONED(rel) && part != NULL) {
         partitionClose(rel, part, RowExclusiveLock);
         releaseDummyRelation(&partRel);
@@ -317,8 +310,6 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
     /*******************
      * step 1: prepare *
      *******************/
-    Relation bucket_rel = NULL;
-    int2 bucketid = InvalidBktId;
     Oid partOid = InvalidOid;
     Partition part = NULL;
     Relation partRel = NULL;
@@ -338,17 +329,11 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
         m_local.m_reslot->tts_tuple = tuple;
         partOid = getPartitionIdFromTuple(rel, tuple, m_c_local.m_estate, m_local.m_reslot, &partitionno, false, m_c_local.m_estate->es_plannedstmt->hasIgnore);
         if (m_c_local.m_estate->es_plannedstmt->hasIgnore && partOid == InvalidOid) {
-            ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part,
-                                partRel);
+            ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, part, partRel);
             return 0;
         }
         part = PartitionOpenWithPartitionno(rel, partOid, partitionno, RowExclusiveLock);
         partRel = partitionGetRelation(rel, part);
-    }
-
-    if (m_global->m_is_bucket_rel) {
-        bucketid = computeTupleBucketId(result_rel_info->ri_RelationDesc, (HeapTuple)tuple);
-        bucket_rel = InitBucketRelation(bucketid, rel, part);
     }
 
     (void)ExecStoreTuple(tuple, m_local.m_reslot, InvalidBuffer, false);
@@ -371,8 +356,7 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
          */
         if(!ExecConstraints(result_rel_info, m_local.m_reslot, m_c_local.m_estate, true)) {
             if (u_sess->utils_cxt.sql_ignore_strategy_val != SQL_OVERWRITE_NULL) {
-                ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part,
-                                    partRel);
+                ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, part, partRel);
                 return 0;
             }
             bool can_ignore = m_c_local.m_estate->es_plannedstmt && m_c_local.m_estate->es_plannedstmt->hasIgnore;
@@ -392,8 +376,7 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
         !IGNORE_UNUSED_INDEX_CHECK_ON_DML) {
         CheckIndexDisableValid(result_rel_info, m_c_local.m_estate);
     }
-    Relation destRel = RELATION_IS_PARTITIONED(rel) ? partRel : rel;
-    Relation target_rel = (bucket_rel == NULL) ? destRel : bucket_rel;
+    Relation target_rel = RELATION_IS_PARTITIONED(rel) ? partRel : rel;
     if (rel_isblockchain && (!RelationIsUstoreFormat(rel))) {
         HeapTuple tmp_tuple = (HeapTuple)tuple;
         MemoryContext old_context = MemoryContextSwitchTo(m_local.m_tmpContext);
@@ -408,18 +391,16 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
     bool isgpi = false;
     ConflictInfoData conflictInfo;
     Oid conflictPartOid = InvalidOid;
-    int2 conflictBucketid = InvalidBktId;
     if (m_c_local.m_estate->es_plannedstmt && m_c_local.m_estate->es_plannedstmt->hasIgnore &&
-        !ExecCheckIndexConstraints(m_local.m_reslot, m_c_local.m_estate, target_rel, part, &isgpi, bucketid,
-                                   &conflictInfo, &conflictPartOid, &conflictBucketid)) {
+        !ExecCheckIndexConstraints(m_local.m_reslot, m_c_local.m_estate, target_rel, part, &isgpi,
+                                   &conflictInfo, &conflictPartOid)) {
         ereport(WARNING, (errmsg("duplicate key value violates unique constraint in table \"%s\"",
                                  RelationGetRelationName(target_rel))));
-        ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part,
-                            partRel);
+        ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, part, partRel);
         return 0;
     }
 
-    (void)tableam_tuple_insert(bucket_rel == NULL ? destRel : bucket_rel, tuple, mycid, 0, NULL);
+    (void)tableam_tuple_insert(target_rel, tuple, mycid, 0, NULL);
     if (!RELATION_IS_PARTITIONED(rel)) {
         /* try to insert tuple into mlog-table. */
         if (rel != NULL && rel->rd_mlogoid != InvalidOid) {
@@ -444,7 +425,7 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
                                                 m_c_local.m_estate,
                                                 RELATION_IS_PARTITIONED(rel) ? partRel : NULL,
                                                 RELATION_IS_PARTITIONED(rel) ? part : NULL,
-                                                bucketid, NULL, NULL);
+                                                NULL, NULL);
     }
 
     list_free_ext(recheck_indexes);
@@ -461,7 +442,7 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
     /****************
      * step 3: done *
      ****************/
-    ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part, partRel);
+    ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, part, partRel);
 
     return 1;
 }
@@ -606,7 +587,6 @@ void InsertSubFusion::InitGlobals()
     m_global->m_exec_func_ptr = (OpFusionExecfuncType)&InsertSubFusion::ExecInsert;
 
     m_global->m_natts = RelationGetDescr(rel)->natts;
-    m_global->m_is_bucket_rel = RELATION_OWN_BUCKET(rel);
     m_global->m_tupDesc = CreateTupleDescCopy(RelationGetDescr(rel));
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
     heap_close(rel, AccessShareLock);
@@ -683,9 +663,7 @@ InsertSubFusion::InsertSubFusion(MemoryContext context, CachedPlanSource* psrc, 
  * when a heap tuple is inserted into the result relation.
  * It is similar to ExecInsertIndexTuples.
  */
-static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tupleid, EState* estate,
-    Relation targetPartRel, Partition p, int2 bucketId, bool* conflict,
-    Bitmapset* modifiedIdxAttrs)
+static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tupleid, EState* estate, bool* conflict)
 {
     List* result = NIL;
     ResultRelInfo* resultRelInfo = NULL;
@@ -696,8 +674,6 @@ static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tup
     Datum values[INDEX_MAX_KEYS];
     bool isnull[INDEX_MAX_KEYS];
     Relation actualheap;
-    bool containGPI;
-    List* partitionIndexOidList = NIL;
 
     /*
      * Get information from the result relation info structure.
@@ -707,7 +683,6 @@ static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tup
     relationDescs = resultRelInfo->ri_IndexRelationDescs;
     indexInfoArray = resultRelInfo->ri_IndexRelationInfo;
     actualheap = resultRelInfo->ri_RelationDesc;
-    containGPI = resultRelInfo->ri_ContainGPI;
 
     /*
      * for each index, form and insert the index tuple
@@ -788,7 +763,6 @@ static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tup
         }
     }
 
-    list_free_ext(partitionIndexOidList);
     return result;
 }
 
@@ -834,30 +808,19 @@ TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot, EStat
     Relation result_relation_desc;
     Oid new_id = InvalidOid;
     List* recheck_indexes = NIL;
-    Partition partition = NULL;
     Relation target_rel = NULL;
-    ItemPointer pTSelf = NULL;
-    bool rel_isblockchain = false;
-    int2 bucket_id = InvalidBktId;
-#ifdef ENABLE_MULTIPLE_NDOES
-    RemoteQueryState* result_remote_rel = NULL;
-#endif
 
     /*
      * get information on the (current) result relation
      */
     result_rel_info = estate->es_result_relation_info;
     result_relation_desc = result_rel_info->ri_RelationDesc;
-    rel_isblockchain = result_relation_desc->rd_isblockchain;
     /*
      * get the heap tuple out of the tuple table slot, making sure we have a
      * writable copy
      */
     tuple = tableam_tslot_get_tuple_from_slot(result_rel_info->ri_RelationDesc, slot);
 
-#ifdef ENABLE_MULTIPLE_NDOES
-    result_remote_rel = (RemoteQueryState*)estate->es_result_remoterel;
-#endif
     /*
      * If the result relation has OIDs, force the tuple's OID to zero so that
      * heap_insert will assign a fresh OID.  Usually the OID already will be
@@ -902,14 +865,12 @@ TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot, EStat
     bool isgpi = false;
     ConflictInfoData conflictInfo;
     Oid conflictPartOid = InvalidOid;
-    int2 conflictBucketid = InvalidBktId;
     target_rel = result_rel_info->ri_RelationDesc;
 
     // check unique constraints first if SQL has keyword IGNORE
     if (estate->es_plannedstmt && estate->es_plannedstmt->hasIgnore &&
-        !ExecCheckIndexConstraints(slot, estate, target_rel, partition, &isgpi,
-                                   bucket_id, &conflictInfo, &conflictPartOid,
-                                   &conflictBucketid)) {
+        !ExecCheckIndexConstraints(slot, estate, target_rel, NULL, &isgpi,
+                                   &conflictInfo, &conflictPartOid)) {
         ereport(WARNING,
                 (errmsg("duplicate key value violates unique constraint in table \"%s\"",
                         RelationGetRelationName(target_rel))));
@@ -919,9 +880,8 @@ TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot, EStat
 
     /* insert index entries for tuple */
     if (result_rel_info->ri_NumIndices > 0) {
-        pTSelf = tableam_tops_get_t_self(target_rel, tuple);
-        recheck_indexes = ExecInsertIndexTuplesOpfusion(slot, pTSelf, estate, NULL, NULL,
-                                                        InvalidBktId, NULL, NULL);
+        ItemPointer pTSelf = tableam_tops_get_t_self(target_rel, tuple);
+        recheck_indexes = ExecInsertIndexTuplesOpfusion(slot, pTSelf, estate, NULL);
         list_free_ext(recheck_indexes);
     }
 
@@ -938,9 +898,6 @@ unsigned long InsertSubFusion::ExecInsert(Relation rel, ResultRelInfo* result_re
     /*******************
      * step 1: prepare *
      *******************/
-    Relation bucket_rel = NULL;
-    Partition part = NULL;
-    Relation partRel = NULL;
     /* indicates whether it is the first time to insert, delete, update or not. */
     bool is_first_modified = true;
     init_gtt_storage(CMD_INSERT, result_rel_info);
@@ -955,8 +912,6 @@ unsigned long InsertSubFusion::ExecInsert(Relation rel, ResultRelInfo* result_re
      * step 2: begin insert *
      ************************/
     SeqScanState* subPlanState = (SeqScanState*)m_c_local.m_sub_ps;
-    TupleTableSlot* last_slot = NULL;
-    Tuple tuple = NULL;
     for (;;) {
         result_rel_info = node->resultRelInfo + estate->result_rel_index;
         estate->es_result_relation_info = result_rel_info;
@@ -967,7 +922,6 @@ unsigned long InsertSubFusion::ExecInsert(Relation rel, ResultRelInfo* result_re
             break;
         }
         (void)insert_real(node, slot, estate, node->canSetTag);
-        last_slot = slot;
 
         record_first_time();
 
@@ -982,7 +936,7 @@ unsigned long InsertSubFusion::ExecInsert(Relation rel, ResultRelInfo* result_re
     /****************
      * step 3: done *
      ****************/
-    ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part, partRel);
+    ExecReleaseResource(NULL, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, NULL, NULL);
 
     return nprocessed;
 }
@@ -1047,9 +1001,6 @@ bool InsertSubFusion::execute(long max_rows, char* completionTag)
     saved_result_rel_info = estate->es_result_relation_info;
 #ifdef ENABLE_MULTIPLE_NODES
     saved_result_remote_rel = estate->es_result_remoterel;
-#endif
-
-#ifdef ENABLE_MULTIPLE_NODES
     estate->es_result_remoterel = remote_rel_state;
     estate->es_result_insert_remoterel = insert_remote_rel_state;
     estate->es_result_update_remoterel = update_remote_rel_state;

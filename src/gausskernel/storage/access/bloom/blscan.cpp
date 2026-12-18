@@ -153,7 +153,7 @@ int64 blgetbitmap_internal(IndexScanDesc scan, TIDBitmap *tbm)
                 /* Add matching tuples to bitmap */
                 if (res) {
                     TBMHandler tbm_handler = tbm_get_handler(tbm);
-                    tbm_handler._add_tuples(tbm, &itup->heapPtr, 1, true, InvalidOid, InvalidBktId);
+                    tbm_handler._add_tuples(tbm, &itup->heapPtr, 1, true, InvalidOid);
                     ntids++;
                 }
             }

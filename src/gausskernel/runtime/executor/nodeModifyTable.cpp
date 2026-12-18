@@ -488,7 +488,7 @@ static void RecoredUpdateExpr(ResultRelInfo *resultRelInfo, EState *estate, CmdT
  * Compute stored updated columns for a tuple
  */
 bool ExecComputeStoredUpdateExpr(ResultRelInfo *resultRelInfo, EState *estate, TupleTableSlot *slot, Tuple tuple,
-    CmdType cmdtype, ItemPointer otid, Oid oldPartitionOid, int2 bucketid)
+    CmdType cmdtype, ItemPointer otid, Oid oldPartitionOid)
 {
     Relation rel = resultRelInfo->ri_RelationDesc;
     TupleDesc tupdesc = RelationGetDescr(rel);
@@ -509,7 +509,7 @@ bool ExecComputeStoredUpdateExpr(ResultRelInfo *resultRelInfo, EState *estate, T
 
     /* use pertuple memory for trigger tuple */
     oldContext = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
-    HeapTuple oldtup = GetTupleForTrigger(estate, NULL, resultRelInfo, oldPartitionOid, bucketid, otid, LockTupleShared, NULL);
+    HeapTuple oldtup = GetTupleForTrigger(estate, NULL, resultRelInfo, oldPartitionOid, otid, LockTupleShared, NULL);
     MemoryContextSwitchTo(oldContext);
 
     RecoredUpdateExpr(resultRelInfo, estate, cmdtype);
@@ -622,7 +622,7 @@ bool ExecComputeStoredUpdateExpr(ResultRelInfo *resultRelInfo, EState *estate, T
 
 static bool ExecConflictUpdate(ModifyTableState* mtstate, ResultRelInfo* resultRelInfo, ConflictInfoData* conflictInfo,
     TupleTableSlot* planSlot, TupleTableSlot* excludedSlot, EState* estate, Relation targetRel,
-    Oid oldPartitionOid, int2 bucketid, bool canSetTag, TupleTableSlot** returning, char* partExprKeyStr)
+    Oid oldPartitionOid, bool canSetTag, TupleTableSlot** returning, char* partExprKeyStr)
 {
     ExprContext* econtext = mtstate->ps.ps_ExprContext;
     Relation    relation = targetRel;
@@ -749,7 +749,7 @@ checktest:
     ExecProject(resultRelInfo->ri_updateProj, NULL);
     /* Evaluate where qual if exists, add to count if filtered */
     if (ExecQual(upsertState->us_updateWhere, econtext, false)) {
-        *returning = ExecUpdate(conflictTid, oldPartitionOid, bucketid, NULL,
+        *returning = ExecUpdate(conflictTid, oldPartitionOid, NULL,
             upsertState->us_updateproj, planSlot, &mtstate->mt_epqstate,
             mtstate, canSetTag, ((ModifyTable*)mtstate->ps.plan)->partKeyUpdated, NULL, partExprKeyStr);
     } else {
@@ -760,15 +760,10 @@ checktest:
     return true;
 }
 
-static inline void ReleaseResourcesForUpsertGPI(bool isgpi, Relation parentRel, Relation bucketRel, Relation *partRel,
-                                                Partition part)
+static inline void ReleaseResourcesForUpsertGPI(bool isgpi, Relation parentRel, Relation *partRel, Partition part)
 {
     if (isgpi) {
-        if (RELATION_OWN_BUCKET(parentRel)) {
-            bucketCloseRelation(bucketRel);
-        } else {
-            releaseDummyRelation(partRel);
-        }
+        releaseDummyRelation(partRel);
         partitionClose(parentRel, part, RowExclusiveLock);
     }
 }
@@ -941,7 +936,6 @@ static Oid ExecUpsert(ModifyTableState* state, TupleTableSlot* slot, TupleTableS
     Oid subPartitionId = InvalidOid;
     Relation subPartRel = NULL;
     Partition subPart = NULL;
-    int2 bucketid = InvalidBktId;
     ConflictInfoData conflictInfo;
     UpsertState* upsertState = state->mt_upsert;
     *updated = false;
@@ -992,33 +986,18 @@ static Oid ExecUpsert(ModifyTableState* state, TupleTableSlot* slot, TupleTableS
 
     vlock:
     targetrel = heaprel;
-    if (RELATION_OWN_BUCKET(resultRelationDesc)) {
-        bucketid = computeTupleBucketId(resultRelationDesc, (HeapTuple)tuple);
-        if (unlikely(bucketid != InvalidBktId)) {
-            searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, heaprel, bucketid, targetrel);
-        }
-    }
-
     specConflict = false;
     bool isgpi = false;
     Oid conflictPartOid = InvalidOid;
-    int2 conflictBucketid = InvalidBktId;
-    if (!ExecCheckIndexConstraints(slot, estate, targetrel, partition, &isgpi, bucketid, &conflictInfo,
-                                   &conflictPartOid, &conflictBucketid, upsertState->us_arbiterIndexes)) {
+    if (!ExecCheckIndexConstraints(slot, estate, targetrel, partition, &isgpi, &conflictInfo,
+                                   &conflictPartOid, upsertState->us_arbiterIndexes)) {
         Partition part = NULL;
         Relation partition_relation = NULL;
-        Relation bucketRel = NULL;
         if (isgpi) {
             part = partitionOpen(resultRelationDesc, conflictPartOid, RowExclusiveLock);
-            if (RELATION_OWN_BUCKET(resultRelationDesc)) {
-                bucketRel = bucketGetRelation(resultRelationDesc, part, conflictBucketid);
-                targetrel = bucketRel;
-            } else {
-                partition_relation = partitionGetRelation(resultRelationDesc, part);
-                targetrel = partition_relation;
-            }
+            partition_relation = partitionGetRelation(resultRelationDesc, part);
+            targetrel = partition_relation;
             *targetPartOid = conflictPartOid;
-            bucketid = conflictBucketid;
         }
         /* committed conflict tuple found */
         if (upsertState->us_action == UPSERT_UPDATE || upsertState->us_action == ONCONFLICT_UPDATE) {
@@ -1031,13 +1010,13 @@ static Oid ExecUpsert(ModifyTableState* state, TupleTableSlot* slot, TupleTableS
             *returning = NULL;
 
             if (ExecConflictUpdate(state, resultRelInfo, &conflictInfo, planSlot, slot,
-                    estate, targetrel, *targetPartOid, bucketid, canSetTag, returning, partExprKeyStr)) {
+                    estate, targetrel, *targetPartOid, canSetTag, returning, partExprKeyStr)) {
                 InstrCountFiltered2(&state->ps, 1);
                 *updated = true;
-                ReleaseResourcesForUpsertGPI(isgpi, resultRelationDesc, bucketRel, &partition_relation, part);
+                ReleaseResourcesForUpsertGPI(isgpi, resultRelationDesc, &partition_relation, part);
                 return InvalidOid;
             } else {
-                ReleaseResourcesForUpsertGPI(isgpi, resultRelationDesc, bucketRel, &partition_relation, part);
+                ReleaseResourcesForUpsertGPI(isgpi, resultRelationDesc, &partition_relation, part);
                 goto vlock;
             }
         } else {
@@ -1050,7 +1029,7 @@ static Oid ExecUpsert(ModifyTableState* state, TupleTableSlot* slot, TupleTableS
             ExecCheckTIDVisible(targetrel, estate, targetrel, &conflictInfo.conflictTid);
             InstrCountFiltered2(&state->ps, 1);
             *updated = true;
-            ReleaseResourcesForUpsertGPI(isgpi, resultRelationDesc, bucketRel, &partition_relation, part);
+            ReleaseResourcesForUpsertGPI(isgpi, resultRelationDesc, &partition_relation, part);
             return InvalidOid;
         }
     }
@@ -1064,8 +1043,8 @@ static Oid ExecUpsert(ModifyTableState* state, TupleTableSlot* slot, TupleTableS
 
     /* insert index entries for tuple */
     ItemPointerData item = TUPLE_IS_UHEAP_TUPLE(tuple) ? ((UHeapTuple)tuple)->ctid : ((HeapTuple)tuple)->t_self;
-    recheckIndexes = ExecInsertIndexTuples(slot, &item, estate, heaprel,
-        partition, bucketid, &specConflict, NULL, false, upsertState->us_arbiterIndexes);
+    recheckIndexes = ExecInsertIndexTuples(slot, &item, estate, heaprel, partition,
+        &specConflict, NULL, false, upsertState->us_arbiterIndexes);
 
     /* other transaction commit index insertion before us,
      * then abort the tuple and try to find the conflict tuple again
@@ -1112,6 +1091,26 @@ static Oid ExecUpsert(ModifyTableState* state, TupleTableSlot* slot, TupleTableS
 }
 
 extern PartKeyExprResult ComputePartKeyExprTuple(Relation rel, EState *estate, TupleTableSlot *slot, Relation partRel, char* partExprKeyStr);
+
+static bool CheckInsertIndexConstraintsForIgnore(TupleTableSlot* slot, EState* estate, Relation targetRel,
+    Partition partition, Relation warningRel)
+{
+    if (estate->es_plannedstmt == NULL || !estate->es_plannedstmt->hasIgnore) {
+        return true;
+    }
+
+    bool isgpi = false;
+    ConflictInfoData conflictInfo;
+    Oid conflictPartOid = InvalidOid;
+    const bool constraintsSatisfied = ExecCheckIndexConstraints(slot, estate, targetRel, partition, &isgpi,
+        &conflictInfo, &conflictPartOid);
+    if (!constraintsSatisfied) {
+        ereport(WARNING, (errmsg("duplicate key value violates unique constraint in table \"%s\"",
+                                 RelationGetRelationName(warningRel))));
+    }
+    return constraintsSatisfied;
+}
+
 /* ----------------------------------------------------------------
  *		ExecInsert
  *
@@ -1140,7 +1139,6 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
     bool rel_isblockchain = false;
     bool is_record = false;
     bool to_flush = false;
-    int2 bucket_id = InvalidBktId;
     bool need_flush = enable_heap_bcm_data_replication();
 #ifdef PGXC
     RemoteQueryState* result_remote_rel = NULL;
@@ -1275,10 +1273,6 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
         /*
          * Check the constraints of the tuple
          */
-        bool has_bucket = RELATION_OWN_BUCKET(result_relation_desc);
-        if (has_bucket) {
-            bucket_id = computeTupleBucketId(result_relation_desc, (HeapTuple)tuple);
-        }
         if (result_relation_desc->rd_att->constr) {
             TupleTableSlot *tmp_slot = state->mt_insert_constr_slot == NULL ? slot : state->mt_insert_constr_slot;
             if (!ExecConstraints(result_rel_info, tmp_slot, estate, true, replaceNull)) {
@@ -1379,7 +1373,7 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
                 } else {
                     targetOid = RelationGetRelid(result_relation_desc);
                 }
-                bulk = findBulk(((DistInsertSelectState *)state)->mgr, targetOid, bucket_id, &to_flush);
+                bulk = findBulk(((DistInsertSelectState *)state)->mgr, targetOid, &to_flush);
                 if (partKeyIsConst && targetOid != bulk->partOid) {
                     Assert(InvalidOid == bulk->partOid);
                     bulk->partOid = targetOid;
@@ -1460,10 +1454,6 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
                  */
                 new_id = InvalidOid;
                 RangeTblEntry *rte = exec_rt_fetch(result_rel_info->ri_RangeTableIndex, estate);
-                bool isgpi = false;
-                ConflictInfoData conflictInfo;
-                Oid conflictPartOid = InvalidOid;
-                int2 conflictBucketid = InvalidBktId;
 
                 switch (result_relation_desc->rd_rel->parttype) {
                     case PARTTYPE_NON_PARTITIONED_RELATION:
@@ -1473,18 +1463,8 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
                                 0);
                         } else {
                             target_rel = result_relation_desc;
-                            if (bucket_id != InvalidBktId) {
-                                searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt,
-                                    result_relation_desc, bucket_id, target_rel);
-                            }
-                            // check unique constraints first if SQL has keyword IGNORE
-                            if (estate->es_plannedstmt && estate->es_plannedstmt->hasIgnore &&
-                                !ExecCheckIndexConstraints(slot, estate, target_rel, partition, &isgpi,
-                                                           bucket_id, &conflictInfo, &conflictPartOid,
-                                                           &conflictBucketid)) {
-                                ereport(WARNING,
-                                        (errmsg("duplicate key value violates unique constraint in table \"%s\"",
-                                                RelationGetRelationName(target_rel))));
+                            if (!CheckInsertIndexConstraintsForIgnore(slot, estate, target_rel, partition,
+                                    target_rel)) {
                                 return NULL;
                             }
                             new_id = tableam_tuple_insert(target_rel, tuple, estate->es_output_cid, 0, NULL);
@@ -1550,20 +1530,11 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
 #endif   /* ENABLE_MULTIPLE_NODES */
                         } else {
                             target_rel = heap_rel;
-                            /* check unique constraints first if SQL has keyword IGNORE */
-                            if (estate->es_plannedstmt && estate->es_plannedstmt->hasIgnore &&
-                                !ExecCheckIndexConstraints(slot, estate, target_rel, partition, &isgpi, bucket_id,
-                                                           &conflictInfo, &conflictPartOid, &conflictBucketid)) {
-                                ereport(WARNING,
-                                        (errmsg("duplicate key value violates unique constraint in table \"%s\"",
-                                                RelationGetRelationName(target_rel))));
+                            if (!CheckInsertIndexConstraintsForIgnore(slot, estate, target_rel, partition,
+                                    target_rel)) {
                                 return NULL;
                             }
                             tableam_tops_update_tuple_with_oid(heap_rel, tuple, slot);
-                                if (bucket_id != InvalidBktId) {
-                                    searchHBucketFakeRelation(
-                                        estate->esfRelations, estate->es_query_cxt, heap_rel, bucket_id, target_rel);
-                                }
                             new_id = tableam_tuple_insert(target_rel, tuple, estate->es_output_cid, 0, NULL);
                             if (rel_isblockchain) {
                                 MemoryContext old_context = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
@@ -1673,20 +1644,11 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
                         partition = subPart;
 
                         target_rel = heap_rel;
-                        // check unique constraints first if SQL has keyword IGNORE
-                        if (estate->es_plannedstmt && estate->es_plannedstmt->hasIgnore &&
-                            !ExecCheckIndexConstraints(slot, estate, target_rel, partition, &isgpi, bucket_id,
-                                                       &conflictInfo, &conflictPartOid, &conflictBucketid)) {
-                            ereport(WARNING,
-                                    (errmsg("duplicate key value violates unique constraint in table \"%s\"",
-                                            RelationGetRelationName(result_relation_desc))));
+                        if (!CheckInsertIndexConstraintsForIgnore(slot, estate, target_rel, partition,
+                                result_relation_desc)) {
                             return NULL;
                         }
                         tableam_tops_update_tuple_with_oid(heap_rel, tuple, slot);
-                        if (bucket_id != InvalidBktId) {
-                            searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, heap_rel, bucket_id,
-                                                      target_rel);
-                        }
                         new_id = tableam_tuple_insert(target_rel, tuple, estate->es_output_cid, 0, NULL);
                         if (rel_isblockchain) {
                             MemoryContext old_context = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
@@ -1708,29 +1670,19 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
                  */
                 pTSelf = tableam_tops_get_t_self(result_relation_desc, tuple);
                 if (result_rel_info->ri_NumIndices > 0 && !RelationIsColStore(result_relation_desc)) {
-                    if (state->isReplace) {
-                        bool specConflict = false;
-                        recheck_indexes = ExecInsertIndexTuples(slot,
-                        pTSelf,
-                        estate,
+                    const bool isReplace = state->isReplace;
+                    bool specConflict = false;
+                    recheck_indexes = ExecInsertIndexTuples(slot, pTSelf, estate,
                         RELATION_IS_PARTITIONED(result_relation_desc) ? heap_rel : NULL,
                         RELATION_IS_PARTITIONED(result_relation_desc) ? partition : NULL,
-                        bucket_id, &specConflict, NULL);
+                        isReplace ? &specConflict : NULL, NULL);
+                    if (isReplace) {
+                        state->isConflict = specConflict;
                         if (specConflict) {
-                            state->isConflict = true;
                             tableam_tuple_abort_speculative(target_rel, tuple);
                             list_free(recheck_indexes);
                             return slot;
-                        } else {
-                            state->isConflict = false;
                         }
-                    } else {
-                        recheck_indexes = ExecInsertIndexTuples(slot,
-                            pTSelf,
-                            estate,
-                            RELATION_IS_PARTITIONED(result_relation_desc) ? heap_rel : NULL,
-                            RELATION_IS_PARTITIONED(result_relation_desc) ? partition : NULL,
-                            bucket_id, NULL, NULL);
                     }
                 } else {
                     state->isConflict = false;
@@ -1777,7 +1729,7 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
 #endif
         !useHeapMultiInsert) {
         if (!state->mt_isSplitUpdates) {
-            ExecARInsertTriggers(estate, result_rel_info, partition_id, bucket_id, (HeapTuple)tuple, recheck_indexes);
+            ExecARInsertTriggers(estate, result_rel_info, partition_id, (HeapTuple)tuple, recheck_indexes);
         }
     }
 
@@ -1838,7 +1790,7 @@ static inline void ExecImcsDeleteHookIfNeeded(
  *		Returns RETURNING result if any, otherwise NULL.
  * ----------------------------------------------------------------
  */
-TupleTableSlot* ExecDelete(ItemPointer tupleid, Oid deletePartitionOid, int2 bucketid, HeapTupleHeader oldtuple,
+TupleTableSlot* ExecDelete(ItemPointer tupleid, Oid deletePartitionOid, HeapTupleHeader oldtuple,
     TupleTableSlot* planSlot, EPQState* epqstate, ModifyTableState* node, bool canSetTag)
 {
     EState* estate = node->ps.state;
@@ -1874,7 +1826,6 @@ TupleTableSlot* ExecDelete(ItemPointer tupleid, Oid deletePartitionOid, int2 buc
             epqstate,
             result_rel_info,
             deletePartitionOid,
-            bucketid,
 #ifdef PGXC
             oldtuple,
 #endif
@@ -1932,7 +1883,6 @@ TupleTableSlot* ExecDelete(ItemPointer tupleid, Oid deletePartitionOid, int2 buc
          * needed for referential integrity updates in transaction-snapshot
          * mode transactions.
          */
-        Assert(RELATION_HAS_BUCKET(result_relation_desc) == (bucketid != InvalidBktId));
     fake_relation = result_relation_desc;
 
 ldelete:
@@ -1972,11 +1922,6 @@ ldelete:
             if (RelationIsColStore(result_relation_desc)) {
                 HeapDeleteCStore(fake_relation, tupleid, deletePartitionOid, estate->es_snapshot);
                 goto end;
-            }
-
-            if (bucketid != InvalidBktId) {
-                searchHBucketFakeRelation(
-                    estate->esfRelations, estate->es_query_cxt, fake_relation, bucketid, fake_relation);
             }
 
             if (result_relation_desc->rd_isblockchain) {
@@ -2026,7 +1971,8 @@ ldelete:
                         ItemPointerData end_ctid;
                         RelationGetCtids(fake_relation, &start_ctid, &end_ctid);
                         if (ItemPointerCompare(tupleid, &end_ctid) <= 0) {
-                            RecordDeletedTuple(RelationGetRelid(fake_relation), bucketid, tupleid, node->delete_delta_rel);
+                            RecordDeletedTuple(RelationGetRelid(fake_relation), tupleid,
+                                node->delete_delta_rel);
                         }
                     }
 
@@ -2140,7 +2086,7 @@ end:;
 
 #ifdef PGXC
     if (!node->mt_isSplitUpdates) {
-        ExecARDeleteTriggers(estate, result_rel_info, deletePartitionOid, bucketid, oldtuple, tupleid);
+        ExecARDeleteTriggers(estate, result_rel_info, deletePartitionOid, oldtuple, tupleid);
     }
 #else
     /* AFTER ROW DELETE Triggers */
@@ -2252,8 +2198,7 @@ end:;
  * ----------------------------------------------------------------
  */
 TupleTableSlot* ExecUpdate(ItemPointer tupleid,
-    Oid oldPartitionOid, /* when update a partitioned table , give a partitionOid to find the tuple */
-    int2 bucketid, HeapTupleHeader oldtuple, TupleTableSlot* slot, TupleTableSlot* planSlot, EPQState* epqstate,
+    Oid oldPartitionOid, HeapTupleHeader oldtuple, TupleTableSlot* slot, TupleTableSlot* planSlot, EPQState* epqstate,
     ModifyTableState* node, bool canSetTag, bool partKeyUpdate, TM_Result* uresultp, char* partExprKeyStr, TM_FailureData* tmfdp)
 {
     EState* estate = node->ps.state;
@@ -2266,7 +2211,6 @@ TupleTableSlot* ExecUpdate(ItemPointer tupleid,
     Partition partition = NULL;
     Relation fake_relation = NULL;
     Relation fake_part_rel = NULL;
-    Relation parent_relation = NULL;
     Oid new_partId = InvalidOid;
     int partitionno = INVALID_PARTITION_NO;
     uint64 res_hash;
@@ -2278,7 +2222,6 @@ TupleTableSlot* ExecUpdate(ItemPointer tupleid,
     bool isgpi = false;
     ConflictInfoData conflictInfo;
     Oid conflictPartOid = InvalidOid;
-    int2 conflictBucketid = InvalidBktId;
     bool cross_partition = (partKeyUpdate || partExprKeyStr != NULL);
 #ifdef PGXC
     RemoteQueryState* result_remote_rel = NULL;
@@ -2340,7 +2283,7 @@ TupleTableSlot* ExecUpdate(ItemPointer tupleid,
         result_rel_info->ri_TrigDesc && result_rel_info->ri_TrigDesc->trig_update_before_row) {
 #ifdef PGXC
         slot = ExecBRUpdateTriggers(estate, epqstate, result_rel_info, oldPartitionOid,
-            bucketid, oldtuple, tupleid, slot, uresultp, tmfdp);
+            oldtuple, tupleid, slot, uresultp, tmfdp);
 #else
         slot = ExecBRUpdateTriggers(estate, epqstate, result_rel_info, tupleid, slot, uresultp, tmfdp);
 #endif
@@ -2439,13 +2382,12 @@ TupleTableSlot* ExecUpdate(ItemPointer tupleid,
          * trigger.c will have done heap_lock_tuple to lock the correct tuple,
          * so there's no need to do them again.)
          */
-        Assert(RELATION_HAS_BUCKET(result_relation_desc) == (bucketid != InvalidBktId));
 lreplace:
 
         /* acquire Form_pg_attrdef ad_on_update */
         if (ExecHasDefaultUpdateExpr(result_relation_desc->rd_att)) {
             bool updateFixResult =  ExecComputeStoredUpdateExpr(result_rel_info, estate, slot,
-                tuple, CMD_UPDATE, tupleid, oldPartitionOid, bucketid);
+                tuple, CMD_UPDATE, tupleid, oldPartitionOid);
             if (!updateFixResult) {
                 tuple = slot->tts_tuple;
                 /* The partition key might have been updated by on update rule. */
@@ -2513,11 +2455,6 @@ lreplace:
 
                     /* for non partitioned table: Heap */
                     fake_relation = result_relation_desc;
-                    if (bucketid != InvalidBktId) {
-                        searchHBucketFakeRelation(
-                            estate->esfRelations, estate->es_query_cxt, result_relation_desc, bucketid, fake_relation);
-                        parent_relation = result_relation_desc;
-                    }
 
                     /*
                      * check constraints first if SQL has keyword IGNORE
@@ -2526,8 +2463,8 @@ lreplace:
                      */
                     if (node->mt_upsert->us_action != UPSERT_UPDATE && estate->es_plannedstmt &&
                         estate->es_plannedstmt->hasIgnore &&
-                        !ExecCheckIndexConstraints(slot, estate, result_relation_desc, partition, &isgpi, bucketid,
-                                                   &conflictInfo, &conflictPartOid, &conflictBucketid)) {
+                        !ExecCheckIndexConstraints(slot, estate, result_relation_desc, partition, &isgpi,
+                                                   &conflictInfo, &conflictPartOid)) {
                         // check whether the conflicted info is the update tuple. If not, report warning and return.
                         if (!ItemPointerEquals(&conflictInfo.conflictTid, tupleid)) {
                             ereport(WARNING,
@@ -2551,7 +2488,7 @@ lreplace:
 
                     Bitmapset *modifiedIdxAttrs = NULL;
                     /* add para 2 for heap_update */
-                    result = tableam_tuple_update(fake_relation, parent_relation, tupleid, tuple, estate->es_output_cid,
+                    result = tableam_tuple_update(fake_relation, NULL, tupleid, tuple, estate->es_output_cid,
                         estate->es_crosscheck_snapshot, estate->es_snapshot, true, // wait for commit
                         &oldslot, &tmfd, &update_indexes, &modifiedIdxAttrs, allow_update_self,
                         allowInplaceUpdate, &lockmode);
@@ -2603,7 +2540,7 @@ lreplace:
                                 ItemPointerData end_ctid;
                                 RelationGetCtids(fake_relation, &start_ctid, &end_ctid);
                                 if (ItemPointerCompare(tupleid, &end_ctid) <= 0) {
-                                    RecordDeletedTuple(RelationGetRelid(fake_relation), bucketid,
+                                    RecordDeletedTuple(RelationGetRelid(fake_relation),
                                         tupleid, node->delete_delta_rel);
                                 }
                             }
@@ -2699,7 +2636,7 @@ lreplace:
                         exec_index_tuples_state.conflict = NULL;
                         exec_index_tuples_state.rollbackIndex = false;
                         recheck_indexes = tableam_tops_exec_update_index_tuples(slot, oldslot, fake_relation,
-                            node, tuple, tupleid, exec_index_tuples_state, bucketid, modifiedIdxAttrs);
+                            node, tuple, tupleid, exec_index_tuples_state, modifiedIdxAttrs);
                     }
 
                     if (oldslot) {
@@ -2841,18 +2778,12 @@ lreplace:
 
                         TupleTableSlot* oldslot = NULL;
 
-                        /* partition table, no row movement, heap */
-                        if (bucketid != InvalidBktId) {
-                            searchHBucketFakeRelation(
-                                estate->esfRelations, estate->es_query_cxt, fake_relation, bucketid, fake_relation);
-                        }
-
                         /*
                          * check constraints first if SQL has keyword IGNORE
                          */
                         if (can_ignore &&
-                            !ExecCheckIndexConstraints(slot, estate, fake_relation, partition, &isgpi, bucketid,
-                                                       &conflictInfo, &conflictPartOid, &conflictBucketid)) {
+                            !ExecCheckIndexConstraints(slot, estate, fake_relation, partition, &isgpi,
+                                                       &conflictInfo, &conflictPartOid)) {
                             // check whether the conflicted info is the update tuple. If not, report warning and return.
                             bool is_same_pointer = ItemPointerEquals(&conflictInfo.conflictTid, tupleid);
                             if (!is_same_pointer || oldPartitionOid != conflictPartOid) {
@@ -2933,7 +2864,7 @@ lreplace:
                                     ItemPointerData end_ctid;
                                     RelationGetCtids(fake_relation, &start_ctid, &end_ctid);
                                     if (ItemPointerCompare(tupleid, &end_ctid) <= 0) {
-                                        RecordDeletedTuple(RelationGetRelid(fake_relation), bucketid, tupleid,
+                                        RecordDeletedTuple(RelationGetRelid(fake_relation), tupleid,
                                             node->delete_delta_rel);
                                     }
                                 }
@@ -3015,7 +2946,7 @@ lreplace:
                             exec_index_tuples_state.conflict = NULL;
                             exec_index_tuples_state.rollbackIndex = false;
                             recheck_indexes = tableam_tops_exec_update_index_tuples(slot, oldslot, fake_relation,
-                                node, tuple, tupleid, exec_index_tuples_state, bucketid, modifiedIdxAttrs);
+                                node, tuple, tupleid, exec_index_tuples_state, modifiedIdxAttrs);
                         }
 
                         if (oldslot) {
@@ -3045,11 +2976,6 @@ lreplace:
                             Assert(fake_relation->rd_id == oldPartitionOid);
                         }
 
-                        if (bucketid != InvalidBktId) {
-                            searchHBucketFakeRelation(
-                                estate->esfRelations, estate->es_query_cxt, old_fake_relation, bucketid, old_fake_relation);
-                        }
-
                         Partition insert_partition = NULL;
                         Relation fake_insert_relation = NULL;
 
@@ -3066,20 +2992,13 @@ lreplace:
                                                          insert_partition,
                                                          RowExclusiveLock);
                         fake_insert_relation = fake_part_rel;
-                        if (bucketid != InvalidBktId) {
-                            searchHBucketFakeRelation(estate->esfRelations,
-                                                      estate->es_query_cxt,
-                                                      fake_insert_relation,
-                                                      bucketid,
-                                                      fake_insert_relation);
-                        }
 
                         /*
                          * check constraints first if SQL has keyword IGNORE
                          */
                         if (can_ignore &&
                             !ExecCheckIndexConstraints(slot, estate, fake_insert_relation, insert_partition, &isgpi,
-                                                       bucketid, &conflictInfo, &conflictPartOid, &conflictBucketid)) {
+                                                       &conflictInfo, &conflictPartOid)) {
                             // check whether the conflicted info is the update tuple. If not, report warning and return.
                             bool is_same_pointer = ItemPointerEquals(&conflictInfo.conflictTid, tupleid);
                             if (!is_same_pointer || oldPartitionOid != conflictPartOid) {
@@ -3150,7 +3069,8 @@ ldelete:
                                         RelationGetCtids(old_fake_relation, &start_ctid, &end_ctid);
                                         if (ItemPointerCompare(tupleid, &end_ctid) <= 0) {
                                             RecordDeletedTuple(
-                                                RelationGetRelid(old_fake_relation), bucketid, tupleid, node->delete_delta_rel);
+                                                RelationGetRelid(old_fake_relation), tupleid,
+                                                node->delete_delta_rel);
                                         }
                                     }
 
@@ -3284,13 +3204,6 @@ ldelete:
                             }
 
                             fake_insert_relation = fake_part_rel;
-                            if (bucketid != InvalidBktId) {
-                                searchHBucketFakeRelation(estate->esfRelations,
-                                    estate->es_query_cxt,
-                                    fake_insert_relation,
-                                    bucketid,
-                                    fake_insert_relation);
-                            }
                             if (result_relation_desc->rd_isblockchain) {
                                 MemoryContext old_context = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
                                 tuple = set_user_tuple_hash((HeapTuple)tuple, fake_insert_relation, slot);
@@ -3309,7 +3222,7 @@ ldelete:
 
                             if (result_rel_info->ri_NumIndices > 0) {
                                 recheck_indexes = ExecInsertIndexTuples(slot, &(((HeapTuple)tuple)->t_self), estate,
-                                    fake_part_rel, insert_partition, bucketid, NULL, NULL);
+                                    fake_part_rel, insert_partition, NULL, NULL);
                             }
                             if (result_relation_desc->rd_isblockchain) {
                                 MemoryContext old_context = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
@@ -3366,7 +3279,6 @@ ldelete:
         ExecARUpdateTriggers(estate,
             result_rel_info,
             oldPartitionOid,
-            bucketid,
             new_partId,
             tupleid,
             (HeapTuple)tuple,
@@ -3537,7 +3449,7 @@ static void checkSequenceForReplace(Relation rel)
 }
 
 static TupleTableSlot* ExecReplace(EState* estate, ModifyTableState* node, TupleTableSlot* slot,
-    TupleTableSlot* plan_slot, int2 bucketid, int hi_options, List* partition_list, char* partExprKeyStr,
+    TupleTableSlot* plan_slot, int hi_options, List* partition_list, char* partExprKeyStr,
     bool replaceNull)
 {
     TupleTableSlot* (*ExecInsert)(
@@ -3552,7 +3464,6 @@ static TupleTableSlot* ExecReplace(EState* estate, ModifyTableState* node, Tuple
 
         ConflictInfoData conflictInfo;
         Oid conflictPartOid = InvalidOid;
-        int2 conflictBucketid = InvalidBktId;
         bool isgpi = false;
         Oid partitionid = InvalidOid;
         int partitionno = INVALID_PARTITION_NO;
@@ -3607,12 +3518,10 @@ static TupleTableSlot* ExecReplace(EState* estate, ModifyTableState* node, Tuple
         }
 
         targetrel = heaprel;
-        if (!ExecCheckIndexConstraints(plan_slot, estate, targetrel,
-                                       partition, &isgpi, bucketid, &conflictInfo,
-                                       &conflictPartOid, &conflictBucketid)) {
-            ExecDelete(&(&conflictInfo)->conflictTid, conflictPartOid,
-                       conflictBucketid, NULL, plan_slot, &node->mt_epqstate,
-                       node, node->canSetTag);
+        if (!ExecCheckIndexConstraints(plan_slot, estate, targetrel, partition, &isgpi, &conflictInfo,
+                                       &conflictPartOid)) {
+            ExecDelete(&conflictInfo.conflictTid, conflictPartOid,
+                NULL, plan_slot, &node->mt_epqstate, node, node->canSetTag);
             InstrCountFiltered2(&node->ps, 1);
         }
     }
@@ -3705,7 +3614,6 @@ static TupleTableSlot* ExecModifyTable(PlanState* state)
     int hi_options = 0;
     /* indicates whether it is the first time to insert, delete, update or not. */
     bool is_first_modified = true;
-    int2 bucketid = InvalidBktId;
     List *partition_list = NIL;
 
     int resultRelationNum = node->mt_ResultTupleSlots ? list_length(node->mt_ResultTupleSlots): node->mt_nplans;
@@ -3969,20 +3877,6 @@ static TupleTableSlot* ExecModifyTable(PlanState* state)
                         old_partition_oid = DatumGetObjectId(tableOiddatum);
                     }
 
-                    if (RELATION_HAS_BUCKET(result_rel_info->ri_RelationDesc)) {
-                        Datum bucketIddatum;
-                        bool bucketIdisnull = false;
-
-                        bucketIddatum = ExecGetJunkAttribute(slot, result_rel_info->ri_bucketIdAttNum,
-                                                             &bucketIdisnull);
-
-                        if (bucketIdisnull) {
-                            ereport(ERROR,
-                                (errcode(ERRCODE_NULL_JUNK_ATTRIBUTE), errmsg("bucketid is null when update table")));
-                        }
-
-                        bucketid = DatumGetObjectId(bucketIddatum);
-                    }
 #ifdef PGXC
                     /* If available, also extract the OLD row */
                     if (IS_PGXC_COORDINATOR && RelationGetLocInfo(result_rel_info->ri_RelationDesc) &&
@@ -4062,7 +3956,7 @@ static TupleTableSlot* ExecModifyTable(PlanState* state)
                     slot = ExecInsert(node, slot, plan_slot, estate, node->canSetTag, hi_options, &partition_list,
                         partExprKeyStr, replaceNull);
                 } else {
-                    slot = ExecReplace(estate, node, slot, plan_slot, bucketid, hi_options, partition_list,
+                    slot = ExecReplace(estate, node, slot, plan_slot, hi_options, partition_list,
                         partExprKeyStr, replaceNull);
                 }
                 break;
@@ -4071,7 +3965,6 @@ static TupleTableSlot* ExecModifyTable(PlanState* state)
                 if (!IS_SPQ_RUNNING) {
                     slot = ExecUpdate(tuple_id,
                                       old_partition_oid,
-                                      bucketid,
                                       old_tuple,
                                       slot,
                                       plan_slot,
@@ -4085,13 +3978,13 @@ static TupleTableSlot* ExecModifyTable(PlanState* state)
                     slot = ExecInsertT<false>(node, slot, plan_slot, estate, node->canSetTag,
                                               hi_options, &partition_list, partExprKeyStr);
                 } else { /* DML_DELETE */
-                    slot = ExecDelete(tuple_id, old_partition_oid, bucketid, old_tuple, plan_slot,
+                    slot = ExecDelete(tuple_id, old_partition_oid, old_tuple, plan_slot,
                                       &node->mt_epqstate, node, false);
                 }
                 break;
             case CMD_DELETE:
                 slot = ExecDelete(
-                    tuple_id, old_partition_oid, bucketid, old_tuple, plan_slot, &node->mt_epqstate, node, node->canSetTag);
+                    tuple_id, old_partition_oid, old_tuple, plan_slot, &node->mt_epqstate, node, node->canSetTag);
                 break;
             default:
                 ereport(ERROR,

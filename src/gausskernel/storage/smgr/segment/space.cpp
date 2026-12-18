@@ -726,11 +726,6 @@ RelFileNode get_segment_logic_rnode(SegSpace *spc, BlockNumber head_blocknum, in
         SegmentCheck(forknum != MAIN_FORKNUM);
         rnode.relNode = iptr.owner;
         rnode.bucketNode = SegmentBktId;
-    } else if (usage == ExtentUsageType::BUCKET_HEAD) {
-        uint32 special_data = SPC_INVRSPTR_GET_SPECIAL_DATA(iptr);
-        forknum = special_data / MAX_BUCKETMAPLEN;
-        rnode.bucketNode = special_data % MAX_BUCKETMAPLEN;
-        rnode.relNode = iptr.owner;
     } else {
         rnode.relNode = InvalidBlockNumber;
         ereport(LOG,
@@ -1423,18 +1418,14 @@ static void PrintSpaceConstants()
     ereport(LOG,
         (errmodule(MOD_SEGMENT_PAGE),
             errmsg("Segment-page constants: DF_MAP_SIZE: %u, DF_MAP_BIT_CNT: %u, DF_MAP_GROUP_EXTENTS: %u, "
-                   "IPBLOCK_SIZE: %u, EXTENTS_PER_IPBLOCK: %u, IPBLOCK_GROUP_SIZE: %u, BMT_HEADER_LEVEL0_TOTAL_PAGES: "
-                   "%u, BktMapEntryNumberPerBlock: %u, BktMapBlockNumber: %u, BktBitMaxMapCnt: %u",
+                   "IPBLOCK_SIZE: %u, EXTENTS_PER_IPBLOCK: %u, IPBLOCK_GROUP_SIZE: %u, BMT_HEADER_LEVEL0_TOTAL_PAGES: %u",
                 DF_MAP_SIZE,
                 DF_MAP_BIT_CNT,
                 DF_MAP_GROUP_EXTENTS,
                 IPBLOCK_SIZE,
                 EXTENTS_PER_IPBLOCK,
                 IPBLOCK_GROUP_SIZE,
-                BMT_HEADER_LEVEL0_TOTAL_PAGES,
-                BktMapEntryNumberPerBlock,
-                BktMapBlockNumber,
-                BktBitMaxMapCnt)));
+                BMT_HEADER_LEVEL0_TOTAL_PAGES)));
 }
 
 /*

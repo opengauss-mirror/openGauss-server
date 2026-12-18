@@ -42,8 +42,6 @@
 #include "catalog/pg_partition_fn.h"
 #include "catalog/pg_type.h"
 #include "catalog/toasting.h"
-#include "catalog/pg_hashbucket.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "utils/builtins.h"
@@ -156,7 +154,6 @@ static bool create_toast_table(Relation rel, Oid toastOid, Oid toastIndexOid, Da
     int16 coloptions[2];
     ObjectAddress baseobject, toastobject;
     errno_t rc = EOK;
-    HashBucketInfo bucketinfo;
 
     /*
      * Is it already toasted?
@@ -241,7 +238,6 @@ static bool create_toast_table(Relation rel, Oid toastOid, Oid toastIndexOid, Da
         toast_typid = binary_upgrade_get_next_part_toast_pg_type_oid();
     }
 
-    bucketinfo.bucketOid = RelationGetBucketOid(rel);
     StorageType storage_type = RelationGetStorageType(rel);
     toast_relid = heap_create_with_catalog(toast_relname,
         namespaceid,
@@ -264,7 +260,6 @@ static bool create_toast_table(Relation rel, Oid toastOid, Oid toastIndexOid, Da
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        RELATION_CREATE_BUCKET(rel) ? &bucketinfo : NULL,
         true,
         NULL,
         storage_type);
@@ -848,7 +843,6 @@ bool create_toast_by_sid(Oid *toastOid)
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         true,
         NULL,
         storage_type);

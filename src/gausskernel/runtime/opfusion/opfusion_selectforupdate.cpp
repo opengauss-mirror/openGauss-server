@@ -99,7 +99,6 @@ void SelectForUpdateFusion::InitGlobals()
     m_global->m_natts = RelationGetDescr(rel)->natts;
     Assert(list_length(targetList) >= 2);
     m_global->m_tupDesc = ExecCleanTypeFromTL(targetList, false, rel->rd_tam_ops);
-    m_global->m_is_bucket_rel = RELATION_OWN_BUCKET(rel);
     m_global->m_table_type = RelationIsUstoreFormat(rel) ? TAM_USTORE : TAM_HEAP;
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
     m_global->m_exec_func_ptr = (OpFusionExecfuncType)&SelectForUpdateFusion::ExecSelectForUpdate;
@@ -207,8 +206,6 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
     Tuple tuple = NULL;
     Tuple tmptup = NULL;
     unsigned long nprocessed = 0;
-    int2 bucketid = InvalidBktId;
-    Relation bucket_rel = NULL;
     Relation partRel = NULL;
     Partition part = NULL;
 
@@ -253,20 +250,10 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
 
         tmptup = (HeapTuple)tableam_tops_form_tuple(m_global->m_tupDesc, m_local.m_tmpvals, m_local.m_tmpisnull,
             rel->rd_tam_ops);
-        if (bucket_rel) {
-            bucketCloseRelation(bucket_rel);
-        }
 
         Assert(tmptup != NULL);
 
         {
-            if (m_global->m_is_bucket_rel) {
-                Assert(((HeapTuple)tuple)->t_bucketId ==
-                    computeTupleBucketId(result_rel_info->ri_RelationDesc, (HeapTuple)tuple));
-                bucketid = ((HeapTuple)tuple)->t_bucketId;
-                bucket_rel = InitBucketRelation(bucketid, rel, part);
-            }
-
             (void)ExecStoreTuple(tmptup, /* tuple to store */
                 m_local.m_reslot,        /* slot to store in */
                 InvalidBuffer,           /* TO DO: survey */
@@ -286,7 +273,7 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
             Relation destRel = RELATION_IS_PARTITIONED(rel) ? partRel : rel;
             tableam_tslot_getsomeattrs(m_local.m_reslot, m_global->m_tupDesc->natts);
             newtuple.t_self = ((HeapTuple)tuple)->t_self;
-            result = tableam_tuple_lock(bucket_rel == NULL ? destRel : bucket_rel, &newtuple, &buffer,
+            result = tableam_tuple_lock(destRel, &newtuple, &buffer,
                 GetCurrentCommandId(true), LockTupleExclusive, waitPolicy, &tmfd,
                 false, // allow_lock_self (heap implementation)
 #ifdef ENABLE_MULTIPLE_NODES
@@ -355,7 +342,7 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
                     Tuple copyTuple;
                     m_c_local.m_estate->es_snapshot = GetActiveSnapshot();
                     copyTuple = tableam_tuple_lock_updated(m_c_local.m_estate->es_output_cid,
-                        bucket_rel == NULL ? destRel : bucket_rel, LockTupleExclusive, &tmfd.ctid, tmfd.xmax,
+                        destRel, LockTupleExclusive, &tmfd.ctid, tmfd.xmax,
                         m_c_local.m_estate->es_snapshot, true);
                     if (copyTuple == NULL) {
                         break;
@@ -410,9 +397,6 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
         }
     }
     (void)ExecClearTuple(m_local.m_reslot);
-    if (bucket_rel) {
-        bucketCloseRelation(bucket_rel);
-    }
     return nprocessed;
 }
 

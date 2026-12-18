@@ -1403,8 +1403,6 @@ Relation CreateCUReplicationRelation(const RelFileNode &rnode, int BackendId, ch
 
     /* at default it's closed and null */
     rel->rd_smgr = NULL;
-    rel->rd_bucketkey = NULL;
-    rel->rd_bucketoid = InvalidOid;
 
     (void)MemoryContextSwitchTo(oldcxt);
 

@@ -501,7 +501,7 @@ static void spgWalk(Relation index, SpGistScanOpaque so, bool scanWholeIndex, st
 static void storeBitmap(SpGistScanOpaque so, ItemPointer heapPtr, Datum leafValue, bool isnull, bool recheck)
 {
     TBMHandler tbm_handler = tbm_get_handler(so->tbm);
-    tbm_handler._add_tuples(so->tbm, heapPtr, 1, recheck, so->partHeapOid, InvalidBktId);
+    tbm_handler._add_tuples(so->tbm, heapPtr, 1, recheck, so->partHeapOid);
     so->ntids++;
 }
 

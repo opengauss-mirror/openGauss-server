@@ -141,12 +141,7 @@ static Partition AllocatePartitionDesc(Form_pg_partition partp)
 
 StorageType PartitionGetStorageType(Partition partition, Oid parentOid)
 {
-    HeapTuple  pg_class_tuple;
-    StorageType  storageType;
-    bool  isNull = false;
-    Datum datum;
-
-    pg_class_tuple = ScanPgRelation(parentOid, true, false);
+    HeapTuple pg_class_tuple = ScanPgRelation(parentOid, true, false);
     if (!HeapTupleIsValid(pg_class_tuple)) {
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -154,20 +149,10 @@ StorageType PartitionGetStorageType(Partition partition, Oid parentOid)
             errcause("Invalid parameter value."), erraction("Check the pg_class entry.")));
     }
 
-    /* fetch relbucketoid from pg_class tuple */
-    datum = heap_getattr(pg_class_tuple,
-                         Anum_pg_class_relbucket,
-                         GetDefaultPgClassDesc(),
-                         &isNull);
-    if (isNull) {
-        storageType = HEAP_DISK;
-    } else {
-        storageType = SEGMENT_PAGE;
-    }
-
+    bool isNull = heap_attisnull(pg_class_tuple, Anum_pg_class_relbucket, GetDefaultPgClassDesc());
     heap_freetuple_ext(pg_class_tuple);
 
-    return storageType;
+    return isNull ? HEAP_DISK : SEGMENT_PAGE;
 }
 
 Partition PartitionBuildDesc(Oid targetPartId, StorageType storage_type, bool insertIt, bool buildPartMap)
@@ -775,12 +760,6 @@ void PartitionClearPartition(Partition partition, bool rebuild)
         SWAPFIELD(Oid, pd_toastoid);
         /* pgstat_info must be preserved */
         SWAPFIELD(struct PgStat_TableStatus*, pd_pgstat_info);
-
-        /* newcbi flag and its related information must be preserved */
-        if (newpart->newcbi) {
-            SWAPFIELD(bool, newcbi);
-            partition->pd_node.bucketNode = newpart->pd_node.bucketNode;
-        }
 
         /*
          * The old partMap pointer has be used by a opened relation.
@@ -1538,11 +1517,6 @@ Relation partitionGetRelation(Relation rel, Partition part)
     relation->rd_rel->relcudescidx = part->pd_part->relcudescidx;
     relation->rd_rel->reldeltarelid = part->pd_part->reldeltarelid;
     relation->rd_rel->reldeltaidx = part->pd_part->reldeltaidx;
-    relation->rd_bucketoid = rel->rd_bucketoid;
-    if (REALTION_BUCKETKEY_INITED(rel))
-        relation->rd_bucketkey = rel->rd_bucketkey;
-    else
-        relation->rd_bucketkey = NULL;
     relation->rd_att = rel->rd_att;
     relation->rd_att->tdrefcount++;
     relation->rd_partHeapOid = part->pd_part->indextblid;
@@ -1643,11 +1617,7 @@ void releaseDummyRelation(Relation* relation)
     /*detach the binding between Relation and SmgrRelation*/
     if ((*relation)->rd_smgr != NULL) {
         /* put SmgrRelation object into unowned list */
-        if (RelationIsBucket(*relation)) {
-            smgrclose((*relation)->rd_smgr);
-        } else {
-            smgrclearowner(&(*relation)->rd_smgr, (*relation)->rd_smgr);
-        }
+        smgrclearowner(&(*relation)->rd_smgr, (*relation)->rd_smgr);
     }
 
     if ((*relation)->rd_indexcxt != NULL) {
@@ -1785,7 +1755,6 @@ void PartitionSetNewRelfilenode(Relation parent, Partition part, TransactionId f
     bool nulls[Natts_pg_partition];
     bool replaces[Natts_pg_partition];
     errno_t rc;
-    bool isbucket;
 
     Assert((parent->rd_rel->relkind == RELKIND_INDEX || RELKIND_IS_SEQUENCE(parent->rd_rel->relkind))
                ? freezeXid == InvalidTransactionId
@@ -1797,11 +1766,10 @@ void PartitionSetNewRelfilenode(Relation parent, Partition part, TransactionId f
     } else {
         /* segment storage */
         Assert(parent->storage_type == SEGMENT_PAGE);
-        isbucket = BUCKET_OID_IS_VALID(parent->rd_bucketoid) && !RelationIsCrossBucketIndex(parent);
         Oid database_id = (ConvertToRelfilenodeTblspcOid(part->pd_part->reltablespace) == GLOBALTABLESPACE_OID) ?
             InvalidOid : u_sess->proc_cxt.MyDatabaseId;
         newrelfilenode = seg_alloc_segment(ConvertToRelfilenodeTblspcOid(part->pd_part->reltablespace),
-                                           database_id, isbucket, InvalidBlockNumber);
+                                           database_id, InvalidBlockNumber);
     }
 
 
@@ -1856,10 +1824,6 @@ void PartitionSetNewRelfilenode(Relation parent, Partition part, TransactionId f
     newrnode.node = part->pd_node;
     newrnode.node.relNode = newrelfilenode;
     newrnode.backend = parent->rd_backend;
-
-    if (RelationIsCrossBucketIndex(parent)) {
-        part->newcbi = true;
-    }
 
     partition_create_new_storage(parent, part, newrnode);
 

@@ -238,9 +238,6 @@ static IndexBulkDeleteResult **LazyScanUHeap(Relation onerel, LVRelStats *vacrel
     vacrelstats->latestRemovedXid = InvalidTransactionId;
 
     dead_items_alloc(vacrelstats);
-    vacrelstats->curr_heap_start = 0;
-    vacrelstats->currVacuumBktId = InvalidBktId;
-    vacrelstats->bucketlist = NULL;
     VacDeadItemsInfo &dead_items_info = vacrelstats->dead_items_info;
 
     WHITEBOX_TEST_STUB(UHEAP_LAZY_SCAN_FAILED, WhiteboxDefaultErrorEmit);
@@ -787,7 +784,6 @@ void LazyVacuumUHeapRel(Relation onerel, VacuumStmt *vacstmt, BufferAccessStrate
         vacrelstats->old_rel_pages = onerel->rd_rel->relpages;
         vacrelstats->old_live_tuples = onerel->rd_rel->reltuples;
     }
-    vacrelstats->curr_heap_start = 0;
     vacrelstats->num_index_scans = 0;
     vacrelstats->pages_removed = 0;
     vacrelstats->lock_waiter_detected = false;
