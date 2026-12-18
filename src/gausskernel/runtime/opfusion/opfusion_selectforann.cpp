@@ -96,7 +96,8 @@ void SelectForAnnFusion::InitLocals(ParamListInfo params)
         MemoryContextSwitchTo(old_context);
     }
     m_local.m_reslot = NULL;
-    if (reInitLimit) {
+    /* Constant LIMITs also need to reach the index scan for RBQ reordering. */
+    if (reInitLimit || m_c_global->m_limitCount >= 0) {
         ((AnnIndexScanFusion*)(m_local.m_scan))->SetUseLimit();
     }
 }
