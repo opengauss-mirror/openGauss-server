@@ -1371,7 +1371,7 @@ do_gucset(const char *action_type, const char *data_dir)
     int ss_optvalue_off = 0;
     int ss_optvalue_len = 0;
     char ss_enable_dss[MAX_VALUE_LEN] = {0x00};
-    
+
     FileLock filelock = {NULL, 0};
     UpdateOrAddParameter updateoradd = UPDATE_PARAMETER;
 
@@ -1403,7 +1403,7 @@ do_gucset(const char *action_type, const char *data_dir)
 
     if (NULL == opt_lines)
         return FAILURE;
-    
+
     ss_lines_index = find_gucoption(opt_lines, "ss_enable_dss", NULL, NULL, &ss_optvalue_off, &ss_optvalue_len);
     if (INVALID_LINES_IDX != ss_lines_index) {
         rc = strncpy_s(ss_enable_dss, MAX_VALUE_LEN,
@@ -1668,28 +1668,30 @@ int do_config_reload()
         return FAILURE;
     }
 
-    tnRet = memset_s(&state, sizeof(state), 0, sizeof(state));
-    securec_check_c(tnRet, "\0", "\0");
-    ReadDBStateFile(&state);
-    switch (state.state) {
-        case NORMAL_STATE:
-        case NEEDREPAIR_STATE:
-        case WAITING_STATE:
-        case DEMOTING_STATE:
-        case PROMOTING_STATE:
-        case BUILDING_STATE:
-        case CATCHUP_STATE:
-            break;
-        case COREDUMP_STATE:
-            write_stderr(_("ERROR: gaussDB state is Coredump\n"));
-            return FAILURE;
-        case UNKNOWN_STATE:
-        case STARTING_STATE:
-            write_stderr(_("ERROR: gaussDB state is Unknown or Staring\n"));
-            return FAILURE;
-        default:
-            write_stderr(_("ERROR: gaussDB state is Invalid\n"));
-            return FAILURE;
+    if (nodetype == INSTANCE_DATANODE || nodetype == INSTANCE_COORDINATOR) {
+        tnRet = memset_s(&state, sizeof(state), 0, sizeof(state));
+        securec_check_c(tnRet, "\0", "\0");
+        ReadDBStateFile(&state);
+        switch (state.state) {
+            case NORMAL_STATE:
+            case NEEDREPAIR_STATE:
+            case WAITING_STATE:
+            case DEMOTING_STATE:
+            case PROMOTING_STATE:
+            case BUILDING_STATE:
+            case CATCHUP_STATE:
+                break;
+            case COREDUMP_STATE:
+                write_stderr(_("ERROR: gaussDB state is Coredump\n"));
+                return FAILURE;
+            case UNKNOWN_STATE:
+            case STARTING_STATE:
+                write_stderr(_("ERROR: gaussDB state is Unknown or Staring\n"));
+                return FAILURE;
+            default:
+                write_stderr(_("ERROR: gaussDB state is Invalid\n"));
+                return FAILURE;
+        }
     }
 
     if (kill((pid_t)pid, sig) != 0) {
@@ -1771,7 +1773,7 @@ static void do_help_config_guc(void)
 {
     (void)printf(_("\nConfiguring GUC parameters:\n"));
     (void)printf(_("  Usage:\n"));
-    
+
 #ifdef ENABLE_MULTIPLE_NODES
     (void)printf(_("    NODE-TYPE is coordinator, datanode or gtm:\n"));
     (void)printf(_("        %s {set | reload} -Z NODE-TYPE [-N NODE-NAME] {-I INSTANCE-NAME | -D DATADIR} "
@@ -1878,7 +1880,7 @@ static void do_help_config_guc(void)
 static void do_help_config_hba(void)
 {
     (void)printf(_("\nConfiguring Authentication Policy:\n"));
-    
+
 #ifdef ENABLE_MULTIPLE_NODES
     (void)printf(_("    %s {set | reload} -Z NODE-TYPE [-N NODE-NAME] {-I INSTANCE-NAME | -D DATADIR} "
                    "[--ignore-node=NODES] "
@@ -3011,7 +3013,7 @@ int main(int argc, char** argv)
     }
 
     check_encrypt_options();
-    
+
     if (ctl_command == ENCRYPT_KEY_COMMAND) {
         process_encrypt_cmd(pgdata_D, pgdata_C, pgdata_R);
         (void)write_log("gs_guc encrypt %s\n", loginfo);
@@ -3829,4 +3831,3 @@ static void check_encrypt_options(void)
             _("%s: In source mode,the encrypt operation will ignore the specified user:%s\n"), progname, key_username);
     }
 }
-
