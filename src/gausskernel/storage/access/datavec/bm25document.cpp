@@ -330,3 +330,90 @@ void BM25ActivateDocument(Relation index, const BM25DocumentReservation &slot, u
     GenericXLogFinish(state);
     UnlockReleaseBuffer(buf);
 }
+
+static Buffer FreeListWithSpace(Relation index, BlockNumber &block)
+{
+    for (;;) {
+        Buffer buf = LockDocumentBuffer(index, block);
+        Page page = BufferGetPage(buf);
+        if (PageGetFreeSpace(page) >= MAXALIGN(sizeof(BM25FreeDocumentItem))) {
+            return buf;
+        }
+        BlockNumber next = BM25PageGetOpaque(page)->nextblkno;
+        if (!BlockNumberIsValid(next)) {
+            GenericXLogState *state = GenericXLogStart(index);
+            Page old = GenericXLogRegisterBuffer(state, buf, 0);
+            Buffer fresh = NewDocumentPage(index, state);
+            next = BufferGetBlockNumber(fresh);
+            BM25PageGetOpaque(old)->nextblkno = next;
+            GenericXLogFinish(state);
+            UnlockReleaseBuffer(fresh);
+        }
+        UnlockReleaseBuffer(buf);
+        block = next;
+        CHECK_FOR_INTERRUPTS();
+    }
+}
+
+static BM25DocumentItem *RetiringDocument(Page page, const BM25DocumentItem &target)
+{
+    BM25DocumentItem *doc = BM25DocSlot(page, target.docId);
+    if (!BM25DocRetiring(doc) || doc->docId != target.docId || doc->docLength != target.docLength ||
+        doc->tokenStartIdx != target.tokenStartIdx || doc->tokenEndIdx != target.tokenEndIdx ||
+        doc->tokenEndIdx < doc->tokenStartIdx || doc->tokenEndIdx - doc->tokenStartIdx >= PG_UINT32_MAX) {
+        elog(ERROR, "invalid BM25 retirement for docId %u", target.docId);
+    }
+    return doc;
+}
+
+void BM25RetireDocuments(Relation index, const BM25EntryPages &pages, const BM25DocumentItem *docs, size_t count)
+{
+    BlockNumber directory = DocumentDirectory(index, pages).docBlknoTable;
+    BlockNumber freeBlock = pages.docmentFreePage;
+    size_t done = 0;
+    while (done < count) {
+        CHECK_FOR_INTERRUPTS();
+        uint32 pageNo = docs[done].docId / BM25_DOCUMENT_MAX_COUNT_IN_PAGE;
+        BlockNumber block = SeekBlocknoForDoc(index, docs[done].docId, directory);
+        Buffer freeBuf = FreeListWithSpace(index, freeBlock);
+        Buffer buf = LockDocumentBuffer(index, block);
+        GenericXLogState *state = GenericXLogStart(index);
+        Page list = GenericXLogRegisterBuffer(state, freeBuf, 0);
+        Page docPage = BM25RegisterArray(state, buf, true);
+        uint32 removed = 0;
+        uint64 length = 0;
+        while (done < count && docs[done].docId / BM25_DOCUMENT_MAX_COUNT_IN_PAGE == pageNo &&
+            PageGetFreeSpace(list) >= MAXALIGN(sizeof(BM25FreeDocumentItem))) {
+            BM25DocumentItem *doc = RetiringDocument(docPage, docs[done]);
+            BM25FreeDocumentItem entry = {doc->docId, (uint32)(doc->tokenEndIdx - doc->tokenStartIdx + 1)};
+            if (PageAddItem(list, (Item)&entry, sizeof(entry), InvalidOffsetNumber, false, false) ==
+                InvalidOffsetNumber) {
+                elog(ERROR, "failed to return BM25 docId %u", entry.docId);
+            }
+            if (doc->docLength != 0) {
+                ++removed;
+                length += doc->docLength;
+            }
+            doc->ctid.t_info = BM25_DOCUMENT_ITEM_SIZE;
+            doc->docHash = 0;
+            doc->docLength = 0;
+            ++done;
+        }
+        Buffer root = InvalidBuffer;
+        if (removed != 0) {
+            root = LockDocumentBuffer(index, BM25_METAPAGE_BLKNO);
+            BM25MetaPage meta = BM25PageGetMeta(GenericXLogRegisterBuffer(state, root, 0));
+            if (removed > meta->documentCount || length > meta->tokenCount) {
+                elog(ERROR, "BM25 document statistics underflow; reindex required");
+            }
+            meta->documentCount -= removed;
+            meta->tokenCount -= length;
+        }
+        GenericXLogFinish(state);
+        if (BufferIsValid(root)) {
+            UnlockReleaseBuffer(root);
+        }
+        UnlockReleaseBuffer(buf);
+        UnlockReleaseBuffer(freeBuf);
+    }
+}
