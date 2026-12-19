@@ -42,9 +42,6 @@
  *   to preserve offset numbers of other items on the same page; update FSM on MAIN fork.
  */
 
-/* Bound chain walks to avoid infinite loops on corruption; normal posting chains are far shorter */
-#define VARBLOCK_MAX_CHAIN_LENGTH 10000000
-
 /*
  * VarBlock is only used on BM25 inverted indexes. New pages use BM25NewBuffer() so P_NEW is
  * serialized on the BM25 lock page (parallel-safe).
@@ -341,44 +338,68 @@ static void VarBlockAllocNewChunkOnFreshPage(Relation rel, ForkNumber forkNum, i
     UnlockReleaseBuffer(buf);
 }
 
-/*
- * Pick a page for a new chunk:
- *  - MAIN fork: FSM lookup, re-check under lock; else RecordAndGetPageWithFreeSpace;
- *    if still none, last page / extend.
- *  - Other forks: last page / extend.
- */
+static Buffer VarBlockFindSpace(Relation rel, ForkNumber forkNum, Size need)
+{
+    if (forkNum != MAIN_FORKNUM || need > MaxFSMRequestSize) {
+        return InvalidBuffer;
+    }
+    BlockNumber blkno = GetPageWithFreeSpace(rel, need);
+    while (BlockNumberIsValid(blkno)) {
+        Buffer buf = ReadBuffer(rel, blkno);
+        LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
+        Page page = BufferGetPage(buf);
+        Size avail = VarBlockPageCompatible(page) ? PageGetFreeSpace(page) : 0;
+        if (avail >= need) {
+            return buf;
+        }
+        blkno = RecordAndGetPageWithFreeSpace(rel, blkno, avail, need);
+        UnlockReleaseBuffer(buf);
+    }
+    return InvalidBuffer;
+}
+
 static void VarBlockAllocNewChunk(Relation rel, ForkNumber forkNum, int level, ItemPointerData *ctid, bool building)
 {
-    Buffer buf = InvalidBuffer;
-    Page page = NULL;
-    Size need = VarBlockTargetSize(level);
-    /*
-     * freespace.c: fsm_space_needed_to_cat ERRORs when needed > MaxFSMRequestSize.
-     * Same as heap: skip FSM for oversized requests; go straight to last page / extend.
-     */
-    if (forkNum == MAIN_FORKNUM && need <= MaxFSMRequestSize) {
-        BlockNumber fsmBlk = GetPageWithFreeSpace(rel, need);
-        while (BlockNumberIsValid(fsmBlk)) {
-            buf = ReadBufferExtended(rel, forkNum, fsmBlk, RBM_NORMAL, NULL);
-            LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
-            page = BufferGetPage(buf);
-            Size avail = PageGetFreeSpace(page);
-            bool compatible = VarBlockPageCompatible(page);
-            if (compatible && avail >= need) {
-                VarBlockFsmHitCtx hit = { rel, forkNum, buf, page, level, building };
-                VarBlockAllocAndFinishFsmHit(&hit, ctid);
-                return;
-            }
-            if (!compatible) {
-                avail = 0;
-            }
-            fsmBlk = RecordAndGetPageWithFreeSpace(rel, fsmBlk, avail, need);
-            UnlockReleaseBuffer(buf);
-            buf = InvalidBuffer;
-        }
+    Buffer buf = VarBlockFindSpace(rel, forkNum, VarBlockTargetSize(level));
+    if (BufferIsValid(buf)) {
+        VarBlockFsmHitCtx hit = {rel, forkNum, buf, BufferGetPage(buf), level, building};
+        VarBlockAllocAndFinishFsmHit(&hit, ctid);
+    } else {
+        VarBlockAllocNewChunkOnFreshPage(rel, forkNum, level, ctid, building);
     }
-    /* Upper layers may hold EXCLUSIVE on the relation tail; always allocate via BM25NewBuffer. */
-    VarBlockAllocNewChunkOnFreshPage(rel, forkNum, level, ctid, building);
+}
+
+Buffer VarBlockReserveChunk(Relation rel, GenericXLogState *state, Buffer left, int level, ItemPointerData *ctid)
+{
+    Size need = VarBlockTargetSize(level);
+    Buffer buf = InvalidBuffer;
+    /* A multi-term cursor can hold several shared locks. Never wait for a second
+     * existing posting page while holding the split source, including during redo. */
+    if (!BufferIsValid(left)) {
+        buf = VarBlockFindSpace(rel, MAIN_FORKNUM, need);
+    } else if (PageGetFreeSpace(BufferGetPage(left)) >= need) {
+        buf = left;
+    }
+    Page page;
+    if (BufferIsValid(buf)) {
+        page = GenericXLogRegisterBuffer(state, buf, 0);
+    } else {
+        buf = BM25NewBuffer(rel, MAIN_FORKNUM);
+        page = GenericXLogRegisterBuffer(state, buf, GENERIC_XLOG_FULL_IMAGE);
+        PageInit(page, BufferGetPageSize(buf), 0);
+    }
+    OffsetNumber off = VarBlockAllocOnPage(buf, page, level, state);
+    if (!OffsetNumberIsValid(off)) {
+        elog(ERROR, "BM25 posting chunk of size %zu does not fit on page", need);
+    }
+    ItemPointerSet(ctid, BufferGetBlockNumber(buf), off);
+    return buf;
+}
+
+void VarBlockFinishReservation(Relation rel, Buffer buf)
+{
+    VarBlockFsmUpdateIfMain(rel, MAIN_FORKNUM, buf, false);
+    UnlockReleaseBuffer(buf);
 }
 
 ItemPointerData VarBlockAllocFirstChunk(Relation rel, ForkNumber forkNum, int level_hint, bool building)

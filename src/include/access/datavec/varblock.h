@@ -42,6 +42,8 @@ typedef struct VarBlockChunkHeader {
     uint8           level;       /* 0..4, chunk size tier */
 } VarBlockChunkHeader;
 
+#define VARBLOCK_MAX_CHAIN_LENGTH 10000000
+
 /* Chunk size tiers (logical size: header + payload + alignment) */
 #define VAR_BLOCK_LEVEL0_SIZE    128
 #define VAR_BLOCK_LEVEL1_SIZE    512
@@ -137,6 +139,10 @@ extern void VarBlockReadChain(Relation rel, ForkNumber forkNum, const ItemPointe
 
 extern void VarBlockFreeChain(Relation rel, ForkNumber forkNum, const ItemPointerData *head_ctid, bool building);
 
+/* Reserve an unlinked chunk in the caller's WAL image, retaining its buffer lock until publication. */
+extern Buffer VarBlockReserveChunk(Relation rel, GenericXLogState *state, Buffer left, int level,
+    ItemPointerData *ctid);
+extern void VarBlockFinishReservation(Relation rel, Buffer buf);
 extern void VarBlockVacuumCleanup(Relation rel);
 
 #endif /* VARBLOCK_H */
