@@ -3973,27 +3973,6 @@ DistributeBy* getTableDistribution(Oid srcRelid)
     return result;
 }
 
-DistributeBy* getTableHBucketDistribution(Relation rel)
-{
-    DistributeBy* result = NULL;
-    if (REALTION_BUCKETKEY_VALID(rel)) {
-        if (!RELATION_HAS_BUCKET(rel)) {
-		    Assert(false);
-            ereport(ERROR,
-                (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                    errmsg("unrecognized distribution key found in source like table")));
-        }
-        result = makeNode(DistributeBy);
-        result->disttype = DISTTYPE_HASH;
-        for (int i = 0; i < rel->rd_bucketkey->bucketKey->dim1; i++) {
-            result->colname = lappend(result->colname,
-                                      makeString(get_attname(rel->rd_id, rel->rd_bucketkey->bucketKey->values[i])));
-        }
-    }
-    return result;
-}
-
-
 /*
  * get_pgxc_classnodes
  *		Obtain PGXC class Datanode list for given relation Oid

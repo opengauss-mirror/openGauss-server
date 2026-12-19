@@ -2094,8 +2094,10 @@ typedef struct knl_u_storage_context {
 
     /* true if datanode is within the process of two phase commit */
     bool twoPhaseCommitInProgress;
+#ifdef ENABLE_MULTIPLE_NODES
     int32 dumpHashbucketIdNum;
     int2 *dumpHashbucketIds;
+#endif
 
     /* Pointers to shared state */
     // struct BufferStrategyControl* StrategyControl;
@@ -2672,15 +2674,11 @@ typedef struct knl_u_cache_context {
 
     struct HTAB* PartRelCache;
 
-    struct HTAB* BucketIdCache;
-
     struct HTAB* dn_hash_table;
 
     bool PartCacheNeedEOXActWork;
 
     bool PartRelCacheNeedEOXActWork;
-
-    bool bucket_cache_need_eoxact_work;
 
     bool cachedSequenceOidIsAutoInc;
 

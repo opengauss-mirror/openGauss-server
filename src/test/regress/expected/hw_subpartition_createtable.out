@@ -1272,9 +1272,8 @@ PARTITION BY RANGE (month_code) SUBPARTITION BY RANGE (dept_code)
     SUBPARTITION p_201902_b VALUES LESS THAN( '3' )
   )
 );
-NOTICE:  hashbucket table need segment storage, set segment to on by default
 ERROR:  Un-support feature
-DETAIL:  The subpartition table do not support hashbucket.
+DETAIL:  The distributed capability is not supported currently.
 CREATE TABLE range_range
 (
     month_code VARCHAR2 ( 30 ) ,

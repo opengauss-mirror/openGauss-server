@@ -359,14 +359,6 @@ static void SpecialWorkForLocalRel(Relation rel)
     Assert(rel->rd_mlogoid == InvalidOid ||
         rel->rd_mlogoid == find_matview_mlog_table(rel->rd_id) ||
         find_matview_mlog_table(rel->rd_id) == InvalidOid);
-    /* modify rel->rd_bucketmapsize */
-    if (rel->storage_type == SEGMENT_PAGE) {
-        if (BUCKET_OID_IS_VALID(rel->rd_bucketoid) && RelationIsRelation(rel)) {
-            rel->rd_bucketmapsize = searchBucketMapSizeByOid(rel->rd_bucketoid);
-        } else if (RelationIsRelation(rel) && rel->rd_locator_info != NULL) {
-            rel->rd_bucketmapsize = rel->rd_locator_info->buckets_cnt;
-        }
-    }
     RelationInitPhysicalAddr(rel);
     Assert(rel->rd_node.spcNode != InvalidOid);
     Assert(rel->rd_node.relNode != InvalidOid);
@@ -1139,7 +1131,7 @@ Relation LocalTabDefCache::RelationIdGetRelation(Oid rel_oid)
         oid_lock = m_global_tabdefcache->GetHashValueLock(hash_value);
         AcquireGSCTableReadLock(&has_concurrent_lock, oid_lock);
     }
-    rd = RelationBuildDesc(rel_oid, true, true);
+    rd = RelationBuildDesc(rel_oid, true);
     /* system table dont insert into global only when upgrading, who never be modified except on upgrade mode */
     if (RelationIsValid(rd) && is_oid_store_in_global && (IsSystemObjOid(rel_oid) || has_concurrent_lock)) {
         InsertRelationIntoGlobal(rd, hash_value);

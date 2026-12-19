@@ -34,7 +34,6 @@ extern void ExecReScanBitmapHeapScan(BitmapHeapScanState* node);
 extern void BitmapHeapPrefetchNext(BitmapHeapScanState* node, TableScanDesc scan, const TIDBitmap* tbm,
                                    TBMIterator** prefetch_iterator);
 extern void ExecInitPartitionForBitmapHeapScan(BitmapHeapScanState* scanstate, EState* estate);
-extern TupleTableSlot* BitmapHbucketTblNext(BitmapHeapScanState* node);
 extern bool TableScanBitmapNextTuple(TableScanDesc scan, TBMIterateResult *tbmres, TupleTableSlot *slot);
 extern bool TableScanBitmapNextBlock(TableScanDesc scan, TBMIterateResult *tbmres, bool* has_cur_xact_write);
 extern int TableScanBitmapNextTargetRel(TableScanDesc scan, BitmapHeapScanState *node);

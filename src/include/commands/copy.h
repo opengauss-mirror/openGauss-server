@@ -486,10 +486,10 @@ extern void HeapAddToBulk(CopyFromBulk bulk, Tuple tup, bool needCopy);
 
 extern void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_options,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    HeapTuple* bufferedTuples, Partition partition, int2 bucketId);
+    HeapTuple* bufferedTuples, Partition partition);
 extern void UHeapCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hiOptions,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    UHeapTuple* bufferedTuples, Partition partition, int2 bucketId);
+    UHeapTuple* bufferedTuples, Partition partition);
 
 
 extern void CheckCopyWhenExprOptions(LoadWhenExpr *when);

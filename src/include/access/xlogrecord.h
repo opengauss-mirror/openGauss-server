@@ -82,8 +82,8 @@ typedef struct XLogRecordBlockHeader {
 #define SizeOfXLogRecordBlockHeader (offsetof(XLogRecordBlockHeader, data_length) + sizeof(uint16))
 
 /*
- * We use the highest bit of XLogRecordBlockHeader->id for hash bucket table.
- * The RelFileNode is for hash bucket tables, and RelFileNodeOld is for regular tables.
+ * The high bit of the block ID selects RelFileNode for segment or compressed
+ * storage. Other relations use RelFileNodeOld.
  */
 #define BKID_HAS_BUCKET_OR_SEGPAGE (0x80)
 /*

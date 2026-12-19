@@ -60,7 +60,6 @@
 #include "optimizer/streamplan.h"
 #include "optimizer/optimizerdebug.h"
 #include "optimizer/tlist.h"
-#include "optimizer/bucketpruning.h"
 #include "optimizer/unionall_faststart.h"
 #include "parser/parse_relation.h"
 #include "parser/parse_clause.h"
@@ -1170,7 +1169,6 @@ double get_partition_page_ratio(Relation relation, RelOptInfo* rel)
  */
 static void set_plain_rel_size(PlannerInfo* root, RelOptInfo* rel, RangeTblEntry* rte)
 {
-    set_rel_bucketinfo(root, rel, rte);
     if (rte->ispartrel) {
         Relation relation = heap_open(rte->relid, NoLock);
         /*

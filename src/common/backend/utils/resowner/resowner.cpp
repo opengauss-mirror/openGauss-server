@@ -51,7 +51,6 @@
 #include "utils/snapmgr.h"
 #include "storage/cucache_mgr.h"
 #include "executor/executor.h"
-#include "catalog/pg_hashbucket_fn.h"
 
 static const int RESOURCE_OWNER_BUFFER_IO_INITIAL_CAPACITY = 16;
 static const int RESOURCE_OWNER_BUFFER_IO_GROWTH_FACTOR = 2;
@@ -125,11 +124,6 @@ typedef struct ResourceOwnerData {
     /* We have built-in support for remembering  references */
     int nfakerelrefs;      /* number of owned relcache pins */
     dlist_head fakerelrefs_list; /* a list of fakeRelation */
-
-    /* We have built-in support for remembering  references */
-    int nfakepartrefs;       /* number of owned partcache pins */
-    Partition* fakepartrefs; /* dynamically allocated array */
-    int maxfakepartrefs;     /* currently allocated array size */
     /* We have built-in support for remembering plancache references */
     int nplanrefs;         /* number of owned plancache pins */
     CachedPlan** planrefs; /* dynamically allocated array */
@@ -218,7 +212,6 @@ static void ResourceOwnerReleaseInternal(
     ResourceOwner owner, ResourceReleasePhase phase, bool isCommit, bool isTopLevel);
 static void PrintRelCacheLeakWarning(Relation rel);
 static void PrintPartCacheLeakWarning(Partition part);
-static void PrintFakePartLeakWarning(Partition fakepart);
 static void PrintFakeRelLeakWarning(Relation fakerel);
 static void PrintPlanCacheLeakWarning(CachedPlan* plan);
 static void PrintTupleDescLeakWarning(TupleDesc tupdesc);
@@ -391,12 +384,6 @@ static void ResourceOwnerReleaseInternal(
             releaseDummyRelation(&nfakerelref);
         }
 
-        while (owner->nfakepartrefs > 0) {
-            if (isCommit)
-                PrintFakePartLeakWarning(owner->fakepartrefs[owner->nfakepartrefs - 1]);
-            bucketClosePartition(owner->fakepartrefs[owner->nfakepartrefs - 1]);
-        }
-
         /* release partition map ref count */
         while (owner->npartmaprefs > 0) {
             if (isCommit)
@@ -547,8 +534,6 @@ static void ResourceOwnerFreeOwner(ResourceOwner owner, bool whole)
             pfree(owner->pThdMutexs);
         if (owner->partmaprefs)
             pfree(owner->partmaprefs);
-        if (owner->fakepartrefs)
-            pfree(owner->fakepartrefs);
         if (owner->globalMemContexts)
             pfree(owner->globalMemContexts);
         pfree_ext(owner->localcatclists);
@@ -691,11 +676,6 @@ static void ResourceOwnerConcatPart2(ResourceOwner target, ResourceOwner source)
         source->nfakerelrefs--;
     }
 
-    while (source->nfakepartrefs > 0) {
-        ResourceOwnerEnlargeFakepartRefs(target);
-        ResourceOwnerRememberFakepartRef(target, source->fakepartrefs[--source->nfakepartrefs]);
-    }
-
     while (source->nplanrefs > 0) {
         ResourceOwnerEnlargePlanCacheRefs(target);
         ResourceOwnerRememberPlanCacheRef(target, source->planrefs[--source->nplanrefs]);
@@ -789,9 +769,9 @@ void ResourceOwnerConcat(ResourceOwner target, ResourceOwner source)
      * function needs to be adapted when tracing new types of resources.
      */
 #ifdef ENABLE_HTAP
-    Assert(sizeof(ResourceOwnerData) == 512); /* The current size of ResourceOwnerData is 512 */
+    Assert(sizeof(ResourceOwnerData) == 496);
 #else
-    Assert(sizeof(ResourceOwnerData) == 480); /* The current size of ResourceOwnerData is 480 */
+    Assert(sizeof(ResourceOwnerData) == 464);
 #endif
 
     /* Recurse to handle descendants */
@@ -1705,55 +1685,6 @@ void ResourceOwnerForgetFakerelRef(ResourceOwner owner, Relation fakerel)
                 owner->name)));
 }
 
-void ResourceOwnerEnlargeFakepartRefs(ResourceOwner owner)
-{
-    int newmax;
-
-    if (owner->nfakepartrefs < owner->maxfakepartrefs)
-        return; /* nothing to do */
-
-    if (owner->fakepartrefs == NULL) {
-        newmax = 512;
-        owner->fakepartrefs = (Partition*)MemoryContextAlloc(owner->memCxt, newmax * sizeof(Partition));
-        owner->maxfakepartrefs = newmax;
-    } else {
-        newmax = owner->maxfakepartrefs * 2;
-        owner->fakepartrefs = (Partition*)repalloc(owner->fakepartrefs, newmax * sizeof(Partition));
-        owner->maxfakepartrefs = newmax;
-    }
-}
-
-void ResourceOwnerRememberFakepartRef(ResourceOwner owner, Partition fakepart)
-{
-    Assert(owner->nfakepartrefs < owner->maxfakepartrefs);
-    owner->fakepartrefs[owner->nfakepartrefs] = fakepart;
-    owner->nfakepartrefs++;
-}
-
-void ResourceOwnerForgetFakepartRef(ResourceOwner owner, Partition fakepart)
-{
-    Partition* fakepartrefs = owner->fakepartrefs;
-    int nr1 = owner->nfakepartrefs - 1;
-    int i;
-
-    if (!owner->valid)
-        return;
-
-    for (i = nr1; i >= 0; i--) {
-        if (fakepartrefs[i] == fakepart) {
-            while (i < nr1) {
-                fakepartrefs[i] = fakepartrefs[(i + 1)];
-                i++;
-            }
-            owner->nfakepartrefs = nr1;
-            return;
-        }
-    }
-    ereport(ERROR,
-        (errcode(ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED),
-            errmsg("fakepart reference %u is not owned by resource owner %s", fakepart->pd_id, owner->name)));
-}
-
 /*
  * @@GaussDB@@
  * Target		: data partition
@@ -1770,11 +1701,6 @@ static void PrintPartCacheLeakWarning(Partition part)
 static void PrintFakeRelLeakWarning(Relation fakerel)
 {
     ereport(WARNING, (errmsg("fakerel reference leak: fakerel \"%s\" not closed", RelationGetRelationName(fakerel))));
-}
-
-static void PrintFakePartLeakWarning(Partition fakepart)
-{
-    ereport(WARNING, (errmsg("fakepart reference leak: fakepart \"%u\" not closed", (fakepart->pd_id))));
 }
 
 /*
@@ -2948,7 +2874,6 @@ bool CurrentResourceOwnerIsEmpty(ResourceOwner owner)
     Assert(owner->nrelrefs == 0);
     Assert(owner->npartrefs == 0);
     Assert(owner->nfakerelrefs == 0);
-    Assert(owner->nfakepartrefs == 0);
     Assert(owner->nplanrefs == 0);
     Assert(owner->ntupdescs == 0);
     Assert(owner->nsnapshots == 0);

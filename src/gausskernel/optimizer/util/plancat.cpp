@@ -169,7 +169,7 @@ static void acquireSamplesForPartitionedRelationModify(
         if (part == NULL) {
             continue;
         }
-        currentPartPages = PartitionGetNumberOfBlocksInFork(relation, part, MAIN_FORKNUM, true);
+        currentPartPages = PartitionGetNumberOfBlocksInFork(relation, part, MAIN_FORKNUM);
         /* for empty heap, PartitionGetNumberOfBlocks() return 0 */
         if (currentPartPages > 0) {
             if (sampledPartitionOids != NULL)
@@ -265,7 +265,7 @@ static void acquireSamplesForSubPartitionedRelation(Relation relation, LOCKMODE 
             totalSubPartitionNumber--;
             continue;
         }
-        currentPartPages = PartitionGetNumberOfBlocksInFork(partrel, subpart, MAIN_FORKNUM, true);
+        currentPartPages = PartitionGetNumberOfBlocksInFork(partrel, subpart, MAIN_FORKNUM);
         /* for empty heap, PartitionGetNumberOfBlocks() return 0 */
         if (currentPartPages > 0) {
             if (sampledPartitionOids != NULL)
@@ -326,7 +326,7 @@ static void acquireSamplesForPartitionedRelation(
                     notAvailPartitionCnt++;
                     continue;
                 }
-                currentPartPages = PartitionGetNumberOfBlocksInFork(relation, part, MAIN_FORKNUM, true);
+                currentPartPages = PartitionGetNumberOfBlocksInFork(relation, part, MAIN_FORKNUM);
                 partitionClose(relation, part, lmode);
 
                 /* for empty heap, PartitionGetNumberOfBlocks() return 0 */
@@ -395,7 +395,7 @@ static RelPageType EstimatePartitionIndexPages(Relation relation, Relation index
         return indexPages;
     }
 
-    /* normal partitioned index, including crossbucket index */
+    /* normal partitioned index */
     if (sampledPartitionIds == NIL) {
         return indexRelation->rd_rel->relpages;
     }
@@ -759,7 +759,6 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
 
             /* index kinds */
             info->isGlobal = RelationIsGlobalIndex(indexRelation);
-            info->crossbucket = RelationIsCrossBucketIndex(indexRelation);
 
             for (i = 0; i < ncolumns; i++) {
                 info->indexkeys[i] = index->indkey.values[i];
@@ -893,11 +892,7 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
                 } else {
 #endif
                     if (!RelationIsPartitioned(indexRelation)) { /* non-partitioned index */
-                        if (RELATION_CREATE_BUCKET(indexRelation)) {
-                            info->pages = RelationGetNumberOfBlocksInFork(indexRelation, MAIN_FORKNUM, true);
-                        } else {
-                            info->pages = RelationGetNumberOfBlocks(indexRelation);
-                        }
+                        info->pages = RelationGetNumberOfBlocks(indexRelation);
                     } else { /* partitioned index */
                         if (RelationIsGlobalIndex(indexRelation)) {
                             /* global partitioned index */
@@ -1504,15 +1499,7 @@ void estimate_rel_size(Relation rel, int32* attr_widths, RelPageType* pages, dou
                  */
                 curpages = rel->rd_rel->relpages;
             } else {
-#ifdef ENABLE_MULTIPLE_NODES
-                if (RELATION_CREATE_BUCKET(rel)) {
-                    curpages = RelationGetNumberOfBlocksInFork(rel, MAIN_FORKNUM, true);
-                } else {
-#endif
-                    curpages = RelationGetNumberOfBlocks(rel);
-#ifdef ENABLE_MULTIPLE_NODES
-                }
-#endif
+                curpages = RelationGetNumberOfBlocks(rel);
             }
 
             /*
@@ -2186,7 +2173,7 @@ List* build_index_tlist(PlannerInfo* root, IndexOptInfo* index, Relation heapRel
 
             if (indexkey < 0) {
                 att_tup = SystemAttributeDefinition(indexkey, heapRelation->rd_rel->relhasoids,
-                    RELATION_HAS_BUCKET(heapRelation), RELATION_HAS_UIDS(heapRelation));
+                    false, RELATION_HAS_UIDS(heapRelation));
             } else {
                 att_tup = &heapRelation->rd_att->attrs[indexkey - 1];
             }

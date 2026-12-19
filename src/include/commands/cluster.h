@@ -68,12 +68,7 @@ extern void finish_heap_swap(Oid OIDOldHeap, Oid OIDNewHeap, bool is_system_cata
 
 extern void vacuumFullPart(Oid partOid, VacuumStmt* vacstmt, int freeze_min_age, int freeze_table_age, bool concurrent);
 extern void GpiVacuumFullMainPartiton(Oid parentOid);
-extern void CBIVacuumFullMainPartiton(Oid parentOid);
 extern void updateRelationName(Oid relOid, bool isPartition, const char* relNewName);
-extern List* GetIndexPartitionListByOrder(Relation indexRelation, LOCKMODE lockmode);
-extern bool IsNeedToTransfer(Relation rel1, Relation rel2);
-extern void swapRelationIndicesRelfileNode(Relation rel1, Relation rel2, bool swapBucket, bool swapIndex);
-extern int IndexGetindisusable(Oid indexOid);
 extern void OnlineDDLSwapRelationIndexes(List* srcIndexOidList, List* destIndexOidList, AlteredTableInfo* tab);
 
 #endif /* CLUSTER_H */

@@ -1525,20 +1525,6 @@ void InitPartitionByScanFusion(Relation rel, Relation* fakRel, Partition* part, 
     }
 }
 
-/* init bucket relation */
-Relation InitBucketRelation(int2 bucketid, Relation rel, Partition part)
-{
-    Relation bucketRel = NULL;
-    if (bucketid != InvalidBktId) {
-        bucketRel = bucketGetRelation(rel, part, bucketid);
-    } else {
-        ereport(ERROR,
-                (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                 errmsg("Invalid Oid when open hash bucket relation.")));
-    }
-    return bucketRel;
-}
-
 /* execute the process of done in the Fusion */
 void ExecDoneStepInFusion(EState* estate)
 {

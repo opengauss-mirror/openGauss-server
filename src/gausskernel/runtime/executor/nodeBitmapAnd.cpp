@@ -125,8 +125,6 @@ Node* MultiExecBitmapAnd(BitmapAndState* node)
         TIDBitmap* subresult = NULL;
         TBMHandler tbm_handler;
 
-        subnode->hbktScanSlot.currSlot = node->ps.hbktScanSlot.currSlot;
-
         subresult = (TIDBitmap*)MultiExecProcNode(subnode);
         if (subresult == NULL || !IsA(subresult, TIDBitmap))
             ereport(ERROR,

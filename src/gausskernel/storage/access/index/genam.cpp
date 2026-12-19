@@ -104,14 +104,6 @@ IndexScanDesc RelationGetIndexScan(Relation index_relation, int nkeys, int norde
         scan->xs_gpi_scan = NULL;
     }
 
-    /* Initializes crossbucket index scan's information */
-    scan->xs_want_bucketid = RelationIsCrossBucketIndex(index_relation);
-    if (scan->xs_want_bucketid) {
-        cbi_scan_init(&scan->xs_cbi_scan);
-    } else {
-        scan->xs_cbi_scan = NULL;
-    }
-
     /*
      * We allocate key workspace here, but it won't get filled until amrescan.
      */
@@ -336,19 +328,9 @@ SysScanDesc systable_beginscan(Relation heap_relation, Oid index_id, bool index_
 {
     SysScanDesc sysscan;
     Relation irel;
-    int2 bucketid = InvalidBktId;
-
 
     if (index_ok && !u_sess->attr.attr_common.IgnoreSystemIndexes && !ReindexIsProcessingIndex(index_id)) {
-        /*
-         * we may use systable index scan to search chunk_id for a
-         * buckted toast table, so open the index bucket first.
-         */
-        if (RelationIsBucket(heap_relation)) {
-            Assert(IsToastNamespace(RelationGetNamespace(heap_relation)));
-            bucketid = heap_relation->rd_node.bucketNode;
-        }
-        irel = index_open(index_id, AccessShareLock, bucketid);
+        irel = index_open(index_id, AccessShareLock);
     } else
         irel = NULL;
 
@@ -647,7 +629,7 @@ HeapTuple systable_getnext_back(SysScanDesc sysscan)
     do {                                                                    \
         errno_t errorno = memset_s(&ctl, sizeof(ctl), 0, sizeof(ctl));      \
         securec_check_c(errorno, "\0", "\0");                               \
-        ctl.keysize = sizeof(PartRelIdCacheKey);                            \
+        ctl.keysize = sizeof(Oid);                            \
         ctl.entrysize = sizeof(PartRelIdCacheEnt);                          \
         ctl.hash = tag_hash;                                                \
         ctl.hcxt = cxt;                                                     \
@@ -664,7 +646,7 @@ static void GPIInitFakeRelTable(GPIScanDesc gpiScan, MemoryContext cxt)
 }
 
 /* Lookup partition information from hash table use key for global partition index scan */
-static void GPILookupFakeRelCache(GPIScanDesc gpiScan, PartRelIdCacheKey fakeRelKey)
+static void GPILookupFakeRelCache(GPIScanDesc gpiScan, Oid fakeRelKey)
 {
     HTAB* fakeRels = gpiScan->fakeRelationTable;
     FakeRelationIdCacheLookup(fakeRels, fakeRelKey, gpiScan->fakePartRelation, gpiScan->partition);
@@ -685,7 +667,7 @@ static bool GPIInsertFakeParentRelCacheForSubpartition(GPIScanDesc gpiScan, Memo
     }
 
     if (OidIsValid(parentPartOid) && parentPartOid != parentRel->rd_id) {
-        PartRelIdCacheKey fakeRelKey = {parentPartOid, InvalidBktId};
+        Oid fakeRelKey = parentPartOid;
         Partition parentPartition = NULL;
         FakeRelationIdCacheLookup(fakeRels, fakeRelKey, parentRel, parentPartition);
         if (!RelationIsValid(parentRel)) {
@@ -799,7 +781,7 @@ bool GPIGetNextPartRelation(GPIScanDesc gpiScan, MemoryContext cxt, LOCKMODE lmo
 {
     bool result = true;
     PartStatus currStatus;
-    PartRelIdCacheKey fakeRelKey = {gpiScan->currPartOid, InvalidBktId};
+    Oid fakeRelKey = gpiScan->currPartOid;
 
     Assert(OidIsValid(gpiScan->currPartOid));
 
@@ -843,84 +825,4 @@ bool GPIGetNextPartRelation(GPIScanDesc gpiScan, MemoryContext cxt, LOCKMODE lmo
     }
 
     return result;
-}
-
-/* Create and fill an CBIScanDesc */
-void cbi_scan_init(CBIScanDesc* cbiScan)
-{
-    CBIScanDesc cbiInfo = (CBIScanDesc)palloc(sizeof(CBIScanDescData));
-    cbiInfo->bucketid = InvalidBktId;
-    cbiInfo->fakeBucketRelation = NULL;
-    cbiInfo->parentRelation = NULL;
-    cbiInfo->fakeRelationTable = NULL;
-    cbiInfo->partition = NULL;
-    cbiInfo->mergingBktId = InvalidBktId;
-    *cbiScan = cbiInfo;
-}
-
-/* Release fake-relation's hash table and GPIScanDesc */
-void cbi_scan_end(CBIScanDesc cbiScan)
-{
-    if (cbiScan == NULL) {
-        return;
-    }
-    if (cbiScan->fakeRelationTable != NULL) {
-        FakeRelationCacheDestroy(cbiScan->fakeRelationTable);
-        cbiScan->fakeRelationTable = NULL;
-    }
-
-    pfree_ext(cbiScan);
-}
-
-/* Use global-partition-index-scan access to partition tables */
-/* Create hash table for global partition index scan */
-static inline void cbi_init_fake_reltable(CBIScanDesc cbiScan, MemoryContext cxt)
-{
-    HASHCTL ctl;
-    InitFakeRelTableCommon(ctl, cxt);
-    cbiScan->fakeRelationTable = hash_create(
-        "CBI fakeRelationCache by OID", FAKERELATIONCACHESIZE, &ctl, HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT);
-}
-
-/* Lookup partition information from hash table use key for global partition index scan */
-static inline void cbi_lookup_fake_relcache(CBIScanDesc cbiScan, PartRelIdCacheKey fakeRelKey)
-{
-    HTAB* fakeRels = cbiScan->fakeRelationTable;
-    FakeRelationIdCacheLookup(fakeRels, fakeRelKey, cbiScan->fakeBucketRelation, cbiScan->partition);
-}
-
-/* Set global bucket index bucket id. */
-void cbi_set_bucketid(CBIScanDesc cbiScan, int2 butcketid)
-{
-    if (cbiScan == NULL) {
-        ereport(ERROR, (errmsg("cbiScan is null, when set bucket id")));
-    }
-    cbiScan->bucketid = butcketid;
-}
-
-/* Get cross-bucket index working bucketid */
-int2 cbi_get_current_bucketid(const CBIScanDesc cbiScan)
-{
-    if (cbiScan == NULL) {
-        ereport(ERROR, (errmsg("cbiScan is null, when get bucketid")));
-    }
-    return cbiScan->bucketid;
-}
-
-bool cbi_get_bucket_relation(CBIScanDesc cbiScan, MemoryContext cxt)
-{
-    PartRelIdCacheKey fakeRelKey = {cbiScan->parentRelation->rd_id, cbiScan->bucketid};
-    Assert(cbiScan->bucketid != InvalidBktId);
-    if (!PointerIsValid(cbiScan->fakeRelationTable)) {
-        cbi_init_fake_reltable(cbiScan, cxt);
-    }
-
-    /* Obtains information about the current partition from the hash table */
-    cbi_lookup_fake_relcache(cbiScan, fakeRelKey);
-    if (!RelationIsValid(cbiScan->fakeBucketRelation)) {
-        searchHBucketFakeRelation(cbiScan->fakeRelationTable, cxt, cbiScan->parentRelation, cbiScan->bucketid,
-            cbiScan->fakeBucketRelation);
-    }
-
-    return RelationIsValid(cbiScan->fakeBucketRelation);
 }

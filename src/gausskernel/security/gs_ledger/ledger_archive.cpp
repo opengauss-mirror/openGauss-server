@@ -147,7 +147,7 @@ static uint64 ledger_copytable(CopyState cstate)
     scan_desc = scan_handler_tbl_beginscan(cur_rel, GetActiveSnapshot(), 0, NULL);
 
     /* For each row, we will recalculate previous hash. */
-    while ((tuple = scan_handler_tbl_getnext(scan_desc, ForwardScanDirection, cur_rel)) != NULL) {
+    while ((tuple = scan_handler_tbl_getnext(scan_desc, ForwardScanDirection)) != NULL) {
         CHECK_FOR_INTERRUPTS();
         /* Deconstruct the tuple ... faster than repeated heap_getattr */
         tableam_tops_deform_tuple2(tuple, tuple_desc, values, nulls, GetTableScanDesc(scan_desc, cur_rel)->rs_cbuf);

@@ -153,8 +153,7 @@ static void HeapamTopsExecDeleteIndexTuples(TupleTableSlot *slot, Relation relat
 }
 
 List *HeapamTopsExecUpdateIndexTuples(TupleTableSlot *slot, TupleTableSlot *oldslot, Relation relation,
-    ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state,
-    int2 bucketid, Bitmapset *modifiedIdxAttrs)
+    ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state, Bitmapset *modifiedIdxAttrs)
 {
     if (unlikely(exec_index_tuples_state.estate->es_result_relation_info->ri_hasDiskannIndex)) {
         DeleteDiskAnnIndexTuples(oldslot, tupleid, exec_index_tuples_state.estate, exec_index_tuples_state.p);
@@ -164,7 +163,7 @@ List *HeapamTopsExecUpdateIndexTuples(TupleTableSlot *slot, TupleTableSlot *olds
      * insert index entries for tuple
      */
     recheckIndexes = ExecInsertIndexTuples(slot, &(((HeapTuple)tuple)->t_self), exec_index_tuples_state.estate,
-        exec_index_tuples_state.targetPartRel, exec_index_tuples_state.p, bucketid, exec_index_tuples_state.conflict,
+        exec_index_tuples_state.targetPartRel, exec_index_tuples_state.p, exec_index_tuples_state.conflict,
         modifiedIdxAttrs);
     return recheckIndexes;
 }
@@ -176,10 +175,10 @@ static uint32 HeapamTopsGetTupleType()
 
 void HeapamTopsCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hiOptions,
         ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-        Tuple* bufferedTuples, Partition partition, int2 bucketId)
+        Tuple* bufferedTuples, Partition partition)
 {
     CopyFromInsertBatch(rel, estate, mycid, hiOptions, resultRelInfo, myslot, bistate, nBufferedTuples,
-        (HeapTuple*) bufferedTuples, partition, bucketId);
+        (HeapTuple*) bufferedTuples, partition);
 }
 
 Tuple heapam_opfusion_modify_tuple(Tuple tuple, TupleDesc tuple_desc, Datum* repl_values,
@@ -866,8 +865,7 @@ void UHeapamTopsExecDeleteIndexTuples(TupleTableSlot *slot, Relation relation, M
 }
 
 List *UHeapamTopsExecUpdateIndexTuples(TupleTableSlot *slot, TupleTableSlot *oldslot, Relation relation,
-    ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state,
-    int2 bucketid, Bitmapset *modifiedIdxAttrs)
+    ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state, Bitmapset *modifiedIdxAttrs)
 {
     List *recheckIndexes = NULL;
     bool inplaceUpdated = UHeapTupleIsInPlaceUpdated(((UHeapTuple)tuple)->disk_tuple->flag);
@@ -876,7 +874,7 @@ List *UHeapamTopsExecUpdateIndexTuples(TupleTableSlot *slot, TupleTableSlot *old
     ExecUHeapDeleteIndexTuplesGuts(oldslot, relation, node, tupleid, exec_index_tuples_state,
         modifiedIdxAttrs, inplaceUpdated);
     recheckIndexes = ExecInsertIndexTuples(slot, &(((UHeapTuple)tuple)->ctid), exec_index_tuples_state.estate,
-        exec_index_tuples_state.targetPartRel, exec_index_tuples_state.p, InvalidBktId,
+        exec_index_tuples_state.targetPartRel, exec_index_tuples_state.p,
         exec_index_tuples_state.conflict, modifiedIdxAttrs, inplaceUpdated);
 
     return recheckIndexes;
@@ -889,10 +887,10 @@ uint32 UHeapamTopsGetTupleType()
 
 void UHeapamTopsCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hiOptions,
         ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-        Tuple* bufferedTuples, Partition partition, int2 bucketId)
+        Tuple* bufferedTuples, Partition partition)
 {
     UHeapCopyFromInsertBatch(rel, estate, mycid, hiOptions, resultRelInfo, myslot, bistate, nBufferedTuples,
-        (UHeapTuple*) bufferedTuples, partition, bucketId);
+        (UHeapTuple*) bufferedTuples, partition);
 }
 
 /* -----------------------------------------------------------------------

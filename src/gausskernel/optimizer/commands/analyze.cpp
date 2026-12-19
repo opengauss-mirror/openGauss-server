@@ -49,7 +49,6 @@
 #include "catalog/pg_statistic_ext.h"
 #include "catalog/pg_statistic_lock.h"
 #include "catalog/pg_statistic_history.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "catalog/namespace.h"
 #include "catalog/storage_gtt.h"
 #include "commands/dbcommands.h"
@@ -1007,17 +1006,8 @@ HeapTuple* get_total_rows(Relation onerel, VacuumStmt* vacstmt, BlockNumber relp
                     onerel, elevel, rows, target_rows, totalrows, totaldeadrows, vacattrstats, attr_cnt);
             }
         } else {
-            /*
-             * for hash bucket table without range partitions
-             * we pretend it as a parition table and re-use the
-             * parition sampling function.
-             */
-            if (RELATION_OWN_BUCKET(onerel))
-                *numrows = acquirePartitionedSampleRows<estimate_table_rownum>(
-                    onerel, vacstmt, elevel, rows, target_rows, totalrows, totaldeadrows, vacattrstats, attr_cnt);
-            else
-                *numrows = acquire_sample_rows<estimate_table_rownum>(
-                    onerel, elevel, rows, target_rows, totalrows, totaldeadrows);
+            *numrows = acquire_sample_rows<estimate_table_rownum>(
+                onerel, elevel, rows, target_rows, totalrows, totaldeadrows);
         }
     }
 
@@ -4244,63 +4234,17 @@ static int64 acquirePartitionedSampleRows(Relation onerel, VacuumStmt* vacstmt, 
     }
 #endif   /* ENABLE_MULTIPLE_NODES */
 
-    if (RELATION_OWN_BUCKET(onerel)) {
-        /*
-         * for table with hash buckets, we pretend each bucket
-         * as a parition and flatten all buckets into partList
-         */
-        if (RelationIsPartitioned(onerel)) {
-            ListCell* partCell = NULL;
-
-            /*
-             * for each range partion get the underlying bucket
-             * and save it in the flattened rpatList
-             */
-            foreach (partCell, vacstmt->partList) {
-                List* partbuckets = NIL;
-
-                Partition temp_part = (Partition)lfirst(partCell);
-                if (RelationIsSubPartitioned(onerel)) {
-                    partRel = partitionGetRelation(onerel, temp_part);
-                    List *subPartList = relationGetPartitionList(partRel, NoLock);
-                    ListCell *lc = NULL;
-                    foreach (lc, subPartList) {
-                        Partition subPart = (Partition)lfirst(lc);
-                        partbuckets = relationGetBucketRelList(partRel, subPart);
-                        partList = list_concat(partList, partbuckets);
-                    }
-
-                    releasePartitionList(partRel, &subPartList, NoLock);
-                    releaseDummyRelation(&partRel);
-                } else {
-                    partbuckets = relationGetBucketRelList(onerel, temp_part);
-                    partList = list_concat(partList, partbuckets);
-                }
-            }
-            if (vacstmt->issubpartition) {
-                List* partbuckets = relationGetBucketRelList(vacstmt->onepartrel, vacstmt->onepart);
-                partList = list_concat(partList, partbuckets);
-            }
-        } else {
-            /*
-             * for non-range parition table, only need to
-             * get the underlying hash bucket of the main table
-             */
-            partList = relationGetBucketRelList(onerel, NULL);
-        }
-    } else {
-        foreach (partCell, vacstmt->partList) {
-            Assert(!vacstmt->issubpartition);
-
-            part = (Partition)lfirst(partCell);
-            partRel = partitionGetRelation(onerel, part);
-            PartitionGePartRelationList(onerel, partRel, &partList);
-        }
-        if (vacstmt->issubpartition) {
-            Assert(NIL == vacstmt->partList);
-            partList = lappend(partList, partitionGetRelation(vacstmt->onepartrel, vacstmt->onepart));
-        }
+    foreach (partCell, vacstmt->partList) {
+        Assert(!vacstmt->issubpartition);
+        part = (Partition)lfirst(partCell);
+        partRel = partitionGetRelation(onerel, part);
+        PartitionGePartRelationList(onerel, partRel, &partList);
     }
+    if (vacstmt->issubpartition) {
+        Assert(NIL == vacstmt->partList);
+        partList = lappend(partList, partitionGetRelation(vacstmt->onepartrel, vacstmt->onepart));
+    }
+
     /*
      * Count the blocks in all the partitions.  The result could overflow
 
@@ -4430,13 +4374,11 @@ static int64 acquirePartitionedSampleRows(Relation onerel, VacuumStmt* vacstmt, 
              * update_pages_and_tuples_pgclass(), so skip it here to avoid a
              * duplicate update.
              *
-             * Bucket and sub-partitioned tables are excluded here because their
-             * sampling partList is keyed by bucket/sub-partition rather than by
-             * the level-1 partitions stored in vacstmt->partList, which would
-             * make the partition oid lookup below unreliable.
+             * Skip sub-partitioned tables because partList contains
+             * subpartitions and vacstmt->partList contains level-1 partitions.
              */
             if (partitionSampled && !vacuumPartition(vacstmt->flags) && !RelationIsColStore(onerel) &&
-                !RELATION_OWN_BUCKET(onerel) && !RelationIsSubPartitioned(onerel)) {
+                !RelationIsSubPartitioned(onerel)) {
                 Partition part = partitionOpen(onerel, partRel->rd_id, NoLock);
                 vac_update_partstats(part, (BlockNumber)partBlocks[counter], trows,
                     visibilitymap_count(onerel, part), InvalidTransactionId, InvalidMultiXactId);

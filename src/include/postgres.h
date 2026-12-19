@@ -204,19 +204,17 @@ typedef struct varatt_indirect {
  * comes from the requirement for on-disk compatibility with the older
  * definitions of varattrib_1b_e where v_tag was named va_len_1be...
  */
-typedef enum vartag_external { VARTAG_INDIRECT = 1, VARTAG_BUCKET = 8, VARTAG_ONDISK = 18, VARTAG_LOB = 28 } vartag_external;
+typedef enum vartag_external { VARTAG_INDIRECT = 1, VARTAG_ONDISK = 18, VARTAG_LOB = 28 } vartag_external;
 
 #define VARTAG_SIZE(tag) ((tag & 0x80) == 0x00 ? \
    ((tag) == VARTAG_INDIRECT ? sizeof(varatt_indirect) :       \
     ((tag) == VARTAG_ONDISK ? sizeof(varatt_external) : \
-    ((tag) == VARTAG_BUCKET ? sizeof(varatt_external) + sizeof(int2) : \
     ((tag) == VARTAG_LOB ? sizeof(varatt_lob_pointer) : \
-    TrapMacro(true, "unknown vartag"))))) : \
+    TrapMacro(true, "unknown vartag")))) : \
     ((tag & 0x7f) == VARTAG_INDIRECT ? sizeof(varatt_indirect) :       \
     ((tag & 0x7f) == VARTAG_ONDISK ? sizeof(varatt_lob_external) : \
-    ((tag & 0x7f) == VARTAG_BUCKET ? sizeof(varatt_lob_external) + sizeof(int2) : \
     ((tag & 0x7f) == VARTAG_LOB ? sizeof(varatt_lob_pointer) : \
-    TrapMacro(true, "unknown vartag"))))))
+    TrapMacro(true, "unknown vartag")))))
 
 /*
  * These structs describe the header of a varlena object that may have been
@@ -446,11 +444,8 @@ typedef enum {
 #define VARATT_IS_EXTERNAL(PTR) VARATT_IS_1B_E(PTR)
 #define VARATT_IS_EXTERNAL_ONDISK(PTR) (VARATT_IS_EXTERNAL(PTR) && VARTAG_EXTERNAL(PTR) == VARTAG_ONDISK)
 #define VARATT_IS_EXTERNAL_INDIRECT(PTR) (VARATT_IS_EXTERNAL(PTR) && VARTAG_EXTERNAL(PTR) == VARTAG_INDIRECT)
-#define VARATT_IS_EXTERNAL_BUCKET(PTR) \
-    (VARATT_IS_EXTERNAL(PTR) && VARTAG_EXTERNAL(PTR) == VARTAG_BUCKET)
+#define VARATT_IS_EXTERNAL_ONDISK_B(PTR) VARATT_IS_EXTERNAL_ONDISK(PTR)
 #define VARATT_IS_EXTERNAL_LOB(PTR) (VARATT_IS_EXTERNAL(PTR) && VARTAG_EXTERNAL(PTR) == VARTAG_LOB)
-#define VARATT_IS_EXTERNAL_ONDISK_B(PTR) \
-    (VARATT_IS_EXTERNAL_ONDISK(PTR) || VARATT_IS_EXTERNAL_BUCKET(PTR))
 
 #define VARATT_IS_SHORT(PTR) VARATT_IS_1B(PTR)
 #define VARATT_IS_EXTENDED(PTR) (!VARATT_IS_4B_U(PTR))

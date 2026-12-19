@@ -330,7 +330,6 @@ Oid CreateSchemaCommand(CreateSchemaStmt* stmt, const char* queryString)
     }
 #endif
 
-    bool withHashbucket = find_hashbucket_options(parsetree_list);
     /*
      * Execute each command contained in the CREATE SCHEMA.  Since the grammar
      * allows only utility commands in CREATE SCHEMA, there is no need to pass
@@ -365,10 +364,6 @@ Oid CreateSchemaCommand(CreateSchemaStmt* stmt, const char* queryString)
             iStmt->skip_mem_check = true;
         }
 
-        if (IsA(stmt_tmp, RemoteQuery) && withHashbucket) {
-            RemoteQuery* rquery = (RemoteQuery*)stmt_tmp;
-            rquery->is_send_bucket_map = true;
-        }
         /* do this step */
         processutility_context proutility_cxt;
         proutility_cxt.parse_tree = stmt_tmp;

@@ -368,8 +368,8 @@ extern void AtEOXact_Buffers(bool isCommit);
 extern void PrintBufferLeakWarning(Buffer buffer);
 extern void CheckPointBuffers(int flags, bool doFullCheckpoint);
 extern BlockNumber BufferGetBlockNumber(Buffer buffer);
-extern BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum, bool estimate = false);
-extern void FlushRelationBuffers(Relation rel, HTAB *hashtbl = NULL);
+extern BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum);
+extern void FlushRelationBuffers(Relation rel);
 extern void FlushDatabaseBuffers(Oid dbid);
 
 extern void DropRelFileNodeBuffers(const RelFileNodeBackend& rnode, ForkNumber forkNum, BlockNumber firstDelBlock);
@@ -385,8 +385,7 @@ extern void DropRelFileNodeOneForkAllBuffersUsingHash(HTAB *relfilenode_hashtbl)
 
 extern void DropDatabaseBuffers(Oid dbid);
 
-extern BlockNumber PartitionGetNumberOfBlocksInFork(Relation relation, Partition partition, ForkNumber forkNum,
-    bool estimate = false);
+extern BlockNumber PartitionGetNumberOfBlocksInFork(Relation relation, Partition partition, ForkNumber forkNum);
 
 #define RelationGetNumberOfBlocks(reln) RelationGetNumberOfBlocksInFork(reln, MAIN_FORKNUM)
 
@@ -470,7 +469,7 @@ extern void RangeForgetBuffer(RelFileNode node, ForkNumber forkNum, BlockNumber 
 extern void DropSegRelNodeSharedBuffer(RelFileNode node, ForkNumber forkNum);
 extern int GetThreadBufferLeakNum(void);
 extern bool CheckForBufferPin(void);
-extern void flush_all_buffers(Relation rel, Oid db_id, HTAB *hashtbl = NULL);
+extern void flush_all_buffers(Relation rel, Oid db_id);
 /* in localbuf.c */
 extern void ForgetLocalBuffer(RelFileNode rnode, ForkNumber forkNum, BlockNumber blockNum);
 /* TDE table encryption key hash table insert function */

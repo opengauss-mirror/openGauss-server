@@ -93,29 +93,6 @@ inline bool ExecGPIGetNextPartRelation(IndexOnlyScanState* node, IndexScanDesc i
     return true;
 }
 
-bool ExecCBIFixHBktRel(IndexScanDesc indexScan, Buffer *vmbuffer)
-{
-    Assert(indexScan != NULL);
-    if (unlikely(RELATION_OWN_BUCKET(indexScan->indexRelation))) {
-        HBktIdxScanDesc hpScan = (HBktIdxScanDesc)indexScan;
-        if (cbi_scan_need_fix_hbkt_rel(hpScan->currBktIdxScan)) {
-            /*
-             * Release VM buffer pin, if any. Ensure IndexOnlyScan to obtain
-             * the right visibility map after swapping the bucket relation.
-             */
-            if (vmbuffer != NULL && *vmbuffer != InvalidBuffer) {
-                ReleaseBuffer(*vmbuffer);
-                *vmbuffer = InvalidBuffer;
-            }
-
-            if (!cbi_scan_fix_hbkt_rel(hpScan)) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
 /* ----------------------------------------------------------------
  *		IndexOnlyNext
  *
@@ -185,9 +162,6 @@ static TupleTableSlot* IndexOnlyNext(IndexOnlyScanState* node)
         if (!ExecGPIGetNextPartRelation(node, indexScan)) {
             continue;
         }
-        if (!ExecCBIFixHBktRel(scandesc, &node->ioss_VMBuffer)) {
-            continue;
-        }
 
         if (isUHeap) {
             /* ustore with multi-version ubtree only recheck IndexTuple when xs_recheck_itup is set */
@@ -209,8 +183,6 @@ static TupleTableSlot* IndexOnlyNext(IndexOnlyScanState* node)
             node->ioss_HeapFetches++;
             if (!IndexFetchSlot(indexScan, slot, isUHeap, &node->ss.ps.state->have_current_xact_date)) {
 #ifdef DEBUG_INPLACE
-                /* Now ustore does not support hash bucket table */
-                Assert(indexScan == scandesc);
                 /* Record whether the invisible heap tuple is all dead or not */
                 if (indexScan->kill_prior_tuple)
                     INPLACEHEAPSTAT_COUNT_INDEX_FETCH_TUPLE(INPLACEHEAP_TUPLE_INVISIBLE_ALL_DEAD);
@@ -221,12 +193,10 @@ static TupleTableSlot* IndexOnlyNext(IndexOnlyScanState* node)
             }
 
 #ifdef DEBUG_INPLACE
-            Assert(indexScan == scandesc);
             Assert(!indexScan->kill_prior_tuple);
             /* Record Heap Tuple is visible */
             INPLACEHEAPSTAT_COUNT_INDEX_FETCH_TUPLE(INPLACEHEAP_TUPLE_VISIBLE);
 #endif
-
 
             /*
              * Only MVCC snapshots are supported here, so there should be no
@@ -840,7 +810,7 @@ IndexOnlyScanState* ExecInitIndexOnlyScan(IndexOnlyScan* node, EState* estate, i
          * index AM.
          */
         if (indexstate->ioss_NumRuntimeKeys == 0)
-            scan_handler_idx_rescan_local(indexstate->ioss_ScanDesc,
+            scan_handler_idx_rescan(indexstate->ioss_ScanDesc,
                 indexstate->ioss_ScanKeys,
                 indexstate->ioss_NumScanKeys,
                 indexstate->ioss_OrderByKeys,
@@ -939,9 +909,8 @@ static void ExecInitNextIndexPartitionForIndexScanOnly(IndexOnlyScanState* node)
                                                      scanSnap, node->ioss_NumScanKeys, node->ioss_NumOrderByKeys,
                                                      (ScanState*)node, NULL, dop, node->ss.ps.plan->plan_node_id);
     GetIndexScanDesc(node->ioss_ScanDesc)->xs_want_itup = true;
-    scan_handler_idx_rescan_local(node->ioss_ScanDesc, node->ioss_ScanKeys, node->ioss_NumScanKeys,
-                                  node->ioss_OrderByKeys, node->ioss_NumOrderByKeys, dop,
-                                  node->ss.ps.plan->plan_node_id);
+    scan_handler_idx_rescan(node->ioss_ScanDesc, node->ioss_ScanKeys, node->ioss_NumScanKeys,
+        node->ioss_OrderByKeys, node->ioss_NumOrderByKeys, dop, node->ss.ps.plan->plan_node_id);
     heap_close(heapRelation, AccessShareLock);
 }
 

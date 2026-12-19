@@ -49,17 +49,9 @@ typedef struct CopyFromMemCxtData {
     CopyFromBulk chunk[PART_NUM_PER_MEMCXT];
 } CopyFromMemCxtData;
 
-typedef struct CopyFromBulkKey
-{
-	/* the hash key */
-	Oid				partOid;
-	int4			bucketId;
-} CopyFromBulkKey;
-
 typedef struct CopyFromBulkData {
     /* the hash key */
     Oid  partOid;
-	int4 bucketId;
 
     /* the other entry info in hash table */
     int numTuples;
@@ -89,13 +81,13 @@ typedef struct CopyFromManagerData {
     bool LastFlush;
     bool isUHeapRel;
     CopyFromBulk bulk;
-    CopyFromBulkKey	switchKey;	
+    Oid switchPartOid;
 } CopyFromManagerData;
 
 extern void CopyFromBulkInsert(EState* estate, CopyFromBulk bulk, PageCompress* pcState, CommandId mycid,
     int hi_options, ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, bool forceToFlush, BulkInsertState bistate);
 
-extern CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, int2 bucketId, bool *toFlush);
+extern CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, bool *toFlush);
 extern bool isBulkFull(CopyFromBulk bulk, Size maxBulkSize = INT_MAX);
 template<bool isInsertSelect> void AddToBulk(CopyFromBulk bulk, HeapTuple tup, bool needCopy);
 template<bool isInsertSelect> void AddToUHeapBulk(CopyFromBulk bulk, UHeapTuple tup, bool needCopy);
@@ -130,18 +122,18 @@ bool CopyFromChunkInsert(CopyState cstate, EState* estate, CopyFromBulk bulk, Co
         return (0 == bulk->numTuples);
     }
 
-    Assert(((InvalidOid != bulk->partOid) && (InvalidOid == mgr->switchKey.partOid)) ||
-           ((InvalidOid == bulk->partOid) && (InvalidOid != mgr->switchKey.partOid)));
+    Assert(((InvalidOid != bulk->partOid) && (InvalidOid == mgr->switchPartOid)) ||
+           ((InvalidOid == bulk->partOid) && (InvalidOid != mgr->switchPartOid)));
     for (cnt = 0; cnt < copyFromMemCxt->nextBulk; cnt++) {
         CopyFromBulk bulkItem = copyFromMemCxt->chunk[cnt];
-        CopyFromBulkKey key = {bulkItem->partOid, bulkItem->bucketId};
+        Oid key = bulkItem->partOid;
         bool found = false;
         CopyFromBulkInsert(estate, bulkItem, pCState, mycid, hiOptions, resultRelInfo, myslot, true, bistate);
         if (partitionList) {
             *partitionList = list_append_unique_oid(*partitionList, bulkItem->partOid);
         }
         // After adding to partition_list, restore bul_kItem->partOid for hash search
-        bulkItem->partOid = key.partOid;
+        bulkItem->partOid = key;
         (void)hash_search(mgr->hash, &key, HASH_REMOVE, &found);
         Assert(found);
     }
@@ -151,17 +143,15 @@ bool CopyFromChunkInsert(CopyState cstate, EState* estate, CopyFromBulk bulk, Co
     MemoryContextReset(copyFromMemCxt->memCxtCandidate);
     copyFromMemCxt->memCxtSize = 0;
 
-    if (InvalidOid == mgr->switchKey.partOid) {
+    if (InvalidOid == mgr->switchPartOid) {
         /* add to freelist */
         mgr->freeMemCxt[mgr->numFreeMemCxt++] = copyFromMemCxt->id;
     } else {
         copyFromMemCxt->chunk[copyFromMemCxt->nextBulk++] = bulk;
 
         /* reset Bulk, excluding memCxt */
-        bulk->partOid = mgr->switchKey.partOid;
-        bulk->bucketId = mgr->switchKey.bucketId;
-		mgr->switchKey.partOid = InvalidOid;
-		mgr->switchKey.bucketId = InvalidBktId;
+        bulk->partOid = mgr->switchPartOid;
+        mgr->switchPartOid = InvalidOid;
         bulk->maxTuples = DEF_BUFFERED_TUPLES;
         oldCxt = MemoryContextSwitchTo(copyFromMemCxt->memCxtCandidate);
 

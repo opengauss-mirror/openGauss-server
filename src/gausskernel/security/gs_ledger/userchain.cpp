@@ -78,7 +78,7 @@ void create_hist_relation(Relation rel, Datum reloptions, CreateStmt *mainTblStm
                                         InvalidOid, InvalidOid, rel->rd_rel->relowner, chain_desc, NIL, 'r',
                                         (rel->rd_rel->relpersistence == 't') ? 'u' : rel->rd_rel->relpersistence,
                                         shared_relation, false, true, 0, ONCOMMIT_NOOP, reloptions, false, true,
-                                        NULL, REL_CMPRS_NOT_SUPPORT, NULL, false);
+                                        NULL, REL_CMPRS_NOT_SUPPORT, false);
 
     /* make the history chain relation visible, else heap_open will fail */
     CommandCounterIncrement();

@@ -319,7 +319,7 @@ void BuildIndexOnNewDeltaTable(Oid oldRelOid, Oid newRelOid, Oid parentOid)
             cxt.relation = makeRangeVar(
                 get_namespace_name(RelationGetNamespace(oldRel)), RelationGetRelationName(oldRel), -1);
             IndexStmt* indexStmt = NULL;
-            indexStmt = generateClonedIndexStmt(&cxt, idxRel, attmap, attmapLength, NULL, TRANSFORM_INVALID);
+            indexStmt = generateClonedIndexStmt(&cxt, idxRel, attmap, attmapLength, NULL);
 
             /*
              * Must delete the index on old delta table, or conflicts will happen between

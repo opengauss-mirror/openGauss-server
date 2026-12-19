@@ -70,8 +70,6 @@
 #include "catalog/pg_obsscaninfo.h"
 #include "catalog/pg_partition.h"
 #include "catalog/pg_partition_fn.h"
-#include "catalog/pg_hashbucket.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_statistic.h"
 #include "catalog/pg_statistic_ext.h"
@@ -157,13 +155,12 @@
 
 
 static void AddNewRelationTuple(Relation pg_class_desc, Relation new_rel_desc, Oid new_rel_oid, Oid new_type_oid,
-    Oid reloftype, Oid relowner, char relkind, char relpersistence, Datum relacl, Datum reloptions,
-    int2vector* bucketcol, bool ispartrel);
+    Oid reloftype, Oid relowner, char relkind, char relpersistence, Datum relacl, Datum reloptions, bool ispartrel);
 static oidvector* BuildIntervalTablespace(const IntervalPartitionDefState* intervalPartDef);
 static void deletePartitionTuple(Oid part_id);
 static void addNewPartitionTuplesForPartition(Relation pg_partition_rel,
     Oid relid, Oid reltablespace,
-    Oid bucketOid, PartitionState* partTableState, Oid ownerid,
+    PartitionState* partTableState, Oid ownerid,
     Datum reloptions, const TupleDesc tupledesc, char strategy, StorageType storage_type, LOCKMODE partLockMode,
     PartitionExprKeyInfo *partExprKeyInfo = NULL);
 static void addNewPartitionTupleForTable(Relation pg_partition_rel, const char* relname, const Oid reloid,
@@ -558,14 +555,12 @@ static void InitSubPartitionDef(Partition newPartition, Oid partOid, char strate
  * ----------------------------------------------------------------
  */
 Relation heap_create(const char* relname, Oid relnamespace, Oid reltablespace, Oid relid, Oid relfilenode,
-    Oid bucketOid, TupleDesc tupDesc, char relkind, char relpersistence, bool partitioned_relation, bool rowMovement,
+    TupleDesc tupDesc, char relkind, char relpersistence, bool partitioned_relation, bool rowMovement,
     bool shared_relation, bool mapped_relation, bool allow_system_table_mods, int8 row_compress, Datum reloptions,
-    Oid ownerid, bool skip_create_storage, TableAmType tam_type, int8 relindexsplit, StorageType storage_type,
-    bool newcbi, Oid accessMethodObjectId)
+    Oid ownerid, bool skip_create_storage, TableAmType tam_type, int8 relindexsplit, StorageType storage_type, Oid accessMethodObjectId)
 {
     bool create_storage = false;
     Relation rel;
-    bool isbucket = false;
 
     if ((IsInitdb && EnableInitDBSegment) || (u_sess->attr.attr_common.IsInplaceUpgrade && ENABLE_DMS)) {
         /* store tables in segment storage as all possible while initdb */
@@ -659,22 +654,20 @@ Relation heap_create(const char* relname, Oid relnamespace, Oid reltablespace, O
     if (OidIsValid(relfilenode)) {
         if (u_sess->proc_cxt.IsBinaryUpgrade) {
             if (!partitioned_relation && storage_type == SEGMENT_PAGE) {
-                isbucket = BUCKET_OID_IS_VALID(bucketOid) && !newcbi;
                 Oid database_id = (ConvertToRelfilenodeTblspcOid(reltablespace) == GLOBALTABLESPACE_OID) ?
                     InvalidOid : u_sess->proc_cxt.MyDatabaseId;
                 relfilenode = seg_alloc_segment(ConvertToRelfilenodeTblspcOid(reltablespace),
-                                                database_id, isbucket, relfilenode);
+                                                database_id, relfilenode);
             }
         } else {
             create_storage = false;
         }
     } else if ((storage_type == SEGMENT_PAGE && !partitioned_relation) ||
                 (storage_type == SEGMENT_PAGE && ENABLE_DSS && create_storage)) {
-        isbucket = BUCKET_OID_IS_VALID(bucketOid) && !newcbi;
         Oid database_id = (ConvertToRelfilenodeTblspcOid(reltablespace) == GLOBALTABLESPACE_OID) ?
             InvalidOid : u_sess->proc_cxt.MyDatabaseId;
         relfilenode = (Oid)seg_alloc_segment(ConvertToRelfilenodeTblspcOid(reltablespace),
-                                             database_id, isbucket, InvalidBlockNumber);
+                                             database_id, InvalidBlockNumber);
         ereport(LOG, (errmsg("Segment Relation %s(%u) set relfilenode %u xid %lu", relname, relid, relfilenode,
             GetCurrentTransactionIdIfAny())));
     } else {
@@ -706,12 +699,6 @@ Relation heap_create(const char* relname, Oid relnamespace, Oid reltablespace, O
     }
     rel->rd_rel->relrowmovement = rowMovement;
 
-    /*
-     * Save newcbi as a context indicator to
-     * avoid missing information in later index building process.
-     */
-    rel->newcbi = newcbi;
-
     if (u_sess->attr.attr_common.IsInplaceUpgrade && !u_sess->upg_cxt.new_catalog_need_storage)
         create_storage = false;
 
@@ -725,9 +712,8 @@ Relation heap_create(const char* relname, Oid relnamespace, Oid reltablespace, O
      * demand.
      */
     if (create_storage) {
-        rel->rd_bucketoid = bucketOid;
         RelationOpenSmgr(rel);
-        RelationCreateStorage(rel->rd_node, relpersistence, ownerid, bucketOid, rel);
+        RelationCreateStorage(rel->rd_node, relpersistence, ownerid, rel);
     }
 
     if (RelationUsesSpaceType(rel->rd_rel->relpersistence) == SP_TEMP) {
@@ -953,28 +939,6 @@ void CheckAttributeType(
                 errhint("Use the COLLATE clause to set the collation explicitly.")));
 }
 
-void InsertTablebucketidAttribute(Oid newRelOid)
-{
-    CatalogIndexState indstate;
-    Relation rel;
-    int tablebucketidIndex = -BucketIdAttributeNumber - 1;
-    /*
-     * open pg_attribute and its indexes.
-     */
-    rel = heap_open(AttributeRelationId, RowExclusiveLock);
-    indstate = CatalogOpenIndexes(rel);
-
-    FormData_pg_attribute attStruct;
-    errno_t rc = memcpy_s(&attStruct, sizeof(FormData_pg_attribute), (char*)SysAtt[tablebucketidIndex],
-        sizeof(FormData_pg_attribute));
-    securec_check(rc, "\0", "\0");
-    attStruct.attrelid = newRelOid;
-
-    InsertPgAttributeTuple(rel, &attStruct, NULL, indstate);
-    CatalogCloseIndexes(indstate);
-    heap_close(rel, RowExclusiveLock);
-}
-
 /*
  * InsertPgAttributeTuple
  *		Construct and insert a new tuple in pg_attribute.
@@ -1087,7 +1051,7 @@ static bool make_gs_depend_param_body(GsDependParamBody* gs_depend_param_body, c
  * --------------------------------
  */
 static void AddNewAttributeTuples(Oid new_rel_oid, TupleDesc tupdesc, char relkind,
-                                  bool oidislocal, int oidinhcount, bool hasbucket, bool hasuids,
+                                  bool oidislocal, int oidinhcount, bool hasuids,
                                   List* depend_extend, const char* typ_name, Oid namespace_oid,
                                   Form_pg_attribute_extra attrExtra)
 {
@@ -1184,7 +1148,7 @@ static void AddNewAttributeTuples(Oid new_rel_oid, TupleDesc tupdesc, char relki
             if (SysAtt[i]->attnum == RootSelfItemPointerAttributeNumber)
                 continue;
 #endif
-            if (!hasbucket && SysAtt[i]->attnum == BucketIdAttributeNumber)
+            if (SysAtt[i]->attnum == BucketIdAttributeNumber)
                 continue;
             if (!hasuids && SysAtt[i]->attnum == UidAttributeNumber)
                 continue;
@@ -1320,10 +1284,7 @@ void InsertPgClassTuple(
         values[Anum_pg_class_relreplident - 1] = new_rel_desc->relreplident;
     }
 
-    if (OidIsValid(new_rel_desc->rd_bucketoid)) {
-        Assert(new_rel_desc->storage_type == SEGMENT_PAGE);
-        values[Anum_pg_class_relbucket - 1] = ObjectIdGetDatum(new_rel_desc->rd_bucketoid);
-    } else if (new_rel_desc->storage_type == SEGMENT_PAGE) {
+    if (new_rel_desc->storage_type == SEGMENT_PAGE) {
         values[Anum_pg_class_relbucket - 1] = ObjectIdGetDatum(VirtualSegmentOid);
     } else {
         nulls[Anum_pg_class_relbucket - 1] = true;
@@ -1366,8 +1327,7 @@ void InsertPgClassTuple(
  * --------------------------------
  */
 static void AddNewRelationTuple(Relation pg_class_desc, Relation new_rel_desc, Oid new_rel_oid, Oid new_type_oid,
-    Oid reloftype, Oid relowner, char relkind, char relpersistence, Datum relacl, Datum reloptions,
-    int2vector* bucketcol, bool ispartrel)
+    Oid reloftype, Oid relowner, char relkind, char relpersistence, Datum relacl, Datum reloptions, bool ispartrel)
 {
     Form_pg_class new_rel_reltup;
 
@@ -1435,7 +1395,7 @@ static void AddNewRelationTuple(Relation pg_class_desc, Relation new_rel_desc, O
     new_rel_desc->rd_att->tdtypeid = new_type_oid;
 
     /* Now build and insert the tuple */
-    InsertPgClassTuple(pg_class_desc, new_rel_desc, new_rel_oid, relacl, reloptions, relkind, bucketcol);
+    InsertPgClassTuple(pg_class_desc, new_rel_desc, new_rel_oid, relacl, reloptions, relkind, NULL);
 }
 
 #ifdef PGXC
@@ -2009,7 +1969,7 @@ static char* GetRelationDistributionGroupName(PGXCSubCluster* subcluster, Oid* n
  * --------------------------------
  */
 void AddRelationDistribution(const char *relname, Oid relid, DistributeBy* distributeby, PGXCSubCluster* subcluster,
-    List* parentOids, TupleDesc descriptor, bool isinstallationgroup, bool isbucket, int bucketmaplen)
+    List* parentOids, TupleDesc descriptor, bool isinstallationgroup, int bucketmaplen)
 {
     char locatortype = '\0';
     int hashalgorithm = 0;
@@ -2060,7 +2020,6 @@ void AddRelationDistribution(const char *relname, Oid relid, DistributeBy* distr
                  errmsg("there is no group can match the bucket map length %d", bucketmaplen)));
         }
         Assert(OidIsValid(group_oid));
-        t_thrd.xact_cxt.PGXCGroupOid = group_oid;
     }
 
     PgxcClassCreate(
@@ -2279,173 +2238,6 @@ void GetRelationDistributionItems(Oid relid, DistributeBy* distributeby, TupleDe
         *hashbuckets = local_hashbuckets;
     if (locatortype != NULL)
         *locatortype = local_locatortype;
-}
-
-HashBucketInfo* GetRelationBucketInfo(DistributeBy* distributeby,
-                                      TupleDesc tupledsc,
-                                      bool* createbucket,
-                                      bool hashbucket)
-{
-    Form_pg_attribute attr = NULL;
-    int2vector* bucketkey = NULL;
-    HashBucketInfo* bucketinfo = NULL;
-    int nattr = tupledsc->natts;
-    Oid buckettmp[BUCKETDATALEN];
-    int bucketcnt = 0;
-    bool needbucket = *createbucket;
-    int i = 0;
-
-    /* sanity check for bucket map */
-    if (!isRestoreMode && needbucket == true && t_thrd.xact_cxt.PGXCNodeId == -1) {
-        if (distributeby == NULL || distributeby->disttype != DISTTYPE_HASH) {
-            if (hashbucket) {
-                Assert(0);
-                ereport(ERROR,
-                    (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        errmsg("Create hash table directly on DN is not allowed.")));
-            } else {
-                ereport(LOG, (errmsg("Create table without bucket when directly created on dn.")));
-                return NULL;
-            }
-        } else {
-            Assert(0);
-            ereport(ERROR,
-                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("Create hash table but there is no valid PGXCBucketMap.")));
-        }
-    }
-
-    bucketinfo = (HashBucketInfo*)palloc0(sizeof(HashBucketInfo));
-    bucketinfo->bucketOid = InvalidOid;
-    if (t_thrd.xact_cxt.PGXCNodeId == MAX_DN_NODE_NUM) {
-        Assert(u_sess->attr.attr_sql.enable_cluster_resize);
-        if (u_sess->attr.attr_sql.enable_cluster_resize && !isRestoreMode && needbucket == true) {
-            *createbucket = false;
-            ereport(LOG, (errmsg("Create table without bucket when PGXCNodeId is MAX_DN_NODE_NUM.")));
-
-        } else {
-            ereport(ERROR,
-                (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                    errmsg("Invalid BucketMap or wrong NodeId(%d)", MAX_DN_NODE_NUM)));
-        }
-    }
-    /* get the bucket key columns from distribute by statement */
-    if (distributeby == NULL) {
-        bool found = false;
-
-        bucketkey = buildint2vector(NULL, 1);
-        for (i = 0; i < nattr; i++) {
-            attr = &tupledsc->attrs[i];
-            if (IsTypeDistributable(attr->atttypid)) {
-                bucketkey->values[0] = attr->attnum;
-                bucketinfo->bucketcol = bucketkey;
-                found = true;
-                break;
-            }
-        }
-
-        if (!found) {
-            if (hashbucket) {
-                ereport(
-                    ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("There is no hash distributable column")));
-            } else {
-                pfree(bucketinfo);
-                return NULL;
-            }
-        }
-    } else if (distributeby->disttype == DISTTYPE_HASH) {
-        /*
-         * User specified distribution type
-         */
-        AttrNumber local_attnum = 0;
-        ListCell* cell = NULL;
-        char* colname = NULL;
-        bool* is_exist = NULL;
-        int j;
-        /*
-         * Validate user-specified hash column.
-         * System columns cannot be used.
-         */
-        bucketkey = buildint2vector(NULL, distributeby->colname->length);
-        is_exist = (bool*)palloc0(nattr * sizeof(bool));
-
-        foreach (cell, distributeby->colname) {
-            colname = strVal(lfirst(cell));
-            for (j = 0; j < nattr; j++) {
-                attr = &tupledsc->attrs[j];
-                if (strcmp(colname, attr->attname.data) == 0) {
-                    local_attnum = attr->attnum;
-                    break;
-                }
-            }
-
-            if (j == nattr) {
-                pfree(bucketkey);
-                pfree(is_exist);
-                ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_TABLE_DEFINITION), errmsg("Invalid distribution column specified")));
-            }
-
-            if (!IsTypeDistributable(attr->atttypid)) {
-                pfree(bucketkey);
-                pfree(is_exist);
-                ereport(ERROR,
-                    (errcode(ERRCODE_WRONG_OBJECT_TYPE),
-                        errmsg("Column %s is not a hash distributable data type", colname)));
-            }
-
-            if (is_exist[local_attnum - 1] == true) {
-                pfree(bucketkey);
-                pfree(is_exist);
-                ereport(ERROR, (errcode(ERRCODE_DUPLICATE_COLUMN), errmsg("duplicate partition key: %s", colname)));
-            }
-            bucketkey->values[i++] = local_attnum;
-            is_exist[local_attnum - 1] = true;
-        }
-        pfree(is_exist);
-        bucketinfo->bucketcol = bucketkey;
-    } else {
-        if (hashbucket) {
-            ereport(ERROR,
-                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("distributeby no hash is invalid with hashbucket")));
-        } else {
-            pfree(bucketinfo);
-            return NULL;
-        }
-    }
-
-    if (*createbucket == true) {
-        /* loop to get the bucket list on current node */
-        if (isRestoreMode) {
-            if (u_sess->storage_cxt.dumpHashbucketIds != NULL && u_sess->storage_cxt.dumpHashbucketIdNum != 0) {
-                for (i = 0; i < u_sess->storage_cxt.dumpHashbucketIdNum; i++) {
-                    buckettmp[bucketcnt++] = u_sess->storage_cxt.dumpHashbucketIds[i];
-                }
-            }
-        } else {
-            for (int i = 0; i < t_thrd.xact_cxt.PGXCBucketCnt; i++) {
-                /*
-                 * if bucket seqno equals to PGXCNodeId which get from CN then
-                 * then we will add a bucket for current relation later
-                 */
-                if (t_thrd.xact_cxt.PGXCBucketMap[i] == t_thrd.xact_cxt.PGXCNodeId) {
-                    buckettmp[bucketcnt++] = i;
-                }
-            }
-        }
-        if (bucketcnt == 0) {
-            Assert(0);
-            ereport(ERROR,
-                (errcode(ERRCODE_INVALID_TABLE_DEFINITION),
-                    errmsg("Invalid BucketMap or wrong NodeId(%d)", t_thrd.xact_cxt.PGXCNodeId)));
-        }
-        /* make sure bucket map is in ascending order */
-        qsort(buckettmp, bucketcnt, sizeof(Oid), bid_cmp);
-        bucketinfo->bucketlist = buildoidvector(buckettmp, bucketcnt);
-    }
-
-    return bucketinfo;
 }
 
 /*
@@ -2730,7 +2522,7 @@ Oid heap_create_with_catalog(const char *relname, Oid relnamespace, Oid reltable
                              char relpersistence, bool shared_relation, bool mapped_relation, bool oidislocal,
                              int oidinhcount, OnCommitAction oncommit, Datum reloptions, bool use_user_acl,
                              bool allow_system_table_mods, PartitionState *partTableState, int8 row_compress,
-                             HashBucketInfo *bucketinfo, bool record_dependce, List *ceLst, StorageType storage_type,
+                             bool record_dependce, List *ceLst, StorageType storage_type,
                              LOCKMODE partLockMode, ObjectAddress *typaddress, List* depend_extend, Oid relrewrite,
                              Oid typbasetype, Form_pg_attribute_extra attrExtra)
 {
@@ -2744,9 +2536,6 @@ Oid heap_create_with_catalog(const char *relname, Oid relnamespace, Oid reltable
     Oid new_array_oid = InvalidOid;
     MemoryContext old_context;
     Oid relfileid = InvalidOid;
-    Oid relbucketOid = InvalidOid;
-    int2vector* bucketcol = NULL;
-    bool relhasbucket = false;
     ObjectAddress new_type_addr;
     bool relhasuids = false;
 
@@ -2902,35 +2691,6 @@ Oid heap_create_with_catalog(const char *relname, Oid relnamespace, Oid reltable
     } else
         relacl = NULL;
 
-    /*
-     * Determine the relation's bucket info.
-     */
-    if (bucketinfo != NULL && !OidIsValid(bucketinfo->bucketOid)) {
-        Oid bucketid;
-        bucketcol = bucketinfo->bucketcol;
-
-        Assert(bucketcol != NULL);
-        if (bucketinfo->bucketlist != NULL) {
-            bucketid =
-                hash_any((unsigned char*)bucketinfo->bucketlist->values, bucketinfo->bucketlist->dim1 * sizeof(Oid));
-
-            relbucketOid = searchHashBucketByBucketid(bucketinfo->bucketlist, bucketid);
-
-            if (!OidIsValid(relbucketOid)) {
-                relbucketOid = insertHashBucketEntry(bucketinfo->bucketlist, bucketid);
-            }
-        } else {
-            relbucketOid = VirtualBktOid;
-        }
-
-        relhasbucket = true;
-
-    } else if (bucketinfo != NULL) {
-        relbucketOid = bucketinfo->bucketOid;
-        Assert(OidIsValid(relbucketOid));
-        relhasbucket = true;
-    }
-
     if (OidIsValid(relrewrite)) {
         reloptions = AddRelrewriteOption(reloptions, relrewrite);
     }
@@ -2962,7 +2722,6 @@ Oid heap_create_with_catalog(const char *relname, Oid relnamespace, Oid reltable
         reltablespace,
         relid,
         relfileid,
-        (partTableState == NULL) ? relbucketOid : InvalidOid,
         tupdesc,
         relkind,
         relpersistence,
@@ -2995,7 +2754,6 @@ Oid heap_create_with_catalog(const char *relname, Oid relnamespace, Oid reltable
 
     Assert(relid == RelationGetRelid(new_rel_desc));
 
-    new_rel_desc->rd_bucketoid = relbucketOid;
     /*
      * Decide whether to create an array type over the relation's rowtype. We
      * do not create any array types for system catalogs (ie, those made
@@ -3146,13 +2904,12 @@ Oid heap_create_with_catalog(const char *relname, Oid relnamespace, Oid reltable
         relpersistence,
         PointerGetDatum(relacl),
         reloptions,
-        bucketcol,
         (partTableState != NULL));
     /*
      * now add tuples to pg_attribute for the attributes in our new relation.
      */
     AddNewAttributeTuples(relid, new_rel_desc->rd_att, relkind, oidislocal,
-                          oidinhcount, relhasbucket, relhasuids, depend_extend,
+                          oidinhcount, relhasuids, depend_extend,
                           relname, relnamespace, attrExtra);
 
     if (ceLst != NULL) {
@@ -3183,7 +2940,6 @@ Oid heap_create_with_catalog(const char *relname, Oid relnamespace, Oid reltable
             addNewPartitionTuplesForPartition(pg_partition_desc, /*RelationData pointer for pg_partition*/
                 relid,                                           /*partitioned table's oid in pg_class*/
                 reltablespace,                                   /*partitioned table's tablespace*/
-                relbucketOid,                                    /*partitioned table's bucket info*/
                 partTableState,                                  /*partition schema of partitioned table*/
                 ownerid,                                         /*partitioned table's owner id*/
                 reloptions,
@@ -5846,11 +5602,10 @@ void dropDeltaTableOnPartition(Oid partId)
  *
  */
 Partition heapCreatePartition(const char* part_name, bool for_partitioned_table, Oid part_tablespace, Oid part_id,
-    Oid partFileNode, Oid bucketOid, Oid ownerid, StorageType storage_type, bool newcbi, Datum reloptions)
+    Oid partFileNode, Oid ownerid, StorageType storage_type, Datum reloptions)
 {
     Partition new_part_desc = NULL;
     bool createStorage = false;
-    bool isbucket = false;
 
     /* The caller must have provided an OID for the partition. */
     Assert(OidIsValid(part_id));
@@ -5871,9 +5626,8 @@ Partition heapCreatePartition(const char* part_name, bool for_partitioned_table,
             createStorage = true;
             if (storage_type == SEGMENT_PAGE) {
                 Assert(part_tablespace != GLOBALTABLESPACE_OID);
-                isbucket = BUCKET_OID_IS_VALID(bucketOid) && !newcbi;
                 partFileNode = (Oid)seg_alloc_segment(ConvertToRelfilenodeTblspcOid(part_tablespace),
-                                                      u_sess->proc_cxt.MyDatabaseId, isbucket, InvalidBlockNumber);
+                                                      u_sess->proc_cxt.MyDatabaseId, InvalidBlockNumber);
                 ereport(LOG, (errmsg("Segment Partition %s(%u) set relfilenode %u xid %lu", part_name, part_id,
                     partFileNode, GetCurrentTransactionIdIfAny())));
             } else {
@@ -5885,9 +5639,8 @@ Partition heapCreatePartition(const char* part_name, bool for_partitioned_table,
             if (storage_type == SEGMENT_PAGE) {
                 Assert(part_tablespace != GLOBALTABLESPACE_OID);
                 BlockNumber preassignedBlock = OidIsValid(partFileNode) ? partFileNode : InvalidBlockNumber;
-                isbucket = BUCKET_OID_IS_VALID(bucketOid) && !newcbi;
                 partFileNode = (Oid)seg_alloc_segment(ConvertToRelfilenodeTblspcOid(part_tablespace),
-                                                      u_sess->proc_cxt.MyDatabaseId, isbucket, preassignedBlock);
+                                                      u_sess->proc_cxt.MyDatabaseId, preassignedBlock);
             }
         }
     }
@@ -5903,33 +5656,14 @@ Partition heapCreatePartition(const char* part_name, bool for_partitioned_table,
         reloptions);
 
     /*
-     * Save newcbi as a context indicator to
-     * avoid missing information in later index building process.
-     */
-    new_part_desc->newcbi = newcbi;
-
-    /*
      * if this pg_partition entry is for partitioned table, then part_filenode is invalid.
      * if this pg_partition entry is for partition, then part_filenode must be specified.
      */
     if (!for_partitioned_table && createStorage) {
         PartitionOpenSmgr(new_part_desc);
-        if (newcbi) {
-            /* using a dummy relation to pass on newcbi flag */
-            RelationData dummyrel;
-            dummyrel.rd_id = InvalidOid;
-            dummyrel.newcbi = true;
-            RelationCreateStorage(new_part_desc->pd_node,
-                RELPERSISTENCE_PERMANENT, /* partition table's persitence MUST be 'p'(permanent table)*/
-                ownerid,
-                bucketOid,
-                &dummyrel);
-        } else {
-            RelationCreateStorage(new_part_desc->pd_node,
-                RELPERSISTENCE_PERMANENT, /* partition table's persitence MUST be 'p'(permanent table)*/
-                ownerid,
-                bucketOid);
-        }
+        RelationCreateStorage(new_part_desc->pd_node,
+            RELPERSISTENCE_PERMANENT, /* Partitions must use permanent storage. */
+            ownerid);
     }
 
     return new_part_desc;
@@ -6337,7 +6071,7 @@ void GetNewPartitionOidAndNewPartrelfileOid(List *subPartitionDefState, Oid *new
  * BufferPoolId. newPartDef: partition description.
  *
  */
-Oid heapAddRangePartition(Relation pgPartRel, Oid partTableOid, Oid partTablespace, Oid bucketOid,
+Oid heapAddRangePartition(Relation pgPartRel, Oid partTableOid, Oid partTablespace,
     RangePartitionDefState *newPartDef, Oid ownerid, Datum reloptions, const bool *isTimestamptz,
     StorageType storage_type, LOCKMODE partLockMode, int2vector* subpartition_key, bool isSubpartition,
     PartitionExprKeyInfo *partExprKeyInfo, char partStrategy)
@@ -6410,10 +6144,8 @@ Oid heapAddRangePartition(Relation pgPartRel, Oid partTableOid, Oid partTablespa
         newPartitionTableSpaceOid,                                /* partition's tablespace*/
         newPartitionOid,                                          /* partition's oid*/
         newPartrelfileOid,
-        bucketOid,
         ownerid,
         storage_type,
-        false,
         reloptions);
 
     Assert(newPartitionOid == PartitionGetPartid(newPartition));
@@ -6441,12 +6173,7 @@ Oid heapAddRangePartition(Relation pgPartRel, Oid partTableOid, Oid partTablespa
 
     if (isSubpartition) {
         PartitionCloseSmgr(newPartition);
-        Partition part = newPartition;
-        if (PartitionIsBucket(newPartition)) {
-            part = newPartition->parent;
-            bucketClosePartition(newPartition);
-        }
-        PartitionClose(part);
+        PartitionClose(newPartition);
     } else {
         relation = relation_open(partTableOid, NoLock);
         PartitionCloseSmgr(newPartition);
@@ -6580,7 +6307,7 @@ Oid ChooseIntervalTablespace(Relation rel)
 }
 
 Oid HeapAddIntervalPartition(Relation pgPartRel, Relation rel, Oid partTableOid, Oid partrelfileOid, Oid partTablespace,
-    Oid bucketOid, Datum boundaryValue, Oid ownerid, Datum reloptions, StorageType storage_type)
+    Datum boundaryValue, Oid ownerid, Datum reloptions, StorageType storage_type)
 {
     Oid newPartitionOid = InvalidOid;
     Oid newPartitionTableSpaceOid = InvalidOid;
@@ -6625,10 +6352,8 @@ Oid HeapAddIntervalPartition(Relation pgPartRel, Relation rel, Oid partTableOid,
         newPartitionTableSpaceOid,               /* partition's tablespace */
         newPartitionOid,                         /* partition's oid */
         partrelfileOid,
-        bucketOid,
         ownerid,
         storage_type,
-        false,
         reloptions);
     pfree(partName);
 
@@ -6663,7 +6388,7 @@ Oid HeapAddIntervalPartition(Relation pgPartRel, Relation rel, Oid partTableOid,
     return newPartitionOid;
 }
 
-Oid HeapAddListPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespace, Oid bucketOid,
+Oid HeapAddListPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespace,
     ListPartitionDefState* newListPartDef, Oid ownerid, Datum reloptions, const bool* isTimestamptz,
     StorageType storage_type, int2vector* subpartition_key, bool isSubpartition,
     PartitionExprKeyInfo *partExprKeyInfo)
@@ -6728,8 +6453,7 @@ Oid HeapAddListPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespac
         forPartitionTable = false;
     }
     newListPartition = heapCreatePartition(newListPartDef->partitionName, forPartitionTable, newPartitionTableSpaceOid,
-                                           newListPartitionOid, partrelfileOid, bucketOid, ownerid, storage_type,
-                                           false, reloptions);
+                                           newListPartitionOid, partrelfileOid, ownerid, storage_type, reloptions);
 
     Assert(newListPartitionOid == PartitionGetPartid(newListPartition));
     PartitionTupleInfo partTupleInfo = PartitionTupleInfo();
@@ -6756,12 +6480,7 @@ Oid HeapAddListPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespac
 
     if (isSubpartition) {
         PartitionCloseSmgr(newListPartition);
-        Partition part = newListPartition;
-        if (PartitionIsBucket(newListPartition)) {
-            part = newListPartition->parent;
-            bucketClosePartition(newListPartition);
-        }
-        PartitionClose(part);
+        PartitionClose(newListPartition);
     } else {
         relation = relation_open(partTableOid, NoLock);
         PartitionCloseSmgr(newListPartition);
@@ -7028,7 +6747,6 @@ Oid AddNewIntervalPartition(Relation rel, void* insertTuple, int *partitionno, b
     HeapTuple tuple;
     bool isNull = false;
     List* oldRelOptions = NIL;
-    Oid bucketOid;
 
     if (rel->partMap->isDirty) {
         CacheInvalidateRelcache(rel);
@@ -7105,13 +6823,11 @@ Oid AddNewIntervalPartition(Relation rel, void* insertTuple, int *partitionno, b
         list_free_ext(oldRelOptions);
     }
 
-    bucketOid = RelationGetBucketOid(rel);
     newPartOid = HeapAddIntervalPartition(pgPartRel,
         rel,
         rel->rd_id,
         InvalidOid,
         rel->rd_rel->reltablespace,
-        bucketOid,
         GetPartBoundaryByTuple(rel, (HeapTuple)insertTuple),
         rel->rd_rel->relowner,
         (Datum)newRelOptions,
@@ -7155,7 +6871,7 @@ Oid AddNewIntervalPartition(Relation rel, void* insertTuple, int *partitionno, b
     return newPartOid;
 }
 
-Oid HeapAddHashPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespace, Oid bucketOid,
+Oid HeapAddHashPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespace,
     HashPartitionDefState* newHashPartDef, Oid ownerid, Datum reloptions, const bool* isTimestamptz,
     StorageType storage_type, int2vector* subpartition_key, bool isSubpartition,
     PartitionExprKeyInfo *partExprKeyInfo)
@@ -7228,10 +6944,8 @@ Oid HeapAddHashPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespac
                                            newPartitionTableSpaceOid,
                                            newHashPartitionOid,
                                            partrelfileOid,
-                                           bucketOid,
                                            ownerid,
                                            storage_type,
-                                           false,
                                            reloptions);
 
     Assert(newHashPartitionOid == PartitionGetPartid(newHashPartition));
@@ -7259,12 +6973,7 @@ Oid HeapAddHashPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespac
 
     if (isSubpartition) {
         PartitionCloseSmgr(newHashPartition);
-        Partition part = newHashPartition;
-        if (PartitionIsBucket(newHashPartition)) {
-            part = newHashPartition->parent;
-            bucketClosePartition(newHashPartition);
-        }
-        PartitionClose(part);
+        PartitionClose(newHashPartition);
     } else {
         relation = relation_open(partTableOid, NoLock);
         PartitionCloseSmgr(newHashPartition);
@@ -7411,10 +7120,8 @@ static void addNewPartitionTupleForTable(Relation pg_partition_rel, const char* 
         reltablespaceid,                         /*tablespace's oid for partitioned table */
         new_partition_oid,                       /* partitioned table's oid in pg_partition*/
         new_partition_rfoid,
-        InvalidOid,
         ownerid,
         HEAP_DISK,
-        false,
         reloptions);
 
     Assert(new_partition_oid == PartitionGetPartid(new_partition));
@@ -7582,7 +7289,7 @@ Node *MakeDefaultSubpartition(PartitionState *partitionState, PartitionDefState 
 }
 
 List *addNewSubPartitionTuplesForPartition(Relation pgPartRel, Oid partTableOid, Oid partTablespace,
-                                                 Oid bucketOid, Oid ownerid, Datum reloptions,
+                                                 Oid ownerid, Datum reloptions,
                                                  const bool *isTimestamptz, StorageType storage_type,
                                                  PartitionState *partitionState, Node *partitionDefState,
                                                  LOCKMODE partLockMode)
@@ -7601,15 +7308,15 @@ List *addNewSubPartitionTuplesForPartition(Relation pgPartRel, Oid partTableOid,
     foreach (lc, subPartitionDefStateList) {
         if (subPartitionStrategy == PART_STRATEGY_LIST) {
             ListPartitionDefState *subPartitionDefState = (ListPartitionDefState *)lfirst(lc);
-            subpartOid = HeapAddListPartition(pgPartRel, partTableOid, partTablespace, bucketOid,
+            subpartOid = HeapAddListPartition(pgPartRel, partTableOid, partTablespace,
                 subPartitionDefState, ownerid, reloptions, isTimestamptz, storage_type, NULL, true);
         } else if (subPartitionStrategy == PART_STRATEGY_HASH) {
             HashPartitionDefState *subPartitionDefState = (HashPartitionDefState *)lfirst(lc);
-            subpartOid = HeapAddHashPartition(pgPartRel, partTableOid, partTablespace, bucketOid,
+            subpartOid = HeapAddHashPartition(pgPartRel, partTableOid, partTablespace,
                 subPartitionDefState, ownerid, reloptions, isTimestamptz, storage_type, NULL, true);
         } else {
             RangePartitionDefState *subPartitionDefState = (RangePartitionDefState *)lfirst(lc);
-            subpartOid = heapAddRangePartition(pgPartRel, partTableOid, partTablespace, bucketOid,
+            subpartOid = heapAddRangePartition(pgPartRel, partTableOid, partTablespace,
                 subPartitionDefState, ownerid, reloptions, isTimestamptz, storage_type, partLockMode, NULL, true);
         }
         if (OidIsValid(subpartOid)) {
@@ -7681,7 +7388,7 @@ Oid GetPartTablespaceOidForSubpartition(Oid reltablespace, const char* partTable
  *
  */
 static void addNewPartitionTuplesForPartition(Relation pg_partition_rel, Oid relid,
-    Oid reltablespace, Oid bucketOid, PartitionState* partTableState, Oid ownerid, Datum reloptions,
+    Oid reltablespace, PartitionState* partTableState, Oid ownerid, Datum reloptions,
     const TupleDesc tupledesc, char strategy, StorageType storage_type, LOCKMODE partLockMode, PartitionExprKeyInfo *partExprKeyInfo)
 {
     int partKeyNum = list_length(partTableState->partitionKey);
@@ -7722,7 +7429,6 @@ static void addNewPartitionTuplesForPartition(Relation pg_partition_rel, Oid rel
             Oid partitionOid = HeapAddListPartition(pg_partition_rel,
                 relid,
                 reltablespace,
-                bucketOid,
                 partitionDefState,
                 ownerid,
                 reloptions,
@@ -7735,7 +7441,7 @@ static void addNewPartitionTuplesForPartition(Relation pg_partition_rel, Oid rel
             Oid partTablespaceOid =
                 GetPartTablespaceOidForSubpartition(reltablespace, partitionDefState->tablespacename);
             List *subpartitionOidList = addNewSubPartitionTuplesForPartition(pg_partition_rel, partitionOid,
-                partTablespaceOid, bucketOid, ownerid, reloptions, isTimestamptzForSubPartKey, storage_type,
+                partTablespaceOid, ownerid, reloptions, isTimestamptzForSubPartKey, storage_type,
                 partTableState, (Node *)partitionDefState, partLockMode);
             if (subpartitionOidList != NIL) {
                 list_free_ext(subpartitionOidList);
@@ -7751,7 +7457,6 @@ static void addNewPartitionTuplesForPartition(Relation pg_partition_rel, Oid rel
             Oid partitionOid = HeapAddHashPartition(pg_partition_rel,
                 relid,
                 reltablespace,
-                bucketOid,
                 partitionDefState,
                 ownerid,
                 reloptions,
@@ -7764,7 +7469,7 @@ static void addNewPartitionTuplesForPartition(Relation pg_partition_rel, Oid rel
             Oid partTablespaceOid =
                 GetPartTablespaceOidForSubpartition(reltablespace, partitionDefState->tablespacename);
             List *subpartitionOidList = addNewSubPartitionTuplesForPartition(pg_partition_rel, partitionOid,
-                partTablespaceOid, bucketOid, ownerid, reloptions, isTimestamptzForSubPartKey, storage_type,
+                partTablespaceOid, ownerid, reloptions, isTimestamptzForSubPartKey, storage_type,
                 partTableState, (Node *)partitionDefState, partLockMode);
             if (subpartitionOidList != NIL) {
                 list_free_ext(subpartitionOidList);
@@ -7780,7 +7485,6 @@ static void addNewPartitionTuplesForPartition(Relation pg_partition_rel, Oid rel
             Oid partitionOid = heapAddRangePartition(pg_partition_rel,
                 relid,
                 reltablespace,
-                bucketOid,
                 (RangePartitionDefState*)lfirst(cell),
                 ownerid,
                 reloptions,
@@ -7794,7 +7498,7 @@ static void addNewPartitionTuplesForPartition(Relation pg_partition_rel, Oid rel
             Oid partTablespaceOid =
                 GetPartTablespaceOidForSubpartition(reltablespace, partitionDefState->tablespacename);
             List *subpartitionOidList = addNewSubPartitionTuplesForPartition(pg_partition_rel, partitionOid,
-                partTablespaceOid, bucketOid, ownerid, reloptions, isTimestamptzForSubPartKey, storage_type,
+                partTablespaceOid, ownerid, reloptions, isTimestamptzForSubPartKey, storage_type,
                 partTableState, (Node *)partitionDefState, partLockMode);
             if (subpartitionOidList != NIL) {
                 list_free_ext(subpartitionOidList);
@@ -7870,57 +7574,6 @@ void heap_truncate_one_part(Relation rel, Oid partOid)
 
     freePartList(partIndexlist);
     partitionClose(rel, p, NoLock);
-}
-
-/*
- * Compute the hash value of a hash-bucket tuple
- * */
-int2 computeTupleBucketId(Relation rel, HeapTuple tuple)
-{
-    TupleDesc tup_desc = rel->rd_att;
-    Assert(REALTION_BUCKETKEY_VALID(rel));
-    int2vector* col_ids = rel->rd_bucketkey->bucketKey; /* vector of column id */
-    MultiHashKey mkeys;
-
-    mkeys.keyNum = (uint32)col_ids->dim1;
-    mkeys.keyTypes = rel->rd_bucketkey->bucketKeyType;
-    mkeys.locatorType = LOCATOR_TYPE_HASH;
-
-    /* set the mutikey values */
-    mkeys.keyValues = (Datum*)palloc(mkeys.keyNum * sizeof(Datum));
-    mkeys.isNulls = (bool*)palloc(mkeys.keyNum * sizeof(bool));
-
-    for (int i = 0; i < col_ids->dim1; i++) {
-        mkeys.isNulls[i] = false;
-        mkeys.keyValues[i] =
-            fastgetattr((tuple), col_ids->values[i], tup_desc, &mkeys.isNulls[i]);  // get the column value
-    }
-
-    uint32 hashValue = hash_multikey(&mkeys);
-
-    pfree(mkeys.keyValues);
-    pfree(mkeys.isNulls);
-
-    return GetBucketID(hashValue, rel->rd_bucketmapsize);
-}
-
-int lookupHBucketid(oidvector *buckets, int low, int2 bktId)
-{
-    int high = buckets->dim1 - 1;
-    Assert(low <= high);
-    /* binary search */
-    while (low <= high) {
-        int  mid = (high + low) / 2;
-        int2 bid = buckets->values[mid];
-        if (bktId == bid) {
-            return mid;
-        } else if (bktId > bid) {
-            low = mid + 1;
-        } else {
-            high = mid - 1;
-        }
-    }
-    return -1;
 }
 
 extern PartKeyExprResult

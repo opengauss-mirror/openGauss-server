@@ -116,10 +116,6 @@ typedef struct SMgrRelationData {
     /* if unowned, list link in list of all unowned SMgrRelations */
     dlist_node node;
 
-    /* bucket smgr nodes of the same relation are linked together */
-    dlist_head bucket_smgr_head;
-    dlist_node bucket_smgr_node;
-
     bool encrypt; /* enable table's level data encryption */
 } SMgrRelationData;
 
@@ -218,7 +214,6 @@ typedef struct f_smgr {
     void (*smgr_immedsync)(SMgrRelation reln, ForkNumber forknum);
     void (*smgr_async_read)(SMgrRelation reln, ForkNumber forknum, AioDispatchDesc_t **dList, int32 dn);
     void (*smgr_async_write)(SMgrRelation reln, ForkNumber forknum, AioDispatchDesc_t **dList, int32 dn);
-    void (*smgr_move_buckets)(const RelFileNodeBackend &dest, const RelFileNodeBackend &src, List *bList);
 } f_smgr;
 
 typedef void (*smgr_init_hook_type) (void);
@@ -271,7 +266,6 @@ extern BlockNumber smgrtotalblocks(SMgrRelation reln, ForkNumber forknum);
 extern void smgrtruncatefunc(SMgrRelation reln, ForkNumber forknum, BlockNumber nblocks);
 extern void smgrtruncate(SMgrRelation reln, ForkNumber forknum, BlockNumber nblocks);
 extern void smgrimmedsync(SMgrRelation reln, ForkNumber forknum);
-extern void smgrmovebuckets(SMgrRelation reln1, SMgrRelation reln2, List *bList);
 extern void SmgrRecoveryPca(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum, bool isPcaCheckNeed, bool skipFsync);
 extern void SmgrAssistFileProcess(const char *assistInfo, int assistFd);
 extern void SmgrChunkFragmentsRestore(const RelFileNode& rnode, ForkNumber forknum, char parttype, bool nowait);

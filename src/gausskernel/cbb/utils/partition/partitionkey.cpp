@@ -410,9 +410,8 @@ void targetListHasPartitionKey(PlannerInfo* root, List* targetList, Oid partitio
 
     rel = heap_open(partitiondtableid, AccessShareLock);
     if (RELATION_IS_PARTITIONED(rel)) {
-        *constPartKey = ((*constPartKey) && (NULL == rel->trigdesc ||
-            (!rel->trigdesc->trig_insert_before_row && !rel->trigdesc->trig_insert_instead_row)) &&
-            !RELATION_OWN_BUCKET(rel));
+        *constPartKey = *constPartKey && (rel->trigdesc == NULL ||
+            (!rel->trigdesc->trig_insert_before_row && !rel->trigdesc->trig_insert_instead_row));
         if (RelationIsSubPartitioned(rel)) {
             IsPartkeyInTargetList(root, rel, targetList, hasPartKey, constPartKey);
             /* check subpartition part key */

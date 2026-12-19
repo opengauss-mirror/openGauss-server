@@ -339,7 +339,6 @@ typedef struct JunkFilter {
     AttrNumber jf_xc_node_id;
     AttrNumber jf_xc_wholerow;
     AttrNumber jf_xc_part_id;
-    AttrNumber jf_xc_bucket_id;	
     List* jf_primary_keys;
 #endif
     bool jf_cleanMapIsConsecutive;
@@ -582,7 +581,6 @@ typedef struct ResultRelInfo {
     List** ri_ConstraintExprs;
     JunkFilter* ri_junkFilter;
     AttrNumber ri_partOidAttNum;
-    AttrNumber ri_bucketIdAttNum;	
     ProjectionInfo* ri_projectReturning;
 
     /* for running MERGE on this result relation */
@@ -643,8 +641,6 @@ typedef struct BloomFilterControl {
     filter::BloomFilter** bfarray; /* bloom filter array. */
     int array_size;                /* bloom filter array size. */
 } BloomFilterControl;
-
-#define InvalidBktId  (-1)    /* invalid hash-bucket id */
 
 typedef struct EStateFuncCache
 {
@@ -843,7 +839,6 @@ typedef struct ExecAuxRowMark {
     ExecRowMark* rowmark;  /* related entry in es_rowMarks */
     AttrNumber ctidAttNo;  /* resno of ctid junk attribute, if any */
     AttrNumber toidAttNo;  /* resno of tableoid junk attribute, if any */
-    AttrNumber tbidAttNo;  /* resno of bucketid junk attribute, if any */
     AttrNumber wholeAttNo; /* resno of whole-row junk attribute, if any */
 } ExecAuxRowMark;
 
@@ -1393,10 +1388,6 @@ typedef struct DomainConstraintState {
     ExprState	   *check_expr;		/* for CHECK, a boolean expression */
 } DomainConstraintState;
 
-typedef struct HbktScanSlot {
-    int currSlot;
-} HbktScanSlot;
-
 /* ----------------------------------------------------------------
  *				 Executor State Trees
  *
@@ -1471,7 +1462,6 @@ typedef struct PlanState {
 
     int64 ps_rownum;    /* store current rownum */
     List* targetlist;           /* target list to be computed at this node */
-    HbktScanSlot hbktScanSlot;
     bool vectorized;  // is vectorized?
 
     bool earlyFreed;                 /* node memory already freed? */
@@ -2184,7 +2174,6 @@ typedef struct BitmapHeapScanState {
     int prefetch_pages;
     int prefetch_target;
     GPIScanDesc gpi_scan;  /* global partition index scan use information */
-    CBIScanDesc cbi_scan;  /* for crossbucket index scan */
 } BitmapHeapScanState;
 
 /* ----------------

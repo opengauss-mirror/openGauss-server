@@ -416,7 +416,6 @@ int64 btgetbitmap_internal(IndexScanDesc scan, TIDBitmap *tbm)
     int64 ntids = 0;
     ItemPointer heapTid;
     Oid currPartOid;
-    int2 bucketid;
     TBMHandler tbm_handler = tbm_get_handler(tbm);
 
     /*
@@ -438,8 +437,7 @@ int64 btgetbitmap_internal(IndexScanDesc scan, TIDBitmap *tbm)
             /* Save tuple ID, and continue scanning */
             heapTid = &scan->xs_ctup.t_self;
             currPartOid = so->currPos.items[so->currPos.itemIndex].partitionOid;
-            bucketid = so->currPos.items[so->currPos.itemIndex].bucketid;
-            tbm_handler._add_tuples(tbm, heapTid, 1, false, currPartOid, bucketid);
+            tbm_handler._add_tuples(tbm, heapTid, 1, false, currPartOid);
             ntids++;
 
             for (;;) {
@@ -457,8 +455,7 @@ int64 btgetbitmap_internal(IndexScanDesc scan, TIDBitmap *tbm)
                 /* Save tuple ID, and continue scanning */
                 heapTid = &so->currPos.items[so->currPos.itemIndex].heapTid;
                 currPartOid = so->currPos.items[so->currPos.itemIndex].partitionOid;
-                bucketid = so->currPos.items[so->currPos.itemIndex].bucketid;
-                tbm_handler._add_tuples(tbm, heapTid, 1, false, currPartOid, bucketid);
+                tbm_handler._add_tuples(tbm, heapTid, 1, false, currPartOid);
                 ntids++;
             }
         }
@@ -1314,9 +1311,6 @@ restart:
                 if (RelationIsGlobalIndex(rel)) {
                     partOid = index_getattr_tableoid(rel, itup);
                 }
-                if (RelationIsCrossBucketIndex(rel)) {
-                    bktId = index_getattr_bucketid(rel, itup);
-                }
                 Assert(!btree_tuple_is_pivot(itup));
                 if (!btree_tuple_is_posting(itup)) {
                     if (callback(htup, callback_state, partOid, bktId)) {
@@ -1579,22 +1573,17 @@ IndexBuildResult *btmerge_internal(Relation dstIdxRel, List *srcIdxRelScans, Lis
 
 static IndexTuple btgetindextuple(IndexScanDesc scan, ScanDirection dir, BlockNumber heapTupleBlkOffset)
 {
-    while (true) {
-        bool found = _bt_gettuple_internal(scan, dir);
-        /* Reset kill flag immediately for safety */
-        scan->kill_prior_tuple = false;
-        /* If we're out of index entries, we're done */
-        if (!found) {
-            /* ... but first, release any held pin on a heap page */
-            if (BufferIsValid(scan->xs_cbuf)) {
-                ReleaseBuffer(scan->xs_cbuf);
-                scan->xs_cbuf = InvalidBuffer;
-            }
-            return NULL;
+    bool found = _bt_gettuple_internal(scan, dir);
+    /* Reset kill flag immediately for safety */
+    scan->kill_prior_tuple = false;
+    /* If we're out of index entries, we're done */
+    if (!found) {
+        /* ... but first, release any held pin on a heap page */
+        if (BufferIsValid(scan->xs_cbuf)) {
+            ReleaseBuffer(scan->xs_cbuf);
+            scan->xs_cbuf = InvalidBuffer;
         }
-        if (!scan->xs_want_bucketid || scan->xs_cbi_scan->mergingBktId == scan->xs_cbi_scan->bucketid) {
-            break;
-        }
+        return NULL;
     }
 
     /* Return the index tuple we found. */

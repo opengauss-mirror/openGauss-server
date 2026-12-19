@@ -1145,7 +1145,6 @@
 ./include/postgresql/server/catalog/pg_index.h
 ./include/postgresql/server/rewrite/prs2lock.h
 ./include/postgresql/server/tcop/stmt_retry.h
-./include/postgresql/server/catalog/pg_hashbucket_fn.h
 ./include/postgresql/server/utils/rel_gs.h
 ./include/postgresql/server/catalog/pg_partition.h
 ./include/postgresql/server/catalog/pg_hashbucket.h
@@ -1168,7 +1167,6 @@
 ./include/postgresql/server/commands/defrem.h
 ./include/postgresql/server/optimizer/pruning.h
 ./include/postgresql/server/nodes/relation.h
-./include/postgresql/server/optimizer/bucketinfo.h
 ./include/postgresql/server/pgxc/nodemgr.h
 ./include/postgresql/server/bulkload/dist_fdw.h
 ./include/postgresql/server/bulkload/importerror.h

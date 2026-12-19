@@ -420,11 +420,6 @@ typedef struct RangeTblEntry {
      * check_plan_correlation()
      */
     bool correlated_with_recursive_cte;
-    /* For hash buckets */
-    bool relhasbucket; /* the rel has underlying buckets, get from pg_class */
-    bool isbucket;	  /* the sql only want some buckets from the rel */
-    int  bucketmapsize;
-    List* buckets;	  /* the bucket id wanted */
 
     bool isexcluded; /* the rel is the EXCLUDED relation for UPSERT */
     /* For sublink in targetlist pull up */
@@ -1453,7 +1448,6 @@ typedef struct IndexStmt {
      */
     bool isPartitioned;
     bool isGlobal;                            /* is GLOBAL partition index */
-    bool crossbucket;                         /* is crossbucket index */
     bool unique;                              /* is index unique? */
     bool primary;                             /* is index a primary key? */
     bool isconstraint;                        /* is it for a pkey/unique constraint? */

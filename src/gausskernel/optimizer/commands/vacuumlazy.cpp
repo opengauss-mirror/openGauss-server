@@ -62,7 +62,6 @@
 #include "access/multixact.h"
 #include "catalog/catalog.h"
 #include "catalog/storage.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "commands/dbcommands.h"
 #include "commands/vacuum.h"
 #include "miscadmin.h"
@@ -140,7 +139,6 @@ typedef struct ValPrefetch {
 #ifdef ENABLE_NEON
 typedef struct LazyVacuumNeonPrefetchState {
     TidStoreIter* iter;
-    TidStoreIterResult* iter_result;
     bool enabled;
 } LazyVacuumNeonPrefetchState;
 
@@ -160,64 +158,34 @@ static inline bool LazyVacuum_Neon_Prefetch_Enabled()
     return !g_instance.attr.attr_storage.enable_adio_function && LazyVacuum_Neon_Prefetch_TargetPages() > 0;
 }
 
-static bool LazyVacuum_Neon_PrefetchTidStoreResult(Relation onerel, TidStoreIterResult* iter_result)
-{
-    if (iter_result == NULL) {
-        return false;
-    }
-    if (iter_result->bktId != InvalidBktId && iter_result->bktId != RelationGetBktid(onerel)) {
-        return false;
-    }
-
-    PrefetchBuffer(onerel, MAIN_FORKNUM, iter_result->blkno);
-    return true;
-}
-
-static inline bool LazyVacuum_Neon_TidStoreResultMatches(TidStoreIterResult* left, TidStoreIterResult* right)
-{
-    return left != NULL && right != NULL && left->bktId == right->bktId && left->blkno == right->blkno;
-}
-
 static void LazyVacuum_Neon_PrefetchNext(Relation onerel, LazyVacuumNeonPrefetchState* state)
 {
     if (!state->enabled) {
         return;
     }
 
-    state->iter_result = TidStoreIterateNext(state->iter);
-    if (!LazyVacuum_Neon_PrefetchTidStoreResult(onerel, state->iter_result)) {
+    TidStoreIterResult* iter_result = TidStoreIterateNext(state->iter);
+    if (iter_result == NULL) {
         state->enabled = false;
+        return;
     }
+
+    PrefetchBuffer(onerel, MAIN_FORKNUM, iter_result->blkno);
 }
 
 static void LazyVacuum_Neon_PrefetchInit(Relation onerel, LVRelStats* vacrelstats,
-                                         TidStoreIterResult* iter_result,
                                          LazyVacuumNeonPrefetchState* state)
 {
-    int prefetch_maximum;
-
     state->iter = NULL;
-    state->iter_result = NULL;
     state->enabled = LazyVacuum_Neon_Prefetch_Enabled();
     if (!state->enabled) {
         return;
     }
 
-    prefetch_maximum = LazyVacuum_Neon_Prefetch_TargetPages();
+    int prefetch_maximum = LazyVacuum_Neon_Prefetch_TargetPages();
     state->iter = TidStoreBeginIterate(vacrelstats->dead_items_info.dead_items);
-    while ((state->iter_result = TidStoreIterateNext(state->iter)) != NULL) {
-        if (LazyVacuum_Neon_TidStoreResultMatches(state->iter_result, iter_result)) {
-            break;
-        }
-    }
-    for (int i = 0; i < prefetch_maximum; i++) {
-        if (i > 0) {
-            state->iter_result = TidStoreIterateNext(state->iter);
-        }
-        if (!LazyVacuum_Neon_PrefetchTidStoreResult(onerel, state->iter_result)) {
-            state->enabled = false;
-            break;
-        }
+    for (int i = 0; i < prefetch_maximum && state->enabled; i++) {
+        LazyVacuum_Neon_PrefetchNext(onerel, state);
     }
 }
 
@@ -268,13 +236,9 @@ static THR_LOCAL BufferAccessStrategy vac_strategy;
 static IndexBulkDeleteResult** lazy_scan_heap(
     Relation onerel, LVRelStats* vacrelstats, Relation* Irel, int nindexes,
     bool scan_all, double* ptrDeleteTupleNum, VacRelPrintStats* printStats);
-static void lazy_scan_bucket(Relation onerel, LVRelStats* vacrelstats, VacuumStmt* vacstmt, Relation* Irel,
-    int nindexes, bool scan_all, double* deleteTupleNum);
 static void lazy_scan_rel(Relation onerel, LVRelStats* vacrelstats, VacuumStmt* vacstmt, Relation* Irel, int nindexes,
     bool scan_all, double* deleteTupleNum);
-static void lazy_vacuum_all_heap(Relation onerel, LVRelStats* vacrelstats);
-static void lazy_vacuum_heap(Relation onerel, LVRelStats* vacrelstats,
-                             TidStoreIter *&iter, TidStoreIterResult *&iter_result);
+static void lazy_vacuum_heap(Relation onerel, LVRelStats* vacrelstats);
 static bool lazy_check_needs_freeze(Buffer buf);
 extern void lazy_vacuum_index(Relation indrel, IndexBulkDeleteResult** stats, LVRelStats* vacrelstats,
                               Relation heaprel = NULL);
@@ -284,8 +248,7 @@ static void lazy_vacuum_page(Relation onerel, BlockNumber blkno, Buffer buffer,
 static void lazy_truncate_heap(Relation onerel, VacuumStmt *vacstmt, LVRelStats *vacrelstats);
 static BlockNumber count_nondeletable_pages(Relation onerel,
     LVRelStats *vacrelstats);
-static bool cbi_lazy_tid_reaped(ItemPointer itemptr, void* state, Oid partOid = InvalidOid, int2 bktId = InvalidBktId);
-static bool lazy_tid_reaped(ItemPointer itemptr, void* state, Oid partOid = InvalidOid, int2 bktId = InvalidBktId);
+static bool lazy_tid_reaped(ItemPointer itemptr, void* state, Oid partOid, int2);
 extern void vacuum_log_cleanup_info(Relation rel, LVRelStats* vacrelstats);
 static bool HeapPageCheckForUsedLinePointer(Page page);
 
@@ -550,9 +513,6 @@ void lazy_vacuum_rel(Relation onerel, VacuumStmt* vacstmt, BufferAccessStrategy 
         vacrelstats->old_rel_tuples = onerel->rd_rel->reltuples;
         vacrelstats->currVacuumPartOid = InvalidOid;
     }
-    vacrelstats->curr_heap_start = 0;
-    vacrelstats->currVacuumBktId = InvalidBktId;
-    vacrelstats->bucketlist = NULL;
     vacrelstats->num_index_scans = 0;
     vacrelstats->pages_removed = 0;
     vacrelstats->lock_waiter_detected = false;
@@ -580,19 +540,8 @@ void lazy_vacuum_rel(Relation onerel, VacuumStmt* vacstmt, BufferAccessStrategy 
 
     vacrelstats->hasindex = (nindexes > 0);
 
-    if (RELATION_CREATE_BUCKET(onerel)) {
-        lazy_scan_bucket(onerel, vacrelstats, vacstmt, Irel, nindexes, scan_all, &deleteTupleNum);
-    } else {
-        lazy_scan_rel(onerel, vacrelstats, vacstmt, Irel, nindexes, scan_all, &deleteTupleNum);
-    }
+    lazy_scan_rel(onerel, vacrelstats, vacstmt, Irel, nindexes, scan_all, &deleteTupleNum);
 
-    if (!RelationIsPartition(onerel)) {
-        for (int idx = 0; idx < nindexes; idx++) {
-            if (RelationIsCrossBucketIndex(Irel[idx]) && IndexEnableWaitCleanCbi(Irel[idx])) {
-                cbi_set_enable_clean(Irel[idx]);
-            }
-        }
-    }
     if (vacrelstats->scanned_pages < vacrelstats->rel_pages || vacrelstats->hasKeepInvisbleTuples) {
         scan_all = false;
     } else {
@@ -969,11 +918,7 @@ static void lazy_scan_rel(Relation onerel, LVRelStats* vacrelstats, VacuumStmt* 
 
     if (vacrelstats->dead_items_info.num_items > 0
         && vacrelstats->do_index_vacuuming) {
-        TidStoreIter *iter = TidStoreBeginIterate(vacrelstats->dead_items_info.dead_items);
-        TidStoreIterResult *iter_result = TidStoreIterateNext(iter);
-        lazy_vacuum_heap(onerel, vacrelstats, iter, iter_result);
-        Assert(iter_result == NULL);
-        TidStoreEndIterate(iter);
+        lazy_vacuum_heap(onerel, vacrelstats);
     }
 
     /* Vacuum the Free Space Map */
@@ -990,126 +935,6 @@ static void lazy_scan_rel(Relation onerel, LVRelStats* vacrelstats, VacuumStmt* 
     }
     dead_items_cleanup(vacrelstats);
     pfree_ext(indstats);
-}
-
-static void lazy_scan_bucket(Relation onerel, LVRelStats* vacrelstats, VacuumStmt* vacstmt, Relation* Irel,
-    int nindexes, bool scan_all, double* deleteTupleNum)
-{
-    Relation buckRel = NULL;
-    Relation* ibuckRel = NULL;
-    LVRelStats* vacbucketstats = NULL;
-    VacRelPrintStats printStats;
-    double deleteTupletemp = 0;
-    IndexBulkDeleteResult** indstats = NULL;
-    int idx;
-
-    vacbucketstats = (LVRelStats*)palloc0(sizeof(LVRelStats));
-
-    if (nindexes > 0) {
-        Assert(vacrelstats->hasindex);
-        vacrelstats->new_idx_pages = (BlockNumber*)palloc0(nindexes * sizeof(BlockNumber));
-        vacrelstats->new_idx_tuples = (double*)palloc0(nindexes * sizeof(double));
-        vacrelstats->idx_estimated = (bool*)palloc0(nindexes * sizeof(bool));
-        ibuckRel = (Relation*)palloc0(nindexes * sizeof(Relation));
-        vacbucketstats->hasindex = true;
-    }
-    dead_items_alloc(vacrelstats);
-    vacbucketstats->curr_heap_start = 0;
-    vacbucketstats->currVacuumBktId = InvalidBktId;
-    vacbucketstats->currVacuumPartOid = vacrelstats->currVacuumPartOid;
-    vacbucketstats->lpdead_item_pages = 0;
-    vacbucketstats->tuples_bypassed = 0;
-    vacbucketstats->do_index_vacuuming = true;
-
-    oidvector* bucketlist = searchHashBucketByOid(onerel->rd_bucketoid);
-    vacbucketstats->bucketlist = bucketlist;
-    InitVacPrintStat(&printStats);
-    for (int i = 0; i < bucketlist->dim1; i++) {
-        buckRel = bucketGetRelation(onerel, NULL, bucketlist->values[i]);
-        vacbucketstats->currVacuumBktId = bucketlist->values[i];
-        vacbucketstats->curr_heap_start = vacbucketstats->dead_items_info.num_items;
-
-        for (idx = 0; idx < nindexes; idx++) {
-            if (RelationIsCrossBucketIndex(Irel[idx])) {
-                ibuckRel[idx] = Irel[idx];
-            } else {
-                ibuckRel[idx] = bucketGetRelation(Irel[idx], NULL, bucketlist->values[i]);
-            }
-        }
-
-        /* do vacuuming on bucket heap */
-        indstats = lazy_scan_heap(buckRel, vacbucketstats, ibuckRel,
-            nindexes, scan_all, &deleteTupletemp, &printStats);
-
-        for (idx = 0; idx < nindexes; idx++) {
-            /* close index bucket relation */
-            if (!RelationIsCrossBucketIndex(Irel[idx])) {
-                bucketCloseRelation(ibuckRel[idx]);
-            }
-
-            /* summarize the index status information */
-            if (indstats[idx] != NULL) {
-                vacrelstats->new_idx_pages[idx] += indstats[idx]->num_pages;
-                vacrelstats->new_idx_tuples[idx] += indstats[idx]->num_index_tuples;
-                if (indstats[idx]->estimated_count == true) {
-                    vacrelstats->idx_estimated[idx] = indstats[idx]->estimated_count;
-                }
-                pfree_ext(indstats[idx]);
-            }
-        }
-        pfree_ext(indstats);
-        bucketCloseRelation(buckRel);
-
-        /* summarize the vacuum status information */
-        vacrelstats->num_index_scans += vacbucketstats->num_index_scans;
-        vacrelstats->pages_removed += vacbucketstats->pages_removed;
-        vacrelstats->tuples_deleted += vacbucketstats->tuples_deleted;
-        vacrelstats->tuples_bypassed += vacbucketstats->tuples_bypassed;
-        vacrelstats->scanned_pages += vacbucketstats->scanned_pages;
-        vacrelstats->scanned_tuples += vacbucketstats->scanned_tuples;
-        vacrelstats->lpdead_item_pages += vacbucketstats->lpdead_item_pages;
-        vacrelstats->rel_pages += vacbucketstats->rel_pages;
-        if (vacbucketstats->lock_waiter_detected == true) {
-            vacrelstats->lock_waiter_detected = true;
-        }
-        *deleteTupleNum += deleteTupletemp;
-    }
-
-    PrintVacStatsInfo(&printStats, onerel);
-
-    for (idx = 0; idx < nindexes; idx++) {
-        if (!RelationIsCrossBucketIndex(Irel[idx])) {
-            continue;
-        }
-        IndexBulkDeleteResult *indstat = NULL;
-        lazy_vacuum_index(Irel[idx], &indstat, vacbucketstats, vac_strategy, onerel);
-        indstat = lazy_cleanup_index(Irel[idx], indstat, vacrelstats, vac_strategy);
-        vacrelstats->new_idx_pages[idx] = indstat->num_pages;
-        vacrelstats->new_idx_tuples[idx] = indstat->num_index_tuples;
-        if (indstat->estimated_count == true) {
-            vacrelstats->idx_estimated[idx] = indstat->estimated_count;
-        }
-        pfree_ext(indstat);
-    }
-    if (vacbucketstats->dead_items_info.num_items > 0) {
-        lazy_vacuum_all_heap(onerel, vacbucketstats);
-    }
-    /* Vacuum the Free Space Map */
-    for (int i = 0; i < bucketlist->dim1; i++) {
-        buckRel = bucketGetRelation(onerel, NULL, bucketlist->values[i]);
-        FreeSpaceMapVacuum(buckRel);
-        bucketCloseRelation(buckRel);
-    }
-    /* estimate new rel tuples at last after we finished scanning all buckets */
-    ereport(LOG, (errmsg("Vacuum bucket table %s and set reltuples, old pages: %lf, old tuples: %lf, total pages: %u, scanned pages: %u, scanned tuples: %lf",
-        RelationGetRelationName(onerel), onerel->rd_rel->relpages, onerel->rd_rel->reltuples, vacrelstats->rel_pages,
-        vacrelstats->scanned_pages, vacrelstats->scanned_tuples)));
-    vacrelstats->new_rel_tuples = vac_estimate_reltuples(onerel, vacrelstats->rel_pages, vacrelstats->scanned_pages,
-        vacrelstats->scanned_tuples);
-
-    pfree_ext(ibuckRel);
-    dead_items_cleanup(vacrelstats);
-    pfree_ext(vacbucketstats);
 }
 
 /*
@@ -1323,7 +1148,7 @@ static IndexBulkDeleteResult** lazy_scan_heap(
                 lazy_vacuum_index(Irel[i], &indstats[i], vacrelstats, vac_strategy, onerel);
             }
             /* Remove tuples from heap */
-            lazy_vacuum_all_heap(onerel, vacrelstats);
+            lazy_vacuum_heap(onerel, vacrelstats);
 
             /*
              * Forget the now-vacuumed tuples, and press on, but be careful
@@ -1331,7 +1156,6 @@ static IndexBulkDeleteResult** lazy_scan_heap(
              * valid.
              */
             dead_items_reset(vacrelstats);
-            vacrelstats->curr_heap_start = 0;
             vacrelstats->num_index_scans++;
         }
 
@@ -1755,7 +1579,7 @@ static IndexBulkDeleteResult** lazy_scan_heap(
          * If there are no indexes then we can vacuum the page right now
          * instead of doing a second scan.
          */
-        if (nindexes == 0 && dead_items_info.num_items > vacrelstats->curr_heap_start) {
+        if (nindexes == 0 && dead_items_info.num_items > 0) {
             /* Remove tuples from heap */
             lazy_vacuum_page(onerel, blkno, buf, dead, ndead, vacrelstats);
             has_dead_tuples = false;
@@ -1891,26 +1715,20 @@ static IndexBulkDeleteResult** lazy_scan_heap(
     }
 
     /* If any tuples need to be deleted, perform final vacuum cycle */
-    if (dead_items_info.num_items > vacrelstats->curr_heap_start
-        && vacrelstats->do_index_vacuuming) {
+    if (dead_items_info.num_items > 0 && vacrelstats->do_index_vacuuming) {
         /* Log cleanup info before we touch indexes */
         vacuum_log_cleanup_info(onerel, vacrelstats);
 
         /* Remove index entries */
         for (i = 0; i < nindexes; i++) {
-            if (!RelationIsCrossBucketIndex(Irel[i])) {
-                vacuum_log_cleanup_info(Irel[i], vacrelstats);
-                lazy_vacuum_index(Irel[i], &indstats[i], vacrelstats, vac_strategy, onerel);
-            }
+            vacuum_log_cleanup_info(Irel[i], vacrelstats);
+            lazy_vacuum_index(Irel[i], &indstats[i], vacrelstats, vac_strategy, onerel);
         }
         vacrelstats->num_index_scans++;
     }
 
     /* Do post-vacuum cleanup and statistics update for each index */
     for (i = 0; i < nindexes; i++) {
-        if (RelationIsCrossBucketIndex(Irel[i])) {
-            continue;
-        }
         /* IO collector and IO scheduler for vacuum */
         if (ENABLE_WORKLOAD_CONTROL)
             IOSchedulerAndUpdate(IO_TYPE_WRITE, 1, IO_TYPE_ROW);
@@ -1975,27 +1793,6 @@ static IndexBulkDeleteResult** lazy_scan_heap(
     return indstats;
 }
 
-static void lazy_vacuum_all_heap(Relation onerel, LVRelStats* vacrelstats)
-{
-    TidStoreIter *iter = TidStoreBeginIterate(vacrelstats->dead_items_info.dead_items);
-    TidStoreIterResult *iter_result = TidStoreIterateNext(iter);
-    while (iter_result != NULL) {
-        Relation targetRel = NULL;
-        int2 bktId = iter_result->bktId;
-        if (bktId == InvalidBktId || bktId == RelationGetBktid(onerel)) {
-            targetRel = onerel;
-        } else {
-            Relation parentRel = RelationIsBucket(onerel) ? onerel->parent : onerel;
-            targetRel = bucketGetRelation(parentRel, NULL, bktId);
-        }
-        lazy_vacuum_heap(targetRel, vacrelstats, iter, iter_result);
-        if (targetRel != onerel) {
-            bucketCloseRelation(targetRel);
-        }
-    }
-    TidStoreEndIterate(iter);
-}
-
 /*
  *	lazy_vacuum_heap() -- second pass over the heap
  *
@@ -2006,42 +1803,36 @@ static void lazy_vacuum_all_heap(Relation onerel, LVRelStats* vacrelstats)
  * Note: the reason for doing this as a second pass is we cannot remove
  * the tuples until we've removed their index entries, and we want to
  * process index entry removal in batches as large as possible.
- *
- * `iter` and `iter_result` should be not null and corresponding.
- *  lazy_vacuum_heap() will only iterate dead tuples within one bucket,
- *  so this function should be called multi times when dead tuples span buckets.
  */
 
-static void lazy_vacuum_heap(Relation onerel, LVRelStats* vacrelstats,
-                             TidStoreIter *&iter, TidStoreIterResult *&iter_result)
+static void lazy_vacuum_heap(Relation onerel, LVRelStats* vacrelstats)
 {
-    int npages;
+    TidStoreIter *iter = TidStoreBeginIterate(vacrelstats->dead_items_info.dead_items);
+    TidStoreIterResult *iter_result = TidStoreIterateNext(iter);
+    if (iter_result == NULL) {
+        TidStoreEndIterate(iter);
+        return;
+    }
+
+    int npages = 0;
     int remove_num = 0;
     PGRUsage ru0;
 #ifdef ENABLE_NEON
-    LazyVacuumNeonPrefetchState neon_prefetch = {NULL, NULL, false};
+    LazyVacuumNeonPrefetchState neon_prefetch;
 #endif
     gstrace_entry(GS_TRC_ID_lazy_vacuum_heap);
 
     pg_rusage_init(&ru0);
-    npages = 0;
-
-    Assert(iter != NULL);
-    Assert(iter_result != NULL);
 #ifdef ENABLE_NEON
-    LazyVacuum_Neon_PrefetchInit(onerel, vacrelstats, iter_result, &neon_prefetch);
+    LazyVacuum_Neon_PrefetchInit(onerel, vacrelstats, &neon_prefetch);
 #endif
     do {
-        int2 bktId = iter_result->bktId;
         BlockNumber tblk = iter_result->blkno;
         Buffer buf;
         Page page;
         Size freespace;
 
         vacuum_delay_point();
-        if (bktId != InvalidBktId && bktId != RelationGetBktid(onerel)) {
-            break;
-        }
 #ifdef ENABLE_NEON
         LazyVacuum_Neon_PrefetchNext(onerel, &neon_prefetch);
 #endif
@@ -2063,6 +1854,7 @@ static void lazy_vacuum_heap(Relation onerel, LVRelStats* vacrelstats,
         RecordPageWithFreeSpace(onerel, tblk, freespace);
         npages++;
     } while ((iter_result = TidStoreIterateNext(iter)) != NULL);
+    TidStoreEndIterate(iter);
 
 #ifdef ENABLE_NEON
     LazyVacuum_Neon_PrefetchEnd(&neon_prefetch);
@@ -2181,11 +1973,7 @@ void lazy_vacuum_index(Relation indrel, IndexBulkDeleteResult **stats, const LVR
     ivinfo.heaprel = heaprel;
 
     /* Do bulk deletion */
-    if (RelationIsCrossBucketIndex(indrel)) {
-        *stats = index_bulk_delete(&ivinfo, *stats, cbi_lazy_tid_reaped, (void*)vacrelstats);
-    } else {
-        *stats = index_bulk_delete(&ivinfo, *stats, lazy_tid_reaped, (void*)vacrelstats);
-    }
+    *stats = index_bulk_delete(&ivinfo, *stats, lazy_tid_reaped, (void*)vacrelstats);
 
     ereport(elevel,
         (errmsg("scanned index \"%s\" to remove %ld row versions",
@@ -2517,7 +2305,7 @@ extern void dead_items_add(LVRelStats* vacrelstats, BlockNumber blkno,
 {
     VacDeadItemsInfo &dead_items_info = vacrelstats->dead_items_info;
     TidStore *dead_items = dead_items_info.dead_items;
-    TidStoreSetBlockOffsets(dead_items, vacrelstats->currVacuumBktId, blkno, offsets, num_offsets);
+    TidStoreSetBlockOffsets(dead_items, blkno, offsets, num_offsets);
     dead_items_info.num_items += num_offsets;
 
     vacrelstats->lpdead_item_pages++;
@@ -2546,34 +2334,11 @@ extern void dead_items_reset(LVRelStats* vacrelstats)
 }
 
 /*
- * cbi_lazy_tid_reaped() -- is a particular tid deletable?
- *      This has the right signature to be an IndexBulkDeleteCallback.
- *      inputparam partOid is valid only when index is global partition index
- *      inputparam bktId is valid only when index is crossbucket index
- */
-static bool cbi_lazy_tid_reaped(ItemPointer itemptr, void* state, Oid partOid, int2 bktId)
-{
-    LVRelStats* vacrelstats = (LVRelStats*)state;
-    TidStore* dead_items = vacrelstats->dead_items_info.dead_items;
-
-    /* global partition index tuple need to check the tuple's partOid is same to current partition */
-    if (lookupHBucketid(vacrelstats->bucketlist, 0, bktId) == -1) {
-        return true;
-    }
-    if (partOid != InvalidOid && vacrelstats->currVacuumPartOid != partOid) {
-        return false;
-    }
-
-    return TidStoreIsMember(dead_items, bktId, itemptr);
-}
-
-/*
  * lazy_tid_reaped() -- is a particular tid deletable?
  *      This has the right signature to be an IndexBulkDeleteCallback.
  *      inputparam partOid is valid only when index is global partition index
- *      inputparam bktId is valid only when index is crossbucket index
  */
-static bool lazy_tid_reaped(ItemPointer itemptr, void* state, Oid partOid, int2 bktId)
+static bool lazy_tid_reaped(ItemPointer itemptr, void* state, Oid partOid, int2)
 {
     LVRelStats* vacrelstats = (LVRelStats*)state;
     TidStore* dead_items = vacrelstats->dead_items_info.dead_items;
@@ -2583,7 +2348,7 @@ static bool lazy_tid_reaped(ItemPointer itemptr, void* state, Oid partOid, int2 
         return false;
     }
 
-    return TidStoreIsMember(dead_items, bktId, itemptr);
+    return TidStoreIsMember(dead_items, itemptr);
 }
 
 /*

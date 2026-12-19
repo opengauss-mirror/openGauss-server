@@ -170,9 +170,6 @@ static TsStoreScan* make_tsstorescan(List* qptlist, List* qpqual, Index scanreli
 static PartIterator* create_partIterator_plan(
     PlannerInfo* root, PartIteratorPath* pIterpath, GlobalPartIterator* gpIter);
 static Plan* setPartitionParam(PlannerInfo* root, Plan* plan, RelOptInfo* rel);
-#ifdef ENABLE_MULTIPLE_NODES
-static Plan* setBucketInfoParam(PlannerInfo* root, Plan* plan, RelOptInfo* rel);
-#endif
 Plan* create_globalpartInterator_plan(PlannerInfo* root, PartIteratorPath* pIterpath, bool* may_change = NULL);
 static bool is_ann_partiterator_local_limit_safe(Node* limitCount);
 static bool need_ann_partiterator_local_limit(PlannerInfo* root, PartIteratorPath* pIterpath);
@@ -1082,9 +1079,6 @@ static Plan* create_scan_plan(PlannerInfo* root, Path* best_path)
     if (!CheckPathUseGlobalPartIndex(best_path)) {
         (void*)setPartitionParam(root, plan, best_path->parent);
     }
-#ifdef ENABLE_MULTIPLE_NODES
-    (void*)setBucketInfoParam(root, plan, best_path->parent);
-#endif
     /*
      * If there are any pseudoconstant clauses attached to this node, insert a
      * gating Result node that evaluates the pseudoconstants as one-time
@@ -3562,11 +3556,9 @@ static Plan* create_bitmap_subplan(PlannerInfo* root, Path* bitmapqual, List** q
         inherit_plan_locator_info(plan, indexscan);
 #endif
 
-        BitmapIndexScan* btindexscan = (BitmapIndexScan*)plan;
-        btindexscan->scan.bucketInfo = bitmapqual->parent->bucketInfo;
         /* Global partition index don't need set part interator infomartition */
         if (root->isPartIteratorPlanning && !CheckIndexPathUseGPI(ipath)) {
-            btindexscan = (BitmapIndexScan*)plan;
+            BitmapIndexScan* btindexscan = (BitmapIndexScan*)plan;
             btindexscan->scan.isPartTbl = true;
             btindexscan->scan.itrs = root->curItrs;
             btindexscan->scan.pruningInfo = bitmapqual->parent->pruning_result;
@@ -10785,54 +10777,6 @@ static Plan* setPartitionParam(PlannerInfo* root, Plan* plan, RelOptInfo* rel)
     return plan;
 }
 
-#ifdef ENABLE_MULTIPLE_NODES
-static Plan* setBucketInfoParam(PlannerInfo* root, Plan* plan, RelOptInfo* rel)
-{
-    if (rel->bucketInfo != NULL) {
-        if (!PointerIsValid(plan) || !PointerIsValid(rel) || !PointerIsValid(root)) {
-            ereport(ERROR,
-                (errmodule(MOD_OPT),
-                    (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
-                        errmsg("Fail to create path for partitioned table by the lack of info"))));
-        }
-        switch (plan->type) {
-            case T_SeqScan:
-            case T_CStoreScan:
-#ifdef ENABLE_HTAP
-            case T_IMCStoreScan:
-#endif
-            case T_IndexScan:
-            case T_IndexOnlyScan:
-            case T_AnnIndexOnlyScan:
-            case T_BitmapHeapScan:
-            case T_BitmapIndexScan:
-            case T_TidScan:
-            case T_CStoreIndexScan:
-            case T_CStoreIndexCtidScan:
-            case T_CStoreIndexHeapScan: {
-                Scan* scan = (Scan*)plan;
-                if (rel->bucketInfo->buckets == NIL &&
-                    plan->exec_nodes->bucketid != INVALID_BUCKET_ID) {
-                     /* we use bucketid computed by GetRelationNodes */
-                     scan->bucketInfo = makeNode(BucketInfo);
-                     scan->bucketInfo->buckets = lappend_int(scan->bucketInfo->buckets, plan->exec_nodes->bucketid);
-                } else {
-                     /* we use bucketid computed by BucketPruningMain */
-                     scan->bucketInfo = rel->bucketInfo;
-                }
-            } break;
-            default:
-                ereport(ERROR,
-                    (errmodule(MOD_OPT),
-                        (errcode(ERRCODE_UNEXPECTED_NODE_STATE),
-                            errmsg("Only Scan operator have BucketInfo attribute"))));
-                break;
-        }
-    }
-
-    return plan;
-}
-#endif
 #ifdef PGXC
 /*
  * Wrapper functions to expose some functions to PGXC planner. These functions

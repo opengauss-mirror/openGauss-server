@@ -48,7 +48,6 @@ void seg_sync(void);
 void seg_post_ckpt(void);
 void seg_async_read(SMgrRelation reln, ForkNumber forknum, AioDispatchDesc_t **dList, int32 dn);
 void seg_async_write(SMgrRelation reln, ForkNumber forknum, AioDispatchDesc_t **dList, int32 dn);
-void seg_move_buckets(const RelFileNodeBackend &dest, const RelFileNodeBackend &src, List *bucketList);
 bool seg_fork_exists(SegSpace *spc, SMgrRelation reln, ForkNumber forknum, const XLogPhyBlock *pblk,
     XLogPhyBlock *fsm_pblk = NULL);
 /* seg_direct_read and seg_direct_read_get_range is used by spq plugin, don't delete! */
@@ -60,7 +59,7 @@ BlockNumber seg_direct_read_get_range(BlockNumber logic_id);
 void seg_physical_read(SegSpace *spc, RelFileNode &rNode, ForkNumber forknum, BlockNumber blocknum, char *buffer);
 void seg_physical_write(SegSpace *spc, RelFileNode &rNode, ForkNumber forknum, BlockNumber blocknum, const char *buffer,
                         bool skipFsync);
-XLogRecPtr seg_get_headlsn(SegSpace *spc, BlockNumber blockNum, bool isbucket);
+XLogRecPtr seg_get_headlsn(SegSpace *spc, BlockNumber blockNum);
 
 int32 seg_physical_aio_prep_pwrite(SegSpace *spc, RelFileNode &rNode, ForkNumber forknum, BlockNumber blocknum,
     const char *buffer, void *iocb_ptr, void *tempAioExtra);
@@ -92,16 +91,11 @@ enum SegmentXLogOperationCode {
     SPCXLOG_LEVEL0_PAGE_ADD_EXTENT,
     SPCXLOG_SEGHEAD_ADD_FORK_SEGMENT,
     SPCXLOG_UNLINK_SEGHEAD_PTR,   // unlink a segment head for its owner
-    SPCXLOG_INIT_BUCKET_HEAD,     // init BktMainHead
-    SPCXLOG_BUCKET_FREE_MAPBLOCK, // delete a BktHeadMapBlock from BktMainHead
-    SPCXLOG_BUCKET_ADD_MAPBLOCK,  // add a MapBlock to BktMainHead
-    SPCXLOG_BUCKET_INIT_MAPBLOCK, // init a MapBlock page
-    SPCXLOG_BUCKET_ADD_BKTHEAD,   // create a segment for a bucket
-    SPCXLOG_SPACE_UPDATE_HWM,     // update high water mark
-    SPCXLOG_SET_INVERSE_POINTER,  // set inverse pointer
-    SPCXLOG_SEG_MOVE_BUCKETS,
-    SPCXLOG_BUCKET_ADD_REDISINFO,
-    SPCXLOG_SHRINK_SEGHEAD_UPDATE,  // update segment head during extent movement when shrink
+    /* WAL opcodes 9 through 13 are reserved for removed hash bucket operations. */
+    SPCXLOG_SPACE_UPDATE_HWM = 14,     // update high water mark
+    SPCXLOG_SET_INVERSE_POINTER = 15,  // set inverse pointer
+    /* WAL opcodes 16 and 17 are reserved for bucket redistribution. */
+    SPCXLOG_SHRINK_SEGHEAD_UPDATE = 18,  // update segment head during extent movement when shrink
     SPCXLOG_INVALID_OP_CODE = 255
 };
 

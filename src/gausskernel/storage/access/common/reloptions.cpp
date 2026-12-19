@@ -132,11 +132,9 @@ static relopt_bool boolRelOpts[] = {
     {{"multi_zmain", "segmente main word from long words in zhparser text search praser", RELOPT_KIND_ZHPARSER}, false},
     {{"multi_zall", "segmente all word from long words in zhparser text search praser", RELOPT_KIND_ZHPARSER}, false},
     {{"ignore_enable_hadoop_env", "ignore enable_hadoop_env option", RELOPT_KIND_HEAP}, false},
-    {{"hashbucket", "Enables hashbucket in this relation", RELOPT_KIND_HEAP}, false},
     {{"segment", "Enables segment in this relation", RELOPT_KIND_HEAP}, false},
     {{"primarynode", "Enables primarynode for replicatition relation", RELOPT_KIND_HEAP}, false},
     {{"on_commit_delete_rows", "global temp table on commit options", RELOPT_KIND_HEAP}, true},
-    {{"crossbucket", "Enables cross bucket index creation in this index relation", RELOPT_KIND_BTREE}, false},
     {{"enable_tde", "enable table's level transparent data encryption", RELOPT_KIND_HEAP}, false},
     {{"hasuids", "Enables uids in this relation", RELOPT_KIND_HEAP}, false},
     {{"compress_byte_convert", "Whether do byte convert in compression", RELOPT_KIND_HEAP | RELOPT_KIND_BTREE}, false},
@@ -280,7 +278,6 @@ static relopt_int intRelOpts[] = {
     {{ "rel_cn_oid", "rel oid on coordinator", RELOPT_KIND_HEAP }, 0, 0, 2000000000 },
     {{ "exec_step", "redis exec step", RELOPT_KIND_HEAP }, 0, 1, 4 },
     {{ "init_td", "number of td slots", RELOPT_KIND_HEAP }, UHEAP_DEFAULT_TD, UHEAP_MIN_TD, UHEAP_MAX_TD },
-    {{ "bucketcnt", "number of bucket map counts", RELOPT_KIND_HEAP }, 0, 32, 16384 },
     {
         {
             "parallel_workers",
@@ -562,13 +559,6 @@ static relopt_string stringRelOpts[] = {
     },
 
     {
-        { "merge_list", "set merge_list as bucketid1:start1:end1;bucketid1:start1:end1...", RELOPT_KIND_HEAP },
-        0,
-        true,
-        NULL,
-        "",
-    },
-    {
         {"storage_type", "Specifies the Table accessor routines",
          RELOPT_KIND_HEAP | RELOPT_KIND_BTREE | RELOPT_KIND_TOAST },
         strlen(TABLE_ACCESS_METHOD_ASTORE),
@@ -602,13 +592,6 @@ static relopt_string stringRelOpts[] = {
         1,
         false,
         CheckWaitCleanGpi,
-        "n",
-    },
-    {
-        {"wait_clean_cbi", "Whether to wait for cbi cleanup", RELOPT_KIND_BTREE },
-        1,
-        false,
-        CheckWaitCleanCbi,
         "n",
     },
     {
@@ -1878,57 +1861,6 @@ void RowTblCheckCompressionOption(List *options, int8 rowCompress)
     }
 }
 
-void RowTblCheckHashBucketOption(List* options, StdRdOptions* std_opt)
-{
-    int  bucketcnt  = std_opt->bucketcnt;
-    bool hashbucket = std_opt->hashbucket;
-    bool segment    = std_opt->segment;
-    ListCell *opt = NULL;
-
-    if (options == NULL) {
-        return; /* nothing to do */
-    }
-
-    bool check_hashbucket = (bucketcnt != 0 && hashbucket == false);
-    bool check_segment = ((segment == false) && (bucketcnt != 0 || hashbucket == true));
-
-    if (check_hashbucket || check_segment) {
-        bool set_hashbucket = false;
-        bool set_segment = false;
-        foreach (opt, options) {
-            DefElem *def = (DefElem *)lfirst(opt);
-
-            if (pg_strcasecmp(def->defname, "hashbucket") == 0) {
-                set_hashbucket = true;
-            } else if (pg_strcasecmp(def->defname, "segment") == 0) {
-                set_segment = true;
-            }
-        }
-
-        if ((check_segment && set_segment) || (check_hashbucket && set_hashbucket)) {
-            ereport(ERROR,
-                    (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                     errmsg("Please Check the setting of [hashbucket] [segment] and [bucketcnt] options"),
-                     errdetail("Their dependencies are as follow [bucketcnt =>] hashbucket[on] => segment[on]")));
-        }
-    }
-
-    if (!hashbucket && bucketcnt != 0) {
-        ereport(NOTICE,
-            (errmsg("bucketcnt can only used for hashbucket table, set hashbucket to on by default")));
-        hashbucket = true;
-    }
-
-    if (hashbucket && !segment) {
-        ereport(NOTICE,
-            (errmsg("hashbucket table need segment storage, set segment to on by default")));
-        segment = true;
-    }
-
-    std_opt->hashbucket = hashbucket;
-    std_opt->segment = segment;
-}
-
 /*
  * @Description: check compression option for row relation
  * @Param[IN] options: input user options.
@@ -2217,7 +2149,6 @@ bytea *default_reloptions(Datum reloptions, bool validate, relopt_kind kind)
         { "compresslevel", RELOPT_TYPE_INT, offsetof(StdRdOptions, compresslevel) },
         { "ignore_enable_hadoop_env", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, ignore_enable_hadoop_env) },
         { "append_mode", RELOPT_TYPE_STRING, offsetof(StdRdOptions, append_mode) },
-        { "merge_list", RELOPT_TYPE_STRING, offsetof(StdRdOptions, merge_list) },
         { "rel_cn_oid", RELOPT_TYPE_INT, offsetof(StdRdOptions, rel_cn_oid) },
         { "exec_step", RELOPT_TYPE_INT, offsetof(StdRdOptions, exec_step) },
         { "create_time", RELOPT_TYPE_INT64, offsetof(StdRdOptions, create_time) },
@@ -2226,15 +2157,11 @@ bytea *default_reloptions(Datum reloptions, bool validate, relopt_kind kind)
         { "start_ctid_internal", RELOPT_TYPE_STRING, offsetof(StdRdOptions, start_ctid_internal) },
         { "end_ctid_internal", RELOPT_TYPE_STRING, offsetof(StdRdOptions, end_ctid_internal) },
         { "user_catalog_table", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, user_catalog_table) },
-        { "hashbucket", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, hashbucket) },
         { "segment", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, segment) },
         { "primarynode", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, primarynode) },
         { "on_commit_delete_rows", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, on_commit_delete_rows)},
         { "wait_clean_gpi", RELOPT_TYPE_STRING, offsetof(StdRdOptions, wait_clean_gpi)},
-        { "bucketcnt", RELOPT_TYPE_INT, offsetof(StdRdOptions, bucketcnt)},
         { "parallel_workers", RELOPT_TYPE_INT, offsetof(StdRdOptions, parallel_workers)},
-        { "crossbucket", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, crossbucket)},
-        { "wait_clean_cbi", RELOPT_TYPE_STRING, offsetof(StdRdOptions, wait_clean_cbi)},
         { "dek_cipher", RELOPT_TYPE_STRING, offsetof(StdRdOptions, dek_cipher)},
         { "cmk_id", RELOPT_TYPE_STRING, offsetof(StdRdOptions, cmk_id)},
         { "encrypt_algo", RELOPT_TYPE_STRING, offsetof(StdRdOptions, encrypt_algo)},
@@ -2749,21 +2676,6 @@ void CheckWaitCleanGpi(const char* value)
 }
 
 /*
- * check parameter of wait_clean_cbi . Allows "y", "n"
- * and "auto" values.
- */
-void CheckWaitCleanCbi(const char* value)
-{
-    if (value == NULL || (strcmp(value, "y") != 0 && strcmp(value, "n") != 0)) {
-        ereport(ERROR,
-            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                errmsg("invalid value for \"wait_clean_cbi\" option"),
-                errdetail("Valid values are \"y\", \"n\".")));
-    }
-}
-
-
-/*
  * Brief        : Check the compression mode for tablespace.
  * Input        : val, the compression algorithm value.
  * Output       : None.
@@ -3001,6 +2913,26 @@ int8 heaprel_get_compresslevel_from_modes(int16 modes)
     return opt[IDX_COMPRESSLEVEL_IN_MODES];
 }
 
+static void CheckUnsupportedHashBucketOptions(List *options, const char *unsupportedOptions[], int numOptions)
+{
+    int firstInvalidOpt = -1;
+    if (unlikely(FindInvalidOption(options, unsupportedOptions, numOptions, &firstInvalidOpt))) {
+        DISTRIBUTED_FEATURE_NOT_SUPPORTED();
+    }
+}
+
+void CheckCreateTableHashBucketOptions(List *options)
+{
+    static const char *unsupportedOptions[] = {"hashbucket", "bucketcnt", "merge_list"};
+    CheckUnsupportedHashBucketOptions(options, unsupportedOptions, lengthof(unsupportedOptions));
+}
+
+void CheckCreateIndexHashBucketOptions(List *options)
+{
+    static const char *unsupportedOptions[] = {"crossbucket", "wait_clean_cbi"};
+    CheckUnsupportedHashBucketOptions(options, unsupportedOptions, lengthof(unsupportedOptions));
+}
+
 /*
  * @Description: some storage parameter cannot be changed by ALTER TABLE statement.
  *   this function do the checking work.
@@ -3009,7 +2941,6 @@ int8 heaprel_get_compresslevel_from_modes(int16 modes)
  */
 void ForbidUserToSetDefinedOptions(List *options)
 {
-    /* the following option must be in tab[] of default_reloptions(). */
     static const char *unchangedOpt[] = {"orientation", "hashbucket", "bucketcnt", "segment", "encrypt_algo",
         "storage_type"};
 
@@ -3074,7 +3005,7 @@ void check_collate_in_options(List *user_options)
  * @Param[IN] userOptions: input user options
  * @See also:
  */
-void ForbidOutUsersToSetInnerOptions(List *userOptions)
+void ForbidOutUsersToSetInnerOptions(List *userOptions, bool isIndexReset)
 {
     static const char *innnerOpts[] = {"internal_mask",        "start_ctid_internal", "end_ctid_internal",
                                        "append_mode_internal", "wait_clean_gpi",      "relrewrite"};
@@ -3086,13 +3017,17 @@ void ForbidOutUsersToSetInnerOptions(List *userOptions)
             ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("Un-support feature"),
                             errdetail("Forbid to set or change inner option \"%s\"", innnerOpts[firstInvalidOpt])));
         }
+        /* An index RESET can remove the retired option from pg_class. */
+        if (!isIndexReset) {
+            static const char *unsupportedOptions[] = {"wait_clean_cbi"};
+            CheckUnsupportedHashBucketOptions(userOptions, unsupportedOptions, lengthof(unsupportedOptions));
+        }
     }
     check_collate_in_options(userOptions);
 }
 
 void ForbidUserToSetDefinedIndexOptions(Relation rel, List *options)
 {
-    /* the following option must be in tab[] of default_reloptions(). */
     static const char *unchangedOpt[] = {"crossbucket", "storage_type", "index_type"};
 
     int firstInvalidOpt = -1;
@@ -3245,141 +3180,6 @@ List* RemoveRelOption(List* options, const char* optName, bool* removed)
     return options;
 }
 
-/*
- * determine the final crossbucket option value based on the combination of various factors:
- *
- * default_index_kind (kind): { 0, 1, 2 }, represented by 2 bits
- *     0: denotes turning off multiple nodes GPI feature
- *     1: denotes creating local index by default
- *     2: denotes creating global index by default
- * stmtoptcbi (cbi): { -1, 0, 1 }, represented by 2 bits after + 1
- *    -1: denotes no crossbucket option is specified in CREATE INDEX statement
- *     0: denotes crossbucket=off is specified
- *     1: denotes crossbucket=on is specified
- * stmtoptgpi (gpi): { 0, 1 }, represented by 1 bit
- *     0: denotes stmt->isGlobal is false
- *     1: denotes stmt->isGlobal is true
- *
- * combine above three items from high to low to one 5 bits value:
- *
- *     kind cbi gpi  bits  res
- *     00   00  0  = 0x0   0
- *     00   00  1  = 0x1  -1
- *     00   01  0  = 0x2   0
- *     00   01  1  = 0x3  -1
- *     00   10  0  = 0x4   1
- *     00   10  1  = 0x5  -1
- *     01   00  0  = 0x8   0
- *     01   00  1  = 0x9   1
- *     01   01  0  = 0xA   0
- *     01   01  1  = 0xB  -1
- *     01   10  0  = 0xC   1
- *     01   10  1  = 0xD   1
- *     10   00  0  = 0x10  1
- *     10   00  1  = 0x11  1
- *     10   01  0  = 0x12  0
- *     10   01  1  = 0x13 -1
- *     10   10  0  = 0x14  1
- *     10   10  1  = 0x15  1
- *
- * return values:
- *    -1: invalid combination
- *     0: the determined crossbucket option is false
- *     1: the determined crossbucket option is true
- */
-static int map_crossbucket_option(const int default_index_kind, const int stmtoptcbi, const bool stmtoptgpi)
-{
-    const uint8 width = 2;
-    uint8 bits = default_index_kind & 0xFF;
-    uint8 cbi = (stmtoptcbi + 1) & 0xFF;
-    uint8 gpi = stmtoptgpi ? 1 : 0;
-    int res = -1;
-
-    bits <<= width;
-    bits |= cbi;
-    bits <<= 1;
-    bits |= gpi;
-
-    switch (bits) {
-        case 0x0:
-        case 0x2:
-        case 0x8:
-        case 0xA:
-        case 0x12:
-            res = 0;
-            break;
-        case 0x4:
-        case 0x9:
-        case 0xC:
-        case 0xD:
-        case 0x10:
-        case 0x11:
-        case 0x14:
-        case 0x15:
-            res = 1;
-            break;
-        default:
-            break;
-    }
-
-    return res;
-}
-
-/* caller must make sure it gets called for hashbucket-enabled relation */
-bool get_crossbucket_option(List **options_ptr, bool stmtoptgpi, char *accessmethod, int *crossbucketopt)
-{
-    ListCell *cell = NULL;
-    int stmtoptcbi = -1; /* -1 means the SQL statement doesn't contain crossbucket option */
-    int res;
-
-    Assert(options_ptr != NULL);
-
-    foreach (cell, *options_ptr) {
-        DefElem *elem = (DefElem *)lfirst(cell);
-        if (strcmp(elem->defname, "crossbucket") == 0) {
-            stmtoptcbi = defGetBoolean(elem) ? 1 : 0;
-            break;
-        }
-    }
-
-    if (crossbucketopt != NULL) {
-        *crossbucketopt = stmtoptcbi;
-    }
-
-    res = map_crossbucket_option(u_sess->attr.attr_storage.default_index_kind, stmtoptcbi, stmtoptgpi);
-    if (res < 0) {
-        ereport(ERROR,
-            (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
-                errmsg("Invalid crossbucket setting for global partitioned index with hashbucket enabled.")));
-    }
-    if (res > 0 && stmtoptcbi == -1) {
-        if (accessmethod != NULL && pg_strcasecmp(accessmethod, "btree") != 0) {
-            /* skip non-btree index and return false */
-            return false;
-        } else {
-            /*
-             * The above logic determined crossbucket option should be true, but the
-             * statement didn't contain it, so append it here to make it persistent.
-             */
-            *options_ptr = lappend(*options_ptr, makeDefElem("crossbucket", (Node*)makeString("on")));
-        }
-    }
-
-    return ((res <= 0) ? false : true);
-}
-
-bool is_contain_crossbucket(List *defList)
-{
-    ListCell *lc = NULL;
-    /* Scan list to see if orientation was ROW store. */
-    foreach (lc, defList) {
-        DefElem* def = (DefElem*)lfirst(lc);
-        if (pg_strcasecmp(def->defname, "crossbucket") == 0) {
-            return true;
-        }
-    }
-    return false;
-}
 
 bool is_cstore_option(char relkind, Datum reloptions)
 {

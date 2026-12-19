@@ -403,7 +403,6 @@ static void get_from_clause(Query* query, const char* prefix, deparse_context* c
 static void get_from_clause_item(Node* jtnode, Query* query, deparse_context* context, bool isNeedError = true);
 static void get_from_clause_partition(RangeTblEntry* rte, StringInfo buf, deparse_context* context);
 static void get_from_clause_subpartition(RangeTblEntry* rte, StringInfo buf, deparse_context* context);
-static void get_from_clause_bucket(RangeTblEntry* rte, StringInfo buf, deparse_context* context);
 static void get_from_clause_alias(Alias* alias, RangeTblEntry* rte, deparse_context* context);
 static void get_from_clause_coldeflist(
     List* names, List* types, List* typmods, List* collations, deparse_context* context);
@@ -2907,6 +2906,22 @@ static Datum transform_reloptions_collate(Datum reloptions, tableInfo* tableinfo
     return reloptions;
 }
 
+/* Format reloptions for replayable DDL. */
+static char* format_reloptions(Datum reloptions)
+{
+    if (reloptions == (Datum)0) {
+        return NULL;
+    }
+
+    /* array_to_text needs valid flinfo, so use OidFunctionCall2. */
+    Datum sep = CStringGetTextDatum(", ");
+    Datum txt = OidFunctionCall2(F_ARRAY_TO_TEXT, reloptions, sep);
+    char* result = TextDatumGetCString(txt);
+    pfree(DatumGetPointer(txt));
+    pfree(DatumGetPointer(sep));
+    return result;
+}
+
 /*
  * @Description: get table's defination by table oid.
  * @in tableoid - table oid.
@@ -2977,14 +2992,12 @@ static char* pg_get_tabledef_worker(Oid tableoid)
     Datum reloptions = SysCacheGetAttr(RELOID, tuple, Anum_pg_class_reloptions, &isnull);
     if (isnull == false) {
         reloptions = transform_reloptions_collate(reloptions, &tableinfo);
-        Datum sep = CStringGetTextDatum(", ");
-        Datum txt = OidFunctionCall2(F_ARRAY_TO_TEXT, reloptions, sep);
-        tableinfo.reloptions = TextDatumGetCString(txt);
+        tableinfo.reloptions = format_reloptions(reloptions);
 
         /*
          * skipping error tables
          */
-        if (NULL != strstr(tableinfo.reloptions, "internal_mask")) {
+        if (tableinfo.reloptions != NULL && strstr(tableinfo.reloptions, "internal_mask") != NULL) {
             ReleaseSysCache(tuple);
             ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("Not a ordinary table or foreign table.")));
         }
@@ -3979,9 +3992,8 @@ static char *pg_get_indexdef_worker(Oid indexrelid, int colno, const Oid *exclud
          *
          * Local partitioned indexes require LOCAL (...) before INCLUDE in
          * CREATE INDEX syntax, so this must follow pg_get_indexdef_partitions.
-         * Skip system attributes (negative attnum): global partition indexes
-         * and cross-bucket indexes carry an internal tableoid / tablebucketid
-         * column in the non-key part, which must not be shown.
+         * Skip system attributes (negative attnum) so the internal tableoid
+         * column of a global partition index stays out of the INCLUDE clause.
          */
         if (idxrec->indnatts > indnkeyatts) {
             bool hasInclude = false;
@@ -12292,20 +12304,6 @@ static void get_from_clause(Query* query, const char* prefix, deparse_context* c
     }
 }
 
-static void get_from_clause_bucket(RangeTblEntry* rte, StringInfo buf, deparse_context* context)
-{
-    Assert(rte->isbucket);
-    appendStringInfo(buf, " BUCKETS(");
-    ListCell* lc = NULL;
-    foreach (lc, rte->buckets) {
-        appendStringInfo(buf, "%d", lfirst_int(lc));
-        if (lc != list_tail(rte->buckets)) {
-            appendStringInfo(buf, ",");
-        }
-    }
-    appendStringInfo(buf, ") ");
-}
-
 static void get_from_clause_partition(RangeTblEntry* rte, StringInfo buf, deparse_context* context)
 {
     Assert(rte->ispartrel);
@@ -12511,9 +12509,6 @@ static void get_from_clause_item(Node* jtnode, Query* query, deparse_context* co
         }
         if (rte->isContainSubPartition) {
             get_from_clause_subpartition(rte, buf, context);
-        }
-        if (rte->isbucket) {
-            get_from_clause_bucket(rte, buf, context);
         }
 
         char *relname = get_relation_name(rte->relid, isNeedError);
@@ -13476,17 +13471,7 @@ char* flatten_reloptions(Oid relid)
 
     reloptions = SysCacheGetAttr(RELOID, tuple, Anum_pg_class_reloptions, &isnull);
     if (!isnull) {
-        Datum sep, txt;
-
-        /*
-         * We want to use array_to_text(reloptions, ', ') --- but
-         * DirectFunctionCall2(array_to_text) does not work, because
-         * array_to_text() relies on flinfo to be valid.  So use
-         * OidFunctionCall2.
-         */
-        sep = CStringGetTextDatum(", ");
-        txt = OidFunctionCall2(F_ARRAY_TO_TEXT, reloptions, sep);
-        result = TextDatumGetCString(txt);
+        result = format_reloptions(reloptions);
     }
 
     ReleaseSysCache(tuple);

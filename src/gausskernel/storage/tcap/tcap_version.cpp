@@ -140,8 +140,6 @@ static bool TvFeatureSupport(Oid relid, char **errstr, bool isTimecapsuleTable)
         *errstr = "timecapsule feature does not support non-permanent table";
     } else if (rel->rd_tam_ops == TableAmHeap) {
         *errstr = "timecapsule feature does not support heap table";
-    } else if ((RELATION_HAS_BUCKET(rel) || RELATION_OWN_BUCKET(rel))) {
-        *errstr = "timecapsule feature does not support hash-bucket table";
     } else if (!RelationIsRowFormat(rel)) {
         *errstr = "timecapsule feature does not support non-row oriented table";
     } else if (classForm->relisshared) {
@@ -674,7 +672,6 @@ static void TvBatchInsert(Relation rel, EState *estate, CommandId mycid,
                 estate,
                 NULL,
                 NULL,
-                InvalidBktId,
                 NULL,
                 NULL);
 
@@ -838,7 +835,7 @@ static void TvUheapInsertLostImpl(Relation rel, Relation partRel, Partition p,
         UHeapInsert(relRel, tuple, mycid, NULL);
 
         List *recheckIndexes = NULL;
-        recheckIndexes = ExecInsertIndexTuples(myslot, &tuple->ctid, estate, partRel, p, InvalidBktId, NULL, NULL);
+        recheckIndexes = ExecInsertIndexTuples(myslot, &tuple->ctid, estate, partRel, p, NULL, NULL);
         if (relRel != NULL && relRel->rd_mlogoid != InvalidOid) {
             HeapTuple htup = NULL;
             Assert(relRel->rd_tam_ops == TableAmUstore);

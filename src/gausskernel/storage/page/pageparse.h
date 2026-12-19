@@ -50,7 +50,6 @@ extern void DumpPageToSpecifiedDirectory(Buffer buffer, char* pageType, bool dum
 #define MAXFILENAME 4096
 #define MAXFNAMELEN 64
 #define MAXOUTPUTLEN 1048576
-#define TENBASE 10
 #define XIDTHIRTYTWO 32
 #define TWO 2
 #define FIVE 5

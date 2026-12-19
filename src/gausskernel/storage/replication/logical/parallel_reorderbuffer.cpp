@@ -517,7 +517,6 @@ void ToastTupleSplicing(Datum *attrs, TupleDesc desc, bool *isnull, TupleDesc to
         struct varlena *reconstructed = NULL;
         dlist_iter it;
         Size data_done = 0;
-        int2 bucketid;
 
         /* system columns aren't toasted */
         if (attr->attnum < 0)
@@ -541,7 +540,7 @@ void ToastTupleSplicing(Datum *attrs, TupleDesc desc, bool *isnull, TupleDesc to
         if (!VARATT_IS_EXTERNAL(varlena))
             continue;
 
-        VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, varlena, bucketid);
+        VARATT_EXTERNAL_GET_POINTER(toast_pointer, varlena);
 
         /*
          * Check whether the toast tuple changed, replace if so.

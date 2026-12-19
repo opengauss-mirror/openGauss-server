@@ -509,18 +509,7 @@ static void ginGetStatsInternal(Relation rel, GinStatsData *stats)
 
 static void ginGetStatsRelation(Relation rel, GinStatsData *stats)
 {
-    Relation bucketRel = NULL;
-
-    if (RELATION_CREATE_BUCKET(rel)) {
-        oidvector *bucketlist = searchHashBucketByOid(rel->rd_bucketoid);
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            bucketRel = bucketGetRelation(rel, NULL, bucketlist->values[i]);
-            ginGetStatsInternal(bucketRel, stats);
-            bucketCloseRelation(bucketRel);
-        }
-    } else {
-        ginGetStatsInternal(rel, stats);
-    }
+    ginGetStatsInternal(rel, stats);
 }
 
 /*

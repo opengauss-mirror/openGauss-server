@@ -534,7 +534,7 @@ static void OnlineDDLReformAndRewriteTuple(HeapTuple oldTuple, TupleDesc oldTupD
     if (resultRelInfo->ri_NumIndices > 0) {
         List* recheckIndexes = NIL;
         ItemPointer pTself = tableam_tops_get_t_self(NewHeap, copiedTuple);
-        recheckIndexes = ExecInsertIndexTuples(newslot, pTself, estate, NewHeap, NULL, InvalidBktId, NULL, NULL);
+        recheckIndexes = ExecInsertIndexTuples(newslot, pTself, estate, NewHeap, NULL, NULL, NULL);
         list_free_ext(recheckIndexes);
     }
     ExecCloseIndices(resultRelInfo);
@@ -1122,7 +1122,7 @@ static bool OnlineDDLInsertIntoNewRelationAlterMode(OnlineDDLAppender* appender,
                     List* recheckIndexes = NIL;
                     ItemPointer pTself = tableam_tops_get_t_self(newRelation, newTuple);
                     recheckIndexes =
-                        ExecInsertIndexTuples(newslot, pTself, estate, newRelation, NULL, InvalidBktId, NULL, NULL);
+                        ExecInsertIndexTuples(newslot, pTself, estate, newRelation, NULL, NULL, NULL);
                     list_free_ext(recheckIndexes);
                 }
                 ExecCloseIndices(resultRelInfo);

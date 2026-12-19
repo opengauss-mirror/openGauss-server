@@ -230,10 +230,6 @@ void ExecResetTupleTable(List* tuple_table, /* tuple table */
 TupleTableSlot *ExecMakeTupleSlot(Tuple tuple, TableScanDesc tableScan, TupleTableSlot *slot,
                                   const TableAmRoutine *tam_ops)
 {
-    if (unlikely(RELATION_CREATE_BUCKET(tableScan->rs_rd))) {
-        tableScan = ((HBktTblScanDesc)tableScan)->currBktScan;
-    }
-
     if (tuple != NULL) {
         Assert(tableScan != NULL);
         slot->tts_tam_ops = tam_ops;

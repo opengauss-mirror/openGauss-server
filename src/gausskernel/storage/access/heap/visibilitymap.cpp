@@ -105,7 +105,6 @@
 #include "utils/aiomem.h"
 #include "utils/inval.h"
 #include "commands/tablespace.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "catalog/pg_partition_fn.h"
 #include "utils/syscache.h"
 /* table for fast counting of set bits */
@@ -373,18 +372,10 @@ BlockNumber visibilitymap_count_heap(Relation rel)
  */
 BlockNumber visibilitymap_count(Relation rel, Partition part)
 {
-    Relation buckRel = NULL;
     BlockNumber result = 0;
 
-    if (RELATION_OWN_BUCKET(rel)) {
-        oidvector *bucketlist = searchHashBucketByOid(rel->rd_bucketoid);
 
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            buckRel = bucketGetRelation(rel, part, bucketlist->values[i]);
-            result += visibilitymap_count_heap(buckRel);
-            bucketCloseRelation(buckRel);
-        }
-    } else if (RelationIsPartitioned(rel) && PointerIsValid(part)) {
+    if (RelationIsPartitioned(rel) && PointerIsValid(part)) {
         Relation partRel = partitionGetRelation(rel, part);
         if (RelationIsSubPartitioned(rel) && PartitionIsTablePartition(part)) {
             List *subPartList = relationGetPartitionList(partRel, NoLock);

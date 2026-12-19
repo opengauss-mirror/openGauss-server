@@ -110,58 +110,6 @@ static void _bt_parallel_build_main(const BgWorkerContext *bwc);
 static void _bt_parallel_cleanup(const BgWorkerContext *bwc);
 
 /*
- * Unified Atomic Iterator iterates next and returns the current value.
- */
-uint64 uniter_next(pg_atomic_uint64 *curiter, uint32 cycle0, uint32 cycle1)
-{
-    unified_atomic_iterator_t uniter;
-    uint64 value;
-    uint32 iter0 = INVALID_ATOMIC_ITERATOR;
-    uint32 iter1 = INVALID_ATOMIC_ITERATOR;
-
-    value = pg_atomic_barrier_read_u64(curiter);
-next:
-    uniter.value = value;
-
-    if (cycle0 > 0 && cycle1 == 0) {
-        /* only iter0 is valid */
-        iter0 = uniter.iters[0] + 1;
-    } else if (cycle0 == 0 && cycle1 > 0) {
-        /* only iter1 is valid */
-        iter1 = uniter.iters[1] + 1;
-    } else if (cycle0 > 0 && cycle1 > 0) {
-        /* both iter0 and iter1 are valid */
-        iter0 = uniter.iters[0] + 1;
-        iter1 = uniter.iters[1];
-        if (iter0 == cycle0) {
-            iter1++;
-            iter0 = 0;
-        }
-    } else {
-        /* both are invalid, should not be here */
-        ereport(PANIC, (errmsg("Unexpected error occurred during index parallel building.")));
-    }
-
-    uniter.iters[0] = iter0;
-    uniter.iters[1] = iter1;
-
-    if (!pg_atomic_compare_exchange_u64(curiter, &value, uniter.value)) {
-        goto next;
-    }
-    /* fix the initial value */
-    uniter.value = value;
-    if (cycle0 == 0 && uniter.iters[0] >= 0) {
-        uniter.iters[0] = INVALID_ATOMIC_ITERATOR;
-    }
-    if (cycle1 == 0 && uniter.iters[1] >= 0) {
-        uniter.iters[1] = INVALID_ATOMIC_ITERATOR;
-    }
-    value = uniter.value;
-
-    return value;
-}
-
-/*
  * Interface routines
  *
  * create and initialize a spool structure
@@ -1294,120 +1242,42 @@ static void _bt_begin_parallel(BTBuildState *buildstate, int request, int *workm
     buildstate->btleader = btleader;
 }
 
-static inline void collect_global_index_result(BTShared *btshared, const uint32 ipart, const double reltuples,
-    bool isglobal)
-{
-    if (isglobal) {
-        SpinLockAcquire(&btshared->mutex);
-        int i = Min(ipart, btshared->nparts - 1);
-        btshared->alltuples[i] += reltuples;
-        SpinLockRelease(&btshared->mutex);
-    }
-}
-
-static inline void release_target_relation(Relation *targetheap_ptr, Relation *targetindex_ptr)
-{
-    if (targetheap_ptr != NULL && *targetheap_ptr != NULL) {
-        releaseDummyRelation(targetheap_ptr);
-    }
-    if (targetindex_ptr != NULL && *targetindex_ptr != NULL) {
-        releaseDummyRelation(targetindex_ptr);
-    }
-}
-
-static inline void ReleaseTargetPartitionList(Relation heap, Relation index, List *heapparts, List *indexparts)
-{
-    if (heapparts != NULL) {
-        releasePartitionList(heap, &heapparts, NoLock);
-    }
-    if (indexparts != NULL) {
-        releasePartitionList(index, &indexparts, NoLock);
-    }
-}
-
-/*
- * Unified routine to do index building parallel scan crossing
- * multiple layers (partition or hashbucket or both).
- */
+/* Parallel workers claim one partition at a time for global index builds. */
 static double _bt_parallel_scan_cross_level(Relation heap, Relation index, IndexInfo *indexinfo,
     IndexBuildCallback callback, void *callbackstate, BTShared *btshared)
 {
-    unified_atomic_iterator_t uniter;
-    Relation targetheap = NULL;
-    Relation targetindex = NULL;
-    Partition heappart = NULL;
-    Partition indexpart = NULL;
-    List *heapparts = NULL;
-    List *indexparts = NULL;
-    oidvector *bucketlist = NULL;
-    uint32 nbkts = 0;
-    uint32 nparts = 0;
-    uint32 ibkt, ipart;
-    int2 bucketid = InvalidBktId;
-    double reltuples;
-    double result = 0;
-
     Assert(heap != NULL);
     Assert(index != NULL);
+    Assert(RelationIsGlobalIndex(index));
 
-    if (RelationIsPartitioned(heap)) {
-        heapparts = (RelationIsSubPartitioned(heap) ? RelationGetSubPartitionList(heap, NoLock)
-                                                    : relationGetPartitionList(heap, NoLock));
-        indexparts = (!RelationIsGlobalIndex(index) ? indexGetPartitionList(index, NoLock) : indexparts);
-        nparts = list_length(heapparts);
-    }
+    bool isSubPartitioned = RelationIsSubPartitioned(heap);
+    List *heapparts = isSubPartitioned ? RelationGetSubPartitionList(heap, NoLock)
+                                       : relationGetPartitionList(heap, NoLock);
+    uint64 nparts = list_length(heapparts);
+    double result = 0;
 
-    if (RELATION_OWN_BUCKET(heap)) {
-        bucketlist = searchHashBucketByOid(heap->rd_bucketoid);
-        nbkts = bucketlist->dim1;
-    }
-
-    while (true) {
-        reltuples = 0;
-        uniter.value = uniter_next((pg_atomic_uint64 *)&btshared->curiter, nbkts, nparts);
-        ibkt = uniter.iters[0];
-        ipart = uniter.iters[1];
-
-        if (ipart != INVALID_ATOMIC_ITERATOR) {
-            if (ipart >= nparts) {
-                break;
-            }
-            heappart = (Partition)list_nth(heapparts, ipart);
-            indexpart = ((indexparts != NULL) ? (Partition)list_nth(indexparts, ipart) : indexpart);
+    for (;;) {
+        uint64 ipart = pg_atomic_fetch_add_u64(&btshared->curiter, 1);
+        if (ipart >= nparts) {
+            break;
         }
 
-        if (ibkt != INVALID_ATOMIC_ITERATOR) {
-            if (ibkt >= nbkts) {
-                break;
-            }
-            bucketid = bucketlist->values[ibkt];
-        }
+        Partition heappart = (Partition)list_nth(heapparts, (int)ipart);
+        Relation targetheap = isSubPartitioned ? SubPartitionGetRelation(heap, heappart, NoLock)
+                                               : partitionGetRelation(heap, heappart);
 
-        if (bucketid != InvalidBktId) {
-            targetheap = bucketGetRelation(heap, heappart, bucketid);
-            targetindex = ((indexpart != NULL) ? bucketGetRelation(index, indexpart, bucketid) : targetindex);
-        } else if (heappart != NULL) {
-            targetheap = (RelationIsSubPartitioned(heap) ? SubPartitionGetRelation(heap, heappart, NoLock)
-                                                         : partitionGetRelation(heap, heappart));
-            targetindex = ((indexpart != NULL) ? partitionGetRelation(index, indexpart) : targetindex);
-        } else {
-            /* should not be here */
-            ereport(PANIC, (errmsg("Unexpected error occurred during index parallel building.")));
-        }
+        double reltuples = tableam_index_build_scan(targetheap, index, indexinfo,
+            true, callback, callbackstate, NULL);
 
-        reltuples += tableam_index_build_scan((targetheap == NULL) ? heap : targetheap,
-                                              (targetindex == NULL) ? index : targetindex,
-                                              indexinfo, true, callback, callbackstate, NULL);
-
-        collect_global_index_result(btshared, ipart, reltuples, RelationIsGlobalIndex(index));
+        SpinLockAcquire(&btshared->mutex);
+        btshared->alltuples[Min(ipart, btshared->nparts - 1)] += reltuples;
+        SpinLockRelease(&btshared->mutex);
 
         result += reltuples;
-
-        release_target_relation(&targetheap, &targetindex);
+        releaseDummyRelation(&targetheap);
     }
 
-    ReleaseTargetPartitionList(heap, index, heapparts, indexparts);
-
+    releasePartitionList(heap, &heapparts, NoLock);
     return result;
 }
 
@@ -1484,7 +1354,7 @@ static void _bt_parallel_scan_and_sort(BTSpool *btspool, BTSpool *btspool2, BTSh
         reltuples = tableam_index_build_scan(btspool->heap, btspool->index, indexInfo, true, callback,
                                              (void*)&buildstate, (TableScanDesc)scan);
     } else {
-        /* global partitioned index or crossbucket index */
+        /* global partitioned index */
         reltuples = _bt_parallel_scan_cross_level(btspool->heap, btspool->index, indexInfo, callback,
             (void*)&buildstate, btshared);
     }
@@ -1643,10 +1513,6 @@ static double _bt_spools_heapscan_utility(Relation heap, Relation index,  BTBuil
     IndexInfo *indexInfo, double **allPartTuples)
 {
     double reltuples = 0;
-    if (RelationIsCrossBucketIndex(index) && !RELATION_OWN_BUCKET(heap)) {
-        /* should be coordinator */
-        return 0;
-    }
 
     /* Fill spool using either serial or parallel heap scan */
     if (!buildstate->btleader) {
@@ -1654,8 +1520,6 @@ serial_build:
         IndexBuildCallback callback = (heap->rd_tam_ops == TableAmUstore)? UBTreeBuildCallback : btbuildCallback;
         if (RelationIsGlobalIndex(index)) {
             *allPartTuples = GlobalIndexBuildHeapScan(heap, index, indexInfo, callback, (void *)buildstate);
-        } else if (RelationIsCrossBucketIndex(index)) {
-            reltuples = IndexBuildHeapScanCrossBucket(heap, index, indexInfo, callback, (void *)buildstate);
         } else {
             reltuples = tableam_index_build_scan(heap, index, indexInfo, true, callback, (void *)buildstate,
                 NULL);
@@ -1722,7 +1586,7 @@ double _bt_spools_heapscan(Relation heap, Relation index, BTBuildState *buildsta
     /* Attempt to launch parallel worker scan when required */
     if (indexInfo->ii_ParallelWorkers > 0) {
         Assert(!indexInfo->ii_Concurrent);
-        bool isplain = !RelationIsGlobalIndex(index) && !RelationIsCrossBucketIndex(index);
+        bool isplain = !RelationIsGlobalIndex(index);
         _bt_begin_parallel(buildstate, indexInfo->ii_ParallelWorkers, workmem, isplain);
     }
 

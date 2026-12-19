@@ -49,7 +49,6 @@
 #include "utils/partcache.h"
 #include "utils/reltrigger.h"
 #include "utils/partitionmap.h"
-#include "catalog/pg_hashbucket_fn.h"
 
 #ifndef HDFS
 #define HDFS "hdfs"
@@ -104,13 +103,6 @@ typedef struct RelationAmInfo {
     FmgrInfo amcostestimate;
     FmgrInfo amoptions;
 } RelationAmInfo;
-
-//describe bucket info of hash Bucketed-Table
-typedef  struct  RelationBucketKey
-{
-    int2vector  *bucketKey;			/*bucket key*/
-    Oid         *bucketKeyType;		/*the data type of partition key*/
-}RelationBucketKey;
 
 /* page compress related reloptions. */
 typedef struct PageCompressOpts {
@@ -274,24 +266,14 @@ typedef struct RelationData {
      * causes toast_save_datum() to try to preserve toast value OIDs.
      */
     Oid rd_toastoid; /* Real TOAST table's OID, or InvalidOid */
-    Oid rd_bucketoid;/* bucket OID in pg_hashbucket*/
 
     CommitSeqNo rd_changecsn; /* the commit sequence number when the old version expires */
     CommitSeqNo rd_createcsn; /* the commit sequence number when object create */
     CommitSeqNo xmin_csn;  /* the commit sequence number when the xmin of tuple commit */
 
-    /* bucket key info, indicating which keys are used to comoute hash value */
-    int rd_bucketmapsize; /* Size of bucket map */
     StorageType storage_type; /* storage type */
-    
-    /*bucket key info, indicating which keys are used to comoute hash value */
-    RelationBucketKey *rd_bucketkey;
 
-    /* For 1-level hash table, it points into a HashBucketMap instances;
-     * For 2-level hash table, e.g. range-hash, it points into a RangePartitionMap
-     * instances. */
-
-    PartitionMap* partMap;
+    PartitionMap* partMap; /* partition metadata */
     Oid parentId; /* if this is construct by partitionGetRelation,this is Partition Oid,else this is InvalidOid */
     Oid grandparentId; /* if this is construct by partitionGetRelation,this is subpartition table Oid */
     /* 
@@ -306,16 +288,12 @@ typedef struct RelationData {
     RelationLocInfo* rd_locator_info;
     PartitionMap* sliceMap;
 #endif
-    Relation   parent;
 
-    /* double linked list node, partition and bucket relation would be stored in fakerels list of resource owner */
+    /* Link for a partition relation in the resource owner's fakerels list. */
     dlist_node node;
 
     /* only valid if has mlog and used by incremental matview */
     Oid rd_mlogoid;
-    /* Is under the context of creating crossbucket index? */
-    bool newcbi;
-
     bool come_from_partrel;
     /* used only for gsc, keep it preserved if you modify the rel, otherwise set it null */
     struct LocalRelationEntry *entry;
@@ -407,11 +385,7 @@ typedef struct StdRdOptions {
     bool ignore_enable_hadoop_env; /* ignore enable_hadoop_env */
     bool user_catalog_table;       /* use as an additional catalog relation */
     bool segment;              /* enable segment-page storage for this relation */
-    bool hashbucket;        /* enable hash bucket for this relation */
     bool primarynode;       /* enable primarynode mode for replication table */
-    bool crossbucket;       /* enable crossbucket index creation for this index relation */
-    char* wait_clean_cbi;
-    int bucketcnt;          /* number of bucket counts */
     int parallel_workers;   /* max number of parallel workers */
     bool hasuids;           /* enable uids for this relation */
     /* info for redistribution */
@@ -450,7 +424,7 @@ typedef struct StdRdOptions {
     char* append_mode;
     char* start_ctid_internal;
     char* end_ctid_internal;
-    char* merge_list;
+    char* reserved; /* Preserve subsequent field offsets in relcache init files. */
     char* dek_cipher;
     char* cmk_id;
     char* encrypt_algo;
@@ -797,7 +771,7 @@ extern void TryFreshSmgrCache(struct SMgrRelationData *smgr);
     do {                                         \
         if ((relation)->rd_smgr != NULL) {       \
             smgrclose((relation)->rd_smgr);      \
-            Assert(RelationIsBucket(relation) || (relation)->rd_smgr == NULL); \
+            Assert((relation)->rd_smgr == NULL); \
         }                                        \
     } while (0)
 
@@ -878,15 +852,6 @@ extern void TryFreshSmgrCache(struct SMgrRelationData *smgr);
  */
 #define RelationGetLocInfo(relation) ((relation)->rd_locator_info)
 #endif
-
-/*
- * RelationGetBucketKey
- *      Fetch relation's current bucket key.
- *
- * Returns NULL if there is no hash bucket in current Relation
- */
-#define RelationGetBucketKey(relation) \
-    ((relation)->rd_bucketkey != NULL) ? (relation)->rd_bucketkey->bucketKey : NULL
 
 /*
  * RELATION_IS_LOCAL

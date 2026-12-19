@@ -134,19 +134,16 @@ extern void ExecBSInsertTriggers(EState* estate, ResultRelInfo* relinfo);
 extern void ExecASInsertTriggers(EState* estate, ResultRelInfo* relinfo);
 extern TupleTableSlot* ExecBRInsertTriggers(EState* estate, ResultRelInfo* relinfo, TupleTableSlot* slot);
 extern void ExecARInsertTriggers(
-    EState* estate, ResultRelInfo* relinfo, Oid insertPartition, int2 bucketid, HeapTuple trigtuple, List* recheckIndexes);
+    EState* estate, ResultRelInfo* relinfo, Oid insertPartition, HeapTuple trigtuple, List* recheckIndexes);
 extern TupleTableSlot* ExecIRInsertTriggers(EState* estate, ResultRelInfo* relinfo, TupleTableSlot* slot);
 extern void ExecBSDeleteTriggers(EState* estate, ResultRelInfo* relinfo);
 extern void ExecASDeleteTriggers(EState* estate, ResultRelInfo* relinfo);
 extern bool ExecBRDeleteTriggers(EState* estate, EPQState* epqstate, ResultRelInfo* relinfo, Oid deletePartitionOid,
-                                        int2 bucketid,
-
 #ifdef PGXC
     HeapTupleHeader datanode_tuphead,
 #endif
     ItemPointer tupleid);
-extern void ExecARDeleteTriggers(EState* estate, ResultRelInfo* relinfo, Oid deletePartitionOid, int2 bucketid,
-
+extern void ExecARDeleteTriggers(EState* estate, ResultRelInfo* relinfo, Oid deletePartitionOid,
 #ifdef PGXC
     HeapTupleHeader trigtuphead,
 #endif
@@ -155,12 +152,12 @@ extern bool ExecIRDeleteTriggers(EState* estate, ResultRelInfo* relinfo, HeapTup
 extern void ExecBSUpdateTriggers(EState* estate, ResultRelInfo* relinfo);
 extern void ExecASUpdateTriggers(EState* estate, ResultRelInfo* relinfo);
 extern TupleTableSlot* ExecBRUpdateTriggers(EState* estate, EPQState* epqstate, ResultRelInfo* relinfo,
-    Oid oldPartitionOid, int2 bucketid,
+    Oid oldPartitionOid,
 #ifdef PGXC
     HeapTupleHeader datanode_tuphead,
 #endif
     ItemPointer tupleid, TupleTableSlot* slot, TM_Result* result = NULL, TM_FailureData* tmfd = NULL);
-extern void ExecARUpdateTriggers(EState* estate, ResultRelInfo* relinfo, Oid oldPartitionOid, int2 bucketid, Oid newPartitionOid,
+extern void ExecARUpdateTriggers(EState* estate, ResultRelInfo* relinfo, Oid oldPartitionOid, Oid newPartitionOid,
     ItemPointer tupleid, HeapTuple newtuple,
 #ifdef PGXC
     HeapTupleHeader trigtuphead,
@@ -214,7 +211,7 @@ extern void InvalidRelcacheForTriggerFunction(Oid funcoid, Oid returnType);
 extern void ResetTrigShipFlag();
 
 extern HeapTuple GetTupleForTrigger(EState* estate, EPQState* epqstate, ResultRelInfo* relinfo, Oid targetPartitionOid,
-    int2 bucketid, ItemPointer tid, LockTupleMode lockmode, TupleTableSlot** newSlot, TM_Result* result = NULL,
+    ItemPointer tid, LockTupleMode lockmode, TupleTableSlot** newSlot, TM_Result* result = NULL,
     TM_FailureData* tmfd = NULL);
 
 extern ObjectAddress AlterTrigger(AlterTriggerStmt *stmt);

@@ -54,7 +54,6 @@
 #include "access/parallel_recovery/dispatcher.h"
 #include "access/ondemand_extreme_rto/page_redo.h"
 #include "catalog/catalog.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "catalog/storage_gtt.h"
 #include "commands/tablespace.h"
 #include "commands/verify.h"
@@ -7052,16 +7051,15 @@ void AdioFlushBuffer(BufferDesc *buf, SMgrRelation reln, ReadBufferMethod flushm
  * RelationGetNumberOfBlocks
  *		Determines the current number of pages in the relation.
  */
-BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber fork_num, bool estimate)
+BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber fork_num)
 {
-    BlockNumber result = 0;
     /*
      * When this backend not init gtt storage
      * return 0
      */
     if (RELATION_IS_GLOBAL_TEMP(relation) &&
         !gtt_storage_attached(RelationGetRelid(relation))) {
-        return result;
+        return 0;
     }
 
     // Just return the relpages in pg_class for column-store relation.
@@ -7070,85 +7068,28 @@ BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber fork_n
         return (BlockNumber)relation->rd_rel->relpages;
     }
 
-    if (RELATION_CREATE_BUCKET(relation)) {
-        Relation buckRel = NULL;
 
-        oidvector *bucketlist = searchHashBucketByOid(relation->rd_bucketoid);
-
-        if (estimate) {
-            /*
-             * Estimate size of relation using the first bucket rel, only used for planner.
-             */
-            buckRel = bucketGetRelation(relation, NULL, bucketlist->values[0]);
-            result += smgrnblocks(buckRel->rd_smgr, fork_num) * bucketlist->dim1;
-            bucketCloseRelation(buckRel);
-
-            /*
-             * If the result is suspiciously small,
-             * we take the relpages from relation data instead.
-             */
-            if (result < ESTIMATED_MIN_BLOCKS) {
-                result = relation->rd_rel->relpages;
-            }
-        } else {
-            for (int i = 0; i < bucketlist->dim1; i++) {
-                buckRel = bucketGetRelation(relation, NULL, bucketlist->values[i]);
-                result += smgrnblocks(buckRel->rd_smgr, fork_num);
-                bucketCloseRelation(buckRel);
-            }
-        }
-        return result;
-    } else {
-        /* Open it at the smgr level if not already done */
-        RelationOpenSmgr(relation);
-        return smgrnblocks(relation->rd_smgr, fork_num);
-    }
+    /* Open it at the smgr level if not already done */
+    RelationOpenSmgr(relation);
+    return smgrnblocks(relation->rd_smgr, fork_num);
 }
 
 /*
  * PartitionGetNumberOfBlocksInFork
  *		Determines the current number of pages in the partition.
  */
-BlockNumber PartitionGetNumberOfBlocksInFork(Relation relation, Partition partition, ForkNumber fork_num, bool estimate)
+BlockNumber PartitionGetNumberOfBlocksInFork(Relation relation, Partition partition, ForkNumber fork_num)
 {
-    BlockNumber result = 0;
-
     // Just return the relpages in pg_class for column-store relation.
     // Future: new interface should be implemented to calculate the number of blocks.
     if (RelationIsColStore(relation) || RelationIsTsStore(relation)) {
         return (BlockNumber)relation->rd_rel->relpages;
     }
 
-    if (RELATION_OWN_BUCKETKEY(relation)) {
-        Relation buckRel = NULL;
 
-        oidvector *bucketlist = searchHashBucketByOid(relation->rd_bucketoid);
-
-        if (estimate) {
-            buckRel = bucketGetRelation(relation, partition, bucketlist->values[0]);
-            result += smgrnblocks(buckRel->rd_smgr, fork_num) * bucketlist->dim1;
-            bucketCloseRelation(buckRel);
-
-            /*
-             * If the result is suspiciously small,
-             * we take the relpages from partition data instead.
-             */
-            if (result < ESTIMATED_MIN_BLOCKS) {
-                result = partition->pd_part->relpages;
-            }
-        } else {
-            for (int i = 0; i < bucketlist->dim1; i++) {
-                buckRel = bucketGetRelation(relation, partition, bucketlist->values[i]);
-                result += smgrnblocks(buckRel->rd_smgr, fork_num);
-                bucketCloseRelation(buckRel);
-            }
-        }
-    } else {
-        /* Open it at the smgr level if not already done */
-        PartitionOpenSmgr(partition);
-        result = smgrnblocks(partition->pd_smgr, fork_num);
-    }
-    return result;
+    /* Open it at the smgr level if not already done */
+    PartitionOpenSmgr(partition);
+    return smgrnblocks(partition->pd_smgr, fork_num);
 }
 
 /*
@@ -7382,8 +7323,6 @@ void DropRelFileNodeAllBuffersUsingHash(HTAB *relfilenode_hashtbl)
         BufferDesc *buf_desc = GetBufferDescriptor(i);
         uint64 buf_state;
         bool found = false;
-        bool equal = false;
-        bool find_dir = false;
 
         /*
          * As in DropRelFileNodeBuffers, an unlocked precheck should be safe
@@ -7391,31 +7330,13 @@ void DropRelFileNodeAllBuffersUsingHash(HTAB *relfilenode_hashtbl)
          */
         RelFileNode rd_node_snapshot = buf_desc->tag.rnode;
 
-        if (IsBucketFileNode(rd_node_snapshot)) {
-            /* bucket buffer */
-            RelFileNode rd_node_bucketdir = rd_node_snapshot;
-            rd_node_bucketdir.bucketNode = SegmentBktId;
-            hash_search(relfilenode_hashtbl, &(rd_node_bucketdir), HASH_FIND, &found);
-            find_dir = found;
-            if (!found) {
-                hash_search(relfilenode_hashtbl, &(rd_node_snapshot), HASH_FIND, &found);
-            }
-        } else {
-            /* no bucket buffer */
-            hash_search(relfilenode_hashtbl, &rd_node_snapshot, HASH_FIND, &found);
-        }
+        hash_search(relfilenode_hashtbl, &rd_node_snapshot, HASH_FIND, &found);
         if (!found) {
             continue;
         }
-        buf_state = LockBufHdr(buf_desc);
-        if (find_dir) {
-            // matching the bucket dir
-            equal = RelFileNodeRelEquals(buf_desc->tag.rnode, rd_node_snapshot);
-        } else {
-            equal = RelFileNodeEquals(buf_desc->tag.rnode, rd_node_snapshot);
-        }
 
-        if (equal == true) {
+        buf_state = LockBufHdr(buf_desc);
+        if (RelFileNodeEquals(buf_desc->tag.rnode, rd_node_snapshot)) {
             InvalidateBuffer(buf_desc); /* releases spinlock */
         } else {
             UnlockBufHdr(buf_desc, buf_state);
@@ -7434,8 +7355,6 @@ void DropRelFileNodeOneForkAllBuffersUsingHash(HTAB *relfilenode_hashtbl)
         BufferDesc *buf_desc = GetBufferDescriptor(i);
         uint64 buf_state;
         bool found = false;
-        bool equal = false;
-        bool find_dir = false;
         ForkRelFileNode rd_node_snapshot;
 
         /*
@@ -7445,37 +7364,14 @@ void DropRelFileNodeOneForkAllBuffersUsingHash(HTAB *relfilenode_hashtbl)
         rd_node_snapshot.rnode = buf_desc->tag.rnode;
         rd_node_snapshot.forkNum = buf_desc->tag.forkNum;
 
-        if (IsBucketFileNode(rd_node_snapshot.rnode)) {
-            /* bucket buffer */
-            ForkRelFileNode rd_node_bucketdir = rd_node_snapshot;
-            rd_node_bucketdir.rnode.bucketNode = SegmentBktId;
-            hash_search(relfilenode_hashtbl, &(rd_node_bucketdir), HASH_FIND, &found);
-            find_dir = found;
-
-            if (!find_dir) {
-                hash_search(relfilenode_hashtbl, &(rd_node_snapshot), HASH_FIND, &found);
-            }
-        } else {
-            /* no bucket buffer */
-            hash_search(relfilenode_hashtbl, &rd_node_snapshot, HASH_FIND, &found);
-        }
-
+        hash_search(relfilenode_hashtbl, &rd_node_snapshot, HASH_FIND, &found);
         if (!found) {
             continue;
         }
 
         buf_state = LockBufHdr(buf_desc);
-
-        if (find_dir) {
-            // matching the bucket dir
-            equal = RelFileNodeRelEquals(buf_desc->tag.rnode, rd_node_snapshot.rnode) &&
-                buf_desc->tag.forkNum == rd_node_snapshot.forkNum;
-        } else {
-            equal = RelFileNodeEquals(buf_desc->tag.rnode, rd_node_snapshot.rnode) &&
-                buf_desc->tag.forkNum == rd_node_snapshot.forkNum;
-        }
-
-        if (equal == true) {
+        if (RelFileNodeEquals(buf_desc->tag.rnode, rd_node_snapshot.rnode) &&
+            buf_desc->tag.forkNum == rd_node_snapshot.forkNum) {
             InvalidateBuffer(buf_desc); /* releases spinlock */
         } else {
             UnlockBufHdr(buf_desc, buf_state);
@@ -7525,37 +7421,15 @@ static FORCE_INLINE int CheckRnodeMatchResult(const RelFileNode *rnode, int rnod
 
 static FORCE_INLINE void ScanCompareAndInvalidateBuffer(const RelFileNode *rnodes, int rnode_len, int buffer_idx)
 {
-    int match_idx = -1;
-    bool equal = false;
-    bool find_dir = false;
-
     BufferDesc *bufHdr = GetBufferDescriptor(buffer_idx);
     RelFileNode tag_rnode = bufHdr->tag.rnode;
-    RelFileNode tag_rnode_bktdir = tag_rnode;
-
-    if (IsBucketFileNode(tag_rnode)) {
-        tag_rnode_bktdir.bucketNode = SegmentBktId;
-        match_idx = CheckRnodeMatchResult(rnodes, rnode_len, &tag_rnode_bktdir);
-        find_dir = (match_idx != -1);
-    }
-
-    if (!find_dir) {
-        match_idx = CheckRnodeMatchResult(rnodes, rnode_len, &tag_rnode);
-    }
-
+    int match_idx = CheckRnodeMatchResult(rnodes, rnode_len, &tag_rnode);
     if (SECUREC_LIKELY(-1 == match_idx)) {
         return;
     }
 
     uint64 buf_state = LockBufHdr(bufHdr);
-
-    if (find_dir) {
-        equal = RelFileNodeRelEquals(bufHdr->tag.rnode, rnodes[match_idx]);
-    } else {
-        equal = RelFileNodeEquals(bufHdr->tag.rnode, rnodes[match_idx]);
-    }
-
-    if (equal == true) {
+    if (RelFileNodeEquals(bufHdr->tag.rnode, rnodes[match_idx])) {
         InvalidateBuffer(bufHdr); /* releases spinlock */
     } else {
         UnlockBufHdr(bufHdr, buf_state);
@@ -7678,7 +7552,7 @@ void PrintPinnedBufs(void)
 static inline bool flush_buffer_match(BufferDesc *buf_desc, Relation rel, Oid db_id)
 {
     if (rel != NULL) {
-        return RelFileNodeRelEquals(buf_desc->tag.rnode, rel->rd_node);
+        return RelFileNodeEquals(buf_desc->tag.rnode, rel->rd_node);
     }
     return (buf_desc->tag.rnode.dbNode == db_id);
 }
@@ -7706,7 +7580,7 @@ static void flush_wait_page_writer(BufferDesc *buf_desc, Relation rel, Oid db_id
 /**
  * rel NULL for db flush, not NULL for relation flush
  */
-void flush_all_buffers(Relation rel, Oid db_id, HTAB *hashtbl)
+void flush_all_buffers(Relation rel, Oid db_id)
 {
     int i;
     BufferDesc *buf_desc = NULL;
@@ -7744,14 +7618,7 @@ void flush_all_buffers(Relation rel, Oid db_id, HTAB *hashtbl)
         PinBuffer_Locked(buf_desc);
         (void)LWLockAcquire(buf_desc->content_lock, LW_SHARED);
 
-        if (rel != NULL && !IsBucketFileNode(buf_desc->tag.rnode)) {
-            FlushBuffer(buf_desc, rel->rd_smgr);
-        } else {
-            if (hashtbl != NULL) {
-                (void)hash_search(hashtbl, &(buf_desc->tag.rnode.bucketNode), HASH_ENTER, NULL);
-            }
-            FlushBuffer(buf_desc, NULL);
-        }
+        FlushBuffer(buf_desc, rel != NULL ? rel->rd_smgr : NULL);
 
         LWLockRelease(buf_desc->content_lock);
         UnpinBuffer(buf_desc, true);
@@ -7779,13 +7646,13 @@ void flush_all_buffers(Relation rel, Oid db_id, HTAB *hashtbl)
  *		but see also DropRelFileNodeBuffers.
  * --------------------------------------------------------------------
  */
-void FlushRelationBuffers(Relation rel, HTAB *hashtbl)
+void FlushRelationBuffers(Relation rel)
 {
     /* Open rel at the smgr level if not already done */
     gstrace_entry(GS_TRC_ID_FlushRelationBuffers);
     RelationOpenSmgr(rel);
 
-    flush_all_buffers(rel, InvalidOid, hashtbl);
+    flush_all_buffers(rel, InvalidOid);
     gstrace_exit(GS_TRC_ID_FlushRelationBuffers);
 }
 

@@ -81,7 +81,6 @@ void DeleteFusion::InitGlobals()
     Relation rel = heap_open(m_global->m_reloid, RowExclusiveLock);
     m_global->m_natts = RelationGetDescr(rel)->natts;
     m_global->m_tupDesc = CreateTupleDescCopy(RelationGetDescr(rel));
-    m_global->m_is_bucket_rel = RELATION_OWN_BUCKET(rel);
     m_global->m_table_type = RelationIsUstoreFormat(rel) ? TAM_USTORE : TAM_HEAP;
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
     m_global->m_exec_func_ptr = (OpFusionExecfuncType)&DeleteFusion::ExecDelete;
@@ -102,8 +101,6 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
      ********************************/
     Tuple oldtup = NULL;
     unsigned long nprocessed = 0;
-    int2 bucketid = InvalidBktId;
-    Relation bucket_rel = NULL;
     Relation partRel = NULL;
     Partition part = NULL;
     uint64 hash_del = 0;
@@ -115,24 +112,13 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
         TM_FailureData tmfd;
         m_local.m_scan->UpdateCurrentRel(&rel);
         uint64 res_hash = 0;
-        if (bucket_rel) {
-            bucketCloseRelation(bucket_rel);
-        }
-
-        if (m_global->m_is_bucket_rel) {
-            Assert(((HeapTuple)oldtup)->t_bucketId ==
-                computeTupleBucketId(resultRelInfo->ri_RelationDesc, (HeapTuple)oldtup));
-            bucketid = ((HeapTuple)oldtup)->t_bucketId;
-            bucket_rel = InitBucketRelation(bucketid, rel, part);
-        }
 
     ldelete:
         TupleTableSlot* oldslot = NULL;
         Bitmapset *modifiedIdxAttrs = NULL;
         Relation destRel = RELATION_IS_PARTITIONED(rel) ? partRel : rel;
-        Relation fake_relation = (bucket_rel == NULL) ? destRel : bucket_rel;
-        if (fake_relation->rd_isblockchain) {
-            hash_del = get_user_tuple_hash((HeapTuple)oldtup, RelationGetDescr(fake_relation));
+        if (destRel->rd_isblockchain) {
+            hash_del = get_user_tuple_hash((HeapTuple)oldtup, RelationGetDescr(destRel));
         }
 
         if (unlikely(rel->rd_att->constr && rel->rd_att->constr->has_disable_constr)) {
@@ -142,7 +128,7 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
             CheckIndexDisableValid(resultRelInfo, m_c_local.m_estate);
         }
 
-        result = tableam_tuple_delete(fake_relation,
+        result = tableam_tuple_delete(destRel,
             &((HeapTuple)oldtup)->t_self,
             GetCurrentCommandId(true),
             InvalidSnapshot,
@@ -165,8 +151,8 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
 
             case TM_Ok:
 #ifdef ENABLE_HTAP
-                if (ExecNeedImcsWriteHook(resultRelInfo, fake_relation)) {
-                    IMCStoreDeleteHook(RelationGetRelid(fake_relation), tableam_tops_get_t_self(fake_relation, oldtup));
+                if (ExecNeedImcsWriteHook(resultRelInfo, destRel)) {
+                    IMCStoreDeleteHook(RelationGetRelid(destRel), tableam_tops_get_t_self(destRel, oldtup));
                 }
 #endif
                 if (!RELATION_IS_PARTITIONED(rel)) {
@@ -179,9 +165,9 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
                     }
                     /* done successfully */
                 }
-                if (fake_relation->rd_isblockchain) {
+                if (destRel->rd_isblockchain) {
                     MemoryContext oldContext = MemoryContextSwitchTo(m_local.m_tmpContext);
-                    m_local.m_ledger_hash_exist = hist_table_record_delete(fake_relation, hash_del, &res_hash);
+                    m_local.m_ledger_hash_exist = hist_table_record_delete(destRel, hash_del, &res_hash);
                     m_local.m_ledger_relhash -= res_hash;
                     (void)MemoryContextSwitchTo(oldContext);
                 }
@@ -192,7 +178,7 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
                 exec_index_tuples_state.p = RELATION_IS_PARTITIONED(rel) ? part : NULL;
                 exec_index_tuples_state.conflict = NULL;
                 exec_index_tuples_state.rollbackIndex = false;
-                tableam_tops_exec_delete_index_tuples(oldslot, bucket_rel == NULL ? destRel : bucket_rel, NULL,
+                tableam_tops_exec_delete_index_tuples(oldslot, destRel, NULL,
                     &((HeapTuple)oldtup)->t_self, exec_index_tuples_state, modifiedIdxAttrs);
                 if (oldslot) {
                         ExecDropSingleTupleTableSlot(oldslot);
@@ -211,7 +197,7 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
                 Tuple copyTuple;
                 m_c_local.m_estate->es_snapshot = GetActiveSnapshot();
                 copyTuple = tableam_tuple_lock_updated(m_c_local.m_estate->es_output_cid,
-                    fake_relation,
+                    destRel,
                     LockTupleExclusive,
                     &tmfd.ctid,
                     tmfd.xmax,
@@ -252,9 +238,6 @@ unsigned long DeleteFusion::ExecDelete(Relation rel, ResultRelInfo* resultRelInf
         }
     }
     (void)ExecClearTuple(m_local.m_reslot);
-    if (bucket_rel) {
-        bucketCloseRelation(bucket_rel);
-    }
     return nprocessed;
 }
 
@@ -411,7 +394,6 @@ void DeleteSubFusion::InitGlobals()
     m_global->m_exec_func_ptr = (OpFusionExecfuncType)&DeleteSubFusion::ExecDelete;
 
     m_global->m_natts = RelationGetDescr(rel)->natts;
-    m_global->m_is_bucket_rel = RELATION_OWN_BUCKET(rel);
     m_global->m_tupDesc = CreateTupleDescCopy(RelationGetDescr(rel));
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
     heap_close(rel, NoLock);
@@ -450,20 +432,17 @@ TupleTableSlot* DeleteSubFusion::delete_real(Relation rel, TupleTableSlot* slot,
     TM_Result result;
     TM_FailureData tmfd;
     uint64 res_hash = 0;
-    Relation bucket_rel = NULL;
-    Relation destRel = rel;
-    Relation fake_relation = rel;
     uint64 hash_del = 0;
     Partition part = NULL;
     Relation partRel = NULL;
 
     TupleTableSlot* oldslot = NULL;
     Bitmapset *modifiedIdxAttrs = NULL;
-    if (fake_relation->rd_isblockchain) {
-        hash_del = get_user_tuple_hash((HeapTuple)slot->tts_tuple, RelationGetDescr(fake_relation));
+    if (rel->rd_isblockchain) {
+        hash_del = get_user_tuple_hash((HeapTuple)slot->tts_tuple, RelationGetDescr(rel));
     }
 
-    result = tableam_tuple_delete(fake_relation,
+    result = tableam_tuple_delete(rel,
         &((HeapTuple)slot->tts_tuple)->t_self,
         GetCurrentCommandId(true),
         InvalidSnapshot,
@@ -495,9 +474,9 @@ TupleTableSlot* DeleteSubFusion::delete_real(Relation rel, TupleTableSlot* slot,
                 }
                 /* done successfully */
             }
-            if (fake_relation->rd_isblockchain) {
+            if (rel->rd_isblockchain) {
                 MemoryContext oldContext = MemoryContextSwitchTo(m_local.m_tmpContext);
-                m_local.m_ledger_hash_exist = hist_table_record_delete(fake_relation, hash_del, &res_hash);
+                m_local.m_ledger_hash_exist = hist_table_record_delete(rel, hash_del, &res_hash);
                 m_local.m_ledger_relhash -= res_hash;
                 (void)MemoryContextSwitchTo(oldContext);
             }
@@ -507,7 +486,7 @@ TupleTableSlot* DeleteSubFusion::delete_real(Relation rel, TupleTableSlot* slot,
             exec_index_tuples_state.p = RELATION_IS_PARTITIONED(rel) ? part : NULL;
             exec_index_tuples_state.conflict = NULL;
             exec_index_tuples_state.rollbackIndex = false;
-            tableam_tops_exec_delete_index_tuples(oldslot, bucket_rel == NULL ? destRel : bucket_rel, NULL,
+            tableam_tops_exec_delete_index_tuples(oldslot, rel, NULL,
                 &((HeapTuple)slot->tts_tuple)->t_self, exec_index_tuples_state, modifiedIdxAttrs);
             if (oldslot) {
                 ExecDropSingleTupleTableSlot(oldslot);

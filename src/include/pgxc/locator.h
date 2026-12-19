@@ -206,14 +206,8 @@ typedef struct {
     bool nodelist_is_nil;          /* true if nodeList is NIL when initialization */
     List* original_nodeList;       /* used to keep original nodeList when explain analyze pbe */
     List* dynamic_en_expr;         /* dynamic judge en_expr that should be judged later */
-    /* runtime pbe purning for hashbucket, we keep another copy for safe */
-    int   bucketid;                /* bucket id where the data should be in */
-    List *bucketexpr;              /* exprs which can be used for bucket purning */
-    Oid   bucketrelid;             /* relid of the purning relation */
     List* hotkeys;                 /* List of HotkeyInfo */
 } ExecNodes;
-
-#define INVALID_BUCKET_ID -1
 
 #define IsExecNodesReplicated(en) IsLocatorReplicated((en)->baselocatortype)
 #define IsExecNodesColumnDistributed(en) IsLocatorColumnDistributed((en)->baselocatortype)
@@ -225,7 +219,6 @@ extern void RelationBuildLocator(Relation rel);
 extern void InitBuckets(RelationLocInfo* rel_loc_info, Relation relation);
 extern RelationLocInfo* GetRelationLocInfo(Oid relid);
 extern RelationLocInfo* TsGetRelationLocInfo(Oid relid);
-extern RelationLocInfo* GetRelationLocInfoDN(Oid relid);
 extern RelationLocInfo* CopyRelationLocInfo(RelationLocInfo* srcInfo);
 extern void FreeRelationLocInfo(RelationLocInfo* relationLocInfo);
 extern List* GetRelationDistribColumn(RelationLocInfo* locInfo);

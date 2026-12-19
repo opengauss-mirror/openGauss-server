@@ -284,7 +284,6 @@ FusionType getUpdateFusionType(List *stmt_list, ParamListInfo params);
 FusionType getDeleteFusionType(List *stmt_list, ParamListInfo params);
 void tpslot_free_heaptuple(TupleTableSlot *reslot);
 void InitPartitionByScanFusion(Relation rel, Relation *fakRel, Partition *part, EState *estate, const ScanFusion *scan);
-Relation InitBucketRelation(int2 bucketid, Relation rel, Partition part);
 void ExecDoneStepInFusion(EState *estate);
 Oid GetRelOidForPartitionTable(Scan scan, const Relation rel, ParamListInfo params);
 Relation InitPartitionIndexInFusion(Oid parentIndexOid, Oid partOid, Partition *partIndex, Relation *parentIndex,

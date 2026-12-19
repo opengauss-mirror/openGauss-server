@@ -2066,7 +2066,6 @@ static void UBTreePCRKillItems(IndexScanDesc scan)
         BTScanPosItem *kitem = &so->currPos.items[itemIndex];
         OffsetNumber offnum = kitem->indexOffset;
         Oid partOid = kitem->partitionOid;
-        int2 bucketid = kitem->bucketid;
 
         Assert(itemIndex >= so->currPos.firstItem && itemIndex <= so->currPos.lastItem);
         if (offnum < minoff) {
@@ -2092,9 +2091,7 @@ static void UBTreePCRKillItems(IndexScanDesc scan)
                     killtuple = true;
             } else if (ItemPointerEquals(&ituple->t_tid, &kitem->heapTid)) {
                 Oid currPartOid = scan->xs_want_ext_oid ? index_getattr_tableoid(scan->indexRelation, ituple) : heapOid;
-                int2 currbktid =
-                    scan->xs_want_bucketid ? index_getattr_bucketid(scan->indexRelation, ituple) : bucketid;
-                if (currPartOid == partOid && currbktid == bucketid) {
+                if (currPartOid == partOid) {
                     killtuple = true;
                 }
             }

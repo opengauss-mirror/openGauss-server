@@ -75,7 +75,6 @@
 #include "optimizer/pruning.h"
 
 TupleTableSlot* ExecBitmapHeapScan(PlanState* state);
-TupleTableSlot* BitmapHbucketTblNext(BitmapHeapScanState* node);
 static TupleTableSlot* BitmapHeapTblNext(BitmapHeapScanState* node);
 bool heapam_scan_bitmap_next_block(TableScanDesc scan, TBMIterateResult* tbmres,
     bool* has_cur_xact_write = NULL);
@@ -83,13 +82,6 @@ void ExecInitPartitionForBitmapHeapScan(BitmapHeapScanState* scanstate, EState* 
 static void ExecInitNextPartitionForBitmapHeapScan(BitmapHeapScanState* node);
 void BitmapHeapPrefetchNext(
     BitmapHeapScanState* node, TableScanDesc scan, const TIDBitmap* tbm, TBMIterator** prefetch_iterator);
-
-/* This struct is used for partition switch while prefetch pages */
-typedef struct PrefetchNode {
-    BlockNumber blockNum;
-    Oid partOid;
-    int2 bktId;
-} PrefetchNode;
 
 void BitmapHeapFree(BitmapHeapScanState* node)
 {
@@ -106,33 +98,6 @@ void BitmapHeapFree(BitmapHeapScanState* node)
         node->tbm = NULL;
     }
     node->tbmres = NULL;
-}
-TupleTableSlot* BitmapHbucketTblNext(BitmapHeapScanState* node)
-{
-    Assert(node->ss.ss_currentScanDesc != NULL);
-    HBktTblScanDesc hpScan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-    TupleTableSlot* slot = NULL;
-    while (true) {
-        node->ss.ps.hbktScanSlot.currSlot = hpScan->curr_slot;
-        node->ss.ps.lefttree->hbktScanSlot.currSlot = hpScan->curr_slot;
-        slot = BitmapHeapTblNext(node);
-
-        /* for crossbucket index */
-        if (tbm_is_crossbucket(node->tbm)) {
-            return slot;
-        }
-
-        /* for non-crossbucket index */
-        if (!TupIsNull(slot)) {
-            return slot;
-        }
-
-        if (!hbkt_bitmapheap_scan_nextbucket(hpScan)) {
-            return NULL;
-        }
-
-        BitmapHeapFree(node);
-    }
 }
 
 bool HeapamScanBitmapNextTuple(TableScanDesc scan,
@@ -201,10 +166,8 @@ bool TableScanBitmapNextBlock(TableScanDesc scan, TBMIterateResult *tbmres, bool
 }
 
 /*
- * This is intended to locate the target child relation (partition or bucket).
- * It is only applied to the underlying scan is a global index scan (GPI or GPI+CBI).
- *
- * Return values: 0: success; -1: fail; 1: need to prefetch.
+ * Switch to the target partition when scanning a global partition index.
+ * Return 0 if the page can be scanned or 1 if its partition is unavailable.
  */
 int TableScanBitmapNextTargetRel(TableScanDesc scan, BitmapHeapScanState *node)
 {
@@ -213,51 +176,18 @@ int TableScanBitmapNextTargetRel(TableScanDesc scan, BitmapHeapScanState *node)
     Assert(node->tbm != NULL);
     Assert(node->tbmres != NULL);
 
-    bool result = true;
-    TIDBitmap *tbm = node->tbm;
     TBMIterateResult *tbmres = node->tbmres;
-    int2 bucketid = InvalidBktId;
-    bool need_reset_bucketid = false;
 
-    /* Check whether switch partition-fake-rel, use rd_rel save. */
-    if (BitmapNodeNeedSwitchPartRel(node)) { /* for global partitioned index */
+    if (BitmapNodeNeedSwitchPartRel(node)) {
         GPISetCurrPartOid(node->gpi_scan, tbmres->partitionOid);
         if (!GPIGetNextPartRelation(node->gpi_scan, CurrentMemoryContext, AccessShareLock)) {
-            /* return 1 to indicate caller may need to call prefetch */
             return 1;
         }
         scan->rs_rd = node->gpi_scan->fakePartRelation;
         scan->rs_nblocks = RelationGetNumberOfBlocks(scan->rs_rd);
-
-        /*
-         * Reset the scanning bucketid to force reloading
-         * the target bucket relation in this new partition.
-         */
-        need_reset_bucketid = true;
     }
 
-    /*
-     * Check whether need to switch bucket, if the underlying
-     * indexscan is a cross-bucket indexscan.
-     */
-    if (tbm_is_crossbucket(tbm)) { /* for crossbucket index */
-        bucketid = tbmres->bucketid; /* set to the current iterating bucketid */
-        Assert(BUCKET_NODE_IS_VALID(bucketid));
-
-        need_reset_bucketid = (need_reset_bucketid || (scan->rs_rd->rd_node.bucketNode != bucketid));
-
-        if (need_reset_bucketid ) {
-            cbi_set_bucketid(node->cbi_scan, InvalidBktId);
-        }
-
-        if (cbi_scan_need_change_bucket(node->cbi_scan, bucketid)) {
-            cbi_set_bucketid(node->cbi_scan, bucketid);
-            result = cbi_bitmapheap_scan_nextbucket((HBktTblScanDesc)node->ss.ss_currentScanDesc, node->gpi_scan,
-                node->cbi_scan);
-        }
-    }
-
-    return (result ? 0 : -1);
+    return 0;
 }
 
 static void CheckUstoreShowAnyTupleMode(TableScanDesc scan)
@@ -287,8 +217,6 @@ static TupleTableSlot* BitmapHeapTblNext(BitmapHeapScanState* node)
     TBMHandler tbm_handler;
     TBMIterator* tbmiterator = NULL;
     TBMIterateResult* tbmres = NULL;
-    HBktTblScanDesc hpscan = NULL;
-
 #ifdef USE_PREFETCH
     TBMIterator* prefetch_iterator = NULL;
 #endif
@@ -299,13 +227,7 @@ static TupleTableSlot* BitmapHeapTblNext(BitmapHeapScanState* node)
      */
     econtext = node->ss.ps.ps_ExprContext;
     slot = node->ss.ss_ScanTupleSlot;
-    if (node->ss.ss_currentRelation != NULL && RelationIsPartitionedHashBucketTable(node->ss.ss_currentRelation)) {
-        Assert(node->ss.ss_currentScanDesc != NULL);
-        hpscan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-        scan = (TableScanDesc)hpscan->currBktScan;
-    } else {
-        scan = GetTableScanDesc(node->ss.ss_currentScanDesc, node->ss.ss_currentRelation);
-    }
+    scan = GetTableScanDesc(node->ss.ss_currentScanDesc, node->ss.ss_currentRelation);
     tbm = node->tbm;
     tbmiterator = node->tbmiterator;
     tbmres = node->tbmres;
@@ -351,16 +273,6 @@ static TupleTableSlot* BitmapHeapTblNext(BitmapHeapScanState* node)
 #endif
     }
 
-    /*
-     * Now tbm is not NULL, we have enough information to
-     * determine whether need to assign hpscan. Also need
-     * to make sure we are not scanning a virtual hashbucket
-     * table.
-     */
-    if (hpscan == NULL && tbm_is_crossbucket(tbm) && RELATION_OWN_BUCKET(node->ss.ss_currentScanDesc->rs_rd)) {
-        hpscan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-    }
-
     for (;;) {
         /*
          * Get next page of results if needed
@@ -389,24 +301,12 @@ static TupleTableSlot* BitmapHeapTblNext(BitmapHeapScanState* node)
             }
 #endif /* USE_PREFETCH */
 
-            int rc = TableScanBitmapNextTargetRel(scan, node);
-            if (rc != 0) {
-                /*
-                 * If the current partition is invalid,
-                 * the next page is directly processed.
-                 */
+            if (TableScanBitmapNextTargetRel(scan, node) != 0) {
                 tbmres = NULL;
 #ifdef USE_PREFETCH
-                if (rc == 1) {
-                    BitmapHeapPrefetchNext(node, scan, tbm, &prefetch_iterator);
-                }
+                BitmapHeapPrefetchNext(node, scan, tbm, &prefetch_iterator);
 #endif /* USE_PREFETCH */
                 continue;
-            }
-
-            /* update bucket scan */
-            if (hpscan != NULL && scan != hpscan->currBktScan) {
-                scan = hpscan->currBktScan;
             }
 
             /*
@@ -669,7 +569,7 @@ void ExecReScanBitmapHeapScan(BitmapHeapScanState* node)
         ExecInitNextPartitionForBitmapHeapScan(node);
     } else {
         /* rescan to release any page pin */
-        scan_handler_tbl_rescan(node->ss.ss_currentScanDesc, NULL, node->ss.ss_currentRelation, true);
+        scan_handler_tbl_rescan(node->ss.ss_currentScanDesc, NULL);
     }
 
     /* rescan to release any page pin */
@@ -726,10 +626,6 @@ void ExecEndBitmapHeapScan(BitmapHeapScanState* node)
         GPIScanEnd(node->gpi_scan);
     }
 
-    if (node->cbi_scan != NULL) {
-        cbi_scan_end(node->cbi_scan);
-    }
-
     /* close heap scan */
     if (node->ss.isPartTbl && PointerIsValid(node->ss.partitions)) {
         /* close table partition */
@@ -745,15 +641,6 @@ void ExecEndBitmapHeapScan(BitmapHeapScanState* node)
      * close the heap relation.
      */
     ExecCloseScanRelation(relation);
-
-}
-static inline void InitBitmapHeapScanNextMtd(BitmapHeapScanState* bmstate)
-{
-    if (RELATION_OWN_BUCKET(bmstate->ss.ss_currentRelation)) {
-        bmstate->ss.ScanNextMtd = (ExecScanAccessMtd)BitmapHbucketTblNext;
-        return;
-    }
-    bmstate->ss.ScanNextMtd = (ExecScanAccessMtd)BitmapHeapTblNext;
 }
 
 TableScanDesc UHeapBeginScan(Relation relation, Snapshot snapshot, int nkeys, ParallelHeapScanDesc parallel_scan);
@@ -804,9 +691,6 @@ BitmapHeapScanState* ExecInitBitmapHeapScan(BitmapHeapScan* node, EState* estate
     /* initialize Global partition index scan information */
     GPIScanInit(&scanstate->gpi_scan);
 
-    /* initialize cross-bucket index scan information */
-    cbi_scan_init(&scanstate->cbi_scan);
-
     /*
      * Miscellaneous initialization
      *
@@ -842,7 +726,7 @@ BitmapHeapScanState* ExecInitBitmapHeapScan(BitmapHeapScan* node, EState* estate
     ExecInitResultTupleSlot(estate, &scanstate->ss.ps, currentRelation->rd_tam_ops);
     ExecInitScanTupleSlot(estate, &scanstate->ss, currentRelation->rd_tam_ops);
 
-    InitBitmapHeapScanNextMtd(scanstate);
+    scanstate->ss.ScanNextMtd = (ExecScanAccessMtd)BitmapHeapTblNext;
 
     /*
      * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
@@ -885,13 +769,13 @@ BitmapHeapScanState* ExecInitBitmapHeapScan(BitmapHeapScan* node, EState* estate
                 }
 
                 scanstate->ss.ss_currentScanDesc =
-                    scan_handler_tbl_beginscan_bm(partitiontrel, scanSnap, 0, NULL, &scanstate->ss);
+                    scan_handler_tbl_beginscan_bm(partitiontrel, scanSnap, 0, NULL);
             }
         }
     } else {
         if (!isUstoreRel) {
             scanstate->ss.ss_currentScanDesc =
-                scan_handler_tbl_beginscan_bm(currentRelation, scanSnap, 0, NULL, &scanstate->ss);
+                scan_handler_tbl_beginscan_bm(currentRelation, scanSnap, 0, NULL);
         } else {
             /*
              * Verify if a DDL operation that froze all tuples in the relation
@@ -1004,17 +888,13 @@ static void ExecInitNextPartitionForBitmapHeapScan(BitmapHeapScanState* node)
 
         node->ss.ss_currentPartition = currentSubPartitionRel;
         node->gpi_scan->parentRelation = currentpartitionrel;
-
-        /* Initialize scan descriptor. */
-        node->ss.ss_currentScanDesc =
-            scan_handler_tbl_beginscan_bm(currentSubPartitionRel, scanSnap, 0, NULL, &node->ss);
     } else {
         node->ss.ss_currentPartition = currentpartitionrel;
-
-        /* Initialize scan descriptor. */
-        node->ss.ss_currentScanDesc =
-            scan_handler_tbl_beginscan_bm(currentpartitionrel, scanSnap, 0, NULL, &node->ss);
     }
+
+    /* Initialize scan descriptor. */
+    node->ss.ss_currentScanDesc =
+        scan_handler_tbl_beginscan_bm(node->ss.ss_currentPartition, scanSnap, 0, NULL);
 }
 
 /*
@@ -1111,107 +991,26 @@ void ExecInitPartitionForBitmapHeapScan(BitmapHeapScanState* scanstate, EState* 
     }
 }
 
-static Relation BitmapHeapPrefetchTargetRel(BitmapHeapScanState* node, Oid partoid, bool partmatched,
-    int2 bucketid, bool bktmatched)
+/* Prefetch consecutive runs of pages belonging to the same partition. */
+static void BitmapHeapPrefetchPartitions(BitmapHeapScanState* node, int count, Oid* partitions, BlockNumber* blocks)
 {
-    Relation targetheap = NULL;
-    HBktTblScanDesc hpscan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-    bool partchanged = false;
-    bool bktchanged = false;
-    bool isgpi = OidIsValid(partoid);
-    bool iscbi = BUCKET_NODE_IS_VALID(bucketid);
-
-    if (isgpi && !partmatched) {
-        GPISetCurrPartOid(node->gpi_scan, partoid);
-        partchanged = GPIGetNextPartRelation(node->gpi_scan, CurrentMemoryContext, AccessShareLock);
-        targetheap = node->gpi_scan->fakePartRelation;
+    Oid savedOid = GPIGetCurrPartOid(node->gpi_scan);
+    for (int first = 0; first < count;) {
+        int end = first + 1;
+        while (end < count && partitions[end] == partitions[first]) {
+            end++;
+        }
+        GPISetCurrPartOid(node->gpi_scan, partitions[first]);
+        if (GPIGetNextPartRelation(node->gpi_scan, CurrentMemoryContext, AccessShareLock)) {
+            PageListPrefetch(node->gpi_scan->fakePartRelation, MAIN_FORKNUM, blocks + first, end - first, 0, 0);
+        }
+        first = end;
     }
-
-    if (iscbi) {
-        if (partchanged) {
-            cbi_set_bucketid(node->cbi_scan, InvalidBktId);
-        } else if (!bktmatched) {
-            cbi_set_bucketid(node->cbi_scan, bucketid);
-        }
-
-        targetheap = cbi_bitmapheap_scan_getbucket(hpscan, node->gpi_scan, node->cbi_scan, bucketid);
-        bktchanged = (targetheap != hpscan->currBktRel);
-    }
-
-    if (!partchanged && !bktchanged) {
-        return NULL;
-    }
-
-    return targetheap;
-}
-
-/* First sort by partition oid, then call PageListPrefetch to get the pages under each partition */
-void BitmapHeapPrefetchWithCrossLevelIndex(BitmapHeapScanState* node, int prefetchNow, PrefetchNode* prefetchNode,
-    BlockNumber* blockList)
-{
-    /*
-     * we must save part Oid before switch relation, and recover it after prefetch.
-     * The reason for this is to assure correctness while getting a new tbmres.
-     */
-    HBktTblScanDesc hpscan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-    Oid originOid = GPIGetCurrPartOid(node->gpi_scan);
-    int2 originBktId = cbi_get_current_bucketid(node->cbi_scan);
-    int blkCount = 0;
-    Oid prevOid = prefetchNode[0].partOid;
-    int2 prevBktId = prefetchNode[0].bktId;
-    bool isgpi = OidIsValid(prevOid);
-    bool iscbi = BUCKET_NODE_IS_VALID(prevBktId);
-    bool partmatched, bktmatched;
-    Relation targetheap = NULL;
-
-    for (int i = 0; i < prefetchNow; i++) {
-        partmatched = bktmatched = false;
-
-        if (isgpi && prefetchNode[i].partOid == prevOid) {
-            partmatched = true;
-        }
-        if (iscbi && prefetchNode[i].bktId == prevBktId) {
-            bktmatched = true;
-        }
-
-        targetheap = BitmapHeapPrefetchTargetRel(node, prevOid, partmatched, prevBktId, bktmatched);
-        if (RelationIsValid(targetheap)) {
-            PageListPrefetch(targetheap, MAIN_FORKNUM, blockList, blkCount, 0, 0);
-        }
-
-        if (isgpi && !partmatched) {
-            blkCount = 0;
-            prevOid = prefetchNode[i].partOid;
-        }
-        if (iscbi && !bktmatched) {
-            blkCount = 0;
-            prevBktId = prefetchNode[i].bktId;
-
-            if (RelationIsValid(targetheap) && targetheap != hpscan->currBktRel) {
-                bucketCloseRelation(targetheap);
-            }
-        }
-
-        blockList[blkCount++] = prefetchNode[i].blockNum;
-    }
-
-    targetheap = BitmapHeapPrefetchTargetRel(node, prevOid, false, prevBktId, false);
-    if (RelationIsValid(targetheap)) {
-        PageListPrefetch(targetheap, MAIN_FORKNUM, blockList, blkCount, 0, 0);
-        if (targetheap != hpscan->currBktRel) {
-            bucketCloseRelation(targetheap);
-        }
-    }
-
-    /* recover old oid after prefetch switch */
-    GPISetCurrPartOid(node->gpi_scan, originOid);
-    cbi_set_bucketid(node->cbi_scan, originBktId);
+    GPISetCurrPartOid(node->gpi_scan, savedOid);
 }
 
 Relation BitmapHeapPrefetchNextTargetHeap(BitmapHeapScanState* node, TBMIterateResult* tbmpre, Relation curr_targetheap)
 {
-    bool need_reset_bucketid = false;
-    Relation targetheap = NULL;
     Relation next_targetheap = curr_targetheap;
 
     if (tbm_is_global(node->tbm) && GPIScanCheckPartOid(node->gpi_scan, tbmpre->partitionOid)) {
@@ -1222,25 +1021,6 @@ Relation BitmapHeapPrefetchNextTargetHeap(BitmapHeapScanState* node, TBMIterateR
         }
 
         next_targetheap = node->gpi_scan->fakePartRelation;
-        need_reset_bucketid = true;
-    }
-
-    if (tbm_is_crossbucket(node->tbm)) { /* for crossbucket index */
-        HBktTblScanDesc hpscan = (HBktTblScanDesc)node->ss.ss_currentScanDesc;
-        int2 bucketid = tbmpre->bucketid; /* set to the current iterating bucketid */
-        Assert(BUCKET_NODE_IS_VALID(bucketid));
-
-        if (need_reset_bucketid) {
-            cbi_set_bucketid(node->cbi_scan, InvalidBktId);
-        }
-
-        targetheap = cbi_bitmapheap_scan_getbucket(hpscan, node->gpi_scan, node->cbi_scan, bucketid);
-        if (targetheap == NULL) {
-            return NULL;
-        }
-
-        /* update target relation to prefetch */
-        next_targetheap = targetheap;
     }
 
     return next_targetheap;
@@ -1251,16 +1031,14 @@ void BitmapHeapPrefetchNextAsync(BitmapHeapScanState* node, TableScanDesc scan, 
 {
     BlockNumber* blockList = NULL;
     BlockNumber* blockListPtr = NULL;
-    PrefetchNode* prefetchNode = NULL;
-    PrefetchNode* prefetchNodePtr = NULL;
+    Oid* partitions = NULL;
     int prefetchNow = 0;
     int prefetchWindow = node->prefetch_target - node->prefetch_pages;
 
     /* We expect to prefetch at most prefetchWindow pages */
     if (prefetchWindow > 0) {
-        if (tbm_is_global(tbm) || tbm_is_crossbucket(tbm)) {
-            prefetchNode = (PrefetchNode*)malloc(sizeof(PrefetchNode) * prefetchWindow);
-            prefetchNodePtr = prefetchNode;
+        if (tbm_is_global(tbm)) {
+            partitions = (Oid*)palloc(sizeof(Oid) * prefetchWindow);
         }
         blockList = (BlockNumber*)palloc(sizeof(BlockNumber) * prefetchWindow);
         blockListPtr = blockList;
@@ -1275,12 +1053,8 @@ void BitmapHeapPrefetchNextAsync(BitmapHeapScanState* node, TableScanDesc scan, 
             break;
         }
         node->prefetch_pages++;
-        /* we use PrefetchNode here to store relations between blockno and partition Oid */
-        if ((tbm_is_global(tbm) || tbm_is_crossbucket(tbm)) && prefetchNodePtr != NULL) {
-            prefetchNodePtr->blockNum = tbmpre->blockno;
-            prefetchNodePtr->partOid = tbmpre->partitionOid;
-            prefetchNodePtr->bktId = tbmpre->bucketid;
-            prefetchNodePtr++;
+        if (partitions != NULL) {
+            partitions[prefetchNow] = tbmpre->partitionOid;
         }
         /* For Async Direct I/O we accumulate a list and send it */
         if (blockListPtr != NULL) {
@@ -1291,17 +1065,15 @@ void BitmapHeapPrefetchNextAsync(BitmapHeapScanState* node, TableScanDesc scan, 
 
     /* Send the list we generated and free it */
     if (prefetchNow && blockList != NULL) {
-        if (tbm_is_global(tbm) || tbm_is_crossbucket(tbm)) {
-            BitmapHeapPrefetchWithCrossLevelIndex(node, prefetchNow, prefetchNode, blockList);
+        if (partitions != NULL) {
+            BitmapHeapPrefetchPartitions(node, prefetchNow, partitions, blockList);
         } else {
             PageListPrefetch(scan->rs_rd, MAIN_FORKNUM, blockList, prefetchNow, 0, 0);
         }
     }
     if (prefetchWindow > 0) {
         pfree_ext(blockList);
-        if (tbm_is_global(tbm) || tbm_is_crossbucket(tbm)) {
-            pfree_ext(prefetchNode);
-        }
+        pfree_ext(partitions);
     }
 }
 
@@ -1329,16 +1101,12 @@ void BitmapHeapPrefetchNext(
     ADIO_ELSE()
     {
         /* prefetch next synchronously */
-        if (unlikely(tbm_is_crossbucket(tbm) || tbm_is_global(tbm))) {
-            HBktTblScanDesc hpscan = NULL;
+        if (unlikely(tbm_is_global(tbm))) {
             Oid oldOid = GPIGetCurrPartOid(node->gpi_scan);
-            int2 oldBktId = cbi_get_current_bucketid(node->cbi_scan);
-            Relation oldheap = NULL;
             Relation prefetchRel = scan->rs_rd;
 
             while (node->prefetch_pages < node->prefetch_target) {
                 TBMIterateResult* tbmpre = tbm_iterate(*prefetch_iterator);
-                hpscan = (tbm_is_crossbucket(node->tbm) ? (HBktTblScanDesc)node->ss.ss_currentScanDesc : NULL);
 
                 if (tbmpre == NULL) {
                     /* No more pages to prefetch */
@@ -1356,23 +1124,10 @@ void BitmapHeapPrefetchNext(
 
                 /* For posix_fadvise() we just send the one request */
                 PrefetchBuffer(prefetchRel, MAIN_FORKNUM, tbmpre->blockno);
-                if (RelationIsValid(oldheap) && oldheap != prefetchRel && PointerIsValid(hpscan) &&
-                    oldheap != hpscan->currBktRel) {
-                    /* release previous bucket fake relation except the current scanning one */
-                    bucketCloseRelation(oldheap);
-                    /* now oldheap is NULL */
-                }
-                oldheap = prefetchRel;
-            }
-
-            if (RelationIsValid(oldheap) && PointerIsValid(hpscan) && oldheap != hpscan->currBktRel) {
-                /* release previous bucket fake relation except the current scanning one */
-                bucketCloseRelation(oldheap);
             }
 
             /* recover old oid after prefetch switch */
             GPISetCurrPartOid(node->gpi_scan, oldOid);
-            cbi_set_bucketid(node->cbi_scan, oldBktId);
         } else {
             while (node->prefetch_pages < node->prefetch_target) {
                 TBMIterateResult* tbmpre = tbm_iterate(*prefetch_iterator);

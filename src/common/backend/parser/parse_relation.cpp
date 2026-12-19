@@ -68,7 +68,6 @@
 #include "workload/workload.h"
 #include "storage/lmgr.h"
 #include "tcop/utility.h"
-#include "optimizer/bucketinfo.h"
 #include "optimizer/planner.h"
 #include "storage/tcap.h"
 #include "gs_ledger/ledger_utils.h"
@@ -2078,8 +2077,6 @@ RangeTblEntry* addRangeTableEntry(ParseState* pstate, RangeVar* relation, Alias*
 
     rte->is_ustore = RelationIsUstoreFormat(rel);
     rte->ispartrel = RELATION_IS_PARTITIONED(rel);
-    rte->relhasbucket = RELATION_HAS_BUCKET(rel);
-    rte->bucketmapsize = rel->rd_bucketmapsize;
     /* mark the referenced synonym oid. */
     rte->refSynOid = rel->rd_refSynOid;
 
@@ -2095,20 +2092,6 @@ RangeTblEntry* addRangeTableEntry(ParseState* pstate, RangeVar* relation, Alias*
     if (list_length(relation->partitionNameList) > 0) {
         GetPartitionOidListForRTE(rte, relation);
     }
-#ifdef ENABLE_MULTIPLE_NODES
-    if (!rte->relhasbucket && relation->isbucket) {
-        ereport(ERROR, (errmsg("table is normal,cannot contains buckets(0,1,2...)")));
-    }
-    /* select from cluase contain bucketids. */
-    if (hasValidBuckets(relation, rel->rd_bucketmapsize)) {
-        if (!(rte->relhasbucket)) {
-            ereport(ERROR, (errmsg("relation \"%s\" does not have hash buckets", refname)));
-        }
-
-        rte->isbucket = true;
-        rte->buckets = RangeVarGetBucketList(relation);
-    }
-#endif
 
 #ifdef PGXC
     rte->relname = pstrdup(RelationGetRelationName(rel));
@@ -2195,8 +2178,6 @@ RangeTblEntry* addRangeTableEntryForRelation(ParseState* pstate, Relation rel, A
     rte->relkind = rel->rd_rel->relkind;
     rte->is_ustore = RelationIsUstoreFormat(rel);
     rte->ispartrel = RELATION_IS_PARTITIONED(rel);
-    rte->relhasbucket = RELATION_HAS_BUCKET(rel);
-    rte->bucketmapsize = rel->rd_bucketmapsize;
     rte->isexcluded = false;
     /*
      * In cases that target relation's rd_refSynOid is valid, it has been referenced from one synonym.
@@ -2780,8 +2761,6 @@ RangeTblEntry* getRangeTableEntryByRelation(Relation rel)
     rte->relid = RelationGetRelid(rel);
     rte->relkind = rel->rd_rel->relkind;
     rte->ispartrel = RELATION_IS_PARTITIONED(rel);
-    rte->relhasbucket = RELATION_HAS_BUCKET(rel);
-    rte->bucketmapsize = rel->rd_bucketmapsize;
     rte->isexcluded = false;
     /*
      * In cases that target relation's rd_refSynOid is valid, it has been referenced from one synonym.
@@ -3898,7 +3877,7 @@ int attnameAttNum(Relation rd, const char* attname, bool sysColOK)
     if (sysColOK) {
         if ((i = specialAttNum(attname)) != InvalidAttrNumber) {
             if ((i != ObjectIdAttributeNumber || rd->rd_rel->relhasoids) &&
-                (i != BucketIdAttributeNumber || RELATION_HAS_BUCKET(rd)) &&
+                i != BucketIdAttributeNumber &&
                 (i != UidAttributeNumber || RELATION_HAS_UIDS(rd))) {
                 return i;
             }
@@ -3945,8 +3924,7 @@ Name attnumAttName(Relation rd, int attid)
     if (attid <= 0) {
         Form_pg_attribute sysatt;
 
-        sysatt = SystemAttributeDefinition(attid, rd->rd_rel->relhasoids,
-            RELATION_HAS_BUCKET(rd), RELATION_HAS_UIDS(rd));
+        sysatt = SystemAttributeDefinition(attid, rd->rd_rel->relhasoids, false, RELATION_HAS_UIDS(rd));
         return &sysatt->attname;
     }
     if (attid > rd->rd_att->natts) {
@@ -3967,8 +3945,7 @@ Oid attnumTypeId(Relation rd, int attid)
     if (attid <= 0) {
         Form_pg_attribute sysatt;
 
-        sysatt = SystemAttributeDefinition(attid, rd->rd_rel->relhasoids,
-            RELATION_HAS_BUCKET(rd), RELATION_HAS_UIDS(rd));
+        sysatt = SystemAttributeDefinition(attid, rd->rd_rel->relhasoids, false, RELATION_HAS_UIDS(rd));
         return sysatt->atttypid;
     }
     if (attid > rd->rd_att->natts) {

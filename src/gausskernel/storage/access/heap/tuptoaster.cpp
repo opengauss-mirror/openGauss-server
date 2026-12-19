@@ -58,7 +58,7 @@
 
 #undef TOAST_DEBUG
 
-static bool toastid_valueid_exists(Oid toastrelid, Oid valueid, int2 bucketid);
+static bool toastid_valueid_exists(Oid toastrelid, Oid valueid);
 static struct varlena *toast_fetch_datum_slice(struct varlena *attr, int64 sliceoffset, int32 length);
 static struct varlena* toast_huge_fetch_datum_slice(struct varlena* attr, int64 sliceoffset, int32 length);
 varlena* toast_huge_write_datum_slice(struct varlena* attr1, struct varlena* attr2, int64 sliceoffset, int32 length);
@@ -526,9 +526,9 @@ void toast_delete(Relation rel, HeapTuple oldtup, int options)
             if (toast_isnull[i])
                 continue;
             else if (VARATT_IS_EXTERNAL_ONDISK_B(PointerGetDatum(value)))
-                toast_delete_datum(rel, value, options);
+                toast_delete_datum(value, options);
             else if (VARATT_IS_HUGE_TOAST_POINTER(PointerGetDatum(value)))
-                toast_huge_delete_datum(rel, value, options);
+                toast_huge_delete_datum(value, options);
             else if (VARATT_IS_EXTERNAL_INDIRECT(PointerGetDatum(value)))
                 ereport(ERROR, (errcode(ERRCODE_FETCH_DATA_FAILED),
                                 errmsg("attempt to delete tuple containing indirect datums")));
@@ -590,12 +590,12 @@ struct varlena *heap_tuple_fetch_and_copy(Relation rel, struct varlena *attr, bo
     return result;
 }
 
-void delete_old_tuple_toast(Relation rel, Datum toast_oldvalue, int options, bool allow_update_self)
+void delete_old_tuple_toast(Datum toast_oldvalue, int options, bool allow_update_self)
 {
     if (VARATT_IS_HUGE_TOAST_POINTER(DatumGetPointer(toast_oldvalue))) {
-        toast_huge_delete_datum(rel, toast_oldvalue, options, allow_update_self);
+        toast_huge_delete_datum(toast_oldvalue, options, allow_update_self);
     } else {
-        toast_delete_datum(rel, toast_oldvalue, options, allow_update_self);
+        toast_delete_datum(toast_oldvalue, options, allow_update_self);
     }
 }
 
@@ -1176,7 +1176,7 @@ HeapTuple toast_insert_or_update(Relation rel, HeapTuple newtup, HeapTuple oldtu
     if (need_delold) {
         for (i = 0; i < num_attrs; i++) {
             if (toast_delold[i]) {
-                delete_old_tuple_toast(rel, toast_oldvalues[i], options, allow_update_self);
+                delete_old_tuple_toast(toast_oldvalues[i], options, allow_update_self);
             }
         }
     }
@@ -1453,7 +1453,6 @@ void toast_huge_fetch_and_copy_level1(Relation srctoastrel, Relation srctoastidx
     Relation destoastidx, HeapTuple ttup, Oid firstchunkid, int32 *chunk_seq, Oid realtoastOid)
 {
     Oid chunk_id = InvalidOid;
-    int2 bucketid;
     Datum t_values[3];
     bool t_isnull[3];
     errno_t rc;
@@ -1463,7 +1462,7 @@ void toast_huge_fetch_and_copy_level1(Relation srctoastrel, Relation srctoastidx
     CommandId mycid = GetCurrentCommandId(true);
     Pointer chunk = DatumGetPointer(fastgetattr(ttup, CHUNK_DATA_ATTR, src_toast_tup_desc, &isnull));
     struct varatt_external toast_pointer;
-    VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, chunk, bucketid);
+    VARATT_EXTERNAL_GET_POINTER(toast_pointer, chunk);
     if (OidIsValid(realtoastOid)) {
         chunk_id = toast_pointer.va_valueid;
     } else {
@@ -1506,7 +1505,6 @@ void toast_huge_fetch_and_copy(Relation srctoastrel, Relation srctoastidx, Relat
     struct varatt_external toast_pointer;
     Pointer chunk;
     bool isnull = false;
-    int2 bucketid;
 
     if (*firstchunkid == InvalidOid) {
         if (OidIsValid(realtoastOid)) {
@@ -1528,7 +1526,7 @@ void toast_huge_fetch_and_copy(Relation srctoastrel, Relation srctoastidx, Relat
         if (isSameTransAndQuery && srctoastrel->rd_id == destoastrel->rd_id) {
             TupleDesc src_toast_tup_desc = srctoastrel->rd_att;
             chunk = DatumGetPointer(fastgetattr(ttup, CHUNK_DATA_ATTR, src_toast_tup_desc, &isnull));
-            VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, chunk, bucketid);
+            VARATT_EXTERNAL_GET_POINTER(toast_pointer, chunk);
         }
         toast_huge_fetch_and_copy_level1(srctoastrel, srctoastidx, destoastrel, destoastidx, ttup, *firstchunkid,
             chunk_seq, realtoastOid);
@@ -1792,7 +1790,6 @@ void toast_huge_concat_varlena_after(text *t1, text *t2, Oid *firstchunkid, Oid 
     struct varlena *result = NULL;
     struct varlena *tmp = NULL;
     bool newChunk = false;
-    int2 bucketid;
     bool islast = true;
 
     VARATT_EXTERNAL_GET_HUGE_POINTER(large_toast_pointer, t1);
@@ -1813,7 +1810,7 @@ void toast_huge_concat_varlena_after(text *t1, text *t2, Oid *firstchunkid, Oid 
         }
         residx = DatumGetInt32(fastgetattr(ttup, CHUNK_ID_ATTR, src_toast_tup_desc, &isnull));
         chunk = DatumGetPointer(fastgetattr(ttup, CHUNK_DATA_ATTR, src_toast_tup_desc, &isnull));
-        VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, chunk, bucketid);
+        VARATT_EXTERNAL_GET_POINTER(toast_pointer, chunk);
         if (islast) {
             if (toast_pointer.va_rawsize == MAX_TOAST_CHUNK_SIZE + VARHDRSZ) {
                 newChunk = true;
@@ -2071,7 +2068,6 @@ Datum toast_save_datum(Relation rel, Datum value, struct varlena *oldexternal, i
     int32 data_todo;
     Pointer dval = DatumGetPointer(value);
     errno_t rc;
-    int2 bucketid = InvalidBktId;
     Assert(!VARATT_IS_EXTERNAL(value));
     rc = memset_s(&chunk_data, sizeof(chunk_data), 0, sizeof(chunk_data));
     securec_check(rc, "", "");
@@ -2081,12 +2077,9 @@ Datum toast_save_datum(Relation rel, Datum value, struct varlena *oldexternal, i
      * uniqueness of the OID we assign to the toasted item, even though it has
      * additional columns besides OID.
      */
-    if (RelationIsBucket(rel)) {
-        bucketid = rel->rd_node.bucketNode;
-    }
-    toastrel = heap_open(rel->rd_rel->reltoastrelid, RowExclusiveLock, bucketid);
+    toastrel = heap_open(rel->rd_rel->reltoastrelid, RowExclusiveLock);
     toast_tup_desc = toastrel->rd_att;
-    toastidx = index_open(toastrel->rd_rel->reltoastidxid, RowExclusiveLock, bucketid);
+    toastidx = index_open(toastrel->rd_rel->reltoastidxid, RowExclusiveLock);
 
     /*
      * Get the data pointer and length, and compute va_rawsize and va_extsize.
@@ -2149,13 +2142,11 @@ Datum toast_save_datum(Relation rel, Datum value, struct varlena *oldexternal, i
         toast_pointer.va_valueid = InvalidOid;
         if (oldexternal != NULL) {
             struct varatt_external old_toast_pointer;
-            int2 toastbid;
 
-            Assert(VARATT_IS_EXTERNAL_ONDISK_B(oldexternal));
+            Assert(VARATT_IS_EXTERNAL_ONDISK(oldexternal));
             /* Must copy to access aligned fields */
-            VARATT_EXTERNAL_GET_POINTER_B(old_toast_pointer, oldexternal, toastbid);
+            VARATT_EXTERNAL_GET_POINTER(old_toast_pointer, oldexternal);
             if (old_toast_pointer.va_toastrelid == rel->rd_toastoid) {
-                Assert(bucketid == toastbid);
                 /* This value came from the old toast table; reuse its OID */
                 toast_pointer.va_valueid = old_toast_pointer.va_valueid;
 
@@ -2189,7 +2180,7 @@ Datum toast_save_datum(Relation rel, Datum value, struct varlena *oldexternal, i
              */
             do {
                 toast_pointer.va_valueid = GetNewOidWithIndex(toastrel, RelationGetRelid(toastidx), (AttrNumber)1);
-            } while (toastid_valueid_exists(rel->rd_toastoid, toast_pointer.va_valueid, bucketid));
+            } while (toastid_valueid_exists(rel->rd_toastoid, toast_pointer.va_valueid));
         }
     }
 
@@ -2254,32 +2245,16 @@ Datum toast_save_datum(Relation rel, Datum value, struct varlena *oldexternal, i
     /*
      * Create the TOAST pointer value that we'll return
      */
-    bool is_bucket_relation = RelationIsBucket(rel);
-    Size result_size = TOAST_POINTER_SIZE;
-    if (is_bucket_relation) {
-        result_size += sizeof(int2);
-    }
-
-    result = (struct varlena *)palloc(result_size);
-
-    if (is_bucket_relation) {
-        SET_VARTAG_EXTERNAL(result, VARTAG_BUCKET);
-    } else {
-        SET_VARTAG_EXTERNAL(result, VARTAG_ONDISK);
-    }
+    result = (struct varlena *)palloc(TOAST_POINTER_SIZE);
+    SET_VARTAG_EXTERNAL(result, VARTAG_ONDISK);
 
     rc = memcpy_s(VARDATA_EXTERNAL(result), TOAST_POINTER_SIZE, &toast_pointer, sizeof(toast_pointer));
     securec_check(rc, "", "");
 
-    if (is_bucket_relation) {
-        rc = memcpy_s((char *)result + TOAST_POINTER_SIZE, sizeof(int2), &bucketid, sizeof(int2));
-        securec_check(rc, "", "");
-    }
-
     return PointerGetDatum(result);
 }
 
-void toast_delete_datum_internal(varatt_external toast_pointer, int options, bool allow_update_self, int2 bucketid)
+void toast_delete_datum_internal(varatt_external toast_pointer, int options, bool allow_update_self)
 {
     Relation toastrel;
     Relation toastidx;
@@ -2287,8 +2262,8 @@ void toast_delete_datum_internal(varatt_external toast_pointer, int options, boo
     SysScanDesc toastscan;
     HeapTuple toasttup;
 
-    toastrel = heap_open(toast_pointer.va_toastrelid, RowExclusiveLock, bucketid);
-    toastidx = index_open(toastrel->rd_rel->reltoastidxid, RowExclusiveLock, bucketid);
+    toastrel = heap_open(toast_pointer.va_toastrelid, RowExclusiveLock);
+    toastidx = index_open(toastrel->rd_rel->reltoastidxid, RowExclusiveLock);
 
     /*
      * Setup a scan key to find chunks with matching va_valueid
@@ -2322,24 +2297,19 @@ void toast_delete_datum_internal(varatt_external toast_pointer, int options, boo
  *	Delete a single external stored value.
  * ----------
  */
-void toast_delete_datum(Relation rel, Datum value, int options, bool allow_update_self)
+void toast_delete_datum(Datum value, int options, bool allow_update_self)
 {
     struct varlena *attr = (struct varlena *)DatumGetPointer(value);
     struct varatt_external toast_pointer;
-    int2 bucketid;
     if (!VARATT_IS_EXTERNAL_ONDISK_B(attr))
         return;
-    /* Must copy to access aligned fields */
-    VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, attr, bucketid);
 
-    /*
-     * Open the toast relation and its index
-     */
-    Assert(bucketid == InvalidBktId || (bucketid == rel->rd_node.bucketNode));
-    toast_delete_datum_internal(toast_pointer, options, allow_update_self, bucketid);
+    /* Must copy to access aligned fields */
+    VARATT_EXTERNAL_GET_POINTER(toast_pointer, attr);
+    toast_delete_datum_internal(toast_pointer, options, allow_update_self);
 }
 
-void toast_huge_delete_datum(Relation rel, Datum value, int options, bool allow_update_self)
+void toast_huge_delete_datum(Datum value, int options, bool allow_update_self)
 {
     struct varlena *attr = (struct varlena *)DatumGetPointer(value);
     ScanKeyData toastkey;
@@ -2348,8 +2318,6 @@ void toast_huge_delete_datum(Relation rel, Datum value, int options, bool allow_
 
     Pointer chunk = NULL;
     bool isnull = false;
-    struct varatt_external toast_pointer;
-    int2 bucketid;
     struct varatt_lob_external large_toast_pointer;
     VARATT_EXTERNAL_GET_HUGE_POINTER(large_toast_pointer, attr);
 
@@ -2361,8 +2329,7 @@ void toast_huge_delete_datum(Relation rel, Datum value, int options, bool allow_
     toastscan = systable_beginscan_ordered(toastrel, toastidx, SnapshotToast, 1, &toastkey);
     while ((ttup = systable_getnext_ordered(toastscan, ForwardScanDirection)) != NULL) {
         chunk = DatumGetPointer(fastgetattr(ttup, CHUNK_DATA_ATTR, toast_tup_desc, &isnull));
-        VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, chunk, bucketid);
-        toast_delete_datum(rel, PointerGetDatum(chunk), options, allow_update_self);
+        toast_delete_datum(PointerGetDatum(chunk), options, allow_update_self);
         simple_heap_delete(toastrel, &ttup->t_self, options, allow_update_self);
     }
     systable_endscan_ordered(toastscan);
@@ -2407,12 +2374,12 @@ bool toastrel_valueid_exists(Relation toastrel, Oid valueid)
  *	As above, but work from toast rel's OID not an open relation
  * ----------
  */
-static bool toastid_valueid_exists(Oid toastrelid, Oid valueid, int2 bucketid)
+static bool toastid_valueid_exists(Oid toastrelid, Oid valueid)
 {
     bool result = false;
     Relation toastrel;
 
-    toastrel = heap_open(toastrelid, AccessShareLock, bucketid);
+    toastrel = heap_open(toastrelid, AccessShareLock);
 
     result = toastrel_valueid_exists(toastrel, valueid);
 
@@ -2778,17 +2745,13 @@ struct varlena* toast_fetch_datum(struct varlena* attr)
     Relation toastidx;
     struct varlena* result = NULL;
     struct varatt_external toast_pointer;
-    int2 bucketid;
     if (VARATT_IS_EXTERNAL_INDIRECT(attr))
         ereport(ERROR, (errcode(ERRCODE_FETCH_DATA_FAILED), errmsg("shouldn't be called for indirect tuples")));
-    /* Must copy to access aligned fields */
-    VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, attr, bucketid);
 
-    /*
-     * Open the toast relation and its index
-     */
-    toastrel = heap_open(toast_pointer.va_toastrelid, AccessShareLock, bucketid);
-    toastidx = index_open(toastrel->rd_rel->reltoastidxid, AccessShareLock, bucketid);
+    /* Copy the pointer to access aligned fields, then open the TOAST table and index. */
+    VARATT_EXTERNAL_GET_POINTER(toast_pointer, attr);
+    toastrel = heap_open(toast_pointer.va_toastrelid, AccessShareLock);
+    toastidx = index_open(toastrel->rd_rel->reltoastidxid, AccessShareLock);
 
     if (RelationIsUstoreFormat(toastrel)) {
         result = UHeapInternalToastFetchDatum(toast_pointer, toastrel, toastidx);
@@ -2816,14 +2779,12 @@ static struct varlena* toast_fetch_datum_slice(struct varlena* attr, int64 slice
     struct varlena* result = NULL;
     struct varatt_external toastPointer;
 
-    int2 bucketid;
     Assert(VARATT_IS_EXTERNAL_ONDISK_B(attr));
 
-    /* Must copy to access aligned fields */
-    VARATT_EXTERNAL_GET_POINTER_B(toastPointer, attr, bucketid);
-
-    toastrel = heap_open(toastPointer.va_toastrelid, AccessShareLock, bucketid);
-    toastidx = index_open(toastrel->rd_rel->reltoastidxid, AccessShareLock, bucketid);
+    /* Copy the pointer to access aligned fields, then open the TOAST table and index. */
+    VARATT_EXTERNAL_GET_POINTER(toastPointer, attr);
+    toastrel = heap_open(toastPointer.va_toastrelid, AccessShareLock);
+    toastidx = index_open(toastrel->rd_rel->reltoastidxid, AccessShareLock);
     if (RelationIsUstoreFormat(toastrel)) {
         result = UHeapInternalToastFetchDatumSlice(toastPointer, toastrel, toastidx, sliceoffset, length);
     } else {

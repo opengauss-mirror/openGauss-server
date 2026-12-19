@@ -44,15 +44,11 @@ static const char* SegmentXLogOpName[] = {
     "level0 page add extent",
     "segment head add fork segment",
     "unlink segment head pointer",
-    "init bucket table main head",
-    "unlink bucket mapblock",
-    "add bucket mapblock",
-    "init bucket mapblock",
-    "insert a bucket segment in mapblock",
+    NULL, NULL, NULL, NULL, NULL, /* reserved opcodes 9 through 13 */
     "update high water mark",
     "set inverse pointer",
-    "move buckets",
-    "bucket add redis info"
+    NULL, NULL, /* reserved opcodes 16 and 17 */
+    "update segment head during shrink"
 };
 
 /*
@@ -125,21 +121,6 @@ static void segpage_atomic_op_desc(StringInfo buf, DecodedXLogBlockOp* decoded_o
         data += sizeof(int);
         BlockNumber forkhead = *(BlockNumber *)data;
         appendStringInfo(buf, " forknum %d fork head %u", forknum, forkhead);
-    } else if (op == SPCXLOG_SEG_MOVE_BUCKETS) {
-        char* data = decoded_op->data[j];
-        uint32 nentry = *(uint32*)data;
-        data += sizeof(uint32);
-        xl_seg_bktentry_tag_t *mapentry = (xl_seg_bktentry_tag_t*)data;
-        appendStringInfo(buf, " bucket move entry count %u", nentry);
-        for (uint32 i = 0; i < nentry; i++) {
-            appendStringInfo(buf, " [%u, %u]", mapentry[i].bktentry_id, mapentry[i].bktentry_header);
-        }
-    } else if (op == SPCXLOG_BUCKET_ADD_REDISINFO) {
-        SegRedisInfo *redis_info = (SegRedisInfo *)decoded_op->data[j];
-        appendStringInfo(buf, " redis xid %ld, redis words count %u:", redis_info->redis_xid, redis_info->nwords);
-        for (uint32 i = 0; i < redis_info->nwords; i++) {
-            appendStringInfo(buf, " %x", redis_info->words[i]);
-        }
     } else if (op == SPCXLOG_SPACE_UPDATE_HWM) {
         XLogDataUpdateSpaceHWM *data = (XLogDataUpdateSpaceHWM *)decoded_op->data[j];
         appendStringInfo(buf, " old hwm %u, new hwm %u old count %u new count %u", data->old_hwm, data->new_hwm,
@@ -180,7 +161,9 @@ void segpage_smgr_desc(StringInfo buf, XLogReaderState *record)
             appendStringInfo(buf, "operations (%d): ", decoded_op.operations);
 
             for (int j = 0; j < decoded_op.operations; j++) {
-                appendStringInfo(buf, "#%d %s, datalen %d; ", j, SegmentXLogOpName[decoded_op.op[j]],
+                uint8 op = decoded_op.op[j];
+                const char *name = op < lengthof(SegmentXLogOpName) ? SegmentXLogOpName[op] : NULL;
+                appendStringInfo(buf, "#%d %s, datalen %d; ", j, name != NULL ? name : "unknown",
                                  decoded_op.data_len[j]);
                 segpage_atomic_op_desc(buf, &decoded_op, j);
             }

@@ -7903,7 +7903,6 @@ TableInfo* getTables(Archive* fout, int* numTables)
     int i_toastoid = 0;
     int i_toastfrozenxid = 0, i_toastfrozenxid64 = 0;
     int i_relpersistence = 0;
-    int i_relbucket = 0;
     int i_owning_tab = 0;
     int i_owning_col = 0;
     int i_relreplident = 0;
@@ -7929,7 +7928,6 @@ TableInfo* getTables(Archive* fout, int* numTables)
     bool isTableDumpped = false;
     ArchiveHandle* AH = (ArchiveHandle*)fout;
     bool isHasRelfrozenxid64 = false;
-    bool isHasRelbucket = false;
     /* This SQL must using enable_hashjoin */
     ExecuteSqlStatement(fout, "set enable_hashjoin=on");
 
@@ -7983,7 +7981,6 @@ TableInfo* getTables(Archive* fout, int* numTables)
     selectSourceSchema(fout, "pg_catalog");
     query = createPQExpBuffer();
     isHasRelfrozenxid64 = is_column_exists(AH->connection, RelationRelationId, "relfrozenxid64");
-    isHasRelbucket = is_column_exists(AH->connection, RelationRelationId, "relbucket");
 
     if (fout->remoteVersion >= 90100) {
         /*
@@ -8001,12 +7998,10 @@ TableInfo* getTables(Archive* fout, int* numTables)
                 "c.relfrozenxid, %s, tc.oid AS toid, "
                 "tc.relfrozenxid AS tfrozenxid, "
                 "%s, "
-                "c.relpersistence, "
-                "%s, ",
+                "c.relpersistence, ",
                 username_subquery,
                 isHasRelfrozenxid64 ? "c.relfrozenxid64" : "0 AS relfrozenxid64",
-                isHasRelfrozenxid64 ? "tc.relfrozenxid64 AS tfrozenxid64" : "0 AS tfrozenxid64",
-                isHasRelbucket? "c.relbucket" : "-1 AS relbucket");
+                isHasRelfrozenxid64 ? "tc.relfrozenxid64 AS tfrozenxid64" : "0 AS tfrozenxid64");
 
             if (true == is_column_exists(AH->connection, RelationRelationId, "relreplident")) {
                 appendPQExpBuffer(query, "c.relreplident, ");
@@ -8062,12 +8057,10 @@ TableInfo* getTables(Archive* fout, int* numTables)
                 "c.relfrozenxid, %s, tc.oid AS toid, "
                 "tc.relfrozenxid AS tfrozenxid, "
                 "%s, "
-                "c.relpersistence, "
-                "%s, ",
+                "c.relpersistence, ",
                 username_subquery,
                 isHasRelfrozenxid64 ? "c.relfrozenxid64" : "0 AS c.relfrozenxid64",
-                isHasRelfrozenxid64 ? "tc.relfrozenxid64 AS tfrozenxid64" : "0 AS tfrozenxid64",
-                isHasRelbucket ? "c.relbucket" : "-1 AS relbucket");
+                isHasRelfrozenxid64 ? "tc.relfrozenxid64 AS tfrozenxid64" : "0 AS tfrozenxid64");
 
             if (true == is_column_exists(AH->connection, RelationRelationId, "relreplident")) {
                 appendPQExpBuffer(query, "c.relreplident, ");
@@ -8449,7 +8442,6 @@ TableInfo* getTables(Archive* fout, int* numTables)
     i_relpersistence = PQfnumber(res, "relpersistence");
     i_relreplident = PQfnumber(res, "relreplident");
     i_relpages = PQfnumber(res, "relpages");
-    i_relbucket = PQfnumber(res, "relbucket");
     i_parttype = PQfnumber(res, "parttype");
     i_relrowmovement = PQfnumber(res, "relrowmovement");
     i_relcmprs = PQfnumber(res, "relcmprs");
@@ -8516,10 +8508,6 @@ TableInfo* getTables(Archive* fout, int* numTables)
             tblinfo[i].reloftype = NULL;
         else
             tblinfo[i].reloftype = gs_strdup(PQgetvalue(res, i, i_reloftype));
-        if (PQgetisnull(res, i, i_relbucket))
-            tblinfo[i].relbucket = -1;
-        else
-            tblinfo[i].relbucket = atooid(PQgetvalue(res, i, i_relbucket));
         tblinfo[i].ncheck = atoi(PQgetvalue(res, i, i_relchecks));
         if (PQgetisnull(res, i, i_owning_tab)) {
             tblinfo[i].owning_tab = InvalidOid;
@@ -21183,7 +21171,6 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
     bool isGCtbl = false;    /* gc_fdw foreign table */
     bool isColumnStoreTbl = false;
     bool isChangeCreateSQL = false;
-    bool enableHashbucket = false;
     int firstInitdefInd = 0;
     int attrNums = 0;
     bool to_node_dumped_foreign_tbl = false;
@@ -21296,14 +21283,6 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
             isHDFSTbl = true;
         }
 
-        if (NULL != tbinfo->reloptions && ((NULL != strstr(tbinfo->reloptions, "hashbucket=on")) ||
-            (NULL != strstr(tbinfo->reloptions, "hashbucket=yes")) ||
-            (NULL != strstr(tbinfo->reloptions, "hashbucket=1")) ||
-            (NULL != strstr(tbinfo->reloptions, "hashbucket=true")) ||
-            (NULL != strstr(tbinfo->reloptions, "bucketcnt=")))) {
-            enableHashbucket = true;
-        }
-
         numParents = tbinfo->numParents;
         parents = tbinfo->parents;
 
@@ -21373,41 +21352,6 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
             }
             destroyPQExpBuffer(resultq);
             PQclear(res);
-        }
-        /*
-         * When tbinfo->relbucket is 1, we are dumpping from CN, or from DN which is doing expansion.
-         * If we are dumpping from CN, just ignore it.
-         * No applications will dump data from DN which is doing expansion.
-         * So, if tbinfo->relbucket is 1, just skip dumpping pg_hashbucket.
-         */
-        if (enableHashbucket == true && fout->getHashbucketInfo == false && tbinfo->relbucket != (Oid)1)
-        {
-            PQExpBuffer getHashbucketQuery = createPQExpBuffer();
-
-            if (tbinfo->relbucket == (Oid)-1)
-            {
-                write_stderr("Wrong relbucket OID for table (%d),\n",tbinfo->dobj.catId.oid);
-                exit_nicely(1);
-            }
-            appendPQExpBuffer(getHashbucketQuery, "select bucketmapsize, bucketvector from pg_hashbucket "
-                    "where oid = '%u'",
-                    tbinfo->relbucket);
-            res = ExecuteSqlQuery(fout, getHashbucketQuery->data, PGRES_TUPLES_OK);
-            int bucketMap = PQfnumber(res, "bucketmapsize");
-            int bucketId = PQfnumber(res, "bucketvector");
-            int ntups = PQntuples(res);
-            if (ntups == 1) {
-                appendPQExpBuffer(q, "SELECT pg_catalog.set_hashbucket_info('");
-                appendPQExpBuffer(q, "%d ", atoi(PQgetvalue(res, 0, bucketMap)));
-                appendPQExpBuffer(q, "%s", PQgetvalue(res, 0, bucketId));
-                appendPQExpBuffer(q, "');\n");
-            } else {
-                write_stderr("wrong relbucket OID (%d) in pg_hashbucket for table(%d)" , tbinfo->relbucket, tbinfo->dobj.catId.oid);
-                exit_nicely(1);
-            }
-            PQclear(res);
-            destroyPQExpBuffer(getHashbucketQuery);
-            fout->getHashbucketInfo = true;
         }
         if (tbinfo->parttype == PARTTYPE_PARTITIONED_RELATION || tbinfo->parttype == PARTTYPE_SUBPARTITIONED_RELATION) {
             appendPQExpBuffer(q, "CREATE %s %s", reltypename, fmtId(tbinfo->dobj.name));
@@ -22693,8 +22637,6 @@ static const char* getAttrName(int attrnum, TableInfo* tblInfo)
 #ifdef PGXC
         case XC_NodeIdAttributeNumber:
             return "xc_node_id";
-        case BucketIdAttributeNumber:
-            return "tablebucketid";
         case UidAttributeNumber:
             return "gs_tuple_uid";
 #endif

@@ -89,7 +89,6 @@ extern void standard_ProcessUtility(processutility_context* processutility_cxt,
     bool isCTAS = false);
 
 extern char* find_first_exec_cn();
-extern bool find_hashbucket_options(List* stmts);
 
 #ifdef PGXC
 extern void CreateCommand(CreateStmt *parsetree, const char *queryString, ParamListInfo params, bool isTopLevel,

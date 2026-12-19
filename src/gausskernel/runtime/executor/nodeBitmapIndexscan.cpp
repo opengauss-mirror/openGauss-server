@@ -95,14 +95,7 @@ Node* MultiExecBitmapIndexScan(BitmapIndexScanState* node)
         /* XXX should we use less than u_sess->attr.attr_memory.work_mem for this? */
         long maxbytes = u_sess->attr.attr_memory.work_mem * 1024L;
         tbm = tbm_create(maxbytes, RelationIsGlobalIndex(node->biss_RelationDesc),
-                         RelationIsCrossBucketIndex(node->biss_RelationDesc),
                          RelationIsPartitioned(node->biss_RelationDesc), isUstore);
-    }
-
-    /* Cross-bucket index scan should not switch the index bucket. */
-    if (hbkt_idx_need_switch_bkt(scandesc, node->ss.ps.hbktScanSlot.currSlot) &&
-        !RelationIsCrossBucketIndex(node->biss_RelationDesc)) {
-        hbkt_idx_bitmapscan_switch_bucket(scandesc, node->ss.ps.hbktScanSlot.currSlot);
     }
 
     /*
@@ -115,7 +108,7 @@ Node* MultiExecBitmapIndexScan(BitmapIndexScanState* node)
 
         doscan = ExecIndexAdvanceArrayKeys(node->biss_ArrayKeys, node->biss_NumArrayKeys);
         if (doscan) /* reset index scan */
-            scan_handler_idx_rescan_local(node->biss_ScanDesc, node->biss_ScanKeys, node->biss_NumScanKeys, NULL, 0);
+            scan_handler_idx_rescan(node->biss_ScanDesc, node->biss_ScanKeys, node->biss_NumScanKeys, NULL, 0);
     }
 
     /* must provide our own instrumentation support */
@@ -200,7 +193,7 @@ void ExecReScanBitmapIndexScan(BitmapIndexScanState* node)
 
     /* reset index scan */
     if (node->biss_RuntimeKeysReady)
-        scan_handler_idx_rescan_local(node->biss_ScanDesc, node->biss_ScanKeys, node->biss_NumScanKeys, NULL, 0);
+        scan_handler_idx_rescan(node->biss_ScanDesc, node->biss_ScanKeys, node->biss_NumScanKeys, NULL, 0);
 }
 
 /* ----------------------------------------------------------------
@@ -422,7 +415,7 @@ BitmapIndexScanState* ExecInitBitmapIndexScan(BitmapIndexScan* node, EState* est
      */
     if ((indexstate->biss_NumRuntimeKeys == 0 && indexstate->biss_NumArrayKeys == 0) &&
         PointerIsValid(indexstate->biss_ScanDesc))
-        scan_handler_idx_rescan_local(
+        scan_handler_idx_rescan(
             indexstate->biss_ScanDesc, indexstate->biss_ScanKeys, indexstate->biss_NumScanKeys, NULL, 0);
 
     if (!PointerIsValid(indexstate->biss_ScanDesc)) {

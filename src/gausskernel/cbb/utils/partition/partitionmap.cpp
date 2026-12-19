@@ -2586,7 +2586,6 @@ Const* CalcLowBoundary(const Const* upBoundary, Interval* intervalValue)
 void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation rel, Oid partOid,
                                    Relation *fakeRelation, Partition *partition, LOCKMODE lmode)
 {
-    PartRelIdCacheKey _key = {partOid, -1};
     Relation partParentRel = rel;
     if (PointerIsValid(*partition)) {
         return;
@@ -2597,18 +2596,18 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
         return;
     }
     if (PointerIsValid(*fakeRels)) {
-        FakeRelationIdCacheLookup((*fakeRels), _key, *fakeRelation, *partition);
+        FakeRelationIdCacheLookup((*fakeRels), partOid, *fakeRelation, *partition);
         if (!RelationIsValid(*fakeRelation)) {
             *partition = partitionOpen(partParentRel, partOid, lmode);
             *fakeRelation = partitionGetRelation(partParentRel, *partition);
-            FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition), -1);
+            FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition));
         }
     } else {
         HASHCTL ctl;
         errno_t errorno = EOK;
         errorno = memset_s(&ctl, sizeof(ctl), 0, sizeof(ctl));
         securec_check_c(errorno, "\0", "\0");
-        ctl.keysize = sizeof(PartRelIdCacheKey);
+        ctl.keysize = sizeof(Oid);
         ctl.entrysize = sizeof(PartRelIdCacheEnt);
         ctl.hash = tag_hash;
         ctl.hcxt = cxt;
@@ -2616,7 +2615,7 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
                                 HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT);
         *partition = partitionOpen(partParentRel, partOid, lmode);
         *fakeRelation = partitionGetRelation(partParentRel, *partition);
-        FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition), -1);
+        FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition));
     }
 }
 
@@ -3170,7 +3169,7 @@ static HTAB* CreateFakeRelationCache(MemoryContext memoryContext)
      * executor context is released; GPI callers destroy it in GPIScanEnd.
      */
     HASHCTL ctl = {0};
-    ctl.keysize = sizeof(PartRelIdCacheKey);
+    ctl.keysize = sizeof(Oid);
     ctl.entrysize = sizeof(PartRelIdCacheEnt);
     ctl.hash = tag_hash;
     ctl.hcxt = memoryContext;
@@ -3191,7 +3190,6 @@ bool trySearchFakeReationForPartitionOid(HTAB** fakeRels, MemoryContext cxt, Rel
     if (!ResolvePartitionParentOid(partOid, &parentOid)) {
         return false;
     }
-    PartRelIdCacheKey key = {*partOid, -1};
     if (checkSubPart && RelationIsSubPartitioned(rel) && !RelationIsIndex(rel)) {
         if (parentOid != rel->rd_id) {
             Partition partForSubPart = NULL;
@@ -3211,17 +3209,17 @@ bool trySearchFakeReationForPartitionOid(HTAB** fakeRels, MemoryContext cxt, Rel
     }
     /* Keep the lock until transaction end; cache destruction closes with NoLock. */
     if (PointerIsValid(*fakeRels)) {
-        FakeRelationIdCacheLookup((*fakeRels), key, *fakeRelation, *partition);
+        FakeRelationIdCacheLookup((*fakeRels), *partOid, *fakeRelation, *partition);
         if (!RelationIsValid(*fakeRelation)) {
             *partition = PartitionOpenWithPartitionno(partParentRel, *partOid, partitionno, lmode);
             *fakeRelation = partitionGetRelation(partParentRel, *partition);
-            FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition), -1);
+            FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition));
         }
     } else {
         *fakeRels = CreateFakeRelationCache(cxt);
         *partition = PartitionOpenWithPartitionno(partParentRel, *partOid, partitionno, lmode);
         *fakeRelation = partitionGetRelation(partParentRel, *partition);
-        FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition), -1);
+        FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition));
     }
 
     if (*partOid != (*partition)->pd_id) {

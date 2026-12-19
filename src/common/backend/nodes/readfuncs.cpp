@@ -2115,14 +2115,6 @@ static RangeVar* _readRangeVar(void)
     }
     READ_NODE_FIELD(partitionKeyValuesList);
 
-    IF_EXIST(isbucket){
-        READ_BOOL_FIELD(isbucket);
-    }
-
-    IF_EXIST(buckets) {
-        READ_NODE_FIELD(buckets);
-    }
-
     IF_EXIST(withVerExpr) {
         READ_BOOL_FIELD(withVerExpr);
     }
@@ -3672,19 +3664,23 @@ static RangeTblEntry* _readRangeTblEntry(void)
     }
 
     IF_EXIST(relhasbucket) {
-        READ_BOOL_FIELD(relhasbucket);
+        (void)pg_strtok(&length); /* discard the old field name */
+        (void)pg_strtok(&length); /* discard its value */
     }
 
     IF_EXIST(isbucket) {
-        READ_BOOL_FIELD(isbucket);
+        (void)pg_strtok(&length); /* discard the old field name */
+        (void)pg_strtok(&length); /* discard its value */
     }
 
     IF_EXIST(bucketmapsize) {
-        READ_INT_FIELD(bucketmapsize);
+        (void)pg_strtok(&length); /* discard the old field name */
+        (void)pg_strtok(&length); /* discard its value */
     }
 
     IF_EXIST(buckets) {
-        READ_NODE_FIELD(buckets);
+        (void)pg_strtok(&length); /* discard the old field name */
+        (void)nodeRead(NULL, 0); /* discard its value */
     }
 
     IF_EXIST(isexcluded){
@@ -4037,16 +4033,6 @@ static SubPartitionPruningResult* _readSubPartitionPruningResult(SubPartitionPru
     READ_DONE();
 }
 
-static BucketInfo* _readBucketInfo(BucketInfo* local_node)
-{
-    READ_LOCALS_NULL(BucketInfo);
-    READ_TEMP_LOCALS();
-
-    READ_NODE_FIELD(buckets);
-
-    READ_DONE();
-}
-
 static Scan* _readScan(Scan* local_node)
 {
     READ_LOCALS_NULL(Scan);
@@ -4061,11 +4047,6 @@ static Scan* _readScan(Scan* local_node)
     READ_BOOL_FIELD(isPartTbl);
     READ_INT_FIELD(itrs);
     READ_NODE_FIELD(pruningInfo);
-
-    IF_EXIST(bucketInfo) {
-        READ_NODE_FIELD(bucketInfo);
-    }
-
     READ_ENUM_FIELD(partScanDirection, ScanDirection);
     READ_BOOL_FIELD(scan_qual_optimized);
     READ_BOOL_FIELD(predicate_pushdown_optimized);
@@ -4691,60 +4672,6 @@ static ExecNodes* _readExecNodes(void)
     READ_NODE_FIELD(original_nodeList);
     READ_NODE_FIELD(dynamic_en_expr);
 
-    if (t_thrd.proc->workingVersionNum >= 92106) {
-        IF_EXIST(bucketid) {
-            READ_INT_FIELD(bucketid);
-        }
-        IF_EXIST(bucketexpr) {
-            READ_NODE_FIELD(bucketexpr);
-        }
-        IF_EXIST(bucketrelid) {
-            READ_OID_FIELD(bucketrelid);
-        }
-        /*
-         *  Note: The Oid shipped(in plan) is invalid here
-         *  We need to get the Oid on this node.
-         */
-        if (local_node->bucketrelid >= FirstBootstrapObjectId) {
-            char* relname = NULL;
-            char* relnamespace = NULL;
-
-            IF_EXIST(relname) {
-                token = pg_strtok(&length);
-                token = pg_strtok(&length);
-                relname = nullable_string(token, length);
-                if (relname == NULL) {
-                    ereport(ERROR,
-                        (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
-                            errmsg("NULL relname for RTE %u found", local_node->bucketrelid)));
-                }
-            }
-            IF_EXIST(relnamespace) {
-                token = pg_strtok(&length);
-                token = pg_strtok(&length);
-                relnamespace = nullable_string(token, length);
-                if (relnamespace == NULL) {
-                    ereport(ERROR,
-                        (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
-                            errmsg("NULL relnamespace for RTE %u found", local_node->bucketrelid)));
-                }
-            }
-#ifdef ENABLE_MULTIPLE_NODES
-            if (!IS_PGXC_COORDINATOR && !isRestoreMode) {
-                Oid bucketrelid = InvalidOid;
-                if (relname != NULL && relnamespace != NULL) {
-                    bucketrelid = get_valid_relname_relid(relnamespace, relname);
-                    pfree_ext(relname);
-                    pfree_ext(relnamespace);
-                }
-
-                if (OidIsValid(bucketrelid)) {
-                    local_node->bucketrelid = bucketrelid;
-                }
-            }
-#endif
-        }
-    }
     READ_DONE();
 }
 
@@ -7337,8 +7264,6 @@ Node* parseNodeString(void)
         return_value = _readAgg(NULL);
     } else if (MATCH("SCAN", 4)) {
         return_value = _readScan(NULL);
-    } else if (MATCH("BUCKETINFO", 10)) {
-        return_value = _readBucketInfo(NULL);
     } else if (MATCH("SUBQUERYSCAN", 12)) {
         return_value = _readSubqueryScan(NULL);
     } else if (MATCH("INDEXSCAN", 9)) {

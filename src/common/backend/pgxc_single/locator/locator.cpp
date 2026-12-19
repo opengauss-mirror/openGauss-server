@@ -643,7 +643,6 @@ ExecNodes* GetRelationNodesByQuals(void* query_arg, Oid reloid, Index varno, Nod
     List* idx_dist = NULL;
     /* datanodes reduction where there are params */
     List* distcol_expr_list = NULL;
-    List* bucket_expr_list = NULL;
     bool needDynamicReduce = false;
 
     int len = 0;
@@ -769,7 +768,6 @@ ExecNodes* GetRelationNodesByQuals(void* query_arg, Oid reloid, Index varno, Nod
                     break;
                 }
                 distcol_expr_list = lappend(distcol_expr_list, copyObject(distcol_expr));
-                bucket_expr_list = lappend(bucket_expr_list, copyObject(distcol_expr));
             } else {
                 break;
             }
@@ -806,11 +804,6 @@ ExecNodes* GetRelationNodesByQuals(void* query_arg, Oid reloid, Index varno, Nod
         exec_nodes->nodeList = NIL;
         exec_nodes->en_relid = rel_loc_info->relid;
         exec_nodes->nodelist_is_nil = true;
-    }
-
-    if (exec_nodes != NULL && list_length(rel_loc_info->partAttrNum) == list_length(bucket_expr_list)) {
-        exec_nodes->bucketexpr = bucket_expr_list;
-        exec_nodes->bucketrelid = rel_loc_info->relid;
     }
 
     return exec_nodes;
@@ -1083,37 +1076,6 @@ RelationLocInfo* GetRelationLocInfo(Oid relid)
     }
 
     relation_close(rel, AccessShareLock);
-
-    return ret_loc_info;
-}
-
-/*
- * GetLocatorRelationInfoDN
- * Returns the locator information for hashbucket relation
- * only relid and partAttrNum is valid, other fields are dummy
- */
-RelationLocInfo* GetRelationLocInfoDN(Oid reloid)
-{
-    RelationLocInfo* ret_loc_info = NULL;
-    Relation relation = heap_open(reloid, NoLock);
-
-    if (!REALTION_BUCKETKEY_VALID(relation)) {
-        heap_close(relation, NoLock);
-        return NULL;
-    }
-
-    ret_loc_info = (RelationLocInfo*)palloc0(sizeof(RelationLocInfo));
-    ret_loc_info->relid = reloid;
-    ret_loc_info->locatorType = LOCATOR_TYPE_HASH;
-    ret_loc_info->nodeList = lappend_int(ret_loc_info->nodeList, u_sess->pgxc_cxt.PGXCNodeId);
-
-    int2vector* colids = relation->rd_bucketkey->bucketKey;
-
-    for (int i = 0; i< colids->dim1; i++) {
-        ret_loc_info->partAttrNum = lappend_int(ret_loc_info->partAttrNum, colids->values[i]);
-    }
-
-    heap_close(relation, NoLock);
 
     return ret_loc_info;
 }

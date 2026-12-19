@@ -49,7 +49,6 @@
 #include "catalog/toasting.h"
 #include "catalog/storage_gtt.h"
 #include "catalog/index.h"
-#include "catalog/pg_constraint.h"
 #include "commands/cluster.h"
 #include "commands/matview.h"
 #include "commands/tablecmds.h"
@@ -83,8 +82,6 @@
 #include "catalog/cstore_ctlg.h"
 #include "pgxc/pgxc.h"
 #include "pgxc/groupmgr.h"
-#include "catalog/pg_hashbucket.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "gstrace/gstrace_infra.h"
 #include "gstrace/commands_gstrace.h"
 #include "parser/parse_utilcmd.h"
@@ -111,25 +108,6 @@ typedef struct {
     Oid tableOid;
     Oid indexOid;
 } RelToCluster;
-
-#define SQL_STR_LEN 1024
-
-#define MAX_REDIS_SWITCH_EXEC_CMD 2
-
-#define BUCKET_SWITCH_FLAG 0x1
-#define TRANSFER_SWITCH_FLAG 0x2
-
-typedef enum {
-    REDIS_SWITCH_EXEC_NORMAL,
-    REDIS_SWITCH_EXEC_MOVE,
-    REDIS_SWITCH_EXEC_DROP,
-    REDIS_SWITCH_EXEC_TRANSFER
-} RedisSwitchType;
-
-typedef struct {
-    RedisSwitchType type;
-    ExecNodes* nodes;
-} RedisSwitchNode;
 
 static void swap_relation_names(Oid r1, Oid r2);
 
@@ -172,20 +150,12 @@ extern void SeqScan_Init(TableScanDesc Scan, SeqScanAccessor* pAccessor, Relatio
 
 static void swap_partition_relfilenode(Oid partitionOid1, Oid partitionOid2, bool swapToastByContent,
     TransactionId frozenXid, MultiXactId multiXid, Oid* mappedTables);
-static void partition_relfilenode_swap(Oid OIDOldHeap, Oid OIDNewHeap, uint8 needSwitch);
-static void relfilenode_swap(Oid OIDOldHeap, Oid OIDNewHeap, uint8 needSwitch, TransactionId relfrozenxid,
-    MultiXactId relMultiXid);
 #ifdef ENABLE_MULTIPLE_NODES
-static Datum pgxc_parallel_execution(const char* query, ExecNodes* exec_nodes);
-static int switch_relfilenode_execnode(Oid relOid1, Oid relOid2, bool isbucket, RedisSwitchNode* rsn);
 namespace Tsdb {
 static void VacFullCompaction(Relation oldHeap, Oid partOid);
 }
 #endif
-void swapRelationIndicesRelfileNode(Relation rel1, Relation rel2, uint8 needSwitch);
 static void GttSwapRelationFiles(Oid r1, Oid r2, TransactionId frozenXid);
-static void HbktModifyPartIndexRelnode(Relation indexRel, Partition indexPart, DataTransferType transferType,
-    Oid bucketOid);
 void OnlineDDLSwapRelationIndexes(List* srcIndexOidList, List* destIndexOidList, AlteredTableInfo* tab);
 
 
@@ -595,8 +565,6 @@ void cluster_rel(Oid tableOid, Oid partitionOid, Oid indexOid, bool recheck, boo
     if (IS_PGXC_COORDINATOR && tableOid >= FirstNormalObjectId) {
         Oid relid = tableOid;
         Oid parentid = InvalidOid;
-        Relation* iRel = NULL;
-        int nindexes;
 
         /* Mark the correct index as clustered */
         if (OidIsValid(indexOid)) {
@@ -621,15 +589,6 @@ void cluster_rel(Oid tableOid, Oid partitionOid, Oid indexOid, bool recheck, boo
                 }
             }
         }
-        CBIOpenLocalCrossbucketIndex(OldHeap, RowExclusiveLock, &nindexes, &iRel);
-        for (int i = 0; i < nindexes; i++) {
-            if (IndexEnableWaitCleanCbi(iRel[i])) {
-                cbi_set_enable_clean(iRel[i]);
-            }
-            index_close(iRel[i], RowExclusiveLock);
-        }
-        pfree_ext(iRel);
-
         relation_close(OldHeap, lockMode);
 
         if (partitionOid) {
@@ -1580,7 +1539,6 @@ Oid make_new_heap(Oid OIDOldHeap, Oid NewTableSpace, int lockMode)
     Datum reloptions;
     bool isNull = false;
     int ss_c = 0;
-    HashBucketInfo bucketinfo;
     Form_pg_attribute_extra attrExtra;
 
     OldHeap = heap_open(OIDOldHeap, lockMode);
@@ -1618,7 +1576,6 @@ Oid make_new_heap(Oid OIDOldHeap, Oid NewTableSpace, int lockMode)
     ss_c = snprintf_s(NewHeapName, sizeof(NewHeapName), sizeof(NewHeapName) - 1, "pg_temp_%u", OIDOldHeap);
     securec_check_ss_c(ss_c, "\0", "\0");
 
-    bucketinfo.bucketOid = RelationGetBucketOid(OldHeap);
     OIDNewHeap = heap_create_with_catalog(NewHeapName,
         RelationGetNamespace(OldHeap),
         NewTableSpace,
@@ -1640,7 +1597,6 @@ Oid make_new_heap(Oid OIDOldHeap, Oid NewTableSpace, int lockMode)
         true,
         NULL,
         RELATION_GET_CMPRS_ATTR(OldHeap),
-        RELATION_CREATE_BUCKET(OldHeap) ? &bucketinfo : NULL,
         true,
         NULL,
         RelationGetStorageType(OldHeap),
@@ -1723,7 +1679,6 @@ Oid makePartitionNewHeap(Relation partitionedTableRel, TupleDesc partTabHeapDesc
     Datum reloptions = 0;
     bool isNull = false;
     int ss_c = 0;
-    HashBucketInfo bucketinfo;
     Form_pg_attribute_extra attrExtra;
 
     OnlineDDLRelOperators* operators = ((OnlineDDLRelOperators*)u_sess->online_ddl_operators);
@@ -1735,7 +1690,6 @@ Oid makePartitionNewHeap(Relation partitionedTableRel, TupleDesc partTabHeapDesc
      */
     ss_c = snprintf_s(NewHeapName, sizeof(NewHeapName), sizeof(NewHeapName) - 1, "pg_temp_%u", oldPartOid);
     securec_check_ss(ss_c, "\0", "\0");
-    bucketinfo.bucketOid = RelationGetBucketOid(partitionedTableRel);
     attrExtra = CreatePGAttributeExtra(partTabHeapDesc);
 
     OIDNewHeap = heap_create_with_catalog(NewHeapName,
@@ -1759,7 +1713,6 @@ Oid makePartitionNewHeap(Relation partitionedTableRel, TupleDesc partTabHeapDesc
         true,
         NULL,
         RELATION_GET_CMPRS_ATTR(partitionedTableRel),
-        RELATION_OWN_BUCKETKEY(partitionedTableRel) ? &bucketinfo : NULL,
         true,
         NULL,
         RelationGetStorageType(partitionedTableRel),
@@ -2194,9 +2147,6 @@ double copy_heap_data_internal(Relation OldHeap, Relation OldIndex, Relation New
      */
     if (OldIndex != NULL && !use_sort) {
         heapRelation = OldHeap;
-        if (RelationIsCrossBucketIndex(OldIndex)) {
-            heapRelation = OldHeap->parent;
-        }
         if (RelationIsGlobalIndex(OldIndex)) {
             Oid heapId = IndexGetRelation(RelationGetRelid(OldIndex), false);
             heapRelation = heap_open(heapId, NoLock);
@@ -2207,7 +2157,7 @@ double copy_heap_data_internal(Relation OldHeap, Relation OldIndex, Relation New
         } else {
             indexScan = scan_handler_idx_beginscan(heapRelation, OldIndex, SnapshotAny, 0, 0);
         }
-        scan_handler_idx_rescan_local(indexScan, NULL, 0, NULL, 0);
+        scan_handler_idx_rescan(indexScan, NULL, 0, NULL, 0);
     } else {
         if (enableOnlineDDL) {
             /*
@@ -2265,14 +2215,11 @@ double copy_heap_data_internal(Relation OldHeap, Relation OldIndex, Relation New
                 continue;
             Assert(TUPLE_IS_HEAP_TUPLE(tuple));
             /* Since we used no scan keys, should never need to recheck */
-            bool xs_recheck = RelationIsCrossBucketIndex(OldIndex) ?
-                ((HBktIdxScanDesc)indexScan)->currBktIdxScan->xs_recheck : indexScan->xs_recheck;
-            if (xs_recheck)
+            if (indexScan->xs_recheck)
                 ereport(ERROR,
                     (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("CLUSTER does not support lossy index conditions")));
 
-            buf = RelationIsCrossBucketIndex(OldIndex) ?
-                ((HBktIdxScanDesc)indexScan)->currBktIdxScan->xs_cbuf : indexScan->xs_cbuf;
+            buf = indexScan->xs_cbuf;
         } else if (heapScan != NULL) {
             tuple =  (HeapTuple) tableam_scan_getnexttuple(heapScan, ForwardScanDirection);
             if (tuple == NULL)
@@ -2638,42 +2585,9 @@ static void copy_heap_data(Oid OIDNewHeap, Oid OIDOldHeap, Oid OIDOldIndex, int 
         use_sort = false;
     }
 
-    if (RELATION_CREATE_BUCKET(OldHeap)) {
-        oidvector* bucketlist = searchHashBucketByOid(OldHeap->rd_bucketoid);
+    tups_vacuumed =
+        tableam_relation_copy_for_cluster(OldHeap, OldIndex, NewHeap, OldestXmin, FreezeXid, verbose, use_sort, memUsage);
 
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            Relation OldBucketHeap = bucketGetRelation(OldHeap, NULL, bucketlist->values[i]);
-            Relation NewBucketHeap = bucketGetRelation(NewHeap, NULL, bucketlist->values[i]);
-            Relation OldBucketIndex = NULL;
-            if (OldIndex != NULL) {
-                OldBucketIndex = RelationIsCrossBucketIndex(OldIndex) ? OldIndex :
-                    bucketGetRelation(OldIndex, NULL, bucketlist->values[i]);
-            }
-            tups_vacuumed += tableam_relation_copy_for_cluster(
-                OldBucketHeap, OldBucketIndex, NewBucketHeap, OldestXmin, FreezeXid, verbose, use_sort, memUsage);
-            bucketCloseRelation(OldBucketHeap);
-            bucketCloseRelation(NewBucketHeap);
-            if (OldBucketIndex != NULL && !RelationIsCrossBucketIndex(OldIndex))
-                bucketCloseRelation(OldBucketIndex);
-        }
-
-        /* If the rel is WAL-logged, must fsync before commit.    We use heap_sync
-        * to ensure that the toast table gets fsync'd too.
-        *
-        * It's obvious that we must do this when not WAL-logging. It's less
-        * obvious that we have to do it even if we did WAL-log the pages. The
-        * reason is the same as in tablecmds.c's copy_relation_data(): we're
-        * writing data that's not in shared buffers, and so a CHECKPOINT
-        * occurring during the rewriteheap operation won't have fsync'd data we
-        * wrote before the checkpoint.
-        */
-        if (RelationNeedsWAL(NewHeap)) {
-            heap_sync(NewHeap);
-        }
-    } else {
-        tups_vacuumed =
-            tableam_relation_copy_for_cluster(OldHeap, OldIndex, NewHeap, OldestXmin, FreezeXid, verbose, use_sort, memUsage);
-    }
     /* Reset rd_toastoid just to be tidy --- it shouldn't be looked at again */
     NewHeap->rd_toastoid = InvalidOid;
 
@@ -2815,32 +2729,8 @@ static void copyPartitionHeapData(Relation newHeap, Relation oldHeap, Oid indexO
         useSort = planClusterPartitionUseSort(oldHeap, indexOid, root, relOptInfo);
     }
 
-    if (RELATION_CREATE_BUCKET(oldHeap)) {
-        oidvector* bucketlist = searchHashBucketByOid(oldHeap->rd_bucketoid);
-
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            Relation OldBucketHeap = bucketGetRelation(oldHeap, NULL, bucketlist->values[i]);
-            Relation NewBucketHeap = bucketGetRelation(newHeap, NULL, bucketlist->values[i]);
-            Relation OldBucketIndex = NULL;
-            if (oldIndex != NULL)
-                OldBucketIndex = RelationIsCrossBucketIndex(oldIndex) ?
-                    oldIndex : bucketGetRelation(oldIndex, NULL, bucketlist->values[i]);
-
-            /* */
-            tups_vacuumed += tableam_relation_copy_for_cluster(
-                OldBucketHeap, OldBucketIndex, NewBucketHeap, oldestXmin, freezeXid, verbose, useSort, memUsage);
-            bucketCloseRelation(OldBucketHeap);
-            bucketCloseRelation(NewBucketHeap);
-            if (OldBucketIndex != NULL && !RelationIsCrossBucketIndex(oldIndex))
-                bucketCloseRelation(OldBucketIndex);
-        }
-        if (RelationNeedsWAL(newHeap)) {
-            heap_sync(newHeap);
-        }
-    } else {
-        tups_vacuumed =
-            tableam_relation_copy_for_cluster(oldHeap, oldIndex, newHeap, oldestXmin, freezeXid, verbose, useSort, memUsage);
-    }
+    tups_vacuumed =
+        tableam_relation_copy_for_cluster(oldHeap, oldIndex, newHeap, oldestXmin, freezeXid, verbose, useSort, memUsage);
 
     /* Reset rd_toastoid just to be tidy --- it shouldn't be looked at again */
     newHeap->rd_toastoid = InvalidOid;
@@ -4019,51 +3909,6 @@ void GpiVacuumFullMainPartiton(Oid parentOid)
     heap_close(parentHeap, NoLock);
 }
 
-void CBIVacuumFullMainPartiton(Oid parentOid)
-{
-    Relation parentHeap = NULL;
-    Relation* iRel = NULL;
-    int nindexes;
-    /* Check for user-requested abort. */
-    CHECK_FOR_INTERRUPTS();
-    // to promote the concurrency of vacuum full on partitions in mppdb version,
-    // degrade lockmode from AccessExclusiveLock to AccessShareLock.
-    t_thrd.storage_cxt.EnlargeDeadlockTimeout = true;
-    parentHeap = try_relation_open(parentOid, AccessExclusiveLock);
-    /* If the table has gone away, we can skip processing it */
-    if (!parentHeap)
-        return;
-    /*
-     * Don't process temp tables of other backends ... their local buffer
-     * manager is not going to cope.
-     */
-    if (RELATION_IS_OTHER_TEMP(parentHeap)) {
-        ereport(ERROR,
-            (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("cannot vacuum temporary tables of other sessions")));
-    }
-
-    /* If vacuum full partitioned segment table, give hint here */
-    if (parentHeap->storage_type == SEGMENT_PAGE) {
-        ereport(INFO, (errmsg("skipping segment table \"%s\" --- please use gs_space_shrink "
-            "to recycle segment space.", RelationGetRelationName(parentHeap))));
-    }
-
-    /*
-     * Also check for active uses of the relation in the current transaction,
-     * including open scans and pending AFTER trigger events.
-     */
-    CheckTableNotInUse(parentHeap, "VACUUM");
-
-    CBIOpenLocalCrossbucketIndex(parentHeap, RowExclusiveLock, &nindexes, &iRel);
-    for (int i = 0; i < nindexes; i++) {
-        if (IndexEnableWaitCleanCbi(iRel[i])) {
-            cbi_set_enable_clean(iRel[i]);
-        }
-        index_close(iRel[i], NoLock);
-    }
-    heap_close(parentHeap, NoLock);
-    pfree_ext(iRel);
-}
 
 /*
  * Reconstruct and rewrite the given utuple
@@ -4869,675 +4714,6 @@ void updateRelationName(Oid relOid, bool isPartition, const char* relNewName)
     CommandCounterIncrement();
 }
 
-#ifdef ENABLE_MULTIPLE_NODES
-static bool IsNeedToTransfer(Oid relOid1, Oid relOid2)
-{
-    Assert(IS_PGXC_COORDINATOR);
-    bool result = false;
-    Relation rel1 = relation_open(relOid1, NoLock);
-    Relation rel2 = relation_open(relOid2, NoLock);
-    if (rel1->storage_type != rel2->storage_type) {
-        result = true;
-    } else {
-        if (rel1->storage_type == SEGMENT_PAGE && rel1->rd_bucketoid != rel2->rd_bucketoid &&
-            (!RELATION_HAS_BUCKET(rel1) || !RELATION_HAS_BUCKET(rel2))) {
-            result = true;
-        } else if (RELATION_HAS_BUCKET(rel1) && RELATION_HAS_BUCKET(rel2) &&
-            rel1->rd_bucketmapsize != rel2->rd_bucketmapsize) {
-            /*
-             * 1.hashbucket transfer to hashbucket will be return
-             * 2.hashbucket expand, new dn(rel1->rd_bucketmapsize=0)
-             * */
-            result = true;
-        }
-    }
-    relation_close(rel2, NoLock);
-    relation_close(rel1, NoLock);
-    return result;
-}
-
-/*
- * Get exec nodes based on two relations.
- * For scale out: exclude the group members in relOid1(old table) from relOid2(tmp table).
- * For scale in: return NULL, since it should get exec nodes based on relOid2.
- * For resize/scale up: return NULL, since it should get exec nodes based on relOid2.
- */
-static int switch_relfilenode_execnode(Oid relOid1, Oid relOid2, bool isbucket, RedisSwitchNode* rsn)
-{
-    List* nodeNameList1 = NIL;
-    List* nodeNameList2 = NIL;
-    List* sameList = NIL;
-    List* diffList = NIL;
-    ListCell* cell1 = NULL;
-    ListCell* cell2 = NULL;
-    Oid* members1 = NULL;
-    Oid* members2 = NULL;
-
-    /* If wang to transfer table type. */
-    if (IsNeedToTransfer(relOid1, relOid2)) {
-        rsn->nodes = NULL;
-        rsn->type = REDIS_SWITCH_EXEC_TRANSFER;
-        return 1;
-    }
-
-    /* no bucket or no group change then just do normal switch */
-    if (!isbucket || (get_pgxc_class_groupoid(relOid1) == get_pgxc_class_groupoid(relOid2))) {
-        rsn->nodes = NULL;
-        rsn->type = REDIS_SWITCH_EXEC_NORMAL;
-        return 1;
-    }
-
-    /* Get group memebers by relation oid */
-    int nmembers1 = get_pgxc_classnodes(relOid1, &members1);
-    int nmembers2 = get_pgxc_classnodes(relOid2, &members2);
-
-    /*
-     * Same datanode may have different oid in different groups(because of the primary node may changed when
-     * create a group). So we need to get datanode name to do the exclude operation.
-     */
-    for (int i = 0; i < nmembers1; i++) {
-        nodeNameList1 = lappend(nodeNameList1, get_pgxc_nodename(members1[i], NULL));
-    }
-
-    for (int i = 0; i < nmembers2; i++) {
-        nodeNameList2 = lappend(nodeNameList2, get_pgxc_nodename(members2[i], NULL));
-    }
-
-    /* make sure list2 is the longer one */
-    if (nmembers1 > nmembers2) {
-        List* tmp = nodeNameList1;
-        nodeNameList1 = nodeNameList2;
-        nodeNameList2 = tmp;
-    }
-    /* compare the members, nodeNameList2 must be the longger one */
-    foreach (cell2, nodeNameList2) {
-        char* nodeName2 = (char*)lfirst(cell2);
-        bool isSame = false;
-        int nodeId;
-
-        foreach (cell1, nodeNameList1) {
-            char* nodeName1 = (char*)lfirst(cell1);
-            if (strcmp(nodeName1, nodeName2) == 0) {
-                isSame = true;
-                break;
-            }
-        }
-        nodeId = PGXCNodeGetNodeIdFromName(nodeName2, PGXC_NODE_DATANODE);
-        if (nodeId < 0) {
-            ereport(ERROR, (errcode(ERRCODE_NODE_ID_MISSMATCH), errmsg("invalid nodeId: %s(%d)", nodeName2, nodeId)));
-        }
-
-        /* Add to the final node list */
-        if (isSame == true) {
-            sameList = lappend_int(sameList, nodeId);
-        } else {
-            diffList = lappend_int(diffList, nodeId);
-        }
-    }
-
-    /* No intersection set bwtween these two relations -> resize */
-    if (sameList == NULL) {
-        rsn->nodes = NULL;
-        rsn->type = REDIS_SWITCH_EXEC_NORMAL;
-        return 1;
-    }
-
-    if (list_length(sameList) * 2 + list_length(diffList) != nmembers1 + nmembers2) {
-        ereport(ERROR,
-            (errcode(ERRCODE_NODE_ID_MISSMATCH),
-                errmsg("Invalid node group member found while doing table switch (%u,%u)", relOid1, relOid2)));
-    }
-    /* Same node members just do normal switch */
-    if (diffList == NULL) {
-        rsn->nodes = NULL;
-        rsn->type = REDIS_SWITCH_EXEC_NORMAL;
-        return 1;
-    }
-
-    /* Clean up. */
-    list_free_deep(nodeNameList1);
-    list_free_deep(nodeNameList2);
-    pfree_ext(members1);
-    pfree_ext(members2);
-
-    /* Must be scale in case, just set nodes to NULL */
-    if (nmembers1 > nmembers2) {
-        rsn->nodes = NULL;
-        rsn->type = REDIS_SWITCH_EXEC_NORMAL;
-        return 1;
-    }
-
-    /* Scale out, construct the exec nodes */
-    /* first add switch node */
-    ExecNodes* execNodes = makeNode(ExecNodes);
-    execNodes->nodeList = sameList;
-    Distribution* distribution = ng_convert_to_distribution(execNodes->nodeList);
-    ng_set_distribution(&execNodes->distribution, distribution);
-    rsn->nodes = execNodes;
-    rsn->type = REDIS_SWITCH_EXEC_DROP;
-    rsn++;
-    /* add drop bucket node */
-    execNodes = makeNode(ExecNodes);
-    execNodes->nodeList = diffList;
-    distribution = ng_convert_to_distribution(execNodes->nodeList);
-    ng_set_distribution(&execNodes->distribution, distribution);
-    rsn->nodes = execNodes;
-    rsn->type = REDIS_SWITCH_EXEC_NORMAL;
-
-    return 2;
-}
-#endif
-
-static bool PartitionIndexGetIndIsUsable (Oid indexOid)
-{
-    Datum datum;
-    bool  isnull = false;
-
-    Relation pg_partition = heap_open(PartitionRelationId, RowExclusiveLock);
-    HeapTuple reltup = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(indexOid));
-    if (!HeapTupleIsValid(reltup)) {
-        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE), errmsg("cache lookup failed for relation %u", indexOid)));
-    }
-    datum = heap_getattr(reltup, Anum_pg_partition_indisusable, RelationGetDescr(pg_partition), &isnull);
-    Assert(!isnull);
-
-    heap_freetuple(reltup);
-    heap_close(pg_partition, RowExclusiveLock);
-    return BoolGetDatum(datum);
-}
-
-void HbktModifyPartitionIndexRelNode(Relation indexRel, DataTransferType transferType, Oid bucketOid)
-{
-    List* partitions = NIL;
-    partitions = GetIndexPartitionListByOrder(indexRel, ExclusiveLock);
-    ListCell* cell = NULL;
-    foreach(cell, partitions) {
-        Partition indexPartition = (Partition)lfirst(cell);
-        if (!PartitionIndexGetIndIsUsable(indexPartition->pd_id)) {
-            HbktModifyPartIndexRelnode(indexRel, indexPartition, transferType, bucketOid);
-        }
-    }
-    releasePartitionList(indexRel, &partitions, ExclusiveLock);
-}
-
-void HbktTransferDeletePgAttributeTablebucketid(Oid relid, bool cboffIndex)
-{
-    Relation attrel;
-    SysScanDesc scan;
-    ScanKeyData key[2];
-    HeapTuple atttup;
-    int attrnum = 0;
-    int i = 0;
-
-    if (cboffIndex)
-        return;
-
-    Relation rel1 = relation_open(relid, NoLock);
-
-    for (i = 0; i < rel1->rd_att->natts; i++) {
-        char *attr_name = pstrdup(NameStr(rel1->rd_att->attrs[i].attname));
-        if (strcmp(attr_name, "tablebucketid") == 0) {
-            attrnum = rel1->rd_att->attrs[i].attnum;
-            break;
-        }
-    }
-    if (i == rel1->rd_att->natts) {
-        Assert(0);
-    }
-
-    relation_close(rel1, NoLock);
-
-    /* Grab an appropriate lock on the pg_attribute relation */
-    attrel = heap_open(AttributeRelationId, RowExclusiveLock);
-    /* Use the index to scan only system attributes of the target relation */
-    ScanKeyInit(&key[0], Anum_pg_attribute_attrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(relid));
-    ScanKeyInit(&key[1], Anum_pg_attribute_attnum, BTEqualStrategyNumber, F_INT2EQ, Int16GetDatum(attrnum));
-    scan = systable_beginscan(attrel, AttributeRelidNumIndexId, true, NULL, 2, key);
-
-    /* Delete all the matching tuples */
-    while ((atttup = systable_getnext(scan)) != NULL)
-        simple_heap_delete(attrel, &atttup->t_self);
-
-    /* Clean up after the scan */
-    systable_endscan(scan);
-    heap_close(attrel, RowExclusiveLock);
-}
-
-void HbktTransferModifyPgAttributeTablebucketid(Oid indexOid)
-{
-    Relation rel1 = relation_open(indexOid, NoLock);
-    FormData_pg_attribute attr = {0,
-    {"tablebucketid"},
-    INT2OID,
-    0,
-    sizeof(int2),
-    0,
-    0,
-    -1,
-    -1,
-    true,
-    'p',
-    'i',
-    true,
-    false,
-    false,
-    true,
-    0};
-
-    FormData_pg_attribute attStruct;
-    errno_t rc = memcpy_s(&attStruct, sizeof(FormData_pg_attribute), (char*)&attr,
-        sizeof(FormData_pg_attribute));
-    securec_check(rc, "\0", "\0");
-    attStruct.attrelid = indexOid;
-    attStruct.attnum = rel1->rd_att->natts + 1;
-
-    relation_close(rel1, NoLock);
-
-    Relation attrel;
-    attrel = heap_open(AttributeRelationId, RowExclusiveLock);
-    CatalogIndexState indstate;
-    indstate = CatalogOpenIndexes(attrel);
-
-    InsertPgAttributeTuple(attrel, &attStruct, NULL, indstate);
-
-    CatalogCloseIndexes(indstate);
-    heap_close(attrel, RowExclusiveLock);
-}
-
-DataTransferType GetTransferType(Relation rel1, Relation rel2)
-{
-    if (rel1->storage_type != SEGMENT_PAGE) {
-        if (RELATION_HAS_BUCKET(rel2)) {
-            return NORMAL_TO_HASHBUCKET;
-        } else {
-            return NORMAL_TO_SEGMENT;
-        }
-    } else {
-        if (!RELATION_HAS_BUCKET(rel1)) {
-            if (rel2->storage_type != SEGMENT_PAGE) {
-                return SEGMENT_TO_NORMAL;
-            } else {
-                return SEGMENT_TO_HASHBUCKET;
-            }
-        } else {
-            if (rel2->storage_type != SEGMENT_PAGE) {
-                return HASHBUCKET_TO_NORMAL;
-            } else if (RELATION_HAS_BUCKET(rel2)) {
-                return HASHBUCKET_TO_HASHBUCKET;
-            } else {
-                return HASHBUCKET_TO_SEGMENT;
-            }
-        }
-    }
-
-}
-
-void HbktTransferModifyPgAttribute(DataTransferType transferType, Oid attributeOid, bool cboffIndex)
-{
-    Relation rel1 = relation_open(attributeOid, NoLock);
-    if (transferType == NORMAL_TO_HASHBUCKET || transferType == SEGMENT_TO_HASHBUCKET) {
-        HbktTransferModifyPgAttributeTablebucketid(attributeOid);
-    } else {
-        HbktTransferDeletePgAttributeTablebucketid(attributeOid, cboffIndex);
-    }
-    relation_close(rel1, NoLock);
-}
-
-int IndexGetindisusable(Oid indexOid)
-{
-    HeapTuple       reltup1;
-    Relation relRelation;
-    Datum datum;
-    bool  isnull = false;
-
-    relRelation = heap_open(IndexRelationId, RowExclusiveLock);
-    reltup1 = SearchSysCacheCopy1(INDEXRELID, ObjectIdGetDatum(indexOid));
-    if (!HeapTupleIsValid(reltup1))
-            ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE),
-            errmsg("cache lookup failed for relation %u", indexOid)));
-
-    datum = heap_getattr(reltup1, Anum_pg_index_indisusable, GetDefaultPgIndexDesc(), &isnull);
-    Assert(!isnull);
-
-    /* Clean up. */
-    heap_freetuple(reltup1);
-    heap_close(relRelation, RowExclusiveLock);
-    return BoolGetDatum(datum);
-
-}
-
-void HbktTransferModifyPgClass(DataTransferType transferType, Oid indexOid, bool cboffIndex,
-    Oid rel2bucketid)
-{
-    Relation indexrel = relation_open(indexOid, AccessExclusiveLock);
-    Assert(PointerIsValid(indexrel));
-
-    HeapTuple reltup1;
-    Relation relRelation = heap_open(RelationRelationId, RowExclusiveLock);
-    reltup1 = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(indexOid));
-    if (!HeapTupleIsValid(reltup1))
-            ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE),
-            errmsg("cache lookup failed for relation %u", indexOid)));
-
-    if (transferType == NORMAL_TO_HASHBUCKET || transferType == SEGMENT_TO_HASHBUCKET ||
-        transferType == HASHBUCKET_TO_NORMAL || transferType == HASHBUCKET_TO_SEGMENT) {
-        reltup1 = HbktTransferModifyRelationRelnatts(reltup1, transferType, cboffIndex);
-    }
-
-    bool indexIsUse = IndexGetindisusable(indexOid);
-    reltup1 = HbktTransferModifyPgClassRelbucket(reltup1, transferType, rel2bucketid, indexIsUse);
-    if (transferType == NORMAL_TO_HASHBUCKET || transferType == SEGMENT_TO_HASHBUCKET ||
-        transferType == HASHBUCKET_TO_NORMAL || transferType == HASHBUCKET_TO_SEGMENT) {
-        reltup1 = HbktTtransferModifyRelationReloptions(reltup1, transferType, indexIsUse);
-    }
-    //relfilenode
-    if (RelationIsPartitioned(indexrel)) {
-        HbktModifyPartitionIndexRelNode(indexrel, transferType, rel2bucketid);
-    } else {
-        reltup1 = HbktModifyRelationRelfilenode(reltup1, transferType, indexrel, indexIsUse, rel2bucketid);
-    }
-    relation_close(indexrel, NoLock);
-    simple_heap_update(relRelation, &reltup1->t_self, reltup1);
-    CatalogUpdateIndexes(relRelation, reltup1);
-
-    heap_freetuple(reltup1);
-    heap_close(relRelation, RowExclusiveLock);
-
-}
-
-void HbktTransferModifyPgIndex(DataTransferType transferType, Oid indexOid, bool *cboffIndex)
-{
-    HeapTuple       reltup1;
-    Relation relRelation;
-
-    relRelation = heap_open(IndexRelationId, RowExclusiveLock);
-    reltup1 = SearchSysCacheCopy1(INDEXRELID, ObjectIdGetDatum(indexOid));
-    if (!HeapTupleIsValid(reltup1))
-            ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE),
-            errmsg("cache lookup failed for relation %u", indexOid)));
-
-    HbktTransferModifyPgIndexNattsAndIndkey(transferType, &reltup1, cboffIndex);
-    /* update catalog */
-    simple_heap_update(relRelation, &reltup1->t_self, reltup1);
-    CatalogUpdateIndexes(relRelation, reltup1);
-
-    /* Clean up. */
-    heap_freetuple(reltup1);
-    heap_close(relRelation, RowExclusiveLock);
-
-}
-
-ArrayType* GetNewConincludingArray(DataTransferType transferType, HeapTuple tuple)
-{
-    ArrayType* conincludingArray = NULL;
-    Datum* conincluding = NULL;
-    int conNum = 0;
-    ArrayType* arr = NULL;
-    int16* attnums = NULL;
-    int numkeys;
-    int j = 0;
-
-    bool isnull = true;
-    Datum val = SysCacheGetAttr(CONSTROID, tuple, Anum_pg_constraint_conincluding, &isnull);
-    if (isnull) {
-        numkeys = 0;
-    } else {
-        arr = DatumGetArrayTypeP(val);
-        numkeys = ARR_DIMS(arr)[0];
-        if (ARR_NDIM(arr) != 1 || numkeys < 0 || ARR_HASNULL(arr) || ARR_ELEMTYPE(arr) != INT2OID)
-            ereport(ERROR,
-                (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("conkey is not a 1-D smallint array")));
-        attnums = (int16*)ARR_DATA_PTR(arr);
-    }
-
-    if (transferType == NORMAL_TO_HASHBUCKET || transferType == SEGMENT_TO_HASHBUCKET) {
-        conNum = numkeys + 1;
-        conincluding = (Datum*)palloc(conNum * sizeof(Datum));
-        if (!isnull) {
-            for (int i = 0; i < numkeys; i++) {
-                conincluding[j++] = UInt16GetDatum(attnums[i]);
-            }
-        }
-        conincluding[j] = UInt16GetDatum(BucketIdAttributeNumber);
-        conincludingArray = construct_array(conincluding, conNum, INT2OID, 2, true, 's');
-    } else {
-        if (numkeys > 1) {
-            conNum = numkeys - 1;
-            conincluding = (Datum*)palloc(conNum * sizeof(Datum));
-            for (int i = 0; i < numkeys; i++) {
-                if (attnums[i] == BucketIdAttributeNumber) {
-                    continue;
-                } else {
-                    conincluding[j++] = UInt16GetDatum(attnums[i]);
-                }
-            }
-            conincludingArray = construct_array(conincluding, conNum, INT2OID, 2, true, 's');
-        }
-    }
-    pfree_ext(conincluding);
-    return conincludingArray;
-}
-void HbktTransferModifyPgConstraint(DataTransferType transferType, Oid conindid, bool cboffIndex)
-{
-    Oid constraintId = get_index_constraint(conindid);
-    if (!OidIsValid(constraintId)) {
-        return;
-    }
-
-    Relation conDesc = NULL;
-    HeapTuple tuple = NULL;
-    ArrayType* conincludingArray = NULL;
-
-    conDesc = heap_open(ConstraintRelationId, RowExclusiveLock);
-
-    tuple = SearchSysCacheCopy1(CONSTROID, ObjectIdGetDatum(constraintId));
-    if (!HeapTupleIsValid(tuple)) {
-        ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED),
-            errmsg("cache lookup failed for constraint %u", constraintId)));
-    }
-    if ((transferType == HASHBUCKET_TO_NORMAL || transferType == HASHBUCKET_TO_SEGMENT) && cboffIndex) {
-        goto free;
-    }
-    conincludingArray = GetNewConincludingArray(transferType, tuple);
-
-    bool nulls[Natts_pg_constraint];
-    Datum values[Natts_pg_constraint];
-    bool replaces[Natts_pg_constraint];
-    errno_t rc;
-    rc = memset_s(values, sizeof(values), 0, sizeof(values));
-    securec_check(rc, "\0", "\0");
-    rc = memset_s(nulls, sizeof(nulls), false, sizeof(nulls));
-    securec_check(rc, "\0", "\0");
-    rc = memset_s(replaces, sizeof(replaces), false, sizeof(replaces));
-    securec_check(rc, "\0", "\0");
-
-    if (conincludingArray) {
-        values[Anum_pg_constraint_conincluding - 1] = PointerGetDatum(conincludingArray);
-    } else {
-        nulls[Anum_pg_constraint_conincluding - 1] = true;
-    }
-    replaces[Anum_pg_constraint_conincluding - 1] = true;
-    tuple = heap_modify_tuple(tuple, RelationGetDescr(conDesc), values, nulls, replaces);
-    simple_heap_update(conDesc, &tuple->t_self, tuple);
-    CatalogUpdateIndexes(conDesc, tuple);
-
-free:
-    heap_freetuple_ext(tuple);
-    heap_close(conDesc, RowExclusiveLock);
-}
-
-void HbktTransferModifyAttr(Relation rel1, Relation rel2)
-{
-    DataTransferType transferType = NORMAL_TO_SEGMENT;
-    transferType = GetTransferType(rel1, rel2);
-    List* indicesList = RelationGetIndexList(rel1, true);
-    ListCell* cell = NULL;
-    Oid indexOid;
-    bool cboffIndex = false;
-    foreach (cell, indicesList) {
-        indexOid = lfirst_oid(cell);
-        switch (transferType) {
-            case NORMAL_TO_HASHBUCKET:
-            case SEGMENT_TO_HASHBUCKET:
-            case HASHBUCKET_TO_NORMAL:
-            case HASHBUCKET_TO_SEGMENT:
-                HbktTransferModifyPgIndex(transferType, indexOid, &cboffIndex);
-                HbktTransferModifyPgAttribute(transferType, indexOid, cboffIndex);
-                HbktTransferModifyPgConstraint(transferType, indexOid, cboffIndex);
-                /* fall through */
-            case NORMAL_TO_SEGMENT:
-            case SEGMENT_TO_NORMAL:
-            case HASHBUCKET_TO_HASHBUCKET:
-                HbktTransferModifyPgClass(transferType, indexOid, cboffIndex, rel2->rd_bucketoid);
-                break;
-            default:
-                Assert(0);
-                break;
-        }
-    }
-
-    list_free_ext(indicesList);
-
-}
-
-void HbktExpandModifyRelIndexRelNode(Relation indexRel, Oid bucketOid)
-{
-    HeapTuple reltup;
-    if (IndexGetindisusable(indexRel->rd_id)) {
-        return;
-    }
-    Relation pg_class = heap_open(RelationRelationId, RowExclusiveLock);
-    reltup = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(indexRel->rd_id));
-    if (!HeapTupleIsValid(reltup)) {
-        ereport(ERROR,
-            (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for relation %u", indexRel->rd_id)));
-    }
-    reltup = HbktModifyRelationRelfilenode(reltup, TRANSFER_IS_INVALID, indexRel, false, bucketOid);
-    simple_heap_update(pg_class, &reltup->t_self, reltup);
-    CatalogUpdateIndexes(pg_class, reltup);
-    heap_freetuple(reltup);
-    heap_close(pg_class, RowExclusiveLock);
-}
-
-void HbktExpandModifyUnusableIndexRelNode(Relation rel, Oid bucketOid)
-{
-    List* indicesList = RelationGetIndexList(rel, true);
-    ListCell* cell = NULL;
-    Oid indexOid;
-    foreach(cell, indicesList) {
-        indexOid = lfirst_oid(cell);
-        if (!IndexGetindisusable(indexOid)) {
-            Relation pg_class = heap_open(RelationRelationId, RowExclusiveLock);
-            HeapTuple indexRel = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(indexOid));
-            if (!HeapTupleIsValid(indexRel)) {
-                ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE), errmsg("cache lookup failed for relation %u", indexOid)));
-            }
-            indexRel = HbktTransferModifyPgClassRelbucket(indexRel, TRANSFER_IS_INVALID, bucketOid, false);
-            simple_heap_update(pg_class, &indexRel->t_self, indexRel);
-            CatalogUpdateIndexes(pg_class, indexRel);
-            heap_freetuple(indexRel);
-            heap_close(pg_class, RowExclusiveLock);
-        }
-        Relation indexRel = relation_open(indexOid, AccessExclusiveLock);
-        if (!RelationIsCrossBucketIndex(indexRel)) {
-            if (RelationIsPartitioned(indexRel)) {
-                HbktModifyPartitionIndexRelNode(indexRel, TRANSFER_IS_INVALID, bucketOid);
-            } else {
-                CommandCounterIncrement();
-                HbktExpandModifyRelIndexRelNode(indexRel, bucketOid);
-            }
-        }
-        relation_close(indexRel, NoLock);
-    }
-    list_free_ext(indicesList);
-}
-
-/*
- * @Description : Exchange relfilenode between table relOId1 and relOid2.
- * @in         	: relOId1, the relation Oid.
- * @in          : relOId2, the relation Oid.
- * @out         : None
- * @return      : 1 if success
- */
-static int64 execute_relfilenode_swap(Oid relOid1, Oid relOid2, uint8 needSwitch)
-{
-    char* relname1 = get_rel_name(relOid1);
-    char* relname2 = get_rel_name(relOid2);
-    Relation rel = NULL;
-
-    ereport(LOG,
-        (errcode(ERRCODE_LOG),
-            errmsg("swap relfilenode: %s(%u)<->%s(%u) on node %s",
-                relname1,
-                relOid1,
-                relname2,
-                relOid2,
-                g_instance.attr.attr_common.PGXCNodeName)));
-
-    rel = try_relation_open(relOid1, NoLock);
-
-    if (rel == NULL)
-        ereport(ERROR,
-            (errcode(ERRCODE_UNDEFINED_TABLE),
-                errmsg("could not open relation %s(%u) on node %s.",
-                    relname1,
-                    relOid1,
-                    g_instance.attr.attr_common.PGXCNodeName)));
-
-    if (RelationIsPartitioned(rel)) {
-        /* Partition table */
-        partition_relfilenode_swap(relOid1, relOid2, needSwitch);
-    } else {
-        TransactionId relfrozenxid;
-        MultiXactId relMultiXid;
-        getRelationRelxids(rel, &relfrozenxid, &relMultiXid);
-        /* Ordinary table */
-        relfilenode_swap(relOid1, relOid2, needSwitch, relfrozenxid, relMultiXid);
-    }
-
-    /* swap bucket info while doing data redis */
-    if (needSwitch) {
-        CommandCounterIncrement();
-        relation_swap_bucket(relOid1, relOid2, needSwitch & TRANSFER_SWITCH_FLAG);
-        Relation rel1 = relation_open(relOid1, NoLock);
-        Relation rel2 = relation_open(relOid2, NoLock);
-        if (RelationIsRelation(rel1)) {
-            if (needSwitch & TRANSFER_SWITCH_FLAG) {
-                HbktTransferModifyAttr(rel1, rel2);
-            } else {
-                HbktExpandModifyUnusableIndexRelNode(rel1, rel2->rd_bucketoid);
-            }
-        }
-        relation_close(rel2, NoLock);
-        relation_close(rel1, NoLock);
-    }
-
-    relation_close(rel, NoLock);
-    return 1;
-}
-
-#ifdef ENABLE_MULTIPLE_NODES
-void RouteSwitchQuery2CN(char* relName1, char* relName2)
-{
-    ParallelFunctionState* state = NULL;
-    StringInfoData buf;
-    ExecNodes* exec_nodes = NULL;
-    exec_nodes = (ExecNodes*)makeNode(ExecNodes);
-    exec_nodes->accesstype = RELATION_ACCESS_READ;
-    exec_nodes->baselocatortype = LOCATOR_TYPE_HASH;
-    exec_nodes->nodeList = GetAllCoordNodes();
-    exec_nodes->primarynodelist = NIL;
-    exec_nodes->en_expr = NULL;
-
-    initStringInfo(&buf);
-    appendStringInfo(&buf, "SELECT pg_catalog.gs_switch_relfilenode('%s','%s', %d)",
-        relName1, relName2, REDIS_SWITCH_EXEC_TRANSFER);
-    state = RemoteFunctionResultHandler(buf.data, exec_nodes, NULL, false, EXEC_ON_COORDS, true, true);
-    FreeParallelFunctionState(state);
-    pfree_ext(buf.data);
-}
-#endif
-
 /*
  * @Description : Parallel exchange relfilenode.
  * @in         	: relOId1, the relation Oid.
@@ -5650,32 +4826,6 @@ Datum pg_switch_relfilenode_name(PG_FUNCTION_ARGS)
     PG_RETURN_INT64(size);
 #endif
 }
-
-#ifdef ENABLE_MULTIPLE_NODES
-/*
- * @Description : Sending query using parallel execution framework.
- * @in          : query, the query string.
- * @in          : exec_nodes, the nodes of relation.
- * @out         : None
- * @return      : DN counts, how many datanodes executed the query successfully.
- */
-static Datum pgxc_parallel_execution(const char* query, ExecNodes* exec_nodes)
-{
-    StringInfoData buf;
-    ParallelFunctionState* state = NULL;
-    int64 size;
-
-    initStringInfo(&buf);
-    appendStringInfoString(&buf, query);
-
-    state = RemoteFunctionResultHandler(buf.data, exec_nodes, StrategyFuncSum, false);
-
-    size = state->result;
-    FreeParallelFunctionState(state);
-
-    PG_RETURN_INT64(size);
-}
-#endif
 
 /*
  * @Description : Exchange relfilenodes of two partitions
@@ -5850,354 +5000,6 @@ static void swap_partition_relfilenode(
      */
     PartitionCloseSmgrByOid(partitionOid1);
     RelationCloseSmgrByOid(partitionOid2);
-}
-
-/*
- * For index partition, order by heap partition oid.
- */
-List* GetIndexPartitionListByOrder(Relation indexRelation, LOCKMODE lockmode)
-{
-    Oid relation_oid = IndexGetRelation(indexRelation->rd_id, false);
-    Relation rel = relation_open(relation_oid, NoLock);
-    List* relation_oid_list = relationGetPartitionOidList(rel);
-    List* old_partitions = indexGetPartitionList(indexRelation, lockmode);
-    List* indexPartitionList = NIL;
-    ListCell* cell = NULL;
-
-    foreach (cell, relation_oid_list) {
-        Oid relid = lfirst_oid(cell);
-        ListCell* parCell = NULL;
-        bool found = false;
-        foreach (parCell, old_partitions) {
-            Partition indexPartition = (Partition)lfirst(parCell);
-            if (relid == indexPartition->pd_part->indextblid) {
-                indexPartitionList = lappend(indexPartitionList, indexPartition);
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            indexPartitionList = lappend(indexPartitionList, NULL);
-        }
-    }
-    list_free_ext(relation_oid_list);
-    list_free_ext(old_partitions);
-    relation_close(rel, NoLock);
-    return indexPartitionList;
-}
-
-static void update_part_index(const List* partidxlist, Oid newidxtblid)
-{
-    Relation partition_relation;
-    HeapTuple part_tuple;
-    Form_pg_partition part_form;
-    ListCell* idx_cell = NULL;
-
-    partition_relation = relation_open(PartitionRelationId, RowExclusiveLock);
-    foreach(idx_cell, partidxlist) {
-        Oid idx_oid = lfirst_oid(idx_cell);
-        part_tuple = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(idx_oid));
-        if (!HeapTupleIsValid(part_tuple)) {
-            continue;
-        }
-        part_form = (Form_pg_partition)GETSTRUCT(part_tuple);
-        part_form->indextblid = newidxtblid;
-        simple_heap_update(partition_relation, &(part_tuple->t_self), part_tuple);
-        CatalogUpdateIndexes(partition_relation, part_tuple);
-        tableam_tops_free_tuple(part_tuple);
-    }
-    relation_close(partition_relation, RowExclusiveLock);
-}
-
-/*
- * exchange relname,parentid,reltablespace for each partition.
- */
-static void swap_partition_info(Oid partOid1, Oid partOid2)
-{
-    Relation partitionRelation;
-    HeapTuple partTuple1;
-    HeapTuple partTuple2;
-    Form_pg_partition partForm1;
-    Form_pg_partition partForm2;
-    Oid parentOid1;
-    Oid parentOid2;
-    NameData tmpNameData;
-    if (!OidIsValid(partOid1) || !OidIsValid(partOid2)) {
-        return;
-    }
-    partitionRelation = relation_open(PartitionRelationId, RowExclusiveLock);
-    partTuple1 = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(partOid1));
-    partTuple2 = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(partOid2));
-    if (!HeapTupleIsValid(partTuple1) || !HeapTupleIsValid(partTuple2)) {
-        return;
-    }
-    partForm1 = (Form_pg_partition)GETSTRUCT(partTuple1);
-    partForm2 = (Form_pg_partition)GETSTRUCT(partTuple2);
-
-    namestrcpy(&tmpNameData, partForm1->relname.data);
-    namestrcpy(&(partForm1->relname), partForm2->relname.data);
-    namestrcpy(&(partForm2->relname), tmpNameData.data);
-
-    parentOid1 = partForm1->parentid;
-    parentOid2 = partForm2->parentid;
-    partForm1->parentid = parentOid2;
-    partForm2->parentid = parentOid1;
-
-    simple_heap_update(partitionRelation, &(partTuple1->t_self), partTuple1);
-    simple_heap_update(partitionRelation, &(partTuple2->t_self), partTuple2);
-
-    CatalogUpdateIndexes(partitionRelation, partTuple1);
-    CatalogUpdateIndexes(partitionRelation, partTuple2);
-
-    tableam_tops_free_tuple(partTuple1);
-    tableam_tops_free_tuple(partTuple2);
-
-    relation_close(partitionRelation, RowExclusiveLock);
-
-    CacheInvalidateRelcacheByRelid(parentOid1);
-    CacheInvalidateRelcacheByRelid(parentOid2);
-}
-
-static void HbktModifyPartIndexRelnode(Relation indexRel, Partition indexPart, DataTransferType transferType,
-    Oid bucketOid)
-{
-    errno_t rc;
-    Datum values[Natts_pg_partition];
-    bool nulls[Natts_pg_partition];
-    bool replaces[Natts_pg_partition];
-    Oid newrelfilenode;
-    int4 bucketNode;
-
-    bool isBucket = transferType == TRANSFER_IS_INVALID ? true :
-        (transferType != HASHBUCKET_TO_HASHBUCKET ? false : !RelationIsCrossBucketIndex(indexRel));
-
-    /* In new node, partition index's relfilenode copys from CN, need to update it. */
-    ereport(LOG, (errmsg("The partition's index(%u) of relation(%u) is unusable, will create new relfilenode, "
-                         "transferType is %d, isBucket is %d.",
-        indexPart->pd_id, indexRel->rd_id, transferType, isBucket)));
-
-    if (transferType == HASHBUCKET_TO_NORMAL || transferType == SEGMENT_TO_NORMAL) {
-        newrelfilenode = GetNewRelFileNode(indexPart->pd_part->reltablespace, NULL, indexRel->rd_rel->relpersistence);
-        bucketNode = InvalidBktId;
-    } else {
-        Oid database_id = (ConvertToRelfilenodeTblspcOid(indexPart->pd_part->reltablespace) == GLOBALTABLESPACE_OID) ?
-            InvalidOid : u_sess->proc_cxt.MyDatabaseId;
-        newrelfilenode = seg_alloc_segment(ConvertToRelfilenodeTblspcOid(indexPart->pd_part->reltablespace),
-            database_id, isBucket, InvalidBlockNumber);
-        bucketNode = SegmentBktId;
-    }
-
-    RelFileNode newrnode = indexPart->pd_node;
-    newrnode.relNode = newrelfilenode;
-    newrnode.bucketNode = bucketNode;
-    RelationCreateStorage(newrnode, indexRel->rd_rel->relpersistence, indexRel->rd_rel->relowner,
-        isBucket ? bucketOid  : InvalidOid);
-
-    InsertStorageIntoPendingList(&indexPart->pd_node, InvalidAttrNumber, indexRel->rd_backend,
-        indexRel->rd_rel->relowner, true);
-
-    Relation pg_partition = heap_open(PartitionRelationId, RowExclusiveLock);
-    HeapTuple reltup = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(indexPart->pd_id));
-    if (!HeapTupleIsValid(reltup)) {
-        ereport(ERROR,
-            (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for partition %u", indexPart->pd_id)));
-    }
-    rc = memset_s(values, sizeof(values), 0, sizeof(values));
-    securec_check(rc, "\0", "\0");
-    rc = memset_s(nulls, sizeof(nulls), false, sizeof(nulls));
-    securec_check(rc, "\0", "\0");
-    rc = memset_s(replaces, sizeof(replaces), false, sizeof(replaces));
-    securec_check(rc, "\0", "\0");
-    replaces[Anum_pg_partition_relfilenode - 1] = true;
-    values[Anum_pg_partition_relfilenode - 1] = ObjectIdGetDatum(newrelfilenode);
-    HeapTuple ntup =
-        (HeapTuple)tableam_tops_modify_tuple(reltup, RelationGetDescr(pg_partition), values, nulls, replaces);
-    simple_heap_update(pg_partition, &ntup->t_self, ntup);
-    CatalogUpdateIndexes(pg_partition, ntup);
-    heap_freetuple(reltup);
-    heap_freetuple(ntup);
-    heap_close(pg_partition, RowExclusiveLock);
-}
-
-/*
- * For partition table, exchange meta information for each partition.
- */
-static void PartitionRelfilenodeSwap(
-    Relation oldHeap, const List* oldPartitions, Relation newHeap, const List* newPartitions)
-{
-    ListCell* old_cell = NULL;
-    ListCell* new_cell = NULL;
-    int count = 0;
-
-    forboth(old_cell, oldPartitions, new_cell, newPartitions)
-    {
-        Partition old_partition = (Partition)lfirst(old_cell);
-        Partition new_partition = (Partition)lfirst(new_cell);
-        count++;
-        if (RelationIsIndex(oldHeap)) {
-            if (new_partition == NULL) {
-                if (old_partition->pd_part->indisusable) {
-                    ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
-                        errmsg("The %dth partition index of relation(%u) is not exists.", count, newHeap->rd_id)));
-                }
-                continue;
-            }
-        }
-        Relation old_partRel = partitionGetRelation(oldHeap, old_partition);
-        Relation new_partRel = partitionGetRelation(newHeap, new_partition);
-        TransactionId relfrozenxid = InvalidTransactionId;
-        MultiXactId relminmxid = InvalidMultiXactId;
-        getPartitionRelxids(old_partRel, &relfrozenxid, &relminmxid);
-
-        /* Exchange two partition's meta information */
-        if (RelationIsIndex(oldHeap)) {
-            finishPartitionHeapSwap(old_partRel->rd_id, new_partRel->rd_id, false, relfrozenxid, relminmxid, true);
-        } else {
-            List* old_part_idx_list = PartitionGetPartIndexList(old_partition, true);
-            List* new_part_idx_list = PartitionGetPartIndexList(new_partition, true);
-            update_part_index(old_part_idx_list, new_partRel->rd_id);
-            update_part_index(new_part_idx_list, old_partRel->rd_id);
-            list_free_ext(old_part_idx_list);
-            list_free_ext(new_part_idx_list);
-            swap_partition_info(old_partRel->rd_id, new_partRel->rd_id);
-        }
-
-        /* Release partition relations. */
-        releaseDummyRelation(&old_partRel);
-        releaseDummyRelation(&new_partRel);
-    }
-}
-
-/*
- * @Description : For partition table, exchange meta information for each partition
- * @in         	: OIDOldHeap, the relation oid.
- * @in          : OIDNewHeap, the relation oid.
- * @out         : None
- * @return      : None
- */
-void partition_relfilenode_swap(Oid OIDOldHeap, Oid OIDNewHeap, uint8 needSwitch)
-{
-    List* old_partitions = NIL;
-    List* new_partitions = NIL;
-
-    Relation OldHeap = relation_open(OIDOldHeap, ExclusiveLock);
-    Relation NewHeap = relation_open(OIDNewHeap, ExclusiveLock);
-
-    if (RelationIsIndex(OldHeap)) {
-        old_partitions = GetIndexPartitionListByOrder(OldHeap, ExclusiveLock);
-        new_partitions = GetIndexPartitionListByOrder(NewHeap, ExclusiveLock);
-    } else {
-        old_partitions = relationGetPartitionList(OldHeap, ExclusiveLock);
-        new_partitions = relationGetPartitionList(NewHeap, ExclusiveLock);
-    }
-    Assert(list_length(old_partitions) == list_length(new_partitions));
-    PartitionRelfilenodeSwap(OldHeap, old_partitions, NewHeap, new_partitions);
-
-    releasePartitionList(NewHeap, &new_partitions, ExclusiveLock, false);
-    releasePartitionList(OldHeap, &old_partitions, ExclusiveLock);
-
-    /* Swap all indices relfilenode on this relation expect col store. */
-    if (RelationIsRelation(OldHeap) && !RelationIsColStore(OldHeap)) {
-        CommandCounterIncrement();
-        swapRelationIndicesRelfileNode(OldHeap, NewHeap, needSwitch);
-    }
-
-    heap_close(NewHeap, NoLock);
-    heap_close(OldHeap, NoLock);
-}
-
-/*
- * @Description : Exchange all indices relfilenode between table rel1 and rel2.
- * @in          : rel1, the old relation.
- * @in          : rel2, the tmp relation.
- * @out         : None
- * @return      : void
- */
-void swapRelationIndicesRelfileNode(Relation rel1, Relation rel2, uint8 needSwitch)
-{
-    Assert(PointerIsValid(rel1));
-    Assert(PointerIsValid(rel2));
-    List* indicesList = RelationGetIndexList(rel1);
-    ListCell* cell = NULL;
-    char* srcIdxName = NULL;
-    char* tmpIdxName = NULL;
-    char* srcSchema = NULL;
-    Oid tmpIdxOid;
-    Oid indexOid;
-
-    foreach (cell, indicesList) {
-        indexOid = lfirst_oid(cell);
-        /* Get src index name by oid */
-        srcIdxName = get_rel_name(indexOid);
-        if (!PointerIsValid(srcIdxName)) {
-            continue;
-        }
-        srcSchema = get_namespace_name(rel1->rd_rel->relnamespace);
-        tmpIdxName = getTmptableIndexName(srcSchema, srcIdxName);
-        /*
-         * The tmp index name is same as src index name, check generateClonedIndexStmt.
-         * Get namespace from tmp table, the index of tmp table must have same namespace with tmp table
-         */
-        tmpIdxOid = get_relname_relid(tmpIdxName, RelationGetNamespace(rel2));
-        Assert(OidIsValid(tmpIdxOid));
-
-        /* Swap index relfilenode */
-        execute_relfilenode_swap(indexOid, tmpIdxOid, needSwitch);
-        pfree_ext(srcIdxName);
-        pfree_ext(tmpIdxName);
-        pfree_ext(srcSchema);
-    }
-
-    list_free_ext(indicesList);
-}
-
-/*
- * @Description : Exchange relfilenode for ordinary table
- * @in         	: OIDOldHeap, the relation oid.
- * @in          : OIDNewHeap, the relation oid.
- * @out         : None
- * @return      : None
- */
-void relfilenode_swap(Oid OIDOldHeap, Oid OIDNewHeap, uint8 needSwitch, TransactionId relfrozenxid,
-    MultiXactId relMultiXid)
-{
-    Oid mapped_tables[4];
-    int i;
-    errno_t rc = 0;
-
-    /* Zero out possible results from swapped_relation_files */
-    rc = memset_s(mapped_tables, sizeof(mapped_tables), 0, sizeof(mapped_tables));
-    securec_check_c(rc, "\0", "\0");
-
-    /*
-     * Swap the contents of the heap relations (including any toast tables).
-     * Also set old heap's relfrozenxid to RecentGlobalXmin.
-     */
-    swap_relation_files(OIDOldHeap,
-        OIDNewHeap,
-        (OIDOldHeap == RelationRelationId),
-        false,
-        relfrozenxid,
-        relMultiXid,
-        mapped_tables,
-        NULL);
-    /*
-     * Now we must remove any relation mapping entries that we set up for the
-     * transient table, as well as its toast table and toast index if any. If
-     * we fail to do this before commit, the relmapper will complain about new
-     * permanent map entries being added post-bootstrap.
-     */
-    for (i = 0; OidIsValid(mapped_tables[i]); i++)
-        RelationMapRemoveMapping(mapped_tables[i]);
-
-    /* Swap all indices relfilenode on this relation expect col store. */
-    Relation oldHeap = relation_open(OIDOldHeap, AccessShareLock);
-    Relation newHeap = relation_open(OIDNewHeap, AccessShareLock);
-    if (RelationIsRelation(oldHeap) && !RelationIsColStore(oldHeap)) {
-        swapRelationIndicesRelfileNode(oldHeap, newHeap, needSwitch);
-    }
-    relation_close(oldHeap, AccessShareLock);
-    relation_close(newHeap, AccessShareLock);
 }
 
 void OnlineDDLSwapRelationIndexes(List* srcIndexOidList, List* destIndexOidList, AlteredTableInfo* tab)

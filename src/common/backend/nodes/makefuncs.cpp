@@ -491,8 +491,6 @@ RangeVar* makeRangeVar(char* schemaname, char* relname, int location)
     r->ispartition = false;
     r->issubpartition = false;
     r->partitionKeyValuesList = NIL;
-    r->isbucket = false;
-    r->buckets = NIL;
     r->length = 0;
     r->withVerExpr = false;
     r->partitionNameList = NIL;

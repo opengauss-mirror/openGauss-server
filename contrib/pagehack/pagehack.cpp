@@ -5031,46 +5031,6 @@ static bool parse_normal_table(SegmentHead *seg_head, BlockNumber head)
     return true;
 }
 
-static bool parse_bucket_table(char *head_buf, BlockNumber head, int fd, char *filename)
-{
-    fprintf(stdout, "Bucket segment table (Head %u), LSN (%X/%X)\n", head, (uint32)(PageGetLSN(head_buf) >> 32),
-            (uint32)PageGetLSN(head_buf));
-    BktMainHead *bkt_head = (BktMainHead *)PageGetContents(head_buf);
-    char *buf = (char *)malloc(BLCKSZ);
-    if (buf == NULL) {
-        fprintf(stderr, "out of memory\n");
-        return false;
-    }
-
-    uint32 total_segments = 0;
-    for (uint32 i = 0; i < BktMapBlockNumber; i++) {
-        BlockNumber map_blocknum = bkt_head->bkt_map[i];
-        off_t offset = 1LLU * map_blocknum * BLCKSZ;
-        offset = offset % (RELSEG_SIZE * BLCKSZ);
-        ssize_t nread = pread(fd, buf, BLCKSZ, offset);
-        if (nread != BLCKSZ) {
-            fprintf(stderr, "Failed to read %s: %s\n", filename, strerror(errno));
-            free(buf);
-            return false;
-        }
-
-        BktHeadMapBlock *mapblock = (BktHeadMapBlock *)PageGetContents(buf);
-        for (uint32 j = 0; j < BktMapEntryNumberPerBlock; j++) {
-            if (mapblock->head_block[j] != InvalidBlockNumber) {
-                uint32 index = total_segments + j;
-                int fork = index / MAX_BUCKETMAPLEN;
-                int bktNode = index % MAX_BUCKETMAPLEN;
-                fprintf(stdout, "\t\t\tBucket Node (%d, %s) Segment head: %u\n", bktNode, ForkNames[fork],
-                        mapblock->head_block[j]);
-            }
-        }
-
-        total_segments += BktMapEntryNumberPerBlock;
-    }
-    free(buf);
-    return true;
-}
-
 static bool parse_segment_head(char *filename, uint32 start_page)
 {
     char *buf = (char*) malloc(BLCKSZ);
@@ -5079,7 +5039,6 @@ static bool parse_segment_head(char *filename, uint32 start_page)
         return false;
     }
 
-    bool result;
     int fd = open(filename, O_RDONLY, S_IRUSR | S_IWUSR);
     if (fd < 0) {
         fprintf(stderr, "Failed to open %s: %s\n", filename, strerror(errno));
@@ -5097,17 +5056,7 @@ static bool parse_segment_head(char *filename, uint32 start_page)
     }
 
     SegmentHead *seg_head = (SegmentHead *)PageGetContents(buf);
-    switch (seg_head->magic) {
-        case SEGMENT_HEAD_MAGIC:
-            result = parse_normal_table(seg_head, start_page);
-            break;
-        case BUCKET_SEGMENT_MAGIC:
-            result = parse_bucket_table(buf, start_page, fd, filename);
-            break;
-        default:
-            result = false;
-            break;
-    }
+    bool result = IsNormalSegmentHead(seg_head) && parse_normal_table(seg_head, start_page);
 
     free(buf);
     close(fd);

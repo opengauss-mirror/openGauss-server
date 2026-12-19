@@ -59,17 +59,6 @@ typedef enum
     INDEX_DROP_SET_DEAD
 } IndexStateFlagsAction;
 
-typedef struct IndexBucketShared {
-    Oid heaprelid;
-    Oid indexrelid;
-    Oid heappartid;
-    Oid indexpartid;
-    slock_t mutex;
-    pg_atomic_uint32 curiter;
-    int nparticipants;
-    IndexBuildResult indresult;
-} IndexBucketShared;
-
 /* */
 #define	REINDEX_BTREE_INDEX (1<<1)
 #define	REINDEX_HASH_INDEX (1<<2)
@@ -116,7 +105,6 @@ typedef struct
     Oid  existingPSortOid;
     bool isPartitionedIndex;
     bool isGlobalPartitionedIndex;
-    bool crossBucket;
 } IndexCreateExtraArgs;
 
 typedef enum {
@@ -194,8 +182,6 @@ extern double* GlobalIndexBuildHeapScan(Relation heapRelation, Relation indexRel
                                  IndexBuildCallback callback, void* callbackState);
 extern List* LockAllGlobalIndexes(Relation relation, LOCKMODE lockmode);
 extern void ReleaseLockAllGlobalIndexes(List** indexRelList, LOCKMODE lockmode);
-extern double IndexBuildHeapScanCrossBucket(Relation heapRelation, Relation indexRelation, IndexInfo *indexInfo,
-                                            IndexBuildCallback callback, void *callbackState);
 extern double IndexBuildVectorBatchScan(Relation heapRelation, Relation indexRelation, IndexInfo *indexInfo,
                                         VectorBatch *vecScanBatch, Snapshot snapshot,
                                         IndexBuildVecBatchScanCallback callback, void *callback_state, 
@@ -241,7 +227,6 @@ extern Oid PartIdGetParentId(Oid partIndexId, bool missing_ok);
 typedef struct
 {
     Oid  existingPSortOid;
-    bool crossbucket;
 } PartIndexCreateExtraArgs;
 
 extern Oid partition_index_create(const char* partIndexName,
@@ -273,19 +258,13 @@ extern bool reindexPartition(Oid relid, Oid partOid, int flags, int reindexType)
 extern Oid indexIdAndPartitionIdGetIndexPartitionId(Oid indexId, Oid partOid);
 extern void AddGPIForPartition(Oid partTableOid, Oid partOid);
 extern void AddGPIForSubPartition(Oid partTableOid, Oid partOid, Oid subPartOid);
-void AddCBIForPartition(Relation partTableRel, Relation tempTableRel, const List* indexRelList, 
-    const List* indexDestOidList);
 extern bool DeleteGPITuplesForPartition(Oid partTableOid, Oid partOid);
 extern bool DeleteGPITuplesForSubPartition(Oid partTableOid, Oid partOid, Oid subPartOid);
-extern void mergeBTreeIndexes(List* mergingBtreeIndexes, List* srcPartMergeOffset, int2 bktId);
+extern void mergeBTreeIndexes(List* mergingBtreeIndexes, List* srcPartMergeOffset);
 extern bool RecheckIndexTuple(IndexScanDesc scan, TupleTableSlot *slot);
-extern void SetIndexCreateExtraArgs(IndexCreateExtraArgs* extra, Oid psortOid, bool isPartition, bool isGlobal,
-    bool crossBucket = false);
-extern void cbi_set_enable_clean(Relation rel);
-void ScanBucketsInsertIndex(Relation rel, const List* idxRelList, const List* idxInfoList);
+extern void SetIndexCreateExtraArgs(IndexCreateExtraArgs* extra, Oid psortOid, bool isPartition, bool isGlobal);
 extern void ScanPartitionInsertIndex(Relation partTableRel, Relation partRel, const List* indexRelList,
                               const List* indexInfoList);
-void ScanHeapInsertCBI(Relation parentRel, Relation heapRel, Relation idxRel, Oid tmpPartOid);
 List* get_user_from_index_expressions(List* indexExpressions);
 #ifdef USE_SPQ
 extern Datum spq_get_root_ctid(HeapTuple tuple, Buffer buffer, ExprContext *econtext);

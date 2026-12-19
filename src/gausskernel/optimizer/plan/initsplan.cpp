@@ -695,7 +695,7 @@ static void find_non_keypreservered_rels(PlannerInfo* root, HTAB* htab, Relids* 
         Oid relid = root->simple_rte_array[relidx]->relid;
         Relids jattrs = entry->attrs;
         Relation relation = relation_open(relid, AccessShareLock);
-        Assert(!RelationIsBucket(relation) && !RelationIsPartition(relation));
+        Assert(!RelationIsPartition(relation));
         /* Fast path if definitely no indexes */
         if (!RelationGetForm(relation)->relhasindex) {
             *non_keypreserved = bms_add_member(*non_keypreserved, relidx);

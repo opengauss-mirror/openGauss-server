@@ -70,19 +70,6 @@ Oid index_getattr_tableoid(Relation irel, IndexTuple itup)
 
     return tableoid;
 }
-int2 index_getattr_bucketid(Relation irel, IndexTuple itup)
-{
-    Datum val = 0;
-    int2 bucketid = InvalidBktId;
-
-    Assert(RelationIsIndex(irel));
-
-    if (index_findattr(irel, itup, BucketIdAttributeNumber, &val)) {
-        bucketid = DatumGetInt16(val);
-    }
-
-    return bucketid;
-}
 
 /* ----------------
  *		index_form_tuple

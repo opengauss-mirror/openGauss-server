@@ -123,12 +123,9 @@ static TupleTableSlot* IndexNext(IndexScanState* node)
                 break;
             }
         } else {
-            if ((tuple = scan_handler_idx_getnext(scandesc, direction, InvalidOid, InvalidBktId,
-                                                  &node->ss.ps.state->have_current_xact_date)) == NULL) {
+            if ((tuple = scan_handler_idx_getnext(scandesc, direction, &estate->have_current_xact_date)) == NULL) {
                 break;
             }
-            /* Update indexScan, because hashbucket may switch current index in scan_handler_idx_getnext */
-            indexScan = GetIndexScanDesc(scandesc);
             /*
              * Store the scanned tuple in the scan tuple slot of the scan state.
              * Note: we pass 'false' because tuples returned by amgetnext are
@@ -220,7 +217,6 @@ static TupleTableSlot* IndexNextWithReorder(IndexScanState* node)
         for(;;) {
             CHECK_FOR_INTERRUPTS();
             if ((tuple = scan_handler_idx_getnext(scandesc, ForwardScanDirection,
-                                                  InvalidOid, InvalidBktId,
                                                   &node->ss.ps.state->have_current_xact_date)) == NULL) {
                 /*
                  * No more tuples from the index.  But we still need to drain any
@@ -1211,7 +1207,7 @@ IndexScanState* ExecInitIndexScan(IndexScan* node, EState* estate, int eflags)
     if (index_state->iss_ScanDesc == NULL) {
         index_state->ss.ps.stubType = PST_Scan;
     } else if (index_state->iss_NumRuntimeKeys == 0) {
-        scan_handler_idx_rescan_local(index_state->iss_ScanDesc,
+        scan_handler_idx_rescan(index_state->iss_ScanDesc,
             index_state->iss_ScanKeys,
             index_state->iss_NumScanKeys,
             index_state->iss_OrderByKeys,
@@ -1809,7 +1805,7 @@ static void ExecInitNextPartitionForIndexScan(IndexScanState* node)
         (ScanState*)node, NULL, dop, node->ss.ps.plan->plan_node_id);
 
     if (node->iss_ScanDesc != NULL) {
-        scan_handler_idx_rescan_local(
+        scan_handler_idx_rescan(
             node->iss_ScanDesc, node->iss_ScanKeys, node->iss_NumScanKeys,
             node->iss_OrderByKeys, node->iss_NumOrderByKeys, dop, node->ss.ps.plan->plan_node_id);
     }

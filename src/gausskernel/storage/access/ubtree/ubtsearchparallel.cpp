@@ -604,9 +604,6 @@ void UBTreeScanSetTupleAndGPIOid(IndexScanDesc ubt_scan)
     if (ubt_scan->xs_want_ext_oid && GPIScanCheckPartOid(ubt_scan->xs_gpi_scan, curr_item->partitionOid)) {
         GPISetCurrPartOid(ubt_scan->xs_gpi_scan, curr_item->partitionOid);
     }
-    if (ubt_scan->xs_want_bucketid && cbi_scan_need_change_bucket(ubt_scan->xs_cbi_scan, curr_item->bucketid)) {
-        cbi_set_bucketid(ubt_scan->xs_cbi_scan, curr_item->bucketid);
-    }
 }
 
 /*
@@ -680,7 +677,7 @@ bool UBTreeParallelFirstExecScan(IndexScanDesc ubt_scan, ScanDirection dir, Bloc
 bool UBTreeParallelFirst(IndexScanDesc ubt_scan, ScanDirection dir)
 {
     Relation ubt_rel = ubt_scan->indexRelation;
-    BlockNumber real_blocks = RelationGetNumberOfBlocksInFork(ubt_rel, MAIN_FORKNUM, false);
+    BlockNumber real_blocks = RelationGetNumberOfBlocksInFork(ubt_rel, MAIN_FORKNUM);
     if (real_blocks <= 1) {
         return false;
     }

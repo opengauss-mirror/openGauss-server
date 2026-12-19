@@ -185,8 +185,7 @@ static bool index_recheck_constraint(
     Relation index, Oid* constr_procs, Datum* existing_values, const bool* existing_isnull, Datum* new_values);
 static bool check_violation(Relation heap, Relation index, IndexInfo *indexInfo, ItemPointer tupleid, Datum *values,
                             const bool *isnull, EState *estate, bool newIndex, bool errorOK, CheckWaitMode waitMode,
-                            ConflictInfoData *conflictInfo, Oid partoid = InvalidOid, int2 bucketid = InvalidBktId,
-                            Oid *conflictPartOid = NULL, int2 *conflictBucketid = NULL);
+                            ConflictInfoData *conflictInfo, Oid *conflictPartOid = NULL);
 extern struct varlena *heap_tuple_fetch_and_copy(Relation rel, struct varlena *attr, bool needcheck);
 
 /* ----------------------------------------------------------------
@@ -1850,7 +1849,6 @@ void ExecDeleteIndexTuples(TupleTableSlot* slot, ItemPointer tupleid, EState* es
         } else {
             actualindex = indexRelation;
         }
-        /* please adapt hash bucket for ustore here. Ref ExecInsertIndexTuples() */
 
         /* Check for partial index */
         if (indexInfo->ii_Predicate != NIL) {
@@ -2088,14 +2086,11 @@ static inline bool CheckForPartialIndex(IndexInfo* indexInfo, EState* estate, Ex
     return true;
 }
 
-static inline void SetInfoForUpsertGPI(bool isgpi, Relation *actualHeap, Relation *parentRel, bool *isgpiResult,
-                                       Oid *partoid, int2 *bktid)
+static inline void SetInfoForUpsertGPI(bool isgpi, Relation *actualHeap, Relation *parentRel, bool *isgpiResult)
 {
     if (isgpi) {
         *actualHeap = *parentRel;
         *isgpiResult = true;
-        *partoid = InvalidOid;
-        *bktid = InvalidBktId;
     } else {
         *isgpiResult = false;
     }
@@ -2115,9 +2110,9 @@ static inline void SetInfoForUpsertGPI(bool isgpi, Relation *actualHeap, Relatio
  *     before insertion.
  * ----------------------------------------------------------------
  */
-bool ExecCheckIndexConstraints(TupleTableSlot *slot, EState *estate, Relation targetRel, Partition p, bool *isgpiResult,
-                               int2 bucketId, ConflictInfoData *conflictInfo, Oid *conflictPartOid,
-                               int2 *conflictBucketid, List *arbiterIndexes)
+bool ExecCheckIndexConstraints(TupleTableSlot *slot, EState *estate, Relation targetRel, Partition p,
+                               bool *isgpiResult, ConflictInfoData *conflictInfo, Oid *conflictPartOid,
+                               List *arbiterIndexes)
 {
     ResultRelInfo* resultRelInfo = NULL;
     RelationPtr relationDescs = NULL;
@@ -2133,8 +2128,6 @@ bool ExecCheckIndexConstraints(TupleTableSlot *slot, EState *estate, Relation ta
     bool isPartitioned = false;
     bool containGPI;
     List* partitionIndexOidList = NIL;
-    Oid partoid;
-    int2 bktid;
     errno_t rc;
     bool checkedIndex = false;
 
@@ -2191,7 +2184,6 @@ bool ExecCheckIndexConstraints(TupleTableSlot *slot, EState *estate, Relation ta
             continue;
 
         bool isgpi = RelationIsGlobalIndex(indexRelation);
-        bool iscbi = RelationIsCrossBucketIndex(indexRelation);
 
         indexInfo = indexInfoArray[i];
 
@@ -2241,10 +2233,6 @@ bool ExecCheckIndexConstraints(TupleTableSlot *slot, EState *estate, Relation ta
             actualIndex = indexRelation;
         }
 
-        if (bucketId != InvalidBktId && !iscbi) {
-            searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, actualIndex, bucketId, actualIndex);
-        }
-
         /* Check for partial index */
         if (!CheckForPartialIndex(indexInfo, estate, econtext)) {
             continue;
@@ -2256,14 +2244,11 @@ bool ExecCheckIndexConstraints(TupleTableSlot *slot, EState *estate, Relation ta
          */
         FormIndexDatum(indexInfo, slot, estate, values, isnull);
 
-        partoid = (isgpi ? p->pd_id : InvalidOid);
-        bktid = (iscbi ? bucketId : InvalidBktId);
-
-        SetInfoForUpsertGPI(isgpi, &actualHeap, &heapRelationDesc, isgpiResult, &partoid, &bktid);
+        SetInfoForUpsertGPI(isgpi, &actualHeap, &heapRelationDesc, isgpiResult);
 
         satisfiesConstraint =
             check_violation(actualHeap, actualIndex, indexInfo, &invalidItemPtr, values, isnull, estate, false, true,
-                            CHECK_WAIT, conflictInfo, partoid, bktid, conflictPartOid, conflictBucketid);
+                            CHECK_WAIT, conflictInfo, conflictPartOid);
         if (!satisfiesConstraint) {
             return false;
         }
@@ -2321,7 +2306,7 @@ IndexUniqueCheck ExecGetIndexUniqueCheck(Relation heapRelation, Relation indexRe
  * ----------------------------------------------------------------
  */
 List* ExecInsertIndexTuples(TupleTableSlot* slot, ItemPointer tupleid, EState* estate,
-    Relation targetPartRel, Partition p, int2 bucketId, bool* conflict,
+    Relation targetPartRel, Partition p, bool* conflict,
     Bitmapset *modifiedIdxAttrs, bool inplaceUpdated, List *arbiterIndexes)
 {
     List* result = NIL;
@@ -2387,10 +2372,6 @@ List* ExecInsertIndexTuples(TupleTableSlot* slot, ItemPointer tupleid, EState* e
     }
 
     totalIndices = numIndices + numUnusedIndices;
-
-    if (bucketId != InvalidBktId) {
-        searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, actualheap, bucketId, actualheap);
-    }
 
     /* Partition create in current transaction, set partition and rel reloption wait_clean_gpi */
     if (RelationCreateInCurrXact(actualheap) && containGPI && !PartitionEnableWaitCleanGpi(p)) {
@@ -2464,9 +2445,6 @@ List* ExecInsertIndexTuples(TupleTableSlot* slot, ItemPointer tupleid, EState* e
             }
         } else {
             actualindex = indexRelation;
-        }
-        if (bucketId != InvalidBktId && !RelationIsCrossBucketIndex(indexRelation)) {
-            searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, actualindex, bucketId, actualindex);
         }
 
         /* Check for partial index */
@@ -2591,38 +2569,9 @@ bool check_exclusion_constraint(Relation heap, Relation index, IndexInfo* indexI
         estate, newIndex, errorOK, errorOK ? CHECK_NOWAIT : CHECK_WAIT, NULL);
 }
 
-static inline IndexScanDesc scan_handler_idx_beginscan_wrapper(Relation parentheap, Relation heap, Relation index,
-    Snapshot snapshot, int nkeys, int norderbys, ScanState* scan_state)
-{
-    IndexScanDesc index_scan;
-    if (RelationIsCrossBucketIndex(index) && RELATION_OWN_BUCKET(parentheap)) {
-        /* for cross-bucket index, pass parent relation to construct HBktIdxScanDesc */
-        index_scan = scan_handler_idx_beginscan(parentheap, index, snapshot, nkeys, norderbys, scan_state);
-        HBktIdxScanDesc hpscan = (HBktIdxScanDesc)index_scan;
-        /* then set scan scope to target heap */
-        hpscan->currBktHeapRel = hpscan->currBktIdxScan->heapRelation = heap;
-        /* also make sure the target heap won't be released at the end of the scan */
-        hpscan->rs_rd = heap;
-    } else {
-        index_scan = scan_handler_idx_beginscan(heap, index, snapshot, nkeys, norderbys, scan_state);
-    }
-
-    return index_scan;
-}
-
-static inline bool index_scan_need_recheck(IndexScanDesc scan)
-{
-    if (RELATION_OWN_BUCKET(scan->indexRelation)) {
-        return ((HBktIdxScanDesc)scan)->currBktIdxScan->xs_recheck;
-    }
-
-    return scan->xs_recheck;
-}
-
 bool check_violation(Relation heap, Relation index, IndexInfo *indexInfo, ItemPointer tupleid, Datum *values,
                      const bool *isnull, EState *estate, bool newIndex, bool errorOK, CheckWaitMode waitMode,
-                     ConflictInfoData *conflictInfo, Oid partoid, int2 bucketid, Oid *conflictPartOid,
-                     int2 *conflictBucketid)
+                     ConflictInfoData *conflictInfo, Oid *conflictPartOid)
 {
     Oid* constr_procs = indexInfo->ii_ExclusionProcs;
     uint16* constr_strats = indexInfo->ii_ExclusionStrats;
@@ -2638,7 +2587,6 @@ bool check_violation(Relation heap, Relation index, IndexInfo *indexInfo, ItemPo
     ExprContext* econtext = NULL;
     TupleTableSlot* existing_slot = NULL;
     TupleTableSlot* save_scantuple = NULL;
-    Relation parentheap;
 
     /*
      * If any of the input values are NULL, the constraint check is assumed to
@@ -2688,13 +2636,11 @@ retry:
     conflict = false;
     found_self = false;
 
-    /* purely for reducing cyclomatic complexity */
-    parentheap = estate->es_result_relation_info->ri_RelationDesc;
-    index_scan = scan_handler_idx_beginscan_wrapper(parentheap, heap, index, &DirtySnapshot, indnkeyatts, 0, NULL);
-    scan_handler_idx_rescan_local(index_scan, scankeys, indnkeyatts, NULL, 0);
+    index_scan = scan_handler_idx_beginscan(heap, index, &DirtySnapshot, indnkeyatts, 0, NULL);
+    scan_handler_idx_rescan(index_scan, scankeys, indnkeyatts, NULL, 0);
     index_scan->isUpsert = true;
 
-    while ((tup = scan_handler_idx_getnext(index_scan, ForwardScanDirection, partoid, bucketid)) != NULL) {
+    while ((tup = scan_handler_idx_getnext(index_scan, ForwardScanDirection)) != NULL) {
         TransactionId xwait;
         Datum existing_values[INDEX_MAX_KEYS];
         bool existing_isnull[INDEX_MAX_KEYS];
@@ -2721,7 +2667,7 @@ retry:
         (void)ExecStoreTuple(tup, existing_slot, InvalidBuffer, false);
         FormIndexDatum(indexInfo, existing_slot, estate, existing_values, existing_isnull);
 
-        bool is_scan = index_scan_need_recheck(index_scan) &&
+        bool is_scan = index_scan->xs_recheck &&
             !index_recheck_constraint(index, constr_procs, existing_values, existing_isnull, values);
         /* If lossy indexscan, must recheck the condition */
         if (is_scan) {
@@ -2784,7 +2730,6 @@ retry:
                 conflictInfo->conflictXid = tableam_tops_get_conflictXid(heap, tup);
             }
             *conflictPartOid = TUPLE_IS_UHEAP_TUPLE(tup) ? ((UHeapTuple)tup)->table_oid : ((HeapTuple)tup)->t_tableOid;
-            *conflictBucketid = TUPLE_IS_UHEAP_TUPLE(tup) ? ((UHeapTuple)tup)->t_bucketId : ((HeapTuple)tup)->t_bucketId;
             break;
         }
 

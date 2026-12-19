@@ -118,7 +118,6 @@ public:
 
 extern TableScanDesc InitSampleScanDesc(ScanState *scanstate, Relation currentRelation);
 extern TupleTableSlot* SeqSampleNext(SeqScanState *node);
-extern TupleTableSlot* HbktSeqSampleNext(SeqScanState *node);
 
 #endif /* NODESAMPLESCAN_H */
 

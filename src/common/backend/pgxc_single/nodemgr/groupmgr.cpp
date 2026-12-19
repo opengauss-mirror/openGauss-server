@@ -3751,26 +3751,6 @@ static void ClearInvalidBucketMapCache(void)
 }
 
 /*
- * Name: BucketMapCacheDestroy()
- *
- * Brief: destory the bucketmap cache
- *
- * Parameters:
- *    none
- *
- * Return:
- *    none
- */
-void BucketMapCacheDestroy(void)
-{
-    /*
-     * In current BuckeMapCache implementation, destroy is not necessary to implement as
-     * it persists with its belonging gaussdb session.
-     */
-    Assert(false);
-}
-
-/*
  * Name: BucketMapCacheGetBucketmap(Oid)
  *
  * Brief: fetch bucketmap content with given groupoid, and populate the bucketmap cache
@@ -4431,31 +4411,6 @@ List* GetNodeGroupOidCompute(Oid role_id)
     heap_close(pgxc_group_rel, AccessShareLock);
 
     return objects;
-}
-
-uint2* GetBucketMapByGroupName(const char* groupname, int *bucketlen)
-{
-    Relation rel;
-    HeapTuple htup;
-    bool isNull = false;
-    Datum groupbucket;
-
-    uint2* bktmap = (uint2*)palloc0(BUCKETDATALEN * sizeof(uint2));
-
-    rel = heap_open(PgxcGroupRelationId, AccessShareLock);
-    htup = SearchSysCache1(PGXCGROUPNAME, CStringGetDatum(groupname));
-    if (!HeapTupleIsValid(htup)) /* should not happen */
-        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("cache lookup failed for pgxc_group %s", groupname)));
-
-    groupbucket = heap_getattr(htup, Anum_pgxc_group_buckets, RelationGetDescr(rel), &isNull);
-    if (!isNull) {
-        text_to_bktmap((text*)groupbucket, bktmap, bucketlen);
-    }
-
-    ReleaseSysCache(htup);
-    heap_close(rel, AccessShareLock);
-
-    return bktmap;
 }
 
 void InitNodeGroupStatus(void)

@@ -116,7 +116,6 @@ bool querydesc_contains_ledger_usertable(QueryDesc *query_desc);
 bool get_hist_name(Oid relid, const char *rel_name, char *hist_name,
                    Oid nsp_oid = InvalidOid, const char *nsp_name = NULL);
 bool is_ledger_rowstore(List *defList);
-bool is_ledger_hashbucketstore(List *defList);
 void ledger_check_switch_schema(Oid old_nsp, Oid new_nsp);
 
 #endif

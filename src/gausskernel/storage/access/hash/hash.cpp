@@ -376,7 +376,7 @@ Datum hashgetbitmap(PG_FUNCTION_ARGS)
         if (add_tuple) {
             TBMHandler tbm_handler = tbm_get_handler(tbm);
             /* Note we mark the tuple ID as requiring recheck */
-            tbm_handler._add_tuples(tbm, &(so->hashso_heappos), 1, true, partHeapOid, InvalidBktId);
+            tbm_handler._add_tuples(tbm, &(so->hashso_heappos), 1, true, partHeapOid);
             ntids++;
         }
 

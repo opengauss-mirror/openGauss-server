@@ -374,7 +374,7 @@ int ginPostingListDecodeAllSegmentsToTbm(GinPostingList *ptr, int len, TIDBitmap
     TBMHandler tbm_handler = tbm_get_handler(tbm);
 
     items = ginPostingListDecodeAllSegments(ptr, len, &ndecoded);
-    tbm_handler._add_tuples(tbm, items, ndecoded, false, InvalidOid, InvalidBktId);
+    tbm_handler._add_tuples(tbm, items, ndecoded, false, InvalidOid);
     pfree(items);
     return ndecoded;
 }

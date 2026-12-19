@@ -117,9 +117,6 @@ struct Archive {
     char crypto_module_params[CRYPTO_MODULE_PARAMS_MAX_LEN];
     CryptoModuleCtx cryptoModuleCtx;
 
-    /* get hash bucket info. */
-    bool getHashbucketInfo;
-
     int			workerNum;		    /* number of parallel processes */
     char	   *sync_snapshot_id;   /* sync snapshot id for parallel operation */
     /* The rest is private */

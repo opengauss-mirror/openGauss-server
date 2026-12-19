@@ -2235,42 +2235,6 @@ double elapsed_time(instr_time* starttime)
     return INSTR_TIME_GET_DOUBLE(endtime);
 }
 
-static void show_bucket_info(PlanState* planstate, ExplainState* es, bool is_pretty)
-{
-    Scan* scanplan = (Scan*)planstate->plan;
-    BucketInfo* bucket_info = scanplan->bucketInfo;
-    int selected_buckets = list_length(bucket_info->buckets);
-    if (selected_buckets == 0) {
-        /* 0 means all buckets */
-        selected_buckets = BUCKETDATALEN;
-    }
-
-    if (es->format == EXPLAIN_FORMAT_TEXT) {
-        if (is_pretty) {
-            es->planinfo->m_detailInfo->set_plan_name<true, true>();
-            appendStringInfo(es->planinfo->m_detailInfo->info_str,
-                "Selected Buckets %d of %d : %s\n",
-                selected_buckets,
-                BUCKETDATALEN,
-                bucketInfoToString(bucket_info));
-        } else {
-            if (es->wlm_statistics_plan_max_digit) {
-                appendStringInfoSpaces(es->str, *es->wlm_statistics_plan_max_digit);
-                appendStringInfoString(es->str, " | ");
-                appendStringInfoSpaces(es->str, es->indent);
-            } else {
-                appendStringInfoSpaces(es->str, es->indent * 2);
-            }
-
-            appendStringInfo(es->str,
-                "Selected Buckets %d of %d : %s\n",
-                selected_buckets,
-                BUCKETDATALEN,
-                bucketInfoToString(bucket_info));
-        }
-    }
-}
-
 typedef struct PrintFlags {
     bool print_number;
     bool print_twodots;
@@ -3984,10 +3948,6 @@ static void ExplainNode(
         case T_TidScan: {
             if (((Scan*)plan)->isPartTbl) {
                 show_pruning_info(planstate, es, is_pretty);
-            }
-
-            if (es->verbose && ((Scan*)plan)->bucketInfo != NULL) {
-                show_bucket_info(planstate, es, is_pretty);
             }
         } break;
         case T_PartIterator:

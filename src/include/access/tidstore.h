@@ -38,14 +38,13 @@ typedef struct TidStoreIterResult
     int         max_offset;
     int         num_offsets;
     OffsetNumber *offsets;
-    int2        bktId;
 } TidStoreIterResult;
 
 extern TidStore *TidStoreCreateLocal(size_t max_bytes, bool insert_only);
 extern void TidStoreDestroy(TidStore *ts);
-extern void TidStoreSetBlockOffsets(TidStore *ts, int2 bktId, BlockNumber blkno,
+extern void TidStoreSetBlockOffsets(TidStore *ts, BlockNumber blkno,
                                     OffsetNumber *offsets, int num_offsets);
-extern bool TidStoreIsMember(TidStore *ts, int2 bktId, ItemPointer tid);
+extern bool TidStoreIsMember(TidStore *ts, ItemPointer tid);
 extern TidStoreIter *TidStoreBeginIterate(TidStore *ts);
 extern TidStoreIterResult *TidStoreIterateNext(TidStoreIter *iter);
 extern void TidStoreEndIterate(TidStoreIter *iter);

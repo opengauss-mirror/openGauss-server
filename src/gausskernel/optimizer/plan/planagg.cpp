@@ -541,7 +541,7 @@ bool is_unbounded_partition_indexscan(const Path* candidate)
     }
     const IndexPath* path = (const IndexPath*)candidate;
     const IndexOptInfo* index = path->indexinfo;
-    if (!index->ispartitionedindex || index->isGlobal || index->crossbucket || index->relam != BTREE_AM_OID ||
+    if (!index->ispartitionedindex || index->isGlobal || index->relam != BTREE_AM_OID ||
         index->indpred != NIL || index->indexprs != NIL || list_length(path->indexquals) > 1) {
         return false;
     }

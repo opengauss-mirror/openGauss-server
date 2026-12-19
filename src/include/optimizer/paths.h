@@ -62,14 +62,12 @@ extern void debug_print_rel(PlannerInfo* root, RelOptInfo* rel);
 typedef enum {
     NONFEATURED_INDEX,   /* Ordinary index, placeholder */
     GLOBAL_PARTITION_INDEX = 1,
-    CROSSBUCKET_INDEX,
-    GLOBAL_PARTITION_AND_CROSSBUCKET_INDEX   /* GPI/CBI hybrid */
 } IndexFeature;
 
 extern void create_index_paths(PlannerInfo* root, RelOptInfo* rel);
 extern List* generate_bitmap_or_paths(
     PlannerInfo* root, RelOptInfo* rel, List* clauses, List* other_clauses, bool restriction_only);
-extern IndexFeature getIndexFeature(bool isPartitioned, bool hasBucket);
+extern IndexFeature getIndexFeature(bool isPartitioned);
 extern List* GenerateBitmapOrPathsWithFeaturedIndex(
     PlannerInfo* root, RelOptInfo* rel, const List* clauses, List* other_clauses, bool restriction_only,
     IndexFeature idx_feature);

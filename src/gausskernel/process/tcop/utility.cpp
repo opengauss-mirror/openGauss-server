@@ -1884,42 +1884,6 @@ char* find_first_exec_cn()
     return result;
 }
 
-/* Find with(hashbucket) options in all stmts */
-bool find_hashbucket_options(List* stmts)
-{
-    ListCell* l = NULL;
-
-    foreach (l, stmts) {
-        Node* stmt = (Node*)lfirst(l);
-        ListCell* opt = NULL;
-        List* user_options = NULL;
-
-        if (!IsA(stmt, CreateStmt)) {
-            continue;
-        }
-
-        /* Debug mode, always return true for CreateStmt */
-        if (u_sess->attr.attr_storage.enable_hashbucket) {
-            return true;
-        }
-
-        user_options = ((CreateStmt*)stmt)->options;
-
-        foreach (opt, user_options) {
-            DefElem* def = (DefElem*)lfirst(opt);
-            char* lower_string = lowerstr(def->defname);
-
-            if (strstr(lower_string, "hashbucket") ||
-                strstr(lower_string, "bucketcnt")) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-
 /*
  * Notice: parse_tree could be from cached plan, do not modify it under other memory context
  */
@@ -2215,11 +2179,7 @@ void CreateCommand(CreateStmt *parse_tree, const char *query_string, ParamListIn
             // *exec_nodes* should be a NULL pointer
             AssertEreport(!rquery->exec_nodes, MOD_EXECUTOR, "remote query is not DN");
             rquery->exec_nodes = makeNode(ExecNodes);
-            /* Set group oid here for sending bucket map to dn */
-            t_thrd.xact_cxt.PGXCGroupOid = group_oid;
-            if (find_hashbucket_options(stmts)) {
-                rquery->is_send_bucket_map = true;
-            }
+
             /*
              * Check node group permissions, we only do such kind of ACL check
              * for user-defined nodegroup(none-installation)

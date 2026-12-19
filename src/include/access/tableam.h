@@ -34,7 +34,6 @@
 #include "catalog/index.h"
 #include "executor/executor.h"
 #include "opfusion/opfusion_update.h"
-#include "optimizer/bucketinfo.h"
 #include "utils/rel.h"
 #include "utils/rel_gs.h"
 #include "utils/snapshot.h"
@@ -354,11 +353,11 @@ typedef struct TableAmRoutine {
         ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state, Bitmapset *modifiedIdxAttrs);
     List *(*tops_exec_update_index_tuples)(TupleTableSlot *slot, TupleTableSlot *oldslot, Relation relation,
         ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state,
-        int2 bucketid, Bitmapset *modifiedIdxAttrs);
+        Bitmapset *modifiedIdxAttrs);
     uint32 (*tops_get_tuple_type)();
     void (*tops_copy_from_insert_batch)(Relation rel, EState* estate, CommandId mycid, int hiOptions,
         ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-        Tuple* bufferedTuples, Partition partition, int2 bucketId);
+        Tuple* bufferedTuples, Partition partition);
     bool (*tops_page_get_item)(Relation rel, Tuple tuple, Page page, OffsetNumber tupleNo, BlockNumber destBlocks);
     OffsetNumber (*tops_page_get_max_offsetnumber)(Page page);
     Size (*tops_page_get_freespace)(Page page);
@@ -830,10 +829,10 @@ static inline void tableam_tops_exec_delete_index_tuples(TupleTableSlot *slot, R
 
 static inline List *tableam_tops_exec_update_index_tuples(TupleTableSlot *slot, TupleTableSlot *oldslot,
     Relation relation, ModifyTableState *node, Tuple tuple, ItemPointer tupleid,
-    ExecIndexTuplesState exec_index_tuples_state, int2 bucketid, Bitmapset *modifiedIdxAttrs)
+    ExecIndexTuplesState exec_index_tuples_state, Bitmapset *modifiedIdxAttrs)
 {
     return relation->rd_tam_ops->tops_exec_update_index_tuples(slot, oldslot, relation, node,
-        tuple, tupleid, exec_index_tuples_state, bucketid, modifiedIdxAttrs);
+        tuple, tupleid, exec_index_tuples_state, modifiedIdxAttrs);
 }
 
 static inline uint32 tableam_tops_get_tuple_type(Relation relation)
@@ -847,10 +846,10 @@ static inline uint32 tableam_tops_get_tuple_type(Relation relation)
  */
 static inline void tableam_tops_copy_from_insert_batch(Relation rel, EState* estate, CommandId mycid, int hiOptions,
         ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-        Tuple* bufferedTuples, Partition partition, int2 bucketId)
+        Tuple* bufferedTuples, Partition partition)
 {
     rel->rd_tam_ops->tops_copy_from_insert_batch(rel, estate, mycid, hiOptions, resultRelInfo,
-        myslot, bistate, nBufferedTuples, bufferedTuples, partition, bucketId);
+        myslot, bistate, nBufferedTuples, bufferedTuples, partition);
 }
 
 static inline bool tableam_tops_page_get_item(Relation rel, Tuple tuple, Page page,

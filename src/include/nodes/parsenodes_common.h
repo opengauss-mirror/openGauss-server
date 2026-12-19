@@ -995,7 +995,6 @@ typedef enum AlterTableType {
     AT_SplitSubPartition,
     /* this will be in a more natural position in 9.3: */
     AT_ReAddConstraint, /* internal to commands/tablecmds.c */
-    AT_AddIntoCBI,
     AT_SetAutoIncrement,
     AT_COMMENTS,
     AT_InvisibleIndex,
@@ -1044,11 +1043,6 @@ typedef struct AlterTableCmd { /* one subcommand of an ALTER TABLE */
     char *after_name;                            /* column name of ALTER TABLE ... ADD ... AFTER column_name */
     bool recursing;
 } AlterTableCmd;
-
-typedef struct AddTableIntoCBIState {
-    NodeTag type;
-    RangeVar *relation;
-}AddTableIntoCBIState;
 
 /* ----------------------
  * REINDEX Statement

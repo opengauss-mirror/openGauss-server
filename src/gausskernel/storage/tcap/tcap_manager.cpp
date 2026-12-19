@@ -758,8 +758,6 @@ bool NeedTrComm(Oid relid)
         classForm->relhasclusterkey ||
         /* is cstore table, or */
         (rel->rd_options && StdRelOptIsColStore(rel->rd_options)) || RelationIsColStore(rel) ||
-        /* is hbkt table, or */
-        (RELATION_HAS_BUCKET(rel) || RELATION_OWN_BUCKET(rel)) ||
         /* is dfs table, or */
         RelationIsPAXFormat(rel) ||
         /* is resizing, or */

@@ -34,6 +34,5 @@ extern void ExecIndexOnlyMarkPos(IndexOnlyScanState* node);
 extern void ExecIndexOnlyRestrPos(IndexOnlyScanState* node);
 extern void ExecReScanIndexOnlyScan(IndexOnlyScanState* node);
 extern bool ExecGPIGetNextPartRelation(IndexOnlyScanState* node, IndexScanDesc indexScan);
-extern bool ExecCBIFixHBktRel(IndexScanDesc indexScan, Buffer *vmbuffer);
 extern void StoreIndexTuple(TupleTableSlot* slot, IndexTuple itup, TupleDesc itupdesc);
 #endif /* NODEINDEXONLYSCAN_H */

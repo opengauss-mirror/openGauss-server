@@ -137,7 +137,7 @@ static inline bool redis_ctid_retrive_function(const char* funcname, Oid rettype
  * - Return:
  *      no return value
  */
-void RecordDeletedTuple(Oid relid, int2 bucketid, const ItemPointer tupleid, const Relation deldelta_rel)
+void RecordDeletedTuple(Oid relid, const ItemPointer tupleid, const Relation deldelta_rel)
 {
     Datum values[Natts_pg_delete_delta];
     bool nulls[Natts_pg_delete_delta];
@@ -156,9 +156,6 @@ void RecordDeletedTuple(Oid relid, int2 bucketid, const ItemPointer tupleid, con
         UInt64GetDatum(((uint64)u_sess->pgxc_cxt.PGXCNodeIdentifier << 32) | relid);
     values[Anum_pg_delete_delta_tablebucketid_and_ctid - 1] =
         UInt64GetDatum(((uint64)ItemPointerGetBlockNumber(tupleid) << 16) | ItemPointerGetOffsetNumber(tupleid));
-    if (BUCKET_NODE_IS_VALID(bucketid)) {
-        values[Anum_pg_delete_delta_tablebucketid_and_ctid - 1] |= ((uint64)bucketid << 48);
-    }
     /* Record delta */
     tup = heap_form_tuple(RelationGetDescr(deldelta_rel), values, nulls);
     (void)simple_heap_insert(deldelta_rel, tup);

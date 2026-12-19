@@ -5631,7 +5631,7 @@ static bool get_actual_variable_range(PlannerInfo* root, VariableStatData* varda
     rte = root->simple_rte_array[rel->relid];
     Assert(rte->rtekind == RTE_RELATION);
 
-    if (rte->ispartrel || rte->relhasbucket)
+    if (rte->ispartrel)
         return false;
 
     /* Search through the indexes to see if any match our problem */

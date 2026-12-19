@@ -200,8 +200,6 @@ public:
         
         int16* m_attrno; /* target attribute number, length is m_tupDesc->natts */
         
-        bool m_is_bucket_rel;
-
         FusionType m_type;
 
         int m_natts;

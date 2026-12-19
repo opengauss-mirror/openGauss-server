@@ -154,7 +154,6 @@ void OpFusion::InitGlobals(MemoryContext context, CachedPlanSource *psrc, List *
     m_global->m_is_global = false;
     m_global->m_natts = 0;
     m_global->m_table_type = TAM_HEAP;
-    m_global->m_is_bucket_rel = false;
     (void)MemoryContextSwitchTo(old_context);
 }
 

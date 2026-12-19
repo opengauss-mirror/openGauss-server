@@ -127,43 +127,21 @@ void PrepForRead(char *path, int64 blocknum, char *relation_type, char *outputFi
         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             (errmsg("compressed table file is not allowed here."))));
     }
-    char *pathFirstpart = (char *)palloc(MAXFNAMELEN * sizeof(char));
-    errno_t rc = memset_s(pathFirstpart, MAXFNAMELEN, 0, MAXFNAMELEN);
-    securec_check(rc, "\0", "\0");
 
-    relnode->opt = 0;
-    if ((strcmp(relation_type, "segment") == 0)) {
-        relnode->bucketNode = SegmentBktId;
-        char *bucketNodestr = strstr(path, "_b");
-        if (NULL != bucketNodestr) {
-            bucketNodestr += TWO; /* delete first two chars: _b */
-            relnode->bucketNode = (int2)pg_strtouint64(bucketNodestr, NULL, TENBASE);
-            rc = strncpy_s(pathFirstpart, strlen(path) - strlen(bucketNodestr) - 1, path,
-                strlen(path) - strlen(bucketNodestr) - TWO);
-            securec_check(rc, "\0", "\0");
-        }
-    } else {
-        relnode->bucketNode = InvalidBktId;
-    }
-    RelFileNodeForkNum relfilenode;
-    if (strlen(pathFirstpart) == 0) {
-        relfilenode = relpath_to_filenode(path, true);
-    } else {
-        relfilenode = relpath_to_filenode(pathFirstpart, true);
-    }
+    RelFileNodeForkNum relfilenode = relpath_to_filenode(path, true);
     if (relfilenode.rnode.node.spcNode == 0)
         ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             (errmsg("The tablespace oid is 0. Please check the first parameter path. "
                 "If you are not sure about the table path, please check pg_relation_filepath."))));
     RelFileNodeRelCopy(*relnode, relfilenode.rnode.node);
+    relnode->bucketNode = strcmp(relation_type, "segment") == 0 ? SegmentBktId : InvalidBktId;
     relnode->opt = 0;
     char *pagesuffix = "page";
     char *xlogsuffix = "xlog";
-    rc = snprintf_s(outputFilename + (int)strlen(outputFilename), MAXFILENAME, MAXFILENAME - 1, "%s/%u_%u_%u_%d.%s",
-        t_thrd.proc_cxt.DataDir, relnode->spcNode, relnode->dbNode, relnode->relNode, blocknum,
+    errno_t rc = snprintf_s(outputFilename + (int)strlen(outputFilename), MAXFILENAME, MAXFILENAME - 1,
+        "%s/%u_%u_%u_%d.%s", t_thrd.proc_cxt.DataDir, relnode->spcNode, relnode->dbNode, relnode->relNode, blocknum,
         (parse_page ? pagesuffix : xlogsuffix));
     securec_check_ss(rc, "\0", "\0");
-    pfree_ext(pathFirstpart);
 }
 
 static void ParseHeapHeader(const PageHeader page, char *strOutput, BlockNumber blockNum, BlockNumber block_endpoint)
@@ -553,10 +531,9 @@ static void CheckSegment(RelFileNode *relnode, ForkNumber forkNum, FILE *outputf
         relnodeHead->spcNode, relnodeHead->dbNode, relnodeHead->relNode, forkNum, relnode->relNode)));
     }
     pfree_ext(relnodeHead);
-    SegmentHead *head = (SegmentHead *)PageGetContents(BufferGetPage(buffer_temp));
+    bool validHead = IsNormalSegmentHead(PageGetContents(BufferGetPage(buffer_temp)));
     SegReleaseBuffer(buffer_temp);
-    if (!(IsNormalSegmentHead(head) && relnode->bucketNode == SegmentBktId) &&
-        !(IsBucketMainHead(head) && IsBucketFileNode(*relnode))) {
+    if (!validHead || relnode->bucketNode != SegmentBktId) {
         CheckCloseFile(outputfile, outputFilename, false);
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_PARAMETER_VALUE),

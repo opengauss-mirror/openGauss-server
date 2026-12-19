@@ -71,7 +71,6 @@ extern void RelationClose(Relation relation);
 extern List* PartitionGetPartIndexList(Partition part, bool inc_unused = false);
 extern List* RelationGetIndexList(Relation relation, bool inc_unused = false);
 extern List* RelationGetSpecificKindIndexList(Relation relation, bool isGlobal);
-extern List* RelationGetLocalCbiList(Relation relation);
 extern List* RelationGetIndexInfoList(Relation relation);
 extern int RelationGetIndexNum(Relation relation);
 extern Oid RelationGetOidIndex(Relation relation);
@@ -81,7 +80,6 @@ extern List* RelationGetIndexExpressions(Relation relation);
 extern List* RelationGetIndexExpressions(Relation relation);
 extern List* RelationGetDummyIndexExpressions(Relation relation);
 extern List* RelationGetIndexPredicate(Relation relation);
-extern int16 *relationGetHBucketKey(HeapTuple tuple, int *nColumn);
 extern void AtEOXact_FreeTupleDesc();
 
 typedef enum IndexAttrBitmapKind {
@@ -153,7 +151,6 @@ extern void RelationCacheInvalidate(void);
 extern void RelationCacheInvalidateBuckets();
 
 extern void RelationCloseSmgrByOid(Oid relationId);
-extern Oid  RelationGetBucketOid(Relation relation);
 
 extern void AtEOXact_RelationCache(bool isCommit);
 extern void AtEOSubXact_RelationCache(bool isCommit, SubTransactionId mySubid, SubTransactionId parentSubid);
