@@ -117,9 +117,9 @@ EXPLAIN (NORMALIZED, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = 
 EXPLAIN (NORMALIZED, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = $1 AND salary > 50000;
 
 -- ============================================================
--- 8a3. ? placeholder in NORMALIZED — NORMALIZED does not enable '?' lexing; '?' stays an operator (parse error)
---      (? is not a valid token in the standard parser; NORMALIZED does
---       not activate the ? preprocessor.  Only GENERIC_PLAN does.)
+-- 8a3. ? in NORMALIZED — NORMALIZED does not enable '?' placeholder lexing; '?' stays an operator (parse error)
+--      (? is not a valid token in the A-format parser; the '?' placeholder
+--       lexing is enabled only for B-format databases, and only by GENERIC_PLAN.)
 EXPLAIN (NORMALIZED, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = ?;
 
 -- ============================================================
@@ -142,14 +142,8 @@ EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id 
 -- 8b3. Same query with different constant — same generic plan
 EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = 20 AND salary > 60000;
 
--- 8b4. ? placeholder in GENERIC_PLAN — lexed as a parameter by scan.l
---      Every '?' becomes a placeholder inside GENERIC_PLAN, so the
---      '?'-named operators (?| ?& ?# ?? ...) are not usable there —
---      see section 21.
-EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = ?;
-
--- 8b5. Multiple ? placeholders in GENERIC_PLAN — each ? → $1, $2, ...
-EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = ? AND salary > ?;
+-- 8b4/8b5. ? placeholders in GENERIC_PLAN are a B-format feature; moved to
+--          section 23 (they require a B-format database).
 
 -- ============================================================
 -- 9. CTE with constants (tests Query-node traversal and
@@ -304,11 +298,142 @@ SELECT * FROM bug4_jsonb WHERE data ? 'GENERIC_PLAN' AND id = 10;
 EXPLAIN (COSTS false)
 SELECT * FROM bug4_jsonb WHERE data ? 'GENERIC_PLAN' AND id = 10;
 
+-- 19e. GENERIC_PLAN keeps the jsonb '?' operator: '?' stays an operator
+--      and the constants become $N (A-format keeps '?' as an operator).
+EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM bug4_jsonb WHERE data ? 'GENERIC_PLAN' AND id = 10;
+
 -- 19d. Cleanup JSONB test table
 DROP TABLE bug4_jsonb;
 
 -- ============================================================
 -- 20. Regression tests for review fixes (C/D)
+--     These '?' placeholder tests require a B-format database and
+--     are moved to section 23.
+-- ============================================================
+
+-- ============================================================
+-- 21. In an A-format database the '?'-named jsonb operators (?, ??,
+--     ?~, ...) stay ordinary operators inside GENERIC_PLAN: the '?'
+--     placeholder lexing (qmark_param_mode) is a B-format-only
+--     feature, so these operators keep working here (21b/21b1).
+--     The '?' placeholder tests (21c-21h) are moved to section 23.
+-- ============================================================
+
+-- 21a. Setup: JSONB table + user-defined operators "??" and "?~".
+CREATE TABLE explain_norm_jsonb (id INTEGER, data JSONB);
+INSERT INTO explain_norm_jsonb VALUES (1, '{"a": 1, "b": 2}');
+
+CREATE FUNCTION explain_norm_qm_op(jsonb, text) RETURNS BOOLEAN
+    AS $$ BEGIN RETURN $1 ? $2; END $$ LANGUAGE plpgsql;
+
+CREATE OPERATOR ?? (
+    LEFTARG = jsonb, RIGHTARG = text,
+    PROCEDURE = explain_norm_qm_op
+);
+
+CREATE OPERATOR ?~ (
+    LEFTARG = jsonb, RIGHTARG = text,
+    PROCEDURE = explain_norm_qm_op
+);
+
+-- 21b. NORMALIZED does not switch the lexer on: the "??" operator is
+--      kept verbatim and only the constants become $N.
+EXPLAIN (NORMALIZED, COSTS false) SELECT * FROM explain_norm_jsonb WHERE data ?? 'a' AND id = 1;
+
+-- 21b1. GENERIC_PLAN in an A-format database keeps the "??" operator:
+--        '?' placeholder lexing is B-format-only, so "??" stays an
+--        operator and the constants become $N.
+EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_jsonb WHERE data ?? 'a' AND id = 1;
+
+-- 21c-21h. '?' placeholder tests are a B-format feature; moved to
+--          section 23 (they require a B-format database).
+
+DROP OPERATOR ?? (jsonb, text);
+DROP OPERATOR ?~ (jsonb, text);
+DROP FUNCTION explain_norm_qm_op;
+DROP TABLE explain_norm_jsonb;
+-- ============================================================
+-- 22. ? inside string literals / comments is data, not a placeholder
+-- ============================================================
+
+-- 22a'. In an A-format database the '?' placeholder lexing is disabled,
+--        so a ? inside a string literal is data; the constants still
+--        become $N in GENERIC_PLAN.  (The '?' placeholder variants are
+--        moved to section 23, which runs in a B-format database.)
+EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE name = 'x ? y' AND dept_id = 10;
+
+-- 22b-22d. '?' placeholder tests are a B-format feature; moved to
+--          section 23 (they require a B-format database).
+
+-- ============================================================
+-- 23. B-format database scenario: the '?' placeholder lexing
+--     (qmark_param_mode) is enabled only for B-format databases,
+--     and only by GENERIC_PLAN.  All the '?' placeholder tests —
+--     8b4/8b5, section 20, 21c-21h, 22, 25, 26 and 28c/28d — run
+--     here because they require the '?' → PARAM lexer behavior.
+-- ============================================================
+
+create database explain_norm_b_db dbcompatibility 'B';
+\c explain_norm_b_db
+
+CREATE TABLE explain_norm_b_t1 (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR(100),
+    dept_id INTEGER
+);
+INSERT INTO explain_norm_b_t1 VALUES (1, 'Alice', 10), (2, 'Bob', 20);
+
+-- 23a. NORMALIZED in a B database: same normalization as A databases.
+EXPLAIN (NORMALIZED, COSTS false) SELECT * FROM explain_norm_b_t1 WHERE dept_id = 10 AND name = 'Alice';
+
+-- 23b. GENERIC_PLAN with ? placeholders in a B database.
+EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_b_t1 WHERE dept_id = ?;
+
+-- 23c. ? inside a string literal in a B database must not be rewritten.
+EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_b_t1 WHERE name = 'x ? y' AND dept_id = ?;
+
+-- 23d. GENERIC_PLAN with ? placeholder on a varchar column in a B database.
+EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_b_t1 WHERE name = ?;
+
+-- 23e. Setup: recreate the A-format t1/t2 tables (and indexes) so the
+--      migrated '?' placeholder tests produce identical plans.
+drop table if exists explain_norm_t1;
+CREATE TABLE explain_norm_t1 (
+    id INTEGER PRIMARY KEY,
+    name VARCHAR(100),
+    salary NUMERIC(10,2),
+    dept_id INTEGER
+);
+
+drop table if exists explain_norm_t2;
+CREATE TABLE explain_norm_t2 (
+    dept_id INTEGER PRIMARY KEY,
+    dept_name VARCHAR(100)
+);
+
+INSERT INTO explain_norm_t1 VALUES (1, 'Alice', 50000.00, 10), (2, 'Bob', 60000.00, 20),
+    (3, 'Charlie', 70000.00, 10), (4, 'Diana', 55000.00, 30), (5, 'Eve', 65000.00, 20);
+INSERT INTO explain_norm_t2 VALUES (10, 'Engineering'), (20, 'Sales'), (30, 'Marketing');
+
+-- Create index for Index Scan tests
+CREATE INDEX idx_explain_norm_dept ON explain_norm_t1(dept_id);
+CREATE INDEX idx_explain_norm_salary ON explain_norm_t1(salary);
+
+-- ============================================================
+-- Migrated from section 8b: ? placeholders in GENERIC_PLAN
+-- ============================================================
+
+-- 8b4. ? placeholder in GENERIC_PLAN — lexed as a parameter by scan.l
+--      Every '?' becomes a placeholder inside GENERIC_PLAN, so the
+--      '?'-named operators (?| ?& ?# ?? ...) are not usable there —
+--      see section 21.
+EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = ?;
+
+-- 8b5. Multiple ? placeholders in GENERIC_PLAN — each ? → $1, $2, ...
+EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = ? AND salary > ?;
+
+-- ============================================================
+-- Migrated from section 20: review fixes (C/D)
 -- ============================================================
 
 -- 20a. A lone '?' directly after the BETWEEN keyword is a placeholder:
@@ -336,36 +461,11 @@ EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE name = '
 EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE name = ?;
 
 -- ============================================================
--- 21. '?' parameters come from the lexer: scan.l reads '?' as a
---     placeholder only while the grammar parses an EXPLAIN whose
---     option list enables GENERIC_PLAN.  Inside such a statement
---     every '?' becomes a placeholder, and an operator run is
---     split at its first '?' (mirroring B-compatibility mode), so
---     the '?'-named operators (?, ?|, ?&, ??, ?~, ...) cannot be
---     used there.  Outside EXPLAIN (GENERIC_PLAN) they keep
---     working, as 21b shows.
+-- Migrated from section 21c-21h
 -- ============================================================
 
--- 21a. Setup: JSONB table + user-defined operators "??" and "?~".
 CREATE TABLE explain_norm_jsonb (id INTEGER, data JSONB);
 INSERT INTO explain_norm_jsonb VALUES (1, '{"a": 1, "b": 2}');
-
-CREATE FUNCTION explain_norm_qm_op(jsonb, text) RETURNS BOOLEAN
-    AS $$ BEGIN RETURN $1 ? $2; END $$ LANGUAGE plpgsql;
-
-CREATE OPERATOR ?? (
-    LEFTARG = jsonb, RIGHTARG = text,
-    PROCEDURE = explain_norm_qm_op
-);
-
-CREATE OPERATOR ?~ (
-    LEFTARG = jsonb, RIGHTARG = text,
-    PROCEDURE = explain_norm_qm_op
-);
-
--- 21b. NORMALIZED does not switch the lexer on: the "??" operator is
---      kept verbatim and only the constants become $N.
-EXPLAIN (NORMALIZED, COSTS false) SELECT * FROM explain_norm_jsonb WHERE data ?? 'a' AND id = 1;
 
 -- 21c. Inside GENERIC_PLAN the run "??" is split at its first '?':
 --      both '?'s become placeholders, so the statement no longer
@@ -432,12 +532,8 @@ DROP FUNCTION explain_norm_numeric_qm;
 --      of the previous "operator does not exist".
 EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_jsonb WHERE data ?~~~ 'a';
 
-DROP OPERATOR ?? (jsonb, text);
-DROP OPERATOR ?~ (jsonb, text);
-DROP FUNCTION explain_norm_qm_op;
-DROP TABLE explain_norm_jsonb;
 -- ============================================================
--- 22. ? inside string literals / comments is data, not a placeholder
+-- Migrated from section 22
 -- ============================================================
 
 -- 22a. ? inside a string literal is data, not a placeholder.
@@ -456,52 +552,7 @@ EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE name = '
 EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE name = E'x\\' AND dept_id = ?;
 
 -- ============================================================
--- 23. B-compatibility database scenario
--- ============================================================
-
-create database explain_norm_b_db dbcompatibility 'B';
-\c explain_norm_b_db
-
-CREATE TABLE explain_norm_b_t1 (
-    id INTEGER PRIMARY KEY,
-    name VARCHAR(100),
-    dept_id INTEGER
-);
-INSERT INTO explain_norm_b_t1 VALUES (1, 'Alice', 10), (2, 'Bob', 20);
-
--- 23a. NORMALIZED in a B database: same normalization as A databases.
-EXPLAIN (NORMALIZED, COSTS false) SELECT * FROM explain_norm_b_t1 WHERE dept_id = 10 AND name = 'Alice';
-
--- 23b. GENERIC_PLAN with ? placeholders in a B database.
-EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_b_t1 WHERE dept_id = ?;
-
--- 23c. ? inside a string literal in a B database must not be rewritten.
-EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_b_t1 WHERE name = 'x ? y' AND dept_id = ?;
-
--- 23d. GENERIC_PLAN with ? placeholder on a varchar column in a B database.
-EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_b_t1 WHERE name = ?;
-
-DROP TABLE explain_norm_b_t1;
-
-\c regression
-drop database explain_norm_b_db;
-
--- ============================================================
--- 24. EXPLAIN option keywords remain valid unreserved identifiers
--- ============================================================
-
-DROP TABLE IF EXISTS generic_plan;
-CREATE TABLE generic_plan (
-    normalized INTEGER
-);
-SELECT normalized FROM generic_plan;
-DROP TABLE generic_plan;
-
--- ============================================================
--- 25. GENERIC_PLAN keeps '?' as a parameter through parse analysis
---     (the placeholder must not pass through the target type's
---     input function as a stand-in constant, so types whose input
---     would reject '0' — uuid, enum, ... — work like any other)
+-- Migrated from section 25
 -- ============================================================
 
 -- 25a. UUID column comparison and an explicit uuid cast.
@@ -529,14 +580,8 @@ EXPLAIN (GENERIC_PLAN false, COSTS false) SELECT * FROM explain_norm_t1 WHERE de
 EXPLAIN (GENERIC_PLAN, GENERIC_PLAN false, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id = ?;
 EXPLAIN (GENERIC_PLAN false, GENERIC_PLAN, COSTS false, FORMAT JSON) SELECT ?::uuid;
 
-DROP TABLE explain_norm_enum;
-DROP TYPE explain_norm_mood;
-DROP TABLE explain_norm_uuid;
-
 -- ============================================================
--- 26. Multi-statement batch: '?' placeholders are lexed in place, so
---     statement boundaries and snippets all refer to the original
---     message text.
+-- Migrated from section 26
 -- ============================================================
 
 -- 26a. Two statements with ? placeholders in the first one.
@@ -548,6 +593,53 @@ EXPLAIN (GENERIC_PLAN, COSTS false) SELECT * FROM explain_norm_t1 WHERE dept_id 
 --      then runs SELECT 1.  Again, \; prevents psql from splitting the
 --      batch into separate simple-query messages.
 EXPLAIN (GENERIC_PLAN) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?\; SELECT 1;
+
+-- ============================================================
+-- Migrated from section 28c/28d
+-- ============================================================
+
+-- 28c. Existing frame placeholders participate in the maximum PARAM_EXTERN
+--      id, so the converted WHERE constant must not reuse $1.  (The Unique
+--      SQL ID is not asserted equal to 28b's: a frame placeholder is typed
+--      int8 directly while the literal form hashes an int4 Const under the
+--      int4->int8 coercion FuncExpr, so the two jumbles differ.)
+EXPLAIN (GENERIC_PLAN, COSTS false, VERBOSE true) SELECT sum(id) OVER (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) FROM explain_norm_t1 WHERE id > 3;
+
+-- 28d. Single-offset frame placeholder: the lone '?' after ROWS is
+--      lexed as a parameter placeholder.
+EXPLAIN (GENERIC_PLAN, COSTS false, VERBOSE true) SELECT sum(id) OVER (ORDER BY id ROWS ? PRECEDING) FROM explain_norm_t1 WHERE id > 3;
+
+DROP TABLE explain_norm_b_t1;
+DROP TABLE explain_norm_enum;
+DROP TYPE explain_norm_mood;
+DROP TABLE explain_norm_uuid;
+DROP TABLE explain_norm_jsonb;
+DROP TABLE explain_norm_t1;
+DROP TABLE explain_norm_t2;
+
+\c regression
+drop database explain_norm_b_db;
+
+-- ============================================================
+-- 24. EXPLAIN option keywords remain valid unreserved identifiers
+-- ============================================================
+
+DROP TABLE IF EXISTS generic_plan;
+CREATE TABLE generic_plan (
+    normalized INTEGER
+);
+SELECT normalized FROM generic_plan;
+DROP TABLE generic_plan;
+
+-- ============================================================
+-- 25. GENERIC_PLAN '?' placeholder tests require a B-format database
+--     and are moved to section 23.
+-- ============================================================
+
+-- ============================================================
+-- 26. Multi-statement '?' placeholder tests require a B-format
+--     database and are moved to section 23.
+-- ============================================================
 
 -- ============================================================
 -- 27. $N numbering must come from PARAM_EXTERN nodes, not from a
@@ -594,16 +686,8 @@ EXPLAIN (NORMALIZED, COSTS false) SELECT sum(id) OVER (ORDER BY id ROWS BETWEEN 
 --      Const.  VERBOSE exposes the frame expressions in the WindowAgg output.
 EXPLAIN (GENERIC_PLAN, COSTS false, VERBOSE true) SELECT sum(id) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 2 FOLLOWING) FROM explain_norm_t1 WHERE id > 3;
 
--- 28c. Existing frame placeholders participate in the maximum PARAM_EXTERN
---      id, so the converted WHERE constant must not reuse $1.  (The Unique
---      SQL ID is not asserted equal to 28b's: a frame placeholder is typed
---      int8 directly while the literal form hashes an int4 Const under the
---      int4->int8 coercion FuncExpr, so the two jumbles differ.)
-EXPLAIN (GENERIC_PLAN, COSTS false, VERBOSE true) SELECT sum(id) OVER (ORDER BY id ROWS BETWEEN ? PRECEDING AND ? FOLLOWING) FROM explain_norm_t1 WHERE id > 3;
-
--- 28d. Single-offset frame placeholder: the lone '?' after ROWS is
---      lexed as a parameter placeholder.
-EXPLAIN (GENERIC_PLAN, COSTS false, VERBOSE true) SELECT sum(id) OVER (ORDER BY id ROWS ? PRECEDING) FROM explain_norm_t1 WHERE id > 3;
+-- 28c/28d. Frame-offset '?' placeholders require a B-format database
+--          and are moved to section 23.
 
 -- ============================================================
 -- 29. EXPLAIN (NORMALIZED) as the second statement of one

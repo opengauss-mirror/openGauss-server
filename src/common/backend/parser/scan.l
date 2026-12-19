@@ -1007,15 +1007,18 @@ other			.
 					/*
 					 * EXPLAIN (GENERIC_PLAN) lexes every '?' as a parameter
 					 * placeholder (qmark_param_mode is switched by the grammar
-					 * while the EXPLAIN option list is reduced).  Split the
-					 * operator run at the first '?': a prefix before it stays
-					 * an operator (nchars shortens and the generic code below
-					 * returns it), and the '?' itself is returned as PARAM on
-					 * the next scan.  A run that starts with '?' therefore
-					 * yields PARAM first.  This mirrors the B-compatibility
-					 * placeholder lexing: inside EXPLAIN (GENERIC_PLAN) the
+					 * while the EXPLAIN option list is reduced, and only in
+					 * B-format databases).  Split the operator run at the
+					 * first '?': a prefix before it stays an operator (nchars
+					 * shortens and the generic code below returns it), and
+					 * the '?' itself is returned as PARAM on the next scan.
+					 * A run that starts with '?' therefore yields PARAM first.
+					 * This mirrors the B-compatibility placeholder lexing:
+					 * inside EXPLAIN (GENERIC_PLAN) in a B-format database the
 					 * '?'-named operators (?, ?|, ?&, ??, ?~, ...) are not
-					 * usable, exactly as in B mode.
+					 * usable, exactly as in B mode.  In the other compatibility
+					 * modes qmark_param_mode is never switched on, so '?'
+					 * keeps its operator meaning there.
 					 */
 					if (u_sess->parser_cxt.qmark_param_mode)
 					{
