@@ -3280,15 +3280,16 @@ TupleTableSlot *EvalPlanQual(EState *estate, EPQState *epqstate, Relation relati
  * 	*tid - t_ctid from the outdated tuple (ie, next updated version)
  * 	priorXmax - t_xmax from the outdated tuple
  *
- * Returns a palloc'd copy of the newest tuple version, or NULL if we find
- * that there is no newest version (ie, the row was deleted not updated).
+ * Returns a palloc'd copy of the newest tuple version, or NULL if the row
+ * was deleted or skipped. Set wouldBlock, if supplied, for a skipped lock.
  * If successful, we have locked the newest tuple version, so caller does not
  * need to worry about it changing anymore.
  *
  * Note: properly, lockmode should be declared as enum LockTupleMode,
  * but we use "int" to avoid having to include heapam.h in executor.h.
  */
-HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, ItemPointer tid, TransactionId priorXmax)
+HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, ItemPointer tid, TransactionId priorXmax,
+    LockWaitPolicy waitPolicy, int waitSec, bool* wouldBlock)
 {
     HeapTuple copyTuple = NULL;
     HeapTupleData tuple;
@@ -3356,18 +3357,22 @@ HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, Item
             }
 
             /*
-             * If tuple is being updated by other transaction then we have to
-             * wait for its commit/abort.
+             * SnapshotDirty.xmax can also identify a compatible row locker.
+             * For NOWAIT and SKIP LOCKED let tableam_tuple_lock below check
+             * the actual conflict before deciding whether to fail or skip.
              */
             if (TransactionIdIsValid(SnapshotDirty.xmax)) {
-                ReleaseBuffer(buffer);
-
-                if (!u_sess->attr.attr_common.allow_concurrent_tuple_update)
+                if (!u_sess->attr.attr_common.allow_concurrent_tuple_update) {
+                    ReleaseBuffer(buffer);
                     ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
                         errmsg("abort transaction due to concurrent update"),
                         errhint("Try to turn on GUC allow_concurrent_tuple_update if concurrent update is expected.")));
-                XactLockTableWait(SnapshotDirty.xmax);
-                continue; /* loop back to repeat heap_fetch */
+                }
+                if (waitPolicy == LockWaitBlock) {
+                    ReleaseBuffer(buffer);
+                    XactLockTableWait(SnapshotDirty.xmax, false, waitSec);
+                    continue; /* loop back to repeat heap_fetch */
+                }
             }
 
             /*
@@ -3390,13 +3395,20 @@ HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, Item
             /*
              * This is a live tuple, so now try to lock it.
              */
-            test = tableam_tuple_lock(relation, &tuple, &buffer,
-                                      cid, (LockTupleMode)lockmode, LockWaitBlock, &tmfd,
-                                      false, false, false,InvalidSnapshot, NULL, false);
+            test = tableam_tuple_lock(relation, &tuple, &buffer, cid, (LockTupleMode)lockmode, waitPolicy, &tmfd,
+                false, false, false, InvalidSnapshot, NULL, false, false, InvalidTransactionId, waitSec);
             /* We now have two pins on the buffer, get rid of one */
             ReleaseBuffer(buffer);
 
             switch (test) {
+                case TM_WouldBlock:
+                    ReleaseBuffer(buffer);
+                    Assert(waitPolicy == LockWaitSkip);
+                    if (wouldBlock != NULL) {
+                        *wouldBlock = true;
+                    }
+                    return NULL;
+
                 case TM_SelfCreated:
                     ReleaseBuffer(buffer);
                     ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),

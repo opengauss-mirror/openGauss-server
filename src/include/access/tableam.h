@@ -505,7 +505,8 @@ typedef struct TableAmRoutine {
         int waitSec);
 
     Tuple (*tuple_lock_updated)(CommandId cid, Relation relation, int lockmode, ItemPointer tid,
-        TransactionId priorXmax, Snapshot snapshot, bool isSelectForUpdate);
+        TransactionId priorXmax, Snapshot snapshot, bool isSelectForUpdate, LockWaitPolicy waitPolicy,
+        int waitSec, bool* wouldBlock);
 
     void (*tuple_check_visible)(Snapshot snapshot, Tuple tuple, Buffer buffer);
 
@@ -974,10 +975,14 @@ static inline TM_Result tableam_tuple_lock(Relation relation, Tuple tuple, Buffe
 }
 
 static inline Tuple tableam_tuple_lock_updated(CommandId cid, Relation relation, int lockmode, ItemPointer tid,
-    TransactionId priorXmax, Snapshot snapshot = NULL, bool isSelectForUpdate = false)
+    TransactionId priorXmax, Snapshot snapshot = NULL, bool isSelectForUpdate = false,
+    LockWaitPolicy waitPolicy = LockWaitBlock, int waitSec = 0, bool* wouldBlock = NULL)
 {
+    if (wouldBlock != NULL) {
+        *wouldBlock = false;
+    }
     return (Tuple)relation->rd_tam_ops->tuple_lock_updated(cid, relation, lockmode, tid, priorXmax,
-        snapshot, isSelectForUpdate);
+        snapshot, isSelectForUpdate, waitPolicy, waitSec, wouldBlock);
 }
 
 static inline void tableam_tuple_check_visible(Relation relation, Snapshot snapshot, Tuple tuple, Buffer buffer)

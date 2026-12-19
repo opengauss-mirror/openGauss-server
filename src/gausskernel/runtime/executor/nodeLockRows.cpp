@@ -250,7 +250,7 @@ lnext:
                 /* got the lock successfully */
                 break;
 
-             case TM_Updated:
+            case TM_Updated: {
                 if (IsolationUsesXactSnapshot())
                     ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
                             errmsg("could not serialize access due to concurrent update")));
@@ -266,8 +266,13 @@ lnext:
                 }
 
                 /* updated, so fetch and lock the updated version */
+                bool wouldBlock = false;
                 copy_tuple = tableam_tuple_lock_updated(estate->es_output_cid, target_rel, lock_mode, &tmfd.ctid,
-                    tmfd.xmax, estate->es_snapshot, true);
+                    tmfd.xmax, estate->es_snapshot, true, erm->waitPolicy, erm->waitSec, &wouldBlock);
+                if (wouldBlock) {
+                    /* SKIP LOCKED must not be mistaken for a partition row movement. */
+                    goto lnext;
+                }
                 if (copy_tuple == NULL) {
                     /* Tuple was deleted, so don't return it */
                     if (rowMovement) {
@@ -299,6 +304,7 @@ lnext:
 
                 /* Continue loop until we have all target tuples */
                 break;
+            }
 
             case TM_Deleted:
                 if (IsolationUsesXactSnapshot())
