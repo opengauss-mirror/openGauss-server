@@ -61,3 +61,22 @@ COPY (SELECT /*+ indexscan(bm25_varblock_002 bm25_varblock_002_bm25_idx) */ id
 1204
 1205
 DROP TABLE bm25_varblock_002;
+-- Once five rare hits set the threshold, Seek must keep the 14th posting (chunk tail)
+-- and find the last hit across several full chunks. Disable length normalization.
+CREATE TABLE bm25_seek_tail (id int, content text) WITH (storage_type=astore);
+CREATE INDEX bm25_seek_tail_ix ON bm25_seek_tail USING bm25(content);
+SET bm25_b = 0;
+SET bm25_topk = 5;
+SET max_score_ratio = 1.05;
+SET enable_bm25_taat = off;
+INSERT INTO bm25_seek_tail SELECT g, CASE WHEN g <= 5 THEN 'quokka'
+    WHEN g IN (19, 5000) THEN 'quokka kiwi' ELSE 'kiwi' END FROM generate_series(1, 5000) g ORDER BY g;
+COPY (SELECT count(*) FROM
+      (SELECT id FROM bm25_seek_tail ORDER BY content <&> 'quokka kiwi' DESC LIMIT 5) q
+      WHERE id IN (19, 5000)) TO STDOUT;
+2
+RESET enable_bm25_taat;
+RESET max_score_ratio;
+RESET bm25_topk;
+RESET bm25_b;
+DROP TABLE bm25_seek_tail;
