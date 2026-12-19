@@ -20,6 +20,7 @@
  */
 
 #include <pthread.h>
+#include "zlib.h"
 #include "utils/rel.h"
 #include "utils/rel_gs.h"
 #include "storage/buf/block.h"
@@ -757,7 +758,7 @@ static void ExpandDocumentListCapacityIfNeed(Relation index, BM25DocMetaPage doc
 }
 
 static void InsertDocumentItem(Relation index, uint32 docId, BM25TokenizedDocData &tokenizedDoc, ItemPointerData &ctid,
-    BM25EntryPages &bm25EntryPages, ForkNumber forkNum, bool building, uint32 indexVersion)
+    BM25EntryPages &bm25EntryPages, ForkNumber forkNum, bool building, uint32 indexVersion, uint32 docHash)
 {
     Buffer buf;
     Page page;
@@ -789,9 +790,12 @@ static void InsertDocumentItem(Relation index, uint32 docId, BM25TokenizedDocDat
     BM25GetPage(index, &page, buf, &state, building);
     BM25DocumentItem *docItem = (BM25DocumentItem*)((char *)page + BM25PageDocumentAreaOffset(indexVersion) +
         docOffset * BM25_DOCUMENT_ITEM_SIZE);
-    unsigned short infomask = 0 | BM25_DOCUMENT_ITEM_SIZE;
     docItem->ctid.t_tid = ctid;
-    docItem->ctid.t_info = infomask;
+    docItem->ctid.t_info = BM25_DOCUMENT_ITEM_SIZE;
+    if (indexVersion == BM25_VERSION_VARBLOCK_POSTING) {
+        docItem->docHash = docHash;
+        docItem->ctid.t_info |= BM25_DOC_HASH_VALID;
+    }
     docItem->docId = docId;
     docItem->docLength = tokenizedDoc.docLength;
     docItem->isActived = true;
@@ -821,9 +825,8 @@ static bool BM25InsertDocument(Relation index, Datum *values, ItemPointerData &c
                                                   ALLOCSET_DEFAULT_INITSIZE,
                                                   ALLOCSET_DEFAULT_MAXSIZE);
     MemoryContext oldCtx = MemoryContextSwitchTo(tempCtx);
-    /* new */
-    BM25TokenizedDocData tokenizedDoc = BM25DocumentTokenize(TextDatumGetCString(values[0]),
-        Bm25GetDictPath(index), false);
+    const char *doc = TextDatumGetCString(values[0]);
+    BM25TokenizedDocData tokenizedDoc = BM25DocumentTokenize(doc, Bm25GetDictPath(index), false);
     if (tokenizedDoc.tokenCount == 0) {
         MemoryContextSwitchTo(oldCtx);
         MemoryContextDelete(tempCtx);
@@ -835,7 +838,8 @@ static bool BM25InsertDocument(Relation index, Datum *values, ItemPointerData &c
     BM25IncreaseDocAndTokenCount(index, tokenizedDoc.docLength, avgdl, building);
     InsertToIvertedList(index, docId, tokenizedDoc, avgdl, bm25EntryPages, forkNum, building, useVarBlockPosting,
         docIdIsMonotonicNew);
-    InsertDocumentItem(index, docId, tokenizedDoc, ctid, bm25EntryPages, forkNum, building, indexVersion);
+    uint32 docHash = useVarBlockPosting ? crc32(0, reinterpret_cast<const Bytef *>(doc), strlen(doc)) : 0;
+    InsertDocumentItem(index, docId, tokenizedDoc, ctid, bm25EntryPages, forkNum, building, indexVersion, docHash);
     if (tokenizedDoc.tokenDatas != nullptr) {
         pfree(tokenizedDoc.tokenDatas);
     }
