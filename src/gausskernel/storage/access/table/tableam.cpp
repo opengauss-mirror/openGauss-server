@@ -282,9 +282,10 @@ TM_Result HeapamTupleLock(Relation relation, Tuple tuple, Buffer *buffer,
 }
 
 Tuple HeapamTupleLockUpdated(CommandId cid, Relation relation, int lockmode, ItemPointer tid,
-    TransactionId priorXmax, Snapshot snapshot, bool isSelectForUpdate)
+    TransactionId priorXmax, Snapshot snapshot, bool isSelectForUpdate, LockWaitPolicy waitPolicy,
+    int waitSec, bool* wouldBlock)
 {
-    return (Tuple)heap_lock_updated(cid, relation, lockmode, tid, priorXmax);
+    return (Tuple)heap_lock_updated(cid, relation, lockmode, tid, priorXmax, waitPolicy, waitSec, wouldBlock);
 }
 
 void HeapamTupleCheckVisible(Snapshot snapshot, Tuple tuple, Buffer buffer)
@@ -1121,7 +1122,7 @@ TM_Result UHeapamTupleLock(Relation relation, Tuple tuple, Buffer *buffer, Comma
 }
 
 Tuple UHeapamTupleLockUpdated(CommandId cid, Relation relation, int lockmode, ItemPointer tid, TransactionId priorXmax,
-    Snapshot snapshot, bool isSelectForUpdate)
+    Snapshot snapshot, bool isSelectForUpdate, LockWaitPolicy waitPolicy, int waitSec, bool* wouldBlock)
 {
     return (Tuple)UHeapLockUpdated(cid, relation, (LockTupleMode)lockmode, tid, priorXmax, snapshot, isSelectForUpdate);
 }

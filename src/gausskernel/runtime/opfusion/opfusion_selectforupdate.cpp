@@ -343,8 +343,9 @@ unsigned long SelectForUpdateFusion::ExecSelectForUpdate(Relation rel, ResultRel
                     m_c_local.m_estate->es_snapshot = GetActiveSnapshot();
                     copyTuple = tableam_tuple_lock_updated(m_c_local.m_estate->es_output_cid,
                         destRel, LockTupleExclusive, &tmfd.ctid, tmfd.xmax,
-                        m_c_local.m_estate->es_snapshot, true);
+                        m_c_local.m_estate->es_snapshot, true, waitPolicy);
                     if (copyTuple == NULL) {
+                        /* Continue scanning after a deletion or a skipped lock. */
                         break;
                     }
                     valuesfornew = (Datum *)palloc0(RelationGetDescr(rel)->natts * sizeof(Datum));

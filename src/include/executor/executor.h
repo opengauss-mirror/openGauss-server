@@ -259,8 +259,8 @@ extern ExecRowMark* ExecFindRowMark(EState* estate, Index rti);
 extern ExecAuxRowMark* ExecBuildAuxRowMark(ExecRowMark* erm, List* targetlist);
 extern TupleTableSlot* EvalPlanQual(EState* estate, EPQState* epqstate, Relation relation, Index rti,
     int lockmode, ItemPointer tid, TransactionId priorXmax, bool partRowMoveUpdate);
-extern HeapTuple heap_lock_updated(
-    CommandId cid, Relation relation, int lockmode, ItemPointer tid, TransactionId priorXmax);
+extern HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, ItemPointer tid,
+    TransactionId priorXmax, LockWaitPolicy waitPolicy, int waitSec, bool* wouldBlock);
 extern TupleTableSlot* EvalPlanQualUHeap(EState* estate, EPQState* epqstate, Relation relation, Index rti, ItemPointer tid, TransactionId priorXmax);
 extern TupleTableSlot *EvalPlanQualUSlot(EPQState *epqstate, Relation relation, Index rti);
 extern HeapTuple EvalPlanQualFetch(
