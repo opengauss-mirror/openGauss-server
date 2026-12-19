@@ -535,6 +535,15 @@ void ExecReScanIndexScan(IndexScanState* node)
     }
     node->iss_RuntimeKeysReady = true;
 
+    /* A LIMIT can stop an ordered scan with tuples still queued, even at index EOF. */
+    if (node->iss_NumOrderByKeys > 0) {
+        while (!pairingheap_is_empty(node->iss_ReorderQueue)) {
+            HeapTuple tuple = reorderqueue_pop(node);
+            heap_freetuple(tuple);
+        }
+        node->iss_ReachedEnd = false;
+    }
+
     /*
      * deal with partitioned table
      */
@@ -863,7 +872,7 @@ void ExecInitIndexRelation(IndexScanState* node, EState* estate, int eflags)
     IndexScan *index_scan = (IndexScan *)node->ss.ps.plan;
     int dop = index_scan->scan.plan.dop;
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(index_state->iss_RelationDesc, &index_scan->scan, &index_state->ss);
@@ -1507,7 +1516,7 @@ void ExecIndexBuildScanKeys(PlanState* plan_state, Relation index, List* quals, 
                 ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
                         errmsg("n_sub_key can not be zero")));
             }
-            
+
             /* Mark the last subsidiary scankey correctly */
             first_sub_key[n_sub_key - 1].sk_flags |= SK_ROW_END;
             /*
@@ -1828,15 +1837,15 @@ void ExecInitPartitionForIndexScan(IndexScanState* index_state, EState* estate)
         lock = (relis_target ? RowExclusiveLock : AccessShareLock);
         index_state->ss.lockMode = lock;
         index_state->lockMode = lock;
-        
+
         PruningResult* resultPlan = NULL;
-        
+
         if (plan->scan.pruningInfo->expr != NULL) {
             resultPlan = GetPartitionInfo(plan->scan.pruningInfo, estate, current_relation);
         } else {
             resultPlan = plan->scan.pruningInfo;
         }
-        
+
         if (resultPlan->ls_rangeSelectedPartitions != NULL) {
             index_state->ss.part_id = resultPlan->ls_rangeSelectedPartitions->length;
         } else {

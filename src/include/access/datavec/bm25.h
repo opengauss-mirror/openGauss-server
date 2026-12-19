@@ -27,6 +27,7 @@
 #include "postgres.h"
 #include "storage/buf/bufpage.h"
 #include "access/genam.h"
+#include "access/itup.h"
 #include "access/generic_xlog.h"
 #include "lib/pairingheap.h"
 #include "nodes/execnodes.h"
@@ -75,6 +76,9 @@ typedef struct BM25ScanData {
     uint32 docId;
     float score;
     ItemPointerData heapCtid;
+    bool hasDocHash;
+    uint32 docHash;
+    uint32 nextScore;
 } BM25ScanData;
 
 typedef struct BM25TokenData {
@@ -98,10 +102,12 @@ typedef struct BM25ScanOpaqueData {
     uint32 expandedTimes;
     unsigned char* docIdMask;
     uint32 docIdMaskSize;
+    uint32 scanMaxDocId;
     HTAB* globalDfMap;
     MemoryContext scanMcxt;
     uint64 globalDocumentCount;
     uint64 globalTokenCount;
+    struct BM25ScanDocScoreHashTable *scores;
 } BM25ScanOpaqueData;
 
 typedef BM25ScanOpaqueData *BM25ScanOpaque;
@@ -205,9 +211,26 @@ typedef struct BM25DocumentItem {
     uint32 docId;
     uint32 docLength;
     bool isActived;
+    /* Former padding. Only valid on an active V2 item tagged by its writer. */
+    uint32 docHash;
     uint64 tokenStartIdx;
     uint64 tokenEndIdx;
 } BM25DocumentItem;
+
+#define BM25_DOC_HASH_VALID INDEX_AM_RESERVED_BIT
+
+/* Do not derive these on-disk expectations from the struct they guard. */
+static constexpr Size BM25_DISK_DOC_SIZE = 40;
+static constexpr Size BM25_DISK_DOC_HASH_OFFSET = 20;
+static constexpr Size BM25_DISK_TOKEN_START_OFFSET = 24;
+static constexpr Size BM25_DISK_TOKEN_END_OFFSET = 32;
+static constexpr Size BM25_DISK_DOCS_PER_PAGE = 200;
+
+static_assert(sizeof(BM25DocumentItem) == BM25_DISK_DOC_SIZE &&
+    offsetof(BM25DocumentItem, docHash) == BM25_DISK_DOC_HASH_OFFSET &&
+    offsetof(BM25DocumentItem, tokenStartIdx) == BM25_DISK_TOKEN_START_OFFSET &&
+    offsetof(BM25DocumentItem, tokenEndIdx) == BM25_DISK_TOKEN_END_OFFSET &&
+    BM25_DOCUMENT_MAX_COUNT_IN_PAGE == BM25_DISK_DOCS_PER_PAGE, "BM25 document page layout changed");
 
 typedef struct BM25FreeDocumentItem {
     uint32 docId;
@@ -306,7 +329,7 @@ struct BM25ScanCursor {
 public:
 	BM25ScanCursor() {}
     BM25ScanCursor(Relation indexRel, const BlockNumber postingBlock, float tokenMaxScore, float idfVal,
-        unsigned char* docIdMask)
+        unsigned char* docIdMask, uint32 scanMaxDocId)
         : tokenPostingBlock(postingBlock),
           qTokenMaxScore(tokenMaxScore),
           qTokenIDFVal(idfVal),
@@ -317,15 +340,17 @@ public:
           curDocLength(0.0f),
           index(indexRel),
           docIdfilter(docIdMask),
+          maxDocId(scanMaxDocId),
+          buf(InvalidBuffer),
+          page(NULL),
           useVarBlock(false),
           curPayloadOffset(0)
     {
-        ItemPointerSetInvalid(&postingChainHead);
         ItemPointerSetInvalid(&curChunkCtid);
         Next(true);
     }
     BM25ScanCursor(Relation indexRel, const ItemPointerData *postingChainHeadArg, float tokenMaxScore, float idfVal,
-        unsigned char* docIdMask)
+        unsigned char* docIdMask, uint32 scanMaxDocId)
         : tokenPostingBlock(InvalidBlockNumber),
           qTokenMaxScore(tokenMaxScore),
           qTokenIDFVal(idfVal),
@@ -336,19 +361,18 @@ public:
           curDocLength(0.0f),
           index(indexRel),
           docIdfilter(docIdMask),
+          maxDocId(scanMaxDocId),
+          buf(InvalidBuffer),
+          page(NULL),
           useVarBlock(true),
           curPayloadOffset(0)
     {
         if (postingChainHeadArg != NULL && ItemPointerIsValid(postingChainHeadArg)) {
-            postingChainHead = *postingChainHeadArg;
             curChunkCtid = *postingChainHeadArg;
         } else {
-            ItemPointerSetInvalid(&postingChainHead);
             ItemPointerSetInvalid(&curChunkCtid);
             useVarBlock = false;
         }
-        buf = InvalidBuffer;
-        page = NULL;
         Next(true);
     }
 
@@ -368,14 +392,17 @@ public:
     float curDocLength; /* number of the token in cur doc */
     Relation index;
     unsigned char* docIdfilter;
+    uint32 maxDocId;
     Buffer buf;
     Page page;
 
     /* VarBlock posting chain (version >= BM25_VERSION_VARBLOCK_POSTING) */
-    ItemPointerData postingChainHead;
     bool useVarBlock;
     ItemPointerData curChunkCtid;
     uint32 curPayloadOffset;
+    /* The chunk and its upper bound are valid only while buf is pinned and share-locked. */
+    const struct VarBlockChunkHeader *chunk = nullptr;
+    uint32 chunkLastDocId = 0;
 };  // struct BM25ScanCursor
 
 struct BM25Scorer : public BaseObject {
