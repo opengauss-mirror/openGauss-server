@@ -236,9 +236,11 @@ static void UnpinBufferGroup(BufferDesc *buf, bool fixOwner);
 static bool PinBufferGroup(BufferDesc *buf, BufferAccessStrategy strategy);
 static Buffer GetVictimBuffer(BufferAccessStrategy strategy);
 static BlockNumber ExtendBufferedRelCommon(BufferManagerRelation bmr, ForkNumber fork, BufferAccessStrategy strategy,
-                                           uint32 flags, uint32 extend_by, Buffer* buffers, uint32* extended_by);
+                                           uint32 flags, uint32 extend_by, uint32 pin_by, Buffer* buffers,
+                                           uint32* extended_by);
 static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber fork, BufferAccessStrategy strategy,
-                                           uint32 flags, uint32 extend_by, Buffer* buffers, uint32* extended_by);
+                                           uint32 flags, uint32 extend_by, uint32 pin_by, Buffer* buffers,
+                                           uint32* extended_by);
 
 char* BufferTagToString(const BufferTag* buftag, char* resBuffer, int len)
 {
@@ -2837,25 +2839,29 @@ Buffer MultiBulkReadBufferCommon(SMgrRelation smgr, char relpersistence, ForkNum
  * page). *extended_by is updated to the number of pages the relation has been
  * extended to.
  *
- * buffers needs to be an array that is at least extend_by long. Upon
- * completion, the first extend_by array elements will point to a pinned
- * buffer.
+ * buffers needs to be an array that is at least pin_by long. Upon
+ * completion, the first pin_by array elements point to a pinned buffer.
+ * The file grows by *extended_by blocks. That can be larger than pin_by:
+ * the extra blocks are zero-filled on disk and are not entered into the
+ * buffer pool.
  *
  * If EB_LOCK_FIRST is part of flags, the first returned buffer is
  * locked. This is useful for callers that want a buffer that is guaranteed to
- * be empty.
+ * be empty. The relation extension lock is released after smgrzeroextend,
+ * before this function returns.
  */
 BlockNumber ExtendBufferedRelBy(BufferManagerRelation bmr, ForkNumber fork, BufferAccessStrategy strategy, uint32 flags,
-                                uint32 extend_by, Buffer* buffers, uint32* extended_by)
+                                uint32 extend_by, uint32 pin_by, Buffer* buffers, uint32* extended_by)
 {
     Assert((bmr.rel != NULL) != (bmr.smgr != NULL));
     Assert(bmr.smgr == NULL || bmr.relpersistence != '\0');
     Assert(extend_by > 0);
+    Assert(pin_by > 0 && pin_by <= extend_by);
 
     if (bmr.relpersistence == '\0') {
         bmr.relpersistence = bmr.rel->rd_rel->relpersistence;
     }
-    return ExtendBufferedRelCommon(bmr, fork, strategy, flags, extend_by, buffers, extended_by);
+    return ExtendBufferedRelCommon(bmr, fork, strategy, flags, extend_by, pin_by, buffers, extended_by);
 }
 
 /*
@@ -4506,7 +4512,8 @@ void LimitAdditionalPins(uint32* additional_pins)
  * and emit tracing around the operation.
  */
 static BlockNumber ExtendBufferedRelCommon(BufferManagerRelation bmr, ForkNumber fork, BufferAccessStrategy strategy,
-                                           uint32 flags, uint32 extend_by, Buffer* buffers, uint32* extended_by)
+                                           uint32 flags, uint32 extend_by, uint32 pin_by, Buffer* buffers,
+                                           uint32* extended_by)
 {
     BlockNumber first_block;
     SMgrRelation smgr = BMR_GET_SMGR(bmr);
@@ -4515,9 +4522,9 @@ static BlockNumber ExtendBufferedRelCommon(BufferManagerRelation bmr, ForkNumber
         fork, smgr->smgr_rnode.node.spcNode, smgr->smgr_rnode.node.dbNode,
         smgr->smgr_rnode.node.relNode, smgr->smgr_rnode.backend, extend_by);
     if (SmgrIsTemp(smgr)) {
-        first_block = ExtendBufferedRelLocal(bmr, fork, flags, extend_by, buffers, &extend_by);
+        first_block = ExtendBufferedRelLocal(bmr, fork, flags, extend_by, pin_by, buffers, &extend_by);
     } else {
-        first_block = ExtendBufferedRelShared(bmr, fork, strategy, flags, extend_by, buffers, &extend_by);
+        first_block = ExtendBufferedRelShared(bmr, fork, strategy, flags, extend_by, pin_by, buffers, &extend_by);
     }
     *extended_by = extend_by;
     TRACE_POSTGRESQL_BUFFER_EXTEND_DONE(fork, smgr->smgr_rnode.node.spcNode, smgr->smgr_rnode.node.dbNode,
@@ -4647,11 +4654,23 @@ static void SSFinishExtendBuffer(BufferDesc* buf_hdr, char relpersistence)
  * Implementation of ExtendBufferedRelBy() for shared buffers.
  */
 static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber fork, BufferAccessStrategy strategy,
-                                           uint32 flags, uint32 extend_by, Buffer* buffers, uint32* extended_by)
+                                           uint32 flags, uint32 extend_by, uint32 pin_by, Buffer* buffers,
+                                           uint32* extended_by)
 {
     BlockNumber first_block;
 
-    LimitAdditionalPins(&extend_by);
+    Assert(pin_by > 0 && pin_by <= extend_by);
+    /*
+     * A caller that pins every new block is limited by how many pins this
+     * backend may take. A caller that pins only the first block still extends
+     * the file by extend_by; the pin limit must not shrink that write.
+     */
+    if (pin_by == extend_by) {
+        LimitAdditionalPins(&extend_by);
+    }
+    if (pin_by > extend_by) {
+        pin_by = extend_by;
+    }
 
     /*
      * Acquire victim buffers for extension without holding extension lock.
@@ -4661,9 +4680,10 @@ static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber
      * extension lock as well.
      *
      * These pages are pinned by us and not valid. While we hold the pin they
-     * can't be acquired as victim buffers by another backend.
+     * can't be acquired as victim buffers by another backend. Blocks past
+     * pin_by are not allocated a buffer here.
      */
-    for (uint32 i = 0; i < extend_by; i++) {
+    for (uint32 i = 0; i < pin_by; i++) {
         Block buf_block;
 
         buffers[i] = GetVictimBuffer(strategy);
@@ -4702,7 +4722,7 @@ static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber
      */
     Assert(!t_thrd.storage_cxt.BatchBufferIOInProgress);
     t_thrd.storage_cxt.BatchBufferIOInProgress = true;
-    for (uint32 i = 0; i < extend_by; i++) {
+    for (uint32 i = 0; i < pin_by; i++) {
         Buffer victim_buf = buffers[i];
         BufferDesc* victim_buf_hdr = GetBufferDescriptor(victim_buf - 1);
         BufferTag tag;
@@ -4843,13 +4863,17 @@ static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber
     }
     if (IsSegmentFileNode(BMR_GET_SMGR(bmr)->smgr_rnode.node)) {
         /* Segment-page extension must update the segment head and WAL for each
-         * page through seg_extend; it has no zero-extend storage API. */
-        for (uint32 i = 0; i < extend_by; i++) {
+         * page through seg_extend; it has no zero-extend storage API, so every
+         * new block has a buffer. */
+        Assert(pin_by == extend_by);
+        for (uint32 i = 0; i < pin_by; i++) {
             BufferDesc* buf_hdr = GetBufferDescriptor(buffers[i] - 1);
             smgrextend(BMR_GET_SMGR(bmr), fork, first_block + i,
                        (char*)BufHdrGetBlock(buf_hdr), false);
         }
     } else {
+        /* One write covers pinned and unpinned blocks. Unpinned blocks stay
+         * out of the buffer pool until first use. */
         smgrzeroextend(BMR_GET_SMGR(bmr), fork, first_block, extend_by, false);
     }
     if (pgssExtendTiming) {
@@ -4860,21 +4884,21 @@ static BlockNumber ExtendBufferedRelShared(BufferManagerRelation bmr, ForkNumber
 
     /*
      * Release the file-extension lock; it's now OK for someone else to extend
-     * the relation some more.
+     * the relation some more. Page initialization happens after this.
      *
      * We remove IO_IN_PROGRESS after this, as waking up waiting backends can
      * take noticeable time.
      */
-    if (!(flags & (EB_SKIP_EXTENSION_LOCK | EB_KEEP_EXTENSION_LOCK)))
+    if (!(flags & EB_SKIP_EXTENSION_LOCK))
         UnlockRelationForExtension(bmr.rel, ExclusiveLock);
 
     /* Set BM_VALID, terminate IO, and wake up any waiters */
-    for (uint32 i = 0; i < extend_by; i++) {
+    for (uint32 i = 0; i < pin_by; i++) {
         Buffer buf = buffers[i];
         BufferDesc* buf_hdr = GetBufferDescriptor(buf - 1);
         bool lock = false;
 
-        if ((flags & EB_LOCK_FIRST && i == 0) || (flags & EB_LOCK_ALL))
+        if (flags & EB_LOCK_FIRST && i == 0)
             lock = true;
 
         /*

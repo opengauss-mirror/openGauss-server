@@ -362,40 +362,71 @@ static void InitHeapPage(Relation relation, Buffer buffer)
 }
 
 /*
+ * Free space of a heap page after InitHeapPage, without pinning one.
+ * Unpinned blocks are recorded in the FSM with this value and initialized
+ * on first use.
+ */
+static Size EmptyHeapPageFreeSpace(Relation relation)
+{
+    Size upper = BLCKSZ;
+    const char* algo = RelationGetAlgo(relation);
+
+    if (RelationisEncryptEnable(relation) || (algo && *algo != '\0')) {
+        upper -= sizeof(TdePageInfo);
+    }
+    if (upper <= SizeOfHeapPageHeaderData + sizeof(ItemIdData)) {
+        return 0;
+    }
+    return upper - SizeOfHeapPageHeaderData - sizeof(ItemIdData);
+}
+
+/*
  * Extend the relation. By multiple pages, if beneficial.
  *
  * Once extension-lock contention is observed, use the caller's page estimate
  * as the minimum batch size and try to help other waiting extenders as well.
  * Uncontended calls retain the established one-page extension behavior.
  *
+ * The relation extension lock covers only smgrzeroextend. Page initialization
+ * and RecordPageWithFreeSpace run after it is released.
+ *
  * If there is contention on the extension lock, we don't just extend "for
  * ourselves", but we try to help others. We can do so by adding empty pages
  * into the FSM. Typically there is no contention when we can't use the FSM.
  *
- * We have to limit the number of pages extended in one batch because buffers
- * for all extended pages are temporarily pinned. MAX_BUFFERS_TO_EXTEND_BY is
- * set to 64 to balance batching benefits against buffer pin consumption.
+ * Pinning every new block stops the batch at MAX_BUFFERS_TO_EXTEND_BY (64).
+ * A large caller estimate must not keep that whole batch in the bistate:
+ * under contention the caller keeps one fair share and records the rest in
+ * the FSM. Past 64 blocks the file is extended with one smgrzeroextend, only
+ * the first block is pinned, and the caller records the other block numbers.
+ * PostgreSQL
+ * leaves the same "extend more aggressively" note on RelationAddBlocks and
+ * still pins every block. Do not fall back to waiters * 20 single-page
+ * mdextend calls: that puts those lseeks back under the extension lock.
+ * Segment-page storage has no multi-block zero-extend, and a shared-storage
+ * cluster has to own every new block in DRC before the file grows, so both
+ * stay on the pin-every-block path and still stop at 64.
  *
  * Returns a buffer for a newly extended block. If possible, the buffer is
  * returned exclusively locked. *did_unlock is set to true if the lock had to
  * be released, false otherwise.
- *
- *
- * XXX: It would likely be beneficial for some workloads to extend more
- * aggressively, e.g. using a heuristic based on the relation size.
  */
 static Buffer RelationAddBlocks(Relation relation, BulkInsertState bistate, int num_pages, bool use_fsm,
                                 bool* did_unlock)
 {
 #define MAX_BUFFERS_TO_EXTEND_BY 64
+    /* File-size cap, not a pin cap. Stays under REL_TRUNCATE_MINIMUM (1000). */
+#define MAX_RELATION_EXTENSION 512
     static const uint64 EXTENSION_LOCK_OWNER_AND_REQUESTER_COUNT = 2;
     Buffer victim_buffers[MAX_BUFFERS_TO_EXTEND_BY];
+    Size pinned_freespace[MAX_BUFFERS_TO_EXTEND_BY];
     BlockNumber first_block = InvalidBlockNumber;
-    BlockNumber last_block = InvalidBlockNumber;
     uint32 extend_by_pages;
-    uint32 not_in_fsm_pages;
+    uint32 pin_pages;
+    uint32 keep_pages;
+    uint32 valid_pins;
     uint32 requested_pages;
-    uint32 extend_flags = EB_LOCK_FIRST | EB_LOCK_ALL | EB_KEEP_EXTENSION_LOCK;
+    uint32 extend_flags = EB_LOCK_FIRST;
     uint64 contention_target;
     int waiterCount;
     Buffer buffer;
@@ -408,8 +439,9 @@ static Buffer RelationAddBlocks(Relation relation, BulkInsertState bistate, int 
      * way to find additional pages later.
      */
     requested_pages = (uint32)Max(num_pages, 1);
-    if (!canReuseExtraPages)
+    if (!canReuseExtraPages) {
         requested_pages = 1;
+    }
 
     /*
      * Preserve the established one-page extension behavior unless contention
@@ -422,15 +454,16 @@ static Buffer RelationAddBlocks(Relation relation, BulkInsertState bistate, int 
      * callers without a bistate or the FSM cannot reuse additional pages.
      */
     if (!needExtensionLock || !canReuseExtraPages) {
-        if (needExtensionLock)
+        if (needExtensionLock) {
             LockRelationForExtension(relation, ExclusiveLock);
+        }
 
         buffer = ReadBufferBI(relation, P_NEW, RBM_ZERO_AND_LOCK, bistate);
+        if (needExtensionLock) {
+            UnlockRelationForExtension(relation, ExclusiveLock);
+        }
         InitHeapPage(relation, buffer);
         MarkBufferDirty(buffer);
-
-        if (needExtensionLock)
-            UnlockRelationForExtension(relation, ExclusiveLock);
 
         *did_unlock = false;
         return buffer;
@@ -439,9 +472,9 @@ static Buffer RelationAddBlocks(Relation relation, BulkInsertState bistate, int 
     if (ConditionalLockRelationForExtension(relation, ExclusiveLock)) {
         /* No contention: retain the original single-page lifecycle. */
         buffer = ReadBufferBI(relation, P_NEW, RBM_ZERO_AND_LOCK, bistate);
+        UnlockRelationForExtension(relation, ExclusiveLock);
         InitHeapPage(relation, buffer);
         MarkBufferDirty(buffer);
-        UnlockRelationForExtension(relation, ExclusiveLock);
 
         *did_unlock = false;
         return buffer;
@@ -459,9 +492,29 @@ static Buffer RelationAddBlocks(Relation relation, BulkInsertState bistate, int 
     waiterCount = Max(waiterCount, 0);
     contention_target =
         (uint64)requested_pages * ((uint64)waiterCount + EXTENSION_LOCK_OWNER_AND_REQUESTER_COUNT);
-    if (bistate != NULL)
+    if (bistate != NULL) {
         contention_target = Max(contention_target, (uint64)bistate->already_extended_by);
-    extend_by_pages = (uint32)Min(contention_target, (uint64)MAX_BUFFERS_TO_EXTEND_BY);
+    }
+    extend_by_pages = (uint32)Min(contention_target, (uint64)MAX_RELATION_EXTENSION);
+    if (extend_by_pages < 1) {
+        extend_by_pages = 1;
+    }
+
+    /*
+     * Segment-page files extend one block at a time inside the lock, and
+     * shared storage must register every new block with DRC first. Both keep
+     * the batch inside the pin limit. Otherwise a batch past that limit grows
+     * with one smgrzeroextend and pins only the returned page.
+     */
+    if (!ENABLE_DMS && !IsSegmentFileNode(RelationGetSmgr(relation)->smgr_rnode.node) &&
+        extend_by_pages > MAX_BUFFERS_TO_EXTEND_BY) {
+        pin_pages = 1;
+    } else {
+        if (extend_by_pages > MAX_BUFFERS_TO_EXTEND_BY) {
+            extend_by_pages = MAX_BUFFERS_TO_EXTEND_BY;
+        }
+        pin_pages = extend_by_pages;
+    }
 
     /* prepare to put another buffer into the bistate */
     if (bistate && bistate->current_buf != InvalidBuffer) {
@@ -474,92 +527,107 @@ static Buffer RelationAddBlocks(Relation relation, BulkInsertState bistate, int 
      * permanent space one page at a time.  The buffered batch path bypasses
      * that wrapper, so perform the equivalent operation for the final batch
      * size before acquiring victim buffers or changing the relation on disk.
+     * The pin limit applies only when every new block is pinned. It must not
+     * shrink a zero-extend whose other blocks have no buffer.
      */
-    LimitAdditionalPins(&extend_by_pages);
+    if (pin_pages == extend_by_pages) {
+        LimitAdditionalPins(&extend_by_pages);
+    }
+    if (pin_pages > extend_by_pages) {
+        pin_pages = extend_by_pages;
+    }
     STORAGE_SPACE_OPERATION(relation, ((uint64)BLCKSZ) * extend_by_pages);
 
     /*
      * Extend the relation. We ask for the first returned page to be locked,
      * so that we are sure that nobody has inserted into the page
-     * concurrently.
-     *
-     * With the current MAX_BUFFERS_TO_EXTEND_BY there's no danger of
-     * [auto]vacuum trying to truncate later pages as REL_TRUNCATE_MINIMUM is
-     * way larger.
+     * concurrently. ExtendBufferedRelBy releases the extension lock before
+     * returning.
      */
     first_block = ExtendBufferedRelBy(BMR_REL(relation), MAIN_FORKNUM, bistate ? bistate->strategy : NULL,
-                                      extend_flags, extend_by_pages, victim_buffers, &extend_by_pages);
+                                      extend_flags, extend_by_pages, pin_pages, victim_buffers, &extend_by_pages);
+    valid_pins = Min(pin_pages, extend_by_pages);
     buffer = victim_buffers[0]; /* the buffer the function will return */
-    last_block = first_block + (extend_by_pages - 1);
     Assert(first_block == BufferGetBlockNumber(buffer));
+    Assert(valid_pins >= 1);
 
     /*
-     * How many of the extended pages should be kept for this request?  A
-     * caller without a bistate must publish all remaining pages through the
-     * FSM.  Never publish the first page, which is returned immediately.
+     * How many of the extended pages should be kept for this request?
+     *
+     * A caller without a bistate, or a one-page request, publishes every page
+     * except the one it returns. A larger bistate request on this contended
+     * path keeps one fair share of the extension. Sharers are the current
+     * lock owner, this backend and the queued waiters. heap_multi_insert can
+     * ask for hundreds of pages; keeping min(requested, extended) would hide
+     * that batch in the bistate and publish nothing to other sessions.
+     * Pages beyond keep_pages go to the FSM. Without the FSM there is nowhere
+     * else to publish them, so the bistate keeps the whole extension.
+     * Never publish the first page, which is returned immediately.
      */
-    if (requested_pages > 1 && bistate == NULL)
-        not_in_fsm_pages = 1;
-    else
-        not_in_fsm_pages = Min(requested_pages, extend_by_pages);
+    if (!use_fsm) {
+        keep_pages = extend_by_pages;
+    } else if (bistate == NULL || requested_pages <= 1) {
+        keep_pages = 1;
+    } else {
+        uint32 sharers = (uint32)waiterCount + (uint32)EXTENSION_LOCK_OWNER_AND_REQUESTER_COUNT;
+        uint32 fair = extend_by_pages / sharers;
+
+        if (fair < 1) {
+            fair = 1;
+        }
+        keep_pages = Min(requested_pages, fair);
+    }
 
     /*
-     * Relation is now extended. Initialize the page. We do this here, before
-     * potentially releasing the lock on the page, because it allows us to
-     * double check that the page contents are empty (this should never
-     * happen, but if it does we don't want to risk wiping out valid data).
+     * The extension lock is no longer held. Initialize pages we pinned before
+     * anybody else can use them. The returned page is already locked.
      */
     InitHeapPage(relation, buffer);
     MarkBufferDirty(buffer);
 
+    for (uint32 i = 1; i < valid_pins; i++) {
+        Assert(BufferGetBlockNumber(victim_buffers[i]) == first_block + i);
+
+        LockBuffer(victim_buffers[i], BUFFER_LOCK_EXCLUSIVE);
+        if (PageIsNew(BufferGetPage(victim_buffers[i]))) {
+            InitHeapPage(relation, victim_buffers[i]);
+            MarkBufferDirty(victim_buffers[i]);
+        }
+        pinned_freespace[i] = PageGetHeapFreeSpace(BufferGetPage(victim_buffers[i]));
+        LockBuffer(victim_buffers[i], BUFFER_LOCK_UNLOCK);
+        ReleaseBuffer(victim_buffers[i]);
+    }
+
     /*
-     * If we decided to put pages into the FSM, release the buffer lock (but
-     * not pin), we don't want to do IO while holding a buffer lock. This will
-     * necessitate a bit more extensive checking in our caller.
+     * FSM updates do I/O. Drop the returned page's content lock first; the
+     * caller locks it again when did_unlock is set.
      */
-    if (use_fsm && not_in_fsm_pages < extend_by_pages) {
+    if (use_fsm && keep_pages < extend_by_pages) {
+        Size unpinned_freespace = EmptyHeapPageFreeSpace(relation);
+        uint32 fsm_from = Max(keep_pages, valid_pins);
+
         LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
         *did_unlock = true;
+
+        for (uint32 i = keep_pages; i < valid_pins; i++) {
+            RecordPageWithFreeSpace(relation, first_block + i, pinned_freespace[i]);
+        }
+        for (uint32 i = fsm_from; i < extend_by_pages; i++) {
+            RecordPageWithFreeSpace(relation, first_block + i, unpinned_freespace);
+        }
+        FreeSpaceMapVacuumRange(relation, first_block + keep_pages, first_block + extend_by_pages);
     } else {
         *did_unlock = false;
     }
 
-    /*
-     * Relation is now extended. Release pins on all buffers, except for the
-     * first (which we'll return).  If we decided to put pages into the FSM,
-     * we can do that as part of the same loop.
-     */
-    for (uint32 i = 1; i < extend_by_pages; i++) {
-        BlockNumber curBlock = first_block + i;
-
-        Assert(curBlock == BufferGetBlockNumber(victim_buffers[i]));
-        Assert(BlockNumberIsValid(curBlock));
-
-        InitHeapPage(relation, victim_buffers[i]);
-        MarkBufferDirty(victim_buffers[i]);
-        Size freespace = PageGetHeapFreeSpace(BufferGetPage(victim_buffers[i]));
-        LockBuffer(victim_buffers[i], BUFFER_LOCK_UNLOCK);
-        ReleaseBuffer(victim_buffers[i]);
-
-        if (use_fsm && i >= not_in_fsm_pages) {
-            RecordPageWithFreeSpace(relation, curBlock, freespace);
-        }
-    }
-
-    if (use_fsm && not_in_fsm_pages < extend_by_pages) {
-        BlockNumber first_fsm_block = first_block + not_in_fsm_pages;
-
-        FreeSpaceMapVacuumRange(relation, first_fsm_block, last_block + 1);
-    }
-
     if (bistate) {
         /*
-         * Remember the additional pages we extended by, so we later can use
-         * them without looking into the FSM.
+         * Remember only this backend's fair share. The rest were published
+         * through the FSM for waiters, when the FSM is in use.
          */
-        if (extend_by_pages > 1) {
+        if (keep_pages > 1) {
             bistate->next_free = first_block + 1;
-            bistate->last_free = last_block;
+            bistate->last_free = first_block + keep_pages - 1;
         } else {
             bistate->next_free = InvalidBlockNumber;
             bistate->last_free = InvalidBlockNumber;
@@ -573,11 +641,9 @@ static Buffer RelationAddBlocks(Relation relation, BulkInsertState bistate, int 
         bistate->extended_rnode = relation->rd_node;
     }
 
-    if (needExtensionLock)
-        UnlockRelationForExtension(relation, ExclusiveLock);
-
     return buffer;
 #undef MAX_BUFFERS_TO_EXTEND_BY
+#undef MAX_RELATION_EXTENSION
 }
 
 /*

@@ -145,12 +145,6 @@ typedef enum ExtendBufferedFlags {
 
     /* Should the first (possibly only) return buffer be returned locked? */
     EB_LOCK_FIRST = (1 << 1),
-
-    /* Keep the extension lock until the caller initializes returned pages. */
-    EB_KEEP_EXTENSION_LOCK = (1 << 2),
-
-    /* Return every newly extended buffer exclusively locked. */
-    EB_LOCK_ALL = (1 << 3),
 } ExtendBufferedFlags;
 
 /* forward declared, to avoid including smgr.h here */
@@ -507,5 +501,6 @@ void buffer_in_progress_pop();
 void buffer_in_progress_push();
 void SSTryEliminateBuf(uint64 times);
 extern BlockNumber ExtendBufferedRelBy(BufferManagerRelation bmr, ForkNumber fork, BufferAccessStrategy strategy,
-                                       uint32 flags, uint32 extend_by, Buffer* buffers, uint32* extended_by);
+                                       uint32 flags, uint32 extend_by, uint32 pin_by, Buffer* buffers,
+                                       uint32* extended_by);
 #endif
