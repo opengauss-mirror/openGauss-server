@@ -238,7 +238,7 @@ stages:
         continue-on-error: true
         runs-on: [self-hosted, server_x86, cpu=16]
         container:
-          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:llt-1.0.4
+          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:llt-1.0.5
           options: --user root
         outputs:
           result: ${{ steps.run_fastcheck_a_x86.outputs.result }}
@@ -262,7 +262,7 @@ stages:
         continue-on-error: true
         runs-on: [self-hosted, server_x86, cpu=16]
         container:
-          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:llt-1.0.4
+          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:llt-1.0.5
           options: --user root
         outputs:
           result: ${{ steps.run_fastcheck_b_x86.outputs.result }}
@@ -286,7 +286,7 @@ stages:
         continue-on-error: true
         runs-on: [self-hosted, server_x86, cpu=16]
         container:
-          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:llt-1.0.4
+          image: swr.cn-north-4.myhuaweicloud.com/opengauss-ci/opengauss-ci-x86:llt-1.0.5
           options: --user root
         outputs:
           result: ${{ steps.run_fastcheck_c_x86.outputs.result }}
