@@ -36,7 +36,15 @@ namespace MOT {
  * @tparam T The iterated item type.
  */
 template <typename T>
-class mot_vector_iterator : public std::iterator<std::bidirectional_iterator_tag, T> {
+// C++17 统一适配（2026-11-25）：std::iterator 在 C++17 已弃用，以内联 iterator 五元组 typedef 等价替换基类
+class mot_vector_iterator {
+public:
+    using iterator_category = std::bidirectional_iterator_tag;
+    using value_type = T;
+    using difference_type = std::ptrdiff_t;
+    using pointer = T*;
+    using reference = T&;
+
 private:
     /** @var The iterated vector. */
     T* _vec;
@@ -124,7 +132,15 @@ public:
  * @tparam T The iterated item type.
  */
 template <typename T>
-class mot_vector_const_iterator : public std::iterator<std::bidirectional_iterator_tag, T> {
+// C++17 统一适配：同 mot_vector_iterator
+class mot_vector_const_iterator {
+public:
+    using iterator_category = std::bidirectional_iterator_tag;
+    using value_type = T;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const T*;
+    using reference = const T&;
+
 private:
     /** @var The iterated vector. */
     const T* _vec;

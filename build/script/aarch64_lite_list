@@ -788,6 +788,10 @@
 ./lib/libcurl.so*
 ./lib/libaws-cpp-sdk-core.so
 ./lib/libaws-cpp-sdk-s3.so
+./lib/libaws-crt-cpp.so*
+./lib/libaws-c-*.so*
+./lib/libaws-checksums.so*
+./lib/libs2n.so*
 ./lib/libxgboost.so
 ./lib/libpagecompression.so*
 ./lib/libstrncoll.so*

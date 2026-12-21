@@ -49,7 +49,7 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Copyright (c) 2010-2012 Austin Appleby
-For the permission notice and disclaimer, see Software: nghttp2 1.63.0.
+For the permission notice and disclaimer, see Software: nghttp2 1.68.1.
 Copyright (c) 2006,2007 Mutsuo Saito, Makoto Matsumoto and Hiroshima University. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
@@ -463,7 +463,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-The GNU General Public License, version 2, is reproduced under Software: fio 3.30.
+The GNU General Public License, version 2, is reproduced under Software: fio 3.43.
 
 Software: PSQL ODBC 2.3.9
 Copyright notice：Copyright (C) 1996, 1997, 1998, 1999, 2000, 2001, 2003, 2004, 2005, 2006,
@@ -1626,7 +1626,7 @@ Henry Spencer.
 
 For the Regents copyright notices above, see Software: Editline Library - libedit 3.1-20251016 for the redistribution conditions and disclaimer.
 
-Software: paramiko 3.4.0
+Software: paramiko 3.5.1
 Copyright notice：Copyright (C) 2003-2007  Robey Pointer <robeypointer@gmail.com>
 Copyright (C) 2010 Sofian Brabez <sbz@6dev.net>
 Copyright (C) 2008  Robey Pointer <robeypointer@gmail.com>
@@ -4532,7 +4532,7 @@ Neither the name of Red Hat, Inc., nor the names of its contributors may be used
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Copyright 2011 Red Hat, Inc.
-The permission notice and disclaimer for the preceding copyright are reproduced under the following entry. See Software: nghttp2 1.63.0.
+The permission notice and disclaimer for the preceding copyright are reproduced under the following entry. See Software: nghttp2 1.68.1.
 
 Copyright 2013,2014 Red Hat, Inc.
 
@@ -4545,7 +4545,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Copyright (C) 2004 Sun Microsystems, Inc.
-The permission notice and disclaimer for the preceding copyright are reproduced under the following entry. See Software: nghttp2 1.63.0.
+The permission notice and disclaimer for the preceding copyright are reproduced under the following entry. See Software: nghttp2 1.68.1.
 
 Copyright (C) 1983 Regents of the University of California. All rights reserved.
 
@@ -4650,7 +4650,7 @@ Copyright (C) 1991, 1992, 1994 by Cygnus Support.
 Permission to use, copy, modify, and distribute this software and its documentation for any purpose and without fee is hereby granted, provided that the above copyright notice appear in all copies and that both that copyright notice and this permission notice appear in supporting documentation. Cygnus Support makes no representations about the suitability of this software for any purpose.  It is provided "as is" without express or implied warranty.
 
 Copyright (C) 2006 Secure Endpoints Inc.
-The permission notice and disclaimer for the preceding copyright are reproduced under the following entry. See Software: nghttp2 1.63.0.
+The permission notice and disclaimer for the preceding copyright are reproduced under the following entry. See Software: nghttp2 1.68.1.
 
 Copyright (C) 2005 Marko Kreen All rights reserved.
 
@@ -4808,7 +4808,7 @@ Neither the name of Intel Corporation nor the names of its contributors may be u
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Copyright (c) 2015-2016 the fiat-crypto authors (see the AUTHORS file).
-The permission notice and disclaimer for the preceding copyright are reproduced under the following entry. See Software: nghttp2 1.63.0.
+The permission notice and disclaimer for the preceding copyright are reproduced under the following entry. See Software: nghttp2 1.68.1.
 
 Copyright (c) 2015-2016, Google Inc.
 
@@ -5207,7 +5207,7 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-Software: psutil 6.0.0
+Software: psutil 7.2.2
 Copyright notice：Copyright (c) 2009, Jay Loden, Giampaolo Rodola'. All rights reserved.
 Copyright (c) 2009, Giampaolo Rodola'. All rights reserved.
 Copyright (c) 2009, Giampaolo Rodola', Himanshu Shekhar.
@@ -5271,7 +5271,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Software: nghttp2 1.63.0
+Software: nghttp2 1.68.1
 Copyright notice：Copyright (c) 2012, 2014, 2015, 2016 Tatsuhiro Tsujikawa
 Copyright (c) 2014 Tatsuhiro Tsujikawa
 Copyright (c) 2016 Tatsuhiro Tsujikawa
@@ -5349,7 +5349,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 Copyright 2001-2016 Python Software Foundation; All Rights Reserved.
-For the OS random engine, see the PSF License Version 2 terms under Software: ipaddress 1.0.22.
+For the OS random engine, see the PSF License Version 2 terms under Software: ipaddress 1.0.23.
 In cryptography, the licensed software is Python 2.7.12; references to Python in those terms refer to Python 2.7.12, and the retained copyright notice in clause 2 is:
 Copyright © 2001-2016 Python Software Foundation; All Rights Reserved
 
@@ -5502,7 +5502,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Software: idna 3.7
+Software: idna 3.10
 Copyright notice：Copyright (c) 2013-2024, Kim Davies and contributors.
 All rights reserved.
 License：BSD 3-Clause License
@@ -5555,7 +5555,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Software: ipaddress 1.0.22
+Software: ipaddress 1.0.23
 Copyright notice：Copyright 2007 Google Inc.
 This package is a modified version of cpython's ipaddress module.
 It is therefore distributed under the PSF license, as follows:
@@ -6545,7 +6545,7 @@ numactl is distributed in the hope that it will be useful, but WITHOUT ANY WARRA
 
 You should find a copy of v2 of the GNU General Public License somewhere on your Linux system; if not, write to the Free Software Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
-The GNU General Public License, version 2, is reproduced under Software: fio 3.30.
+The GNU General Public License, version 2, is reproduced under Software: fio 3.43.
 
 Software: pyOpenSSL 20.0.1
 Copyright notice：Copyright (C) Jean-Paul Calderone
@@ -6806,7 +6806,7 @@ FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-Software: c-ares 1.15.0
+Software: c-ares 1.34.5
 Copyright notice：Copyright 2008, Google Inc.
 Copyright 2005, Google Inc.
 Copyright 2007, Google Inc.
@@ -7026,7 +7026,7 @@ As a special exception, you may create a larger work that contains part or all o
 
 This special exception was added by the Free Software Foundation in version 2.2 of Bison.
 
-Software: libxml2 2.11.9
+Software: libxml2 2.14.0
 Copyright notice：Copyright (C) 2003-2012 Daniel Veillard.
 
 Copyright (C) 2000,2012 Bjorn Reese and Daniel Veillard.
@@ -7046,7 +7046,7 @@ list.c and the trio files, which are covered by a similar licence but
 with different Copyright notices) all the files are:
 
 Copyright (C) 1998-2012 Daniel Veillard.  All Rights Reserved.
-The permission notice and disclaimer for these files are reproduced under the following entry. See Software: nghttp2 1.63.0.
+The permission notice and disclaimer for these files are reproduced under the following entry. See Software: nghttp2 1.68.1.
 
 Copyright (C) 2000,2012 Bjorn Reese and Daniel Veillard.
 Copyright (C) 2000 Gary Pennington and Daniel Veillard.
@@ -7121,7 +7121,7 @@ This source code is licensed under both the BSD-style license (found in the
 LICENSE file in the root directory of this source tree) and the GPLv2 (found
 in the COPYING file in the root directory of this source tree).
 You may select, at your option, one of the above-listed licenses.
-For the GNU General Public License, version 2 terms, see Software: fio 3.30.
+For the GNU General Public License, version 2 terms, see Software: fio 3.43.
 
 Software: cJSON 1.7.19
 Copyright notice：Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
@@ -7133,7 +7133,7 @@ Copyright (c) 2007-14 Mike Karlesky, Mark VanderVoord, Greg Williams
 Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
 Copyright (c) 2015 Alexander Mueller / XelaRellum@web.de
 License：
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 
 Software: libevent 2.1.13
 Copyright notice：Copyright (c) 2000-2007 Niels Provos <provos@citi.umich.edu>
@@ -7248,7 +7248,7 @@ The arc4module is available under the following, sometimes called the
    OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 Copyright (c) 2010 BitTorrent, Inc.
-The permission notice and disclaimer for the Windows timer code are reproduced under the following entry. See Software: nghttp2 1.63.0.
+The permission notice and disclaimer for the Windows timer code are reproduced under the following entry. See Software: nghttp2 1.68.1.
 
 Software: xgboost 1.7.3
 Copyright notice：Copyright (c) 2019 by Contributors
@@ -7489,7 +7489,7 @@ license:
 Copyright (c) 2015 Microsoft Corporation. All rights reserved.
 
 This code is licensed under the MIT License (MIT).
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 
 Software: tornado 6.5.7
 Copyright notice：Copyright 2009 Facebook
@@ -7538,7 +7538,7 @@ The TinyXML2 file has been modified from its original version by Amazon:
   (2) #includes all use <>
 For the TinyXML2 license terms, see Software: zlib 1.3.2.
 Copyright (c) 2009-2017 Dave Gamble and cJSON contributors
-For the cJSON license terms, see Software: nghttp2 1.63.0.
+For the cJSON license terms, see Software: nghttp2 1.68.1.
 For the license terms applicable to aws-crt-cpp, aws-c-common, aws-c-auth, aws-c-cal, aws-c-compression, aws-c-event-stream, aws-c-http, aws-c-io, aws-c-mqtt, aws-c-s3, aws-c-sdkutils, aws-checksums and s2n, see Software: OpenSSL 3.5.8.
 Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 Copyright 2018 Amazon.com, Inc. or its affiliates. All Rights Reserved.
@@ -7556,13 +7556,13 @@ Amazon.com has chosen to use this file under the terms of the BSD-3-Clause
 license.
 
 Copyright (c) 2019 Intel Corporation. All rights reserved.
-For the redistribution conditions and disclaimer, see Software: idna 3.7.
+For the redistribution conditions and disclaimer, see Software: idna 3.10.
 ** libcbor; version 0.13.0 -- https://github.com/PJK/libcbor
 Copyright (c) 2014-2017 Pavel Kalvoda
 Copyright (c) 2014-2020 Pavel Kalvoda <me@pavelkalvoda.com>
 /* Copyright of this function: (c) 2008-2009 Bjoern Hoehrmann
  * <bjoern@hoehrmann.de> */
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 
 Software: tassl 1.1.1
 License：TaSSL License, OpenSSL License and original SSLeay license
@@ -7794,11 +7794,11 @@ Copyright 2017 The Abseil Authors.
 License：
 For the Apache License, Version 2.0 terms, see Software: OpenSSL 3.5.8.
 
-Software: bottle 0.12.25
+Software: bottle 0.13.4
 Copyright notice：Copyright (c) 2016, Marcel Hellkamp.
 Copyright (c) 2012, Marcel Hellkamp.
 License：MIT (see LICENSE for details)
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 
 Software: dmlc-core dfd9365264a060a5096734b7d892e1858b6d2722
 Copyright notice：Copyright (c) 2015 by Contributors
@@ -7883,7 +7883,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Copyright (c) 2013, Baidu Inc.
 Copyright (c) 2017, Baidu Inc.
 All rights reserved.
-For the ZRender BSD 3-Clause redistribution conditions and disclaimer, see Software: idna 3.7.
+For the ZRender BSD 3-Clause redistribution conditions and disclaimer, see Software: idna 3.10.
 
 Software: etcd 3.6.7
 Copyright notice：Copyright 2015 The etcd Authors
@@ -7899,10 +7899,10 @@ Copyright notice：Copyright (c) Huawei Technologies Co., Ltd. 2024-2024. All ri
 License：
 For the Apache License, Version 2.0 terms, see Software: OpenSSL 3.5.8.
 
-Software: onnxruntime 1.16.3
+Software: onnxruntime 1.24.3
 Copyright notice：Copyright (c) Microsoft Corporation
 License：MIT License
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 
 Copyright 2008 Google Inc.  All rights reserved.
 
@@ -7939,7 +7939,7 @@ of the input file used when generating it.  This code is not
 standalone and requires a support library to be linked with it.  This
 support library is itself covered by the above license.
 Copyright (c) 2009 The RE2 Authors. All rights reserved.
-For the RE2 redistribution conditions and disclaimer, see the preceding Copyright 2008 Google Inc. notice in Software: onnxruntime 1.16.3.
+For the RE2 redistribution conditions and disclaimer, see the preceding Copyright 2008 Google Inc. notice in Software: onnxruntime 1.24.3.
 Copyright (c) Facebook, Inc. and Microsoft Corporation. All rights reserved.
 Copyright 2014 Google Inc.
 For the license terms applicable to onnx, flatbuffers, abseil-cpp and nsync, see Software: OpenSSL 3.5.8.
@@ -7951,7 +7951,7 @@ Copyright (c) 2018 Microsoft
 For HowardHinnant/date, the source code is released using the MIT License. There is no
 global license for HowardHinnant/date because each file is licensed individually with
 different author names and/or dates.
-For the license terms applicable to Microsoft GSL, nlohmann/json, SafeInt and HowardHinnant/date, see Software: nghttp2 1.63.0.
+For the license terms applicable to Microsoft GSL, nlohmann/json, SafeInt and HowardHinnant/date, see Software: nghttp2 1.68.1.
 For the Boost mp11 license terms, see Software: boost 1.87.0.
 Copyright (c) 2019 Google LLC
 Copyright (c) 2017-2018 Facebook Inc.
@@ -8013,7 +8013,7 @@ Modifications Copyright (c) Microsoft.
 Copyright 2017 The TensorFlow Authors. All Rights Reserved.
 For the Apache License, Version 2.0 terms, see Software: OpenSSL 3.5.8.
 Copyright (c) Microsoft Corporation. All rights reserved.
-For the license terms applicable to the Microsoft additions, see Software: nghttp2 1.63.0.
+For the license terms applicable to the Microsoft additions, see Software: nghttp2 1.68.1.
 Copyright (C) 2016 Dmitry Vyukov <dvyukov@google.com>
 
 This Source Code Form is subject to the terms of the Mozilla
@@ -8026,11 +8026,11 @@ Copyright (c) 2019, 2022, Oracle and/or its affiliates. All rights reserved.
 Copyright (c) 2020 Intel Corporation. All rights reserved.
 Copyright (c) Microsoft Corporation. All rights reserved.
 Modifications Copyright (c) Microsoft.
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 MurmurHash3 was written by Austin Appleby, and is placed in the public
 domain. The author hereby disclaims copyright to this source code.
 
-Software: paste 3.5.0
+Software: paste 3.5.3
 Copyright notice：Copyright (c) 2006-2007 Ian Bicking and Contributors
 Copyright (c) 2005 Imaginary Landscape LLC and Contributors.
 (c) 2005 Clark C. Evans
@@ -8039,7 +8039,7 @@ Copyright (c) 2005 Imaginary Landscape LLC and Contributors.
 (c) 2005-2006 James Gardner <james@pythonweb.org>
 Copyright (C) 2006, Heiko Wundram.
 License：
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 
 Copyright (c) 2001, 2002 Zope Corporation and Contributors.
 All Rights Reserved.
@@ -8072,7 +8072,7 @@ IN NO EVENT SHALL ZOPE CORPORATION OR ITS CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
 This software consists of contributions made by Zope Corporation and many individuals on behalf of Zope Corporation. Specific attributions are listed in the accompanying credits file.
 
 MochiKit 1.4.2 is dual-licensed under the MIT License or the Academic Free License version 2.1.
-The MIT License option is used here; for its terms, see Software: nghttp2 1.63.0.
+The MIT License option is used here; for its terms, see Software: nghttp2 1.68.1.
 
     (c) 2005 Bob Ippolito.  All rights Reserved.
 
@@ -8144,7 +8144,7 @@ DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
 WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
 OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
-Software: pycryptodome 3.21.0
+Software: pycryptodome 3.23.0
 
 License：
 The source code in PyCryptodome is partially in the public domain
@@ -8239,9 +8239,9 @@ Software: spdlog 1.12.0
 Copyright notice：Copyright (c) 2016 Gabi Melman.
 Copyright(c) 2015-present, Gabi Melman & spdlog contributors.
 License：
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 Copyright (c) 2012 - present, Victor Zverovich
-For the fmt license terms, see Software: nghttp2 1.63.0.
+For the fmt license terms, see Software: nghttp2 1.68.1.
 --- Optional exception to the license ---
 
   As an exception, if, as a result of your compiling your source code, portions
@@ -8249,7 +8249,10 @@ For the fmt license terms, see Software: nghttp2 1.63.0.
   source code, you may redistribute such embedded portions in such object form
   without including the above copyright and permission notices.
 
-Software: sqlparse 0.4.3
+Software: sqlparse 0.4.4
+Note: CVE-2024-4340 (ReDoS) remains unfixed in 0.4.4; the fix lands in
+sqlparse 0.5.0, which requires Python >=3.8 and is blocked by the current
+deployment Python baseline. Tracked for future upgrade.
 Copyright notice：Copyright (c) 2016, Andi Albrecht <albrecht.andi@gmail.com>
 Copyright (C) 2009-2020 the sqlparse authors and contributors
 <see AUTHORS file>
@@ -8282,7 +8285,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Software: text-splitter 0.28.0
 Copyright notice：Copyright (c) 2023 Benjamin Brandt
 License：MIT License
-For the license terms, see Software: nghttp2 1.63.0.
+For the license terms, see Software: nghttp2 1.68.1.
 
 Software: tokenizers 0.21.2
 License：
@@ -8290,9 +8293,9 @@ For the Apache License, Version 2.0 terms, see Software: OpenSSL 3.5.8.
 MIT License
 
 Copyright (c) 2020 N-API for Rust
-For the Node.js binding license terms, see Software: nghttp2 1.63.0.
+For the Node.js binding license terms, see Software: nghttp2 1.68.1.
 
-Software: fio 3.30
+Software: fio 3.43
 Copyright notice：Copyright (C) 2005 Jens Axboe <axboe@suse.de>
 Copyright (C) 2006-2012 Jens Axboe <axboe@kernel.dk>
 License：

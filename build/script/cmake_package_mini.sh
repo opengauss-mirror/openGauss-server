@@ -68,7 +68,9 @@ show_package=false
 gcc_version="10.3.1"
 
 ##add platform architecture information
-cpus_num=$(grep -w processor /proc/cpuinfo|wc -l)
+# 容器化适配（与上游唯一差异）：允许用 SERVER_JOBS 限制 make -sj 的并行度；
+# 未设置时与上游完全一致，取容器可见 CPU 核数
+cpus_num=${SERVER_JOBS:-$(grep -w processor /proc/cpuinfo|wc -l)}
 PLATFORM_ARCH=$(uname -p)
 if [ "$PLATFORM_ARCH"X == "aarch64"X ] ; then
     ARCHITECTURE_EXTRA_FLAG=_euleros2.0_${ext_version}_$PLATFORM_ARCH
@@ -113,7 +115,8 @@ function print_help()
     -m|--version_mode      this values of paramenter is debug, release, memcheck, the default value is release.
     -mc|--make_check       this values of paramenter is on or off, the default value is on.
     -s|--symbol_mode       whether separate symbol in debug mode, the default value is on.
-    -cv|--gcc_version      gcc-version option: 7.3.0.
+    -cv|--gcc_version      gcc-version option: 7.3.0, 10.3.0/10.3.1, 14.3.0/14.3.1.
+                           omitted: auto-detect buildtools/gcc* in binarylibs.
     -nopkg|--no_package    don't zip binaries into packages
     -co|--config_opt       more config options
     -bs|--block_size       support set block size value, only 4096 or 8192, default: 8192
@@ -291,6 +294,17 @@ done
 
 read_mpp_version
 
+# 容器化适配（与上游差异）：binarylibs 内不存在所选 gcc 版本目录时，按 buildtools 下
+# 实际存在的 gcc 目录回退，兼容社区包 gcc10.3 与升级三方件包 gcc14.3
+if [ "${binarylib_dir}" != 'None' ] && [ ! -d "${binarylib_dir}/buildtools/gcc${gcc_version:0:4}" ]; then
+    for candidate in "14.3" "10.3" "7.3"; do
+        if [ -d "${binarylib_dir}/buildtools/gcc${candidate}" ]; then
+            gcc_version="${candidate}.0"
+            break
+        fi
+    done
+fi
+
 if [ "$gcc_version" == "7.3.0" ]; then
     gcc_version=${gcc_version:0:3}
 elif [ "$gcc_version" == "8.3.0" ]; then
@@ -301,6 +315,8 @@ elif [ "$gcc_version" == "8.3.0" ]; then
         exit 1
     fi 
 elif [ "$gcc_version" == "10.3.0" ] || [ "$gcc_version" == "10.3.1" ]; then
+    gcc_version=${gcc_version:0:4}
+elif [ "$gcc_version" == "14.3.0" ] || [ "$gcc_version" == "14.3.1" ]; then
     gcc_version=${gcc_version:0:4}
 else
     echo "Unknown gcc version $gcc_version"

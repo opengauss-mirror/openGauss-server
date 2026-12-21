@@ -665,7 +665,9 @@ ifeq ($(with_3rd), NONE)
 	cp $(top_builddir)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libstdc++.so.6 '$(DESTDIR)$(libdir)/'
 	cp $(top_builddir)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libgcc_s.so.1 '$(DESTDIR)$(libdir)/'
 	cp $(top_builddir)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libgomp.so* '$(DESTDIR)$(libdir)/'
+ifeq ($(enable_mot), yes)
 	cp -d $(top_builddir)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libatomic.so* '$(DESTDIR)$(libdir)/'
+endif
 ifeq ($(enable_thread_check), yes)
 	cp $(top_builddir)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libtsan.so '$(DESTDIR)$(libdir)/'
 	cp $(top_builddir)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libtsan.so.0 '$(DESTDIR)$(libdir)/'
@@ -675,7 +677,9 @@ else
 	cp $(with_3rd)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libstdc++.so.6 '$(DESTDIR)$(libdir)/'
 	cp $(with_3rd)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libgcc_s.so.1 '$(DESTDIR)$(libdir)/'
 	cp $(with_3rd)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libgomp.so* '$(DESTDIR)$(libdir)/'
+ifeq ($(enable_mot), yes)
 	cp -d $(with_3rd)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libatomic.so* '$(DESTDIR)$(libdir)/'
+endif
 ifeq ($(enable_thread_check), yes)
 	cp $(with_3rd)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libtsan.so '$(DESTDIR)$(libdir)/'
 	cp $(with_3rd)/$(BUILD_TOOLS_PATH)/gcc$(subst $(SUB_CC_VERSION),,$(CC_VERSION))/gcc/lib64/libtsan.so.0 '$(DESTDIR)$(libdir)/'
@@ -720,6 +724,11 @@ endif
 	cp -d '$(LIBCURL_LIB_PATH)'/libcurl.so* '$(DESTDIR)$(libdir)/'
 	cp -d '$(AWSSDK_LIB_PATH)'/libaws-cpp-sdk-core.so* '$(DESTDIR)$(libdir)/'
 	cp -d '$(AWSSDK_LIB_PATH)'/libaws-cpp-sdk-s3.so* '$(DESTDIR)$(libdir)/'
+	# libaws-cpp-sdk-core.so 的 DT_NEEDED 指向 aws-crt-cpp / aws-c-* / s2n，运行时必须同目录存在
+	cp -d '$(AWSSDK_LIB_PATH)'/libaws-crt-cpp.so* '$(DESTDIR)$(libdir)/'
+	cp -d '$(AWSSDK_LIB_PATH)'/libaws-c-*.so* '$(DESTDIR)$(libdir)/'
+	cp -d '$(AWSSDK_LIB_PATH)'/libaws-checksums.so* '$(DESTDIR)$(libdir)/'
+	cp -d '$(AWSSDK_LIB_PATH)'/libs2n.so* '$(DESTDIR)$(libdir)/'
 endif
 
 	rm -rf '$(DESTDIR)$(libdir)/../temp'
@@ -804,8 +813,9 @@ endif
 libcgroup:
 	cd $(DESTDIR)$(libdir) && rm -f libcgroup.*
 ifneq ($(with_openeuler_os), yes)
-	cp $(LIBCGROUP_LIB_PATH)/$(LIBCGROUP) '$(DESTDIR)$(libdir)/$(LIBCGROUP)'
-	cd $(DESTDIR)$(libdir) && $(LN_S) $(LIBCGROUP) libcgroup.so.2
+	# 三方库 libcgroup 为 3.2.0，soname 是 libcgroup.so.3；上游原逻辑只拷 libcgroup.so
+	# 并建 libcgroup.so.2 软链，运行时会报 libcgroup.so.3: cannot open shared object file
+	cp -d $(LIBCGROUP_LIB_PATH)/libcgroup.so* '$(DESTDIR)$(libdir)/'
 endif
 
 ##########################################################################

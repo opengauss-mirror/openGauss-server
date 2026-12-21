@@ -841,7 +841,9 @@ endif
 
 CXXFLAGS += -Wl,-z,relro,-z,now
 CXXFLAGS += -Wl,-z,noexecstack
-CXXFLAGS += -std=c++14
+# C++17 统一适配（2026-11-26）：C++ 标准单一开关，?= 允许命令行 make GAUSS_CXX_STD=c++xx 整体翻转，全链路子 Makefile 引用此变量
+GAUSS_CXX_STD ?= c++17
+CXXFLAGS += -std=$(GAUSS_CXX_STD)
 override CXXFLAGS += $(PTHREAD_CFLAGS)
 override CPPFLAGS += -DZSTD_STATIC_LINKING_ONLY
 CXXFLAGS_VECTOR = @CXXFLAGS_VECTOR@
@@ -1481,9 +1483,13 @@ ifndef COMPILE.cpp
 COMPILE.cpp = $(CC) $(CXXFLAGS) $(CPPFLAGS) -c
 endif
 
+# C++17 统一适配（2026-11-25）：register 存储类在 C++17 已移除，内核 51 处 asm 寄存器绑定变量必须保留该关键字，全局降级告警
+# C++17 统一适配（2026-11-26 审查修正）：-Wno-register 不入 mywarningflags（CFLAGS 共用）——-Wregister 仅 C++ 前端存在，
+# C 模式下产生 "valid for C++/ObjC++ but not for C" 命令行告警（审查问题 R3），故仅追加进 CXXFLAGS
 mywarningflags=-Wall -Werror -Wendif-labels -Wformat-security -Wmissing-format-attribute -Wpointer-arith -Wno-write-strings -Wno-attributes -Wno-unused-but-set-variable
 CFLAGS += $(mywarningflags)
 CXXFLAGS += $(mywarningflags)
+CXXFLAGS += -Wno-register
 
 DEPDIR = .deps
 

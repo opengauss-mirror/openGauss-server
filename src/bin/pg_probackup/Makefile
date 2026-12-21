@@ -58,7 +58,9 @@ PG_LIBS_INTERNAL = $(libpq_pgport) ${PTHREAD_CFLAGS}
 LDFLAGS += -I$(top_builddir)/$(subdir)/oss/include
 
 # add aws s3 so .h
-LDFLAGS += -L$(AWS_SDK_LIB_PATH) -laws-cpp-sdk-core -laws-cpp-sdk-s3 -I$(AWS_SDK_INCLUDE_PATH)
+# aws-sdk-cpp 1.11.712 的 libaws-cpp-sdk-core.so 依赖 aws-crt-cpp 等 13 个动态库（DT_NEEDED），
+# 而 ld 解析 DT_NEEDED 只查 -rpath-link/-rpath，不查 -L，缺少本项会报 libaws-crt-cpp.so not found
+LDFLAGS += -L$(AWS_SDK_LIB_PATH) -Wl,-rpath-link,$(AWS_SDK_LIB_PATH) -laws-cpp-sdk-core -laws-cpp-sdk-s3 -I$(AWS_SDK_INCLUDE_PATH)
 
 all: submake-pagecompression $(PROGRAM)
 

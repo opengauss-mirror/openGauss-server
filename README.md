@@ -432,6 +432,8 @@ openGauss支持以下操作系统：
 
 PS：在openEuler-24.03上编译openGauss 建议使用cmake版本为3.19
 
+PS：使用升级三方件包（gcc14.3、openssl 3.x）编译时无需单独安装 cmake 与 JDK：包内 buildtools/ 已内置 cmake 3.28 与 JDK，执行包根目录 `setup-build-env.sh` 后环境自动指向包内工具链。
+
 适配其他系统，参照博客[openGauss数据库编译指导](https://opengauss.org/zh/blogs/blogs.html?post/xingchen/opengauss_compile/)
 
 以下表格列举了编译openGauss的软件要求。
@@ -462,6 +464,8 @@ PS：在openEuler-24.03上编译openGauss 建议使用cmake版本为3.19
 | binutils      | 2.27及以上  |
 注意：
 openblas-devel的头文件安装在/usr/include下，一般是默认路径
+
+使用升级三方件包（gcc14.3、openssl 3.x）时，上述系统依赖可由包根目录的 `setup-build-env.sh` 一键安装（在上述列表基础上另含 perl-IPC-Cmd、python3-pyyaml、dkms），并同步完成包内 gcc14.3/cmake/JDK 工具链校验及编译环境文件 ogbuild.env 生成，详见[使用命令编译代码](#使用命令编译代码)。
 
 ```shell
 yum install libaio-devel flex bison ncurses-devel glibc-devel patch readline-devel libedit-devel libxml2-devel lz4-devel numactl-devel unixODBC-devel java-1.8.0-openjdk-devel openblas-devel which python3 binutils
@@ -605,7 +609,7 @@ https://opengauss.org/zh/
         </tr>
     </tr>
     <tr>
-        <td rowspan=1>master</td>
+        <td rowspan=1>7.0.0</td>
         <td rowspan=1></td>
         <td>gcc10.3</td>
         <td rowspan=1>
@@ -618,9 +622,27 @@ https://opengauss.org/zh/
             <strong>openEuler 24.03 x86:</strong> <a href="https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc10.3/openGauss-third_party_binarylibs_openEuler_2403_x86_64.tar.gz">https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc10.3/openGauss-third_party_binarylibs_openEuler_2403_x86_64.tar.gz</a></td>
         </tr>
     </tr>
+    <tr>
+        <td rowspan=1>master</td>
+        <td rowspan=1></td>
+        <td>gcc14.3</td>
+        <td rowspan=1>
+           <strong>openEuler_arm:</strong> <a href="https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_arm.tar.gz">https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_arm.tar.gz</a><br/>
+            <strong>openEuler_x86:</strong> <a href="https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_x86_64.tar.gz">https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_x86_64.tar.gz</a><br/>
+            <strong>Centos_x86:</strong> <a href="https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_Centos7.6_x86_64.tar.gz">https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_Centos7.6_x86_64.tar.gz</a><br/>
+            <strong>openEuler 22.03 arm:</strong> <a href="https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_2203_arm.tar.gz">https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_2203_arm.tar.gz</a><br/>
+            <strong>openEuler 22.03 x86:</strong> <a href="https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_2203_x86_64.tar.gz">https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_2203_x86_64.tar.gz</a><br/>
+            <strong>openEuler 24.03 arm:</strong> <a href="https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_2403_arm.tar.gz">https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_2403_arm.tar.gz</a><br/>
+            <strong>openEuler 24.03 x86:</strong> <a href="https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_2403_x86_64.tar.gz">https://opengauss.obs.cn-south-1.myhuaweicloud.com/latest/binarylibs/gcc14.3/openGauss-third_party_binarylibs_openEuler_2403_x86_64.tar.gz</a></td>
+        </tr>
+    </tr>
 </table>
 
 注：6.0.0及以后的版本请使用gcc10.3的三方库进行编译
+
+注：8.0.0及以后的版本请使用gcc14.3的三方库进行编译
+
+注：社区下载的 binarylibs 均为 gcc10.3 + openssl 1.1.1 版本。如需使用升级三方件（gcc14.3、openssl 3.x），社区暂无对应下载，请自行编译 openGauss-third_party 获取，见[编译第三方软件](#编译第三方软件)。
 
 现在我们已经拥有完整的openGauss代码，把它存储在以下目录中（以sda为例）。
 
@@ -638,11 +660,13 @@ https://opengauss.org/zh/
 
 执行完上述脚本后，最终编译和构建的结果保存在与**openGauss-third_party**同级的**binarylibs**目录下。在编译**openGauss-server**时会用到这些文件。
 
+升级三方件（gcc14.3、openssl 3.x、cmake 3.28、JDK 包内化）使用 openGauss-third_party 对应升级分支构建：构建产出的发布包根目录自带 `setup-build-env.sh`（工具链校验、系统依赖安装及编译环境文件 ogbuild.env 一键配置），工具链全部内置于包内 buildtools/（gcc14.3、cmake、JDK）。将发布包解压为 **binarylibs** 后，即可按后文 cmake 编译方式或 build.sh --cmake 方式编译 openGauss-server。
+
 ### 代码编译
 
 #### 使用build.sh编译代码
 
-openGauss-server中的build.sh是编译过程中的重要脚本工具。该工具集成了软件安装编译和产品安装包编译功能，可快速进行代码编译和打包。。
+openGauss-server中的build.sh是编译过程中的重要脚本工具。该工具集成了软件安装编译和产品安装包编译功能，可快速进行代码编译和打包。
 
 参数说明请见以下表格。
 
@@ -652,6 +676,7 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
 | -m    | release                      | [debug &#124; release &#124; memcheck] | 选择目标版本。                                    |
 | -3rd  | ${Code directory}/binarylibs | [binarylibs path]                      | 指定binarylibs路径。该路径必须是绝对路径。        |
 | --cmake  | -             | -                                      | 使用cmake方式编译。                      |
+| --cmake_opt | -          | [cmake option]                         | 向 cmake 追加自定义选项，如 --cmake_opt "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"。 |
 | -pkg  | 请勿使用此选项。             | -                                      | 将代码编译结果压缩至安装包。                      |
 | -nopt | 请勿使用此选项。             | -                                      | 如果使用此功能，则对鲲鹏平台的相关CPU不进行优化。 |
 
@@ -662,33 +687,38 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
 >    - **debug**：表示生成debug版本的二进制程序。此版本编译时，增加了内核代码调试功能，一般用于开发自测环境。
 >    - **memcheck**：表示生成memcheck版本的二进制程序。此版本编译时，在debug版本的基础上增加了ASAN功能，用于定位内存问题。
 > - **-3rd [binarylibs path]**为**binarylibs**的路径。默认设置为当前代码文件夹下存在**binarylibs**，因此如果**binarylibs**被移至**openGauss-server**中，或者在**openGauss-server**中创建了到**binarylibs**的软链接，则不需要指定此参数。但请注意，这样做的话，该文件很容易被**git clean**命令删除。
+> - 升级三方件（gcc14.3、openssl 3.x）请使用 **--cmake** 编译：make 方式（configure 通道）未适配 openssl 3.x，keymgr 等模块会编译失败。
 > - 该脚本中的每个选项都有一个默认值。选项数量少，依赖简单。因此，该脚本易于使用。如果实际需要的参数值与默认值不同，请根据实际情况配置。
 
 现在你已经知晓build.sh的用法，只需使用如下命令即可编译openGauss-server。
 
 ```
-[user@linux openGauss-server]$ sh build.sh -m [debug | release | memcheck] -3rd [binarylibs path]
+[user@linux openGauss-server]$ sh build.sh -m [debug | release | memcheck] -3rd [binarylibs path] --cmake
 ```
 
 举例： 
 
 ```
-[user@linux openGauss-server]$ sh build.sh       # 编译安装release版本的openGauss。需代码目录下有binarylibs或者其软链接，否则将会失败。
-[user@linux openGauss-server]$ sh build.sh -m debug -3rd /sda/binarylibs    # 编译安装debug版本的openGauss
-[user@linux openGauss-server]$ sh build.sh -m debug -3rd /sda/binarylibs --cmake    # 使用cmake方式编译代码，不加--cmake参数，默认使用make方式
+[user@linux openGauss-server]$ sh build.sh --cmake       # 编译安装release版本的openGauss。需代码目录下有binarylibs或者其软链接，否则将会失败。
+[user@linux openGauss-server]$ sh build.sh -m debug -3rd /sda/binarylibs --cmake    # 编译安装debug版本的openGauss
 ```
 
-编译后的软件安装路径为：**/sda/openGauss-server/dest**
+编译后的软件安装路径为：**/sda/openGauss-server/mppdb_temp_install**（--cmake 通道固定安装到源码目录下 mppdb_temp_install）
 
-编译后的二进制文件路径为：**/sda/openGauss-server/dest/bin**
+编译后的二进制文件路径为：**/sda/openGauss-server/mppdb_temp_install/bin**
 
-编译日志： **make_compile.log**
+编译日志： **build/script/makemppdb_pkg.log**（cmake方式；make方式为 make_compile.log）
 
 #### 使用命令编译代码
 
-使用命令编译代码提供make和cmake两种编译方式，选择其中一种方式即可。
+使用命令编译代码提供make和cmake两种编译方式，选择其中一种方式即可。两种方式均支持社区官方 binarylibs（gcc10.3、openssl 1.1.1）与升级三方件包（gcc14.3、openssl 3.x）：configure 通道默认 `with_openssl3=yes`，与 cmake 通道同源注入 `-DENABLE_OPENSSL3`。
 
 **make编译方式：**
+
+> **注意**
+>
+> - make 方式同样适用于升级三方件包（gcc14.3、openssl 3.x）：configure 通道硬编码 `with_openssl3=yes`，经 Makefile.global 注入 `-DENABLE_OPENSSL3`，keymgr 的 `EVP_PKEY_set_alias_type` 调用（OpenSSL 3.x 已移除）已被 `#ifndef ENABLE_OPENSSL3` 保护跳过，与 cmake 通道行为一致。
+> - 包发布口径（`setup-build-env.sh`/ogbuild.env、build.sh --cmake、安装包打包）均以 cmake 方式为准，升级三方件日常构建请优先使用 cmake 方式或 build.sh --cmake。
 
 1. 获取对应的开源三方库二进制文件：
 
@@ -700,8 +730,8 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
    ```
    export CODE_BASE=________     # openGauss-server的路径
    export BINARYLIBS=________    # binarylibs的路径
-   export GAUSSHOME=$CODE_BASE/dest/
-   export GCC_PATH=$BINARYLIBS/buildtools/________    # gcc的版本，根据三方包中对应的gcc版本进行填写即可，一般有gcc7.3或gcc10.3两种
+   export GAUSSHOME=$CODE_BASE/dest/    # 编译安装目录（第 3 步 --prefix 取该值），勿留空，风险见第 3 步注意
+   export GCC_PATH=$BINARYLIBS/buildtools/________    # gcc的版本目录，按三方包中实际目录填写：社区binarylibs一般有gcc7.3或gcc10.3两种，升级三方件包为gcc14.3
    export CC=$GCC_PATH/gcc/bin/gcc
    export CXX=$GCC_PATH/gcc/bin/g++
    export LD_LIBRARY_PATH=$GAUSSHOME/lib:$GCC_PATH/gcc/lib64:$GCC_PATH/isl/lib:$GCC_PATH/mpc/lib/:$GCC_PATH/mpfr/lib/:$GCC_PATH/gmp/lib/:$LD_LIBRARY_PATH
@@ -714,6 +744,9 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
    **debug**版本：
 
    ```
+   # gcc14.3.1版本 （一般用于openEuler + ARM架构）
+   ./configure --gcc-version=14.3.1 CC=g++ CFLAGS='-O0' --prefix=$GAUSSHOME --3rd=$BINARYLIBS --enable-debug --enable-cassert --enable-thread-safety --with-readline --without-zlib
+
    # gcc10.3.1版本（一般用于openEuler + ARM架构）
    ./configure --gcc-version=10.3.1 CC=g++ CFLAGS='-O0' --prefix=$GAUSSHOME --3rd=$BINARYLIBS --enable-debug --enable-cassert --enable-thread-safety --with-readline --without-zlib
 
@@ -725,6 +758,9 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
    **release**版本：
 
    ```
+   # gcc14.3.1版本 （一般用于openEuler + ARM架构）
+   ./configure --gcc-version=14.3.0 CC=g++ CFLAGS="-O2 -g3" --prefix=$GAUSSHOME --3rd=$BINARYLIBS --enable-thread-safety --with-readline --without-zlib
+
    # gcc10.3.1版本（一般用于openEuler + ARM架构）
    ./configure --gcc-version=10.3.1 CC=g++ CFLAGS="-O2 -g3" --prefix=$GAUSSHOME --3rd=$BINARYLIBS --enable-thread-safety --with-readline --without-zlib
 
@@ -736,6 +772,9 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
    **memcheck**版本：
 
    ```
+   # gcc14.3.1版本 （一般用于openEuler + ARM架构）
+   ./configure --gcc-version=14.3.0 CC=g++ CFLAGS='-O0' --prefix=$GAUSSHOME --3rd=$BINARYLIBS --enable-debug --enable-cassert --enable-thread-safety --with-readline --without-zlib --enable-memory-check
+
    # gcc10.3.1版本（一般用于openEuler + ARM架构）
    ./configure --gcc-version=10.3.1 CC=g++ CFLAGS='-O0' --prefix=$GAUSSHOME --3rd=$BINARYLIBS --enable-debug --enable-cassert --enable-thread-safety --with-readline --without-zlib --enable-memory-check
 
@@ -750,6 +789,7 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
    > - 在**ARM**平台上，需要把 **-D__USE_NUMA** 添加至 **CFLAGS** 中。
    > - 在**ARMv8.1**及以上平台（如鲲鹏920），需要把 **-D__ARM_LSE** 添加至**CFLAGS**中。
    > - 如果**binarylibs**被移至**openGauss-server**中，或者在**openGauss-server**中创建了到**binarylibs**的软链接，则不需要指定 **--3rd** 参数。但请注意，这样做的话，该文件很容易被`git clean`命令删除。
+   > - **GAUSSHOME 不能为空**：configure 的 `--prefix=$GAUSSHOME` 即安装目录，为空时 `make install` 会把头文件/产物写入系统根目录（/include 等）；其中平铺的 CM 变体头（src/include/cm/）会遮蔽 src/include/libpq，导致后续 build.sh --cmake 构建在 libpq 处必败（CMConnStatusType 报错）
 
 4. 执行以下命令编译openGauss：
 
@@ -758,11 +798,7 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
    [user@linux openGauss-server]$ make install -sj
    ```
 
-5. 显示如下信息，表示编译和安装成功。
-
-   ```
-   openGauss installation complete.
-   ```
+5. `make install` 正常结束（无报错输出）即表示编译和安装成功；可执行 `ls $GAUSSHOME/bin/gaussdb` 确认产物存在。
 
 - 编译后的软件安装路径为: **$GAUSSHOME**。
 - 编译后的二进制文件存放路径为：**$GAUSSHOME/bin**。
@@ -773,45 +809,53 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
 
 2. 配置环境变量
 
+   > 推荐方式：在三方件包（binarylibs）根目录以 root 执行 `bash setup-build-env.sh`（校验包内 gcc14.3/cmake 工具链、安装内核编译系统依赖（含 java-1.8.0-openjdk-devel），并在脚本同目录生成 **ogbuild.env**），然后 `source ogbuild.env` 即可替代下述手工导出——ogbuild.env 已含 CC/CXX/LD_LIBRARY_PATH/PATH/JAVA_HOME/THIRD_BIN_PATH/BUILD_TUPLE/DEBUG_TYPE，及安装目录 `PREFIX_HOME`/`GAUSSHOME` 两行。安装目录指定：执行时传 `PREFIX_HOME=<内核源码根>/openGauss-server/mppdb_temp_install bash setup-build-env.sh`；未传时写入占位路径，source 后须改为实际路径再编译。
 
    ```
     #### 选择版本、平台信息
-    export DEBUG_TYPE=release
-    export BUILD_TUPLE=aarch64
-    export GCC_VERSION=10.3.1
+    export DEBUG_TYPE=release    # fastcheck 回归需 debug 版本（cassert），请设为 debug
+    export BUILD_TUPLE=x86_64
     ##### 导入三方库环境变量 
     export THIRD_BIN_PATH=________ 
-    export JAVA_HOME=$THIRD_BIN_PATH/kernel/platform/openjdk8/${BUILD_TUPLE}/jdk/
+    ##### JAVA_HOME 指向系统 JDK 1.8（yum 安装 java-1.8.0-openjdk-devel，默认 /usr/lib/jvm/java）
+    ##### gcc 版本无需手工指定，cmake 按 buildtools/gcc14.3 自动映射；THIRD_BIN_PATH/DEBUG_TYPE/BUILD_TUPLE 为 cmake 配置硬消费项
+    export JAVA_HOME=/usr/lib/jvm/java
     export PATH=${JAVA_HOME}/bin:$PATH
-    export APPEND_FLAGS="-g3 -w -fPIC"
-    export GCCFOLDER=$THIRD_BIN_PATH/buildtools/gcc10.3
-    export CC=$GCCFOLDER/gcc/bin/gcc
-    export CXX=$GCCFOLDER/gcc/bin/g++
-    export LD_LIBRARY_PATH=$GCCFOLDER/gcc/lib64:$GCCFOLDER/isl/lib:$GCCFOLDER/mpc/lib/:$GCCFOLDER/mpfr/lib/:$GCCFOLDER/gmp/lib/:$LD_LIBRARY_PATH
-    export LD_LIBRARY_PATH=$THIRD_BIN_PATH/kernel/dependency/kerberos/comm/lib:$LD_LIBRARY_PATH
-    export LD_LIBRARY_PATH=$THIRD_BIN_PATH/kernel/dependency/libcgroup/comm/lib:$LD_LIBRARY_PATH
-    export LD_LIBRARY_PATH=$THIRD_BIN_PATH/kernel/dependency/openssl/comm/lib:$LD_LIBRARY_PATH
-    export LD_LIBRARY_PATH=$THIRD_BIN_PATH/kernel/dependency/libcurl/comm/lib:$LD_LIBRARY_PATH
-    export PATH=$GCCFOLDER/gcc/bin:$PATH
-    export PREFIX_HOME=________
+    export CC=$THIRD_BIN_PATH/buildtools/gcc14.3/gcc/bin/gcc
+    export CXX=$THIRD_BIN_PATH/buildtools/gcc14.3/gcc/bin/g++
+    export LD_LIBRARY_PATH=$THIRD_BIN_PATH/buildtools/gcc14.3/gcc/lib64:$THIRD_BIN_PATH/buildtools/gcc14.3/isl/lib:$THIRD_BIN_PATH/buildtools/gcc14.3/mpc/lib:$THIRD_BIN_PATH/buildtools/gcc14.3/mpfr/lib:$THIRD_BIN_PATH/buildtools/gcc14.3/gmp/lib:$LD_LIBRARY_PATH
+    ##### x86_64 且 gcc>=11：关闭 datavec AVX-512 运行时分派（cmake 与 configure 方式均依赖；
+    ##### build.sh --cmake 通道自动注入，setup-build-env.sh 生成的 ogbuild.env 已按条件写入）
+    case " ${CXXFLAGS:-} " in *" DISABLE_DISPATCH "*) ;; *) export CXXFLAGS="-DDISABLE_DISPATCH ${CXXFLAGS:-}" ;; esac
+    ##### 安装目录：必须指向源码目录下的 mppdb_temp_install（与 build.sh --cmake 通道一致）。
+    ##### 留空会使 make install 把头文件/产物安装到系统根目录（/include 等），其中平铺的 CM 变体头
+    ##### 会遮蔽 src/include/libpq，导致后续 build.sh --cmake 构建在 libpq 处必败（CMConnStatusType 报错）。
+    ##### 若三方件包 setup-build-env.sh 执行时已传 PREFIX_HOME，其生成的 ogbuild.env 已含下面两行，无需重复导出
+    export PREFIX_HOME=________/openGauss-server/mppdb_temp_install
     export GAUSSHOME=$PREFIX_HOME
     export LD_LIBRARY_PATH=$GAUSSHOME/lib:$LD_LIBRARY_PATH
     export PATH=$GAUSSHOME/bin:$PATH
-
+   
    ```
 3. 选择一个版本进行配置
 
    ```
    # cmake编译版本选择由第二步中 DEBUG_TYPE 环境变量配置
+   # 升级三方件 openssl 为 3.x：必须开启 ENABLE_OPENSSL3（内核按该宏走 OpenSSL3 分支，build.sh --cmake 通道已默认带上）
+   # DISABLE_DISPATCH：第 2 步已随 CXXFLAGS 导出；显式再传一次用于覆盖旧缓存——
+   # cmake_build 目录已配置过时 CMAKE_CXX_FLAGS 已缓存，重跑 cmake 不读取环境 CXXFLAGS
    mkdir cmake_build && cd cmake_build
-   cmake .. -DENABLE_MULTIPLE_NODES=OFF -DENABLE_THREAD_SAFETY=ON -DENABLE_READLINE=ON -DENABLE_MOT=ON
+   cmake .. -DCMAKE_CXX_FLAGS="-DDISABLE_DISPATCH" -DCMAKE_INSTALL_PREFIX=$GAUSSHOME -DENABLE_MULTIPLE_NODES=OFF -DENABLE_THREAD_SAFETY=ON -DENABLE_READLINE=ON -DENABLE_MOT=ON -DENABLE_OPENSSL3=ON
    # openEuler22.03或openEuler24.03版本
-   cmake .. -DENABLE_MULTIPLE_NODES=OFF -DENABLE_THREAD_SAFETY=ON -DENABLE_READLINE=ON -DENABLE_MOT=ON -DENABLE_OPENEULER_MAJOR=ON
+   cmake .. -DCMAKE_CXX_FLAGS="-DDISABLE_DISPATCH" -DCMAKE_INSTALL_PREFIX=$GAUSSHOME -DENABLE_MULTIPLE_NODES=OFF -DENABLE_THREAD_SAFETY=ON -DENABLE_READLINE=ON -DENABLE_MOT=ON -DENABLE_OPENSSL3=ON -DENABLE_OPENEULER_MAJOR=ON
    ```
 
     > **注意**
     > 
     > - openEuler22.03和openEuler24.03版本需要加 **-DENABLE_OPENEULER_MAJOR=ON**
+    > - 升级三方件（openssl 3.x）需要加 **-DENABLE_OPENSSL3=ON**，否则 keymgr 等模块按 OpenSSL 1.1.1 API 编译会失败
+    > - **-DCMAKE_CXX_FLAGS="-DDISABLE_DISPATCH"**：x86_64 且 gcc>=11（如 gcc14.3）时关闭 datavec AVX-512 运行时分派，否则 bitutils.cpp 报 target specific option mismatch；其他平台传入无副作用。CMake 对缓存变量仅在首次配置时读取环境变量，故对该参数做显式传参，全新/已有缓存目录均生效
+    > - **PREFIX_HOME/GAUSSHOME 必须指向源码目录下的 mppdb_temp_install**（第 2 步）：cmake 安装前缀取自该变量（第 3 步命令已显式传 `-DCMAKE_INSTALL_PREFIX=$GAUSSHOME` 双重保险），为空时 `make install` 会把头文件/产物写入系统根目录（/include 等），平铺的 CM 变体头会遮蔽 src/include/libpq，导致后续 build.sh --cmake 构建在 libpq 处必败（CMConnStatusType 报错）
 
 4. 执行以下命令编译
 
@@ -828,21 +872,21 @@ openGauss-server中的build.sh是编译过程中的重要脚本工具。该工�
 
 请先阅读[使用build.sh编译](#使用build.sh编译)章节，了解build.sh的用法，以及如何使用该脚本编译openGauss。
 
-现在，只需添加一个-pkg选项，就可以编译安装包。
+现在，只需添加一个-pkg选项，就可以编译安装包。升级三方件（gcc14.3）推荐使用 `--cmake` 通道。
 
 ```
-[user@linux openGauss-server]$ sh build.sh -m [debug | release | memcheck] -3rd [binarylibs path] -pkg
+[user@linux openGauss-server]$ sh build.sh -m [debug | release | memcheck] -3rd [binarylibs path] --cmake -pkg
 ```
 
 举例：
 
 ```
-sh build.sh -pkg       # 生成release版本的openGauss安装包。需代码目录下有binarylibs或者其软链接，否则将会失败。
-sh build.sh -m debug -3rd /sdc/binarylibs -pkg           # 生成debug版本的openGauss安装包
+sh build.sh --cmake -pkg       # 生成release版本的openGauss安装包。需代码目录下有binarylibs或者其软链接，否则将会失败。
+sh build.sh -m debug -3rd /sdc/binarylibs --cmake -pkg   # 生成debug版本的openGauss安装包
 ```
 
 - 生成的安装包存放目录：**./package**。
-- 编译日志： **make_compile.log**
+- 编译日志： **build/script/makemppdb_pkg.log**（cmake方式；make方式为 make_compile.log）
 - 安装包打包日志： **./package/make_package.log**
 
 ### 运行Fastcheck
@@ -854,15 +898,16 @@ Fastcheck用于快速执行回归测试。运行前需要先准备openGauss源�
    ```
    export CODE_BASE=/data/openGauss-server
    export BINARYLIBS=/data/openGauss-third_party_binarylibs
-   export GAUSSHOME=$CODE_BASE/dest/
-   export GCC_PATH=$BINARYLIBS/buildtools/openeuler_aarch64/gcc7.3/
+   export GAUSSHOME=$CODE_BASE/mppdb_temp_install    # 编译安装目录，须与 cmake 编译方式第 2 步的 PREFIX_HOME/GAUSSHOME 一致，勿留空（风险见 cmake 方式第 3 步注意）
+   export PREFIX_HOME=$GAUSSHOME    # single_check.sh 等测试脚本消费项，与 GAUSSHOME 保持一致
+   export GCC_PATH=$BINARYLIBS/buildtools/gcc14.3
    export CC=$GCC_PATH/gcc/bin/gcc
    export CXX=$GCC_PATH/gcc/bin/g++
    export LD_LIBRARY_PATH=$GAUSSHOME/lib:$GCC_PATH/gcc/lib64:$GCC_PATH/isl/lib:$GCC_PATH/mpc/lib/:$GCC_PATH/mpfr/lib/:$GCC_PATH/gmp/lib/:$LD_LIBRARY_PATH
    export PATH=$GAUSSHOME/bin:$GCC_PATH/gcc/bin:$PATH
    ```
 
-   其中`CODE_BASE`为openGauss-server源码目录，`BINARYLIBS`为三方库目录，`GCC_PATH`需要根据binarylibs中实际的GCC版本和平台目录调整，例如gcc7.3或gcc10.3。
+   其中`CODE_BASE`为openGauss-server源码目录，`BINARYLIBS`为三方库目录。`GAUSSHOME` 为编译安装目录（第 4 步 `make install` 的落点），须与前文 cmake 编译方式第 2 步的 `PREFIX_HOME`/`GAUSSHOME` 指向一致（源码目录下 mppdb_temp_install），为空会把产物写入系统根目录（/include 等）。升级三方件统一使用 gcc14.3 工具链，`GCC_PATH` 取 `$BINARYLIBS/buildtools/gcc14.3`（若工具链由环境软链生成，目录名以 buildtools 下实际为准）。
 
 2. 准备测试用例文件。
 
@@ -885,14 +930,18 @@ Fastcheck用于快速执行回归测试。运行前需要先准备openGauss源�
 
 4. 配置、编译并安装openGauss。
 
+   升级三方件（openssl 3.x）不支持 configure 方式（make 通道未适配），请按前文**cmake编译方式**完成 debug 编译安装，关键项：`DEBUG_TYPE=debug`（cassert）、`-DENABLE_OPENSSL3=ON`、`-DCMAKE_CXX_FLAGS="-DDISABLE_DISPATCH"`：
+
    ```
    cd $CODE_BASE
-   ./configure --gcc-version=7.3.0 CC=g++ CFLAGS='-O0' --prefix=$GAUSSHOME --3rd=$BINARYLIBS --enable-debug --enable-cassert --enable-thread-safety --with-readline --without-zlib
-   make -sj
-   make install -sj
+   export DEBUG_TYPE=debug
+   mkdir cmake_build && cd cmake_build
+   # -DENABLE_OPENEULER_MAJOR=ON 仅 openEuler22.03/24.03 需要，其他平台可去掉
+   cmake .. -DCMAKE_CXX_FLAGS="-DDISABLE_DISPATCH" -DCMAKE_INSTALL_PREFIX=$GAUSSHOME -DENABLE_MULTIPLE_NODES=OFF -DENABLE_THREAD_SAFETY=ON -DENABLE_READLINE=ON -DENABLE_MOT=ON -DENABLE_OPENSSL3=ON -DENABLE_OPENEULER_MAJOR=ON
+   make -sj && make install -sj
    ```
 
-   如果使用gcc10.3版本，请将`--gcc-version`和`GCC_PATH`调整为对应版本。
+   编译安装完成后 `$GAUSSHOME/bin/gaussdb` 为 debug（cassert）版本，方可执行 fastcheck；已存在 cmake_build 缓存时重新 `cmake` 增量生效。
 
 5. 执行Fastcheck。
 

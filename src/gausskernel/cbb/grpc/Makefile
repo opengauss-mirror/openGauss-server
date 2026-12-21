@@ -23,7 +23,7 @@ subdir = src/gausskernel/cbb/grpc
 top_builddir = ../../../..
 include $(top_builddir)/src/Makefile.global
 
-override CPPFLAGS := -std=c++11 $(CPPFLAGS)
+override CPPFLAGS := -std=$(GAUSS_CXX_STD) $(CPPFLAGS)
 
 ifneq "$(MAKECMDGOALS)" "clean"
   ifneq "$(MAKECMDGOALS)" "distclean"

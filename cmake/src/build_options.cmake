@@ -185,7 +185,22 @@ if(ENABLE_OPENSSL3)
     add_definitions(-DENABLE_OPENSSL3)
 endif()
 
-set(PROTECT_OPTIONS -fwrapv -std=c++14 -fnon-call-exceptions ${OPTIMIZE_LEVEL} -D_FORTIFY_SOURCE=2)
+# datavec AVX-512 分派绕行（x86_64 + gcc>=11）：halfvec.h 的 USE_DISPATCH 依赖
+# __attribute__((target(...)))，openGauss 导入时丢失该属性，gcc 内联 _mm512_* 内建
+# 报 "target specific option mismatch"，datavec/bitutils.cpp 编译必败。此处直接注入
+# 源码自带逃生门 DISABLE_DISPATCH（halfvec.h #ifndef 守卫），datavec 退回标量
+# popcount：功能不变，仅丢向量化优化。与 cmake_compile.sh 的 CXXFLAGS 注入、
+# README 手工 -DCMAKE_CXX_FLAGS 等渠道幂等，且不受 CMake 缓存影响（增量/复用
+# 构建目录同样生效）。上游补回 target 属性后可移除本段。
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|AMD64"
+   AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+   AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "11.0")
+    add_definitions(-DDISABLE_DISPATCH)
+endif()
+
+# C++17 统一适配（2026-11-26）：C++ 标准单一开关，CACHE 语义允许命令行 -DGAUSS_CXX_STD=c++xx 覆盖（普通 set() 会遮蔽 -D 缓存导致传参失效）
+set(GAUSS_CXX_STD "c++17" CACHE STRING "C++ standard for gausskernel compile and link flags")
+set(PROTECT_OPTIONS -fwrapv -std=${GAUSS_CXX_STD} -fnon-call-exceptions ${OPTIMIZE_LEVEL} -D_FORTIFY_SOURCE=2)
 set(WARNING_OPTIONS -Wall -Wendif-labels -Wformat-security)
 set(OPTIMIZE_OPTIONS -pipe -pthread -fno-aggressive-loop-optimizations -fno-expensive-optimizations -fno-omit-frame-pointer -fno-strict-aliasing -freg-struct-return)
 set(CHECK_OPTIONS -Wmissing-format-attribute -Wno-attributes -Wno-unused-but-set-variable -Wno-write-strings -Wpointer-arith)
@@ -205,16 +220,16 @@ endif()
 # libraries need secure options during compling
 set(LIB_SECURE_OPTIONS -fPIC -fno-common -fstack-protector-strong)
 # libraries need link options during linking
-set(LIB_LINK_OPTIONS -pthread -std=c++14 -Wl,-z,noexecstack -Wl,-z,relro,-z,now)
+set(LIB_LINK_OPTIONS -pthread -std=${GAUSS_CXX_STD} -Wl,-z,noexecstack -Wl,-z,relro,-z,now)
 if(NOT "${ENABLE_UT}" STREQUAL "ON")
     # binaries need fPIE to satisfy security options during compling
     set(BIN_SECURE_OPTIONS -fPIE -fno-common -fstack-protector)
     # binaries need fPIE pie link options during linking
-    set(BIN_LINK_OPTIONS -pthread -std=c++14 -fPIE -pie -Wl,-z,noexecstack -Wl,-z,relro,-z,now)
+    set(BIN_LINK_OPTIONS -pthread -std=${GAUSS_CXX_STD} -fPIE -pie -Wl,-z,noexecstack -Wl,-z,relro,-z,now)
 else()
     # UT test need change binaries to libraries,set  satisfy security -fPIC during compling
     set(BIN_SECURE_OPTIONS -fPIC -fno-common -fstack-protector)
-    set(BIN_LINK_OPTIONS -pthread -std=c++14 -fPIC -Wl,-z,noexecstack -Wl,-z,relro,-z,now)
+    set(BIN_LINK_OPTIONS -pthread -std=${GAUSS_CXX_STD} -fPIC -Wl,-z,noexecstack -Wl,-z,relro,-z,now)
     list(REMOVE_ITEM WARNING_OPTIONS -Werror)
 endif()
 #Set optimization level
@@ -286,7 +301,11 @@ if(${USE_LIBXML})
     else()
         set(LIBS "${LIBS} -lxml")
         set(GAUSSDB_CONFIGURE "${GAUSSDB_CONFIGURE} -DUSE_LIBXML")
-        set(CMAKE_CXX_FLAGS -l:liblzma.so.5)
+        # 上游写法是整体覆写（丢掉 env CXXFLAGS / 命令行注入的 CMAKE_CXX_FLAGS，
+        # 典型受害者：cmake_compile.sh 注入的 -DDISABLE_DISPATCH，x86_64+gcc>=11
+        # 时绕开内核 datavec AVX-512 分派缺陷，见 build/script/utils/cmake_compile.sh）；
+        # 改为追加，保留既有 flags
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -l:liblzma.so.5")
     endif()
 endif()
 
@@ -445,3 +464,21 @@ endif()
 if("${ENABLE_FINANCE_NODES}" STREQUAL "ON" AND "${ENABLE_LITE_MODE}" STREQUAL "ON")
     message(FATAL_ERROR "error: --enable-lite-mode option is not supported with --enable-finance-nodes option")
 endif()
+
+# gcc 14 + llvm 12.0.1 兼容（本文件相对上游的唯一差异，与 make 分支 Makefile.global 的
+# CXXFLAGS 注入保持一致）：内核 codegen 直接 include binarylibs 中 llvm 12.0.1 的头文件，
+# LLVM 12 早于 gcc 13/14 的告警升级，这些告警在 -Werror 下会中断编译，此处统一降级为
+# warning（仅限已知项，其余 -Werror 语义不变）。本文件在顶层 CMakeLists 中 include，
+# 早于 add_subdirectory(src/contrib)，因此 add_compile_options 对全部子目录生效
+add_compile_options(
+    -Wno-error=template-id-cdtor
+    -Wno-error=dangling-reference
+    -Wno-error=array-bounds
+    -Wno-error=return-local-addr
+    -Wno-error=deprecated-declarations
+    -Wno-error=enum-int-mismatch
+    # C++17 统一适配（2026-11-26 V0 补记 R4）：cmake 通道 register 存储类告警降级（与 make 通道
+    # Makefile.global.in 的 CXXFLAGS += -Wno-register 对齐）。生成器表达式限定仅 C++ 语言——
+    # -Wregister 仅 C++ 前端存在，若共用给 C 文件会触发 R3 同款 "valid for C++/ObjC++ but not for C" 告警
+    $<$<COMPILE_LANGUAGE:CXX>:-Wno-register>
+)

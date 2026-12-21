@@ -82,7 +82,15 @@ struct mot_list_element {
  * @tparam Allocator The allocator used for managing list element memory.
  */
 template <typename T, typename Allocator>
-class mot_list_iterator final : public std::iterator<std::bidirectional_iterator_tag, T> {
+// C++17 统一适配（2026-11-25）：std::iterator 在 C++17 已弃用，以内联 iterator 五元组 typedef 等价替换基类
+class mot_list_iterator final {
+public:
+    using iterator_category = std::bidirectional_iterator_tag;
+    using value_type = T;
+    using difference_type = std::ptrdiff_t;
+    using pointer = T*;
+    using reference = T&;
+
 private:
     /** @var The list element pointer. */
     mot_list_element<T, Allocator>* _itr;
@@ -93,8 +101,7 @@ private:
 
 public:
     /** @brief Copy constructor. */
-    mot_list_iterator(const mot_list_iterator& other)
-        : std::iterator<std::bidirectional_iterator_tag, T>(other), _itr(other._itr)
+    mot_list_iterator(const mot_list_iterator& other) : _itr(other._itr)
     {}
 
     /**
@@ -176,15 +183,22 @@ public:
  * @tparam Allocator The allocator used for managing list element memory.
  */
 template <typename T, typename Allocator>
-class mot_list_const_iterator final : public std::iterator<std::bidirectional_iterator_tag, T> {
+// C++17 统一适配：同 mot_list_iterator
+class mot_list_const_iterator final {
+public:
+    using iterator_category = std::bidirectional_iterator_tag;
+    using value_type = T;
+    using difference_type = std::ptrdiff_t;
+    using pointer = const T*;
+    using reference = const T&;
+
 private:
     /** @var The list element pointer. */
     const mot_list_element<T, Allocator>* _itr;
 
 public:
     /** @brief Copy constructor. */
-    mot_list_const_iterator(const mot_list_const_iterator& other)
-        : std::iterator<std::bidirectional_iterator_tag, T>(other), _itr(other._itr)
+    mot_list_const_iterator(const mot_list_const_iterator& other) : _itr(other._itr)
     {}
 
     /**

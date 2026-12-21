@@ -36,9 +36,9 @@
 #include "access/ustore/undo/knl_uundoxlog.h"
 #include "access/ubtreepcr.h"
 
-#ifndef byte
-#define byte unsigned char
-#endif
+/* C++17 适配：byte 不能作为类型别名（与 std::byte 冲突——boost container_hash
+ * is_char_type<std::byte> 特化仅在 C++17 下编译，且裸名 byte 查找歧义），
+ * 此处直接使用 unsigned char，避免为基础类型定义别名（G.TYP.01）。 */
 
 typedef void (*relasexlogreadstate)(void* record);
 /* for common blockhead  begin  */
@@ -534,7 +534,7 @@ extern uint64 XLog_Read_N_Bytes(char* buffer, Size buffersize, Size readbytes);
 #define XLog_Read_4_Bytes(buffer, buffersize) XLog_Read_N_Bytes(buffer, buffersize, U32_BYTES_NUM)
 #define XLog_Read_8_Bytes(buffer, buffersize) XLog_Read_N_Bytes(buffer, buffersize, U64_BYTES_NUM)
 
-extern bool XLog_Write_N_bytes(uint64 values, Size writebytes, byte* buffer);
+extern bool XLog_Write_N_bytes(uint64 values, Size writebytes, unsigned char* buffer);
 
 #define XLog_Write_1_Bytes(values, buffer) XLog_Write_N_bytes(values, U8_BYTES_NUM, buffer)
 #define XLog_Write_2_Bytes(values, buffer) XLog_Write_N_bytes(values, U16_BYTES_NUM, buffer)
@@ -542,7 +542,7 @@ extern bool XLog_Write_N_bytes(uint64 values, Size writebytes, byte* buffer);
 #define XLog_Write_8_Bytes(values, buffer) XLog_Write_N_bytes(values, U64_BYTES_NUM, buffer)
 
 typedef struct XLogBlockEnCode {
-    bool (*xlog_encodefun)(byte* buffer, Size buffersize, Size* encodesize, void* xlogbody);
+    bool (*xlog_encodefun)(unsigned char* buffer, Size buffersize, Size* encodesize, void* xlogbody);
     uint16 block_valid;
 } XLogBlockEnCode;
 
@@ -1215,7 +1215,7 @@ extern XLogRecParseState* UBTree2RedoParseToBlock(XLogReaderState* record, uint3
 
 extern XLogRecParseState* Heap3RedoParseToBlock(XLogReaderState* record, uint32* blocknum);
 
-extern Size SalEncodeXLogBlock(void* recordblockstate, byte* buffer, void* sliceinfo);
+extern Size SalEncodeXLogBlock(void* recordblockstate, unsigned char* buffer, void* sliceinfo);
 
 extern XLogRecParseState* XLogParseToBlockForDfv(XLogReaderState* record, uint32* blocknum);
 extern Size getBlockSize(XLogRecParseState* recordblockstate);

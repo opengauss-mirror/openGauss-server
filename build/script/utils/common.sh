@@ -109,7 +109,11 @@ declare INSTALL_TOOLS_DIR=${binarylib_dir}/install_tools
 declare UNIX_ODBC="${BINARYLIBS_PATH}/unixodbc"
 
 # Comment 编译相关
-if [ -d "${USE_CCACHE}$BUILD_TOOLS_PATH/gcc10.3" ]; then
+# 容器化适配（与上游差异）：工具链按 binarylibs/buildtools 下实际存在的 gcc 目录选择，
+# 优先 gcc14.3，其后保持上游的 gcc10.3 / gcc7.3 回退顺序
+if [ -d "${USE_CCACHE}$BUILD_TOOLS_PATH/gcc14.3" ]; then
+    gcc_version="14.3"
+elif [ -d "${USE_CCACHE}$BUILD_TOOLS_PATH/gcc10.3" ]; then
     gcc_version="10.3"
 else
     gcc_version="7.3"
@@ -119,18 +123,27 @@ if [ "$PLATFORM_ARCH"X == "loongarch64"X ];then
     gcc_version="8.3"
 fi
 
-if [ "$PLATFORM_ARCH"X == "aarch64"X ] && [ "$gcc_version" == "10.3" ]; then
-    gcc_sub_version="1"
-else
-    gcc_sub_version="0"
-fi
+# 补丁位按实际编译器自报值取：configure 会用 --gcc-version 与 CC 自报版本严格比对，
+# 不一致直接失败（"current GCC version is not x.y.z"）。GNU 官方源为 x.y.0，
+# openEuler gcc fork（如 gcc-14 分支 BASE-VER）为 x.y.1，写死其中一种会误伤另一种
+gcc_sub_version=$("${BUILD_TOOLS_PATH}/gcc${gcc_version}/gcc/bin/gcc" --version 2>/dev/null \
+    | sed -n '1s/.*) *//p' | awk '{print $1}' | cut -d. -f3) || gcc_sub_version=""
+case "${gcc_sub_version}" in
+    ''|*[!0-9]*) gcc_sub_version="0" ;;
+esac
 ccache -V >/dev/null 2>&1 && USE_CCACHE="ccache " ENABLE_CCACHE="--enable-ccache"
 export CC="${USE_CCACHE}$BUILD_TOOLS_PATH/gcc$gcc_version/gcc/bin/gcc"
 export CXX="${USE_CCACHE}$BUILD_TOOLS_PATH/gcc$gcc_version/gcc/bin/g++"
 export LD_LIBRARY_PATH=$BUILD_TOOLS_PATH/gcc$gcc_version/gcc/lib64:$BUILD_TOOLS_PATH/gcc$gcc_version/isl/lib:$BUILD_TOOLS_PATH/gcc$gcc_version/mpc/lib/:$BUILD_TOOLS_PATH/gcc$gcc_version/mpfr/lib/:$BUILD_TOOLS_PATH/gcc$gcc_version/gmp/lib/:$LD_LIBRARY_PATH
 export LD_LIBRARY_PATH=$BINARYLIBS_PATH/zstd/lib:$LD_LIBRARY_PATH
 export PATH=$BUILD_TOOLS_PATH/gcc$gcc_version/gcc/bin:$PATH
-export JAVA_HOME=${PLATFORM_PATH}/huaweijdk8/${PLATFORM_ARCH}/jdk
+# 容器化适配（与上游差异）：官方 binarylibs 自带 huaweijdk8，三方库产物没有该目录，
+# 缺失时回退到 L0 已安装的系统 JDK（java-1.8.0-openjdk-devel），保证 -pkg 打包可用
+if [ -d "${PLATFORM_PATH}/huaweijdk8/${PLATFORM_ARCH}/jdk" ]; then
+    export JAVA_HOME=${PLATFORM_PATH}/huaweijdk8/${PLATFORM_ARCH}/jdk
+else
+    export JAVA_HOME=$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")
+fi
 
 declare ERR_FAILED=1
 declare ERR_OK=0

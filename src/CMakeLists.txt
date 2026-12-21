@@ -298,13 +298,10 @@ install(CODE "execute_process(
     COMMAND cp ${libstdc_files} ${prefix_home}/lib/libstdc++.so.6)"
 )
 
-# install(DIRECTORY ${LIBCGROUP_LIB_PATH} DESTINATION . FILES_MATCHING PATTERN "libcgroup.so*")
-install(CODE "execute_process(
-COMMAND cp ${LIBCGROUP_LIB_PATH}/libcgroup.so.2.0.3 ${prefix_home}/lib/libcgroup.so
-COMMAND ln -fs libcgroup.so libcgroup.so.2
-WORKING_DIRECTORY ${prefix_home}/lib)"
-)
-install(CODE "message(\"-- Created symlink: libcgroup.so.2 -> libcgroup.so\")")
+# 容器化适配（与上游差异）：三方库 libcgroup 为 3.2.0，soname 是 libcgroup.so.3；
+# 上游只拷 libcgroup.so.2.0.3 再建 .so.2 软链，运行期报 libcgroup.so.3 找不到。
+# 改为整族拷贝，与 make 通道 adapter-server/src/gausskernel/Makefile 的 libcgroup 目标一致
+install(DIRECTORY ${LIBCGROUP_LIB_PATH} DESTINATION . FILES_MATCHING PATTERN "libcgroup.so*")
  
 # fastcheck part
 install(FILES ${PROJECT_SRC_DIR}/test/regress/stub/roach_api_stub/roach_api_stub.control
