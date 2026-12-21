@@ -216,10 +216,10 @@ static bool join_is_removable(PlannerInfo* root, SpecialJoinInfo* sjinfo)
     foreach (l, root->placeholder_list) {
         PlaceHolderInfo *phinfo = (PlaceHolderInfo *) lfirst(l);
 
-        if (bms_is_subset(phinfo->ph_needed, joinrelids))
-            continue;            /* PHV is not used above the join */
         if (bms_overlap(phinfo->ph_lateral, innerrel->relids))
             return false;        /* it references innerrel laterally */
+        if (bms_is_subset(phinfo->ph_needed, joinrelids))
+            continue;            /* PHV is not used above the join */
         if (!bms_overlap(phinfo->ph_eval_at, innerrel->relids))
             continue;            /* it definitely doesn't reference innerrel */
         if (bms_is_subset(phinfo->ph_eval_at, innerrel->relids))
@@ -302,6 +302,7 @@ static void remove_rel_from_query(PlannerInfo* root, int relid, Relids joinrelid
     Index rti;
     ListCell* l = NULL;
     ListCell* nextl = NULL;
+    ListCell* prev = NULL;
 
     /*
      * Mark the rel as "dead" to show it is no longer part of the join tree.
@@ -370,15 +371,23 @@ static void remove_rel_from_query(PlannerInfo* root, int relid, Relids joinrelid
     }
 
     /*
-     * Likewise remove references from PlaceHolderVar data structures.
-     *
+     * A PHV needed only within this join might still be used by the
+     * surviving side. Drop it only if it also needs the removed rel
+     * for evaluation.
      */
-    foreach (l, root->placeholder_list) {
+    for (l = list_head(root->placeholder_list); l != NULL; l = nextl) {
         PlaceHolderInfo* phinfo = (PlaceHolderInfo*)lfirst(l);
-        phinfo->ph_eval_at = bms_del_member(phinfo->ph_eval_at, relid);
-        AssertEreport(!bms_is_empty(phinfo->ph_eval_at), MOD_OPT, "");
+        nextl = lnext(l);
+
         AssertEreport(!bms_is_member(relid, phinfo->ph_lateral), MOD_OPT, "");
-        phinfo->ph_needed = bms_del_member(phinfo->ph_needed, relid);
+        if (bms_is_subset(phinfo->ph_needed, joinrelids) && bms_is_member(relid, phinfo->ph_eval_at)) {
+            root->placeholder_list = list_delete_cell(root->placeholder_list, l, prev);
+        } else {
+            phinfo->ph_eval_at = bms_del_member(phinfo->ph_eval_at, relid);
+            AssertEreport(!bms_is_empty(phinfo->ph_eval_at), MOD_OPT, "");
+            phinfo->ph_needed = bms_del_member(phinfo->ph_needed, relid);
+            prev = l;
+        }
     }
 
     /*
