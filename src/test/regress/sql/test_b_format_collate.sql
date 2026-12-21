@@ -117,6 +117,20 @@ INTERSECT
 SELECT /*+ no tablescan(t) */ count(1) FROM t_collate_index t WHERE a like 'abc %';
 DROP TABLE if exists t_collate_index;
 
+-- A byte increment from backtick to 'a' reverses order under utf8mb4_general_ci.
+CREATE TABLE t_collate_index(a varchar(1024) collate utf8mb4_general_ci);
+INSERT INTO t_collate_index VALUES ('ab`x'), ('AB`~y'), ('aba'), ('/001/x'), ('/0010');
+CREATE INDEX idx_t_collate_index ON t_collate_index(a);
+\t on
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE 'ab`%';
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE 'ab`~%';
+-- A safe ASCII increment should avoid padding to the full column width.
+EXPLAIN (costs off)
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE '/001/%';
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE '/001/%';
+\t off
+DROP TABLE t_collate_index;
+
 -- test create table/alter table
 drop table if exists t_collate;
 create table t_collate(id int, f1 text collate "utf8mb4_general_ci");
