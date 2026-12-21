@@ -2409,7 +2409,9 @@ VariableSetStmt:
 			SET set_rest
 				{
 					VariableSetStmt *n = $2;
-					n->is_local = false;
+					/* Keep plain SET TRANSACTION local in B mode. */
+					n->is_local = n->kind == VAR_SET_MULTI && DB_IS_CMPT(B_FORMAT) &&
+						strcmp(n->name, "TRANSACTION") == 0;
 					$$ = (Node *) n;
 				}
 			| SET LOCAL set_rest
