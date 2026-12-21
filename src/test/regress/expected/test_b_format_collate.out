@@ -268,6 +268,30 @@ SELECT /*+ no tablescan(t) */ count(1) FROM t_collate_index t WHERE a like 'abc 
 (1 row)
 
 DROP TABLE if exists t_collate_index;
+-- A byte increment from backtick to 'a' reverses order under utf8mb4_general_ci.
+CREATE TABLE t_collate_index(a varchar(1024) collate utf8mb4_general_ci);
+INSERT INTO t_collate_index VALUES ('ab`x'), ('AB`~y'), ('aba'), ('/001/x'), ('/0010');
+CREATE INDEX idx_t_collate_index ON t_collate_index(a);
+\t on
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE 'ab`%';
+     2
+
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE 'ab`~%';
+     1
+
+-- A safe ASCII increment should avoid padding to the full column width.
+EXPLAIN (costs off)
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE '/001/%';
+ Aggregate
+   ->  Index Only Scan using idx_t_collate_index on t_collate_index t
+         Index Cond: ((a >= '/001/'::text) AND (a < '/0010'::text))
+         Filter: ((a)::text ~~ '/001/%'::text)
+
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE '/001/%';
+     1
+
+\t off
+DROP TABLE t_collate_index;
 -- test create table/alter table
 drop table if exists t_collate;
 NOTICE:  table "t_collate" does not exist, skipping

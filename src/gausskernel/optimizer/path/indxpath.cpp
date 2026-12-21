@@ -189,7 +189,7 @@ static RestrictInfo* rewrite_opclause_for_prefixkey(
     RestrictInfo *rinfo, IndexOptInfo* index, Oid opfamily, int prefix_len);
 static Const *pad_string_in_like(PadContent content, const Const *strConst, int length, bool isPadMax);
 static int get_pad_length(Node *leftop, int prefixLen);
-static Const* make_ascii_prefix_successor(const Const* strConst, Oid datatype);
+static Const* make_ascii_prefix_successor(const Const* strConst, Oid datatype, Oid collation);
 static PadContent get_pad_content(Oid collation);
 static bool scalar_array_can_match_prefixkey(Node *saop_rexpr);
 RestrictInfo *expand_indexqual_scalar_array_op_expr(IndexOptInfo *index, RestrictInfo *rinfo,
@@ -4084,60 +4084,49 @@ static int get_pad_length(Node* leftop, int prefixLen)
     }
 }
 
-static Const* make_ascii_prefix_successor(const Const* strConst, Oid datatype)
+/*
+ * Build an exclusive upper bound for a printable ASCII prefix. Return NULL
+ * when the caller must use the collation's padded inclusive bound instead.
+ */
+static Const* make_ascii_prefix_successor(const Const* strConst, Oid datatype, Oid collation)
 {
-    const unsigned char asciiMin = 0x20;
-    const unsigned char asciiMax = 0x7E; /* '~', max printable ASCII */
-
-    if (strConst == NULL || strConst->constisnull) {
-        return NULL;
-    }
-
-    /*
-     * Restrict the readable upper bound to text-like values. Binary values and
-     * non-text opfamilies should continue to use the existing fallback.
-     */
-    if (datatype != TEXTOID && datatype != BPCHAROID && datatype != VARCHAROID) {
+    if (strConst == NULL || strConst->constisnull || collation == BINARY_COLLATION_OID ||
+        (datatype != TEXTOID && datatype != BPCHAROID && datatype != VARCHAROID)) {
         return NULL;
     }
 
     char* prefix = TextDatumGetCString(strConst->constvalue);
-    int len = strlen(prefix);
-    if (len <= 0) {
-        pfree(prefix);
-        return NULL;
-    }
-
-    for (int i = 0; i < len; i++) {
+    int pos = -1;
+    for (int i = 0; prefix[i] != '\0'; i++) {
         unsigned char ch = (unsigned char)prefix[i];
-        if (ch < asciiMin || ch > asciiMax) {
+        if (ch < ' ' || ch > '~') {
             pfree(prefix);
             return NULL;
         }
-    }
-
-    int pos = -1;
-    for (int i = len - 1; i >= 0; i--) {
-        if ((unsigned char)prefix[i] < asciiMax) {
+        /* Increment the rightmost character that can stay printable. */
+        if (ch < '~') {
             pos = i;
-            break;
         }
     }
-
     if (pos < 0) {
         pfree(prefix);
         return NULL;
     }
 
-    char* nextPrefix = (char*)palloc(pos + 2);
-    errno_t rc = memcpy_s(nextPrefix, pos + 2, prefix, pos + 1);
-    securec_check(rc, "\0", "\0");
-    nextPrefix[pos] = (char)((unsigned char)nextPrefix[pos] + 1);
-    nextPrefix[pos + 1] = '\0';
+    /*
+     * The first differing character must sort strictly higher regardless of
+     * the suffix. For example, utf8mb4_general_ci sorts 'a' before backtick.
+     */
+    char nextChar = (char)(prefix[pos] + 1);
+    if (varstr_cmp_by_builtin_collations(prefix + pos, 1, &nextChar, 1, collation) >= 0) {
+        pfree(prefix);
+        return NULL;
+    }
 
-    Const* result = string_to_const(nextPrefix, datatype);
+    prefix[pos] = nextChar;
+    prefix[pos + 1] = '\0';
+    Const* result = string_to_const(prefix, datatype);
     pfree(prefix);
-    pfree(nextPrefix);
     return result;
 }
 
@@ -4308,14 +4297,10 @@ static List* prefix_quals(Node* leftop, Oid opfamily, Oid collation, Const* pref
     }
 
     /*
-     * In B format, we use a more universally applicable approach.
-     * We find the maximum and minimum characters sorted in the corresponding collation,
-     * and convert the index condition to x >= prefix\min\min... and x <= prefix\max\max.
-     * This approach eliminates the need to consider whether the character obtained from make_greater_string is larger,
-     * allowing us to use the index with confidence. Currently,
-     * this approach is only implemented for B format collations,
-     * but we will consider opening it up to all collations in the future.
-    */
+     * For B-format collations, pad the lower bound with the minimum
+     * character. Prefer a short exclusive upper bound when possible.
+     * Otherwise pad the inclusive upper bound with the maximum character.
+     */
     if (is_b_format_collation(collation) && collation != BINARY_COLLATION_OID && datatype != BYTEAOID) {
         int padLen = get_pad_length(leftop, prefixkey_len);
         if (padLen > 0) {
@@ -4330,7 +4315,7 @@ static List* prefix_quals(Node* leftop, Oid opfamily, Oid collation, Const* pref
                 expr = make_opclause(oproid, BOOLOID, false, (Expr*)leftop, (Expr*)minstr, InvalidOid, collation);
                 result = lappend(result, make_simple_restrictinfo(expr));
             }
-            greaterstr = make_ascii_prefix_successor(prefix_const, datatype);
+            greaterstr = make_ascii_prefix_successor(prefix_const, datatype, collation);
             if (greaterstr != NULL) {
                 oproid = get_opfamily_member(opfamily, datatype, datatype, BTLessStrategyNumber);
                 if (oproid == InvalidOid)
