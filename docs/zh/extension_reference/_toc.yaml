@@ -198,5 +198,22 @@ sections:
   - label: gms_debug Extension
     href: ./gms_debug.md
   - label: wal2json Extension
-    href: ./wal2json.md           
-                                  
+    href: ./wal2json.md
+  - label: pgcrypto Extension
+    href: ./pgcrypto.md
+  - label: pg_stat_statements Extension
+    href: ./pg_stat_statements.md
+  - label: pg_trgm Extension
+    href: ./pg_trgm.md
+  - label: hstore Extension
+    href: ./hstore.md
+  - label: citext Extension
+    href: ./citext.md
+  - label: btree_gist Extension
+    href: ./btree_gist.md
+  - label: btree_gin Extension
+    href: ./btree_gin.md
+  - label: ltree Extension
+    href: ./ltree.md
+  - label: pgstattuple Extension
+    href: ./pgstattuple.md
