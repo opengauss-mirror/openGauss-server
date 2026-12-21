@@ -173,6 +173,7 @@ static RestrictInfo* rewrite_opclause_for_prefixkey(
     RestrictInfo *rinfo, IndexOptInfo* index, Oid opfamily, int prefix_len);
 static Const *pad_string_in_like(PadContent content, const Const *strConst, int length, bool isPadMax);
 static int get_pad_length(Node *leftop, int prefixLen);
+static Const* make_ascii_prefix_successor(const Const* strConst, Oid datatype, Oid collation);
 static PadContent get_pad_content(Oid collation);
 static bool scalar_array_can_match_prefixkey(Node *saop_rexpr);
 RestrictInfo *expand_indexqual_scalar_array_op_expr(IndexOptInfo *index, RestrictInfo *rinfo,
@@ -4067,6 +4068,52 @@ static int get_pad_length(Node* leftop, int prefixLen)
     }
 }
 
+/*
+ * Build an exclusive upper bound for a printable ASCII prefix. Return NULL
+ * when the caller must use the collation's padded inclusive bound instead.
+ */
+static Const* make_ascii_prefix_successor(const Const* strConst, Oid datatype, Oid collation)
+{
+    if (strConst == NULL || strConst->constisnull || collation == BINARY_COLLATION_OID ||
+        (datatype != TEXTOID && datatype != BPCHAROID && datatype != VARCHAROID)) {
+        return NULL;
+    }
+
+    char* prefix = TextDatumGetCString(strConst->constvalue);
+    int pos = -1;
+    for (int i = 0; prefix[i] != '\0'; i++) {
+        unsigned char ch = (unsigned char)prefix[i];
+        if (ch < ' ' || ch > '~') {
+            pfree(prefix);
+            return NULL;
+        }
+        /* Increment the rightmost character that can stay printable. */
+        if (ch < '~') {
+            pos = i;
+        }
+    }
+    if (pos < 0) {
+        pfree(prefix);
+        return NULL;
+    }
+
+    /*
+     * The first differing character must sort strictly higher regardless of
+     * the suffix. For example, utf8mb4_general_ci sorts 'a' before backtick.
+     */
+    char nextChar = (char)(prefix[pos] + 1);
+    if (varstr_cmp_by_builtin_collations(prefix + pos, 1, &nextChar, 1, collation) >= 0) {
+        pfree(prefix);
+        return NULL;
+    }
+
+    prefix[pos] = nextChar;
+    prefix[pos + 1] = '\0';
+    Const* result = string_to_const(prefix, datatype);
+    pfree(prefix);
+    return result;
+}
+
 static Const* pad_string_in_like(PadContent content, const Const* strConst, int length, bool isPadMax)
 {
     if (length <= 0) {
@@ -4234,14 +4281,10 @@ static List* prefix_quals(Node* leftop, Oid opfamily, Oid collation, Const* pref
     }
 
     /*
-     * In B format, we use a more universally applicable approach.
-     * We find the maximum and minimum characters sorted in the corresponding collation,
-     * and convert the index condition to x >= prefix\min\min... and x <= prefix\max\max.
-     * This approach eliminates the need to consider whether the character obtained from make_greater_string is larger,
-     * allowing us to use the index with confidence. Currently,
-     * this approach is only implemented for B format collations,
-     * but we will consider opening it up to all collations in the future.
-    */
+     * For B-format collations, pad the lower bound with the minimum
+     * character. Prefer a short exclusive upper bound when possible.
+     * Otherwise pad the inclusive upper bound with the maximum character.
+     */
     if (is_b_format_collation(collation)) {
         int padLen = get_pad_length(leftop, prefixkey_len);
         if (padLen > 0) {
@@ -4256,20 +4299,27 @@ static List* prefix_quals(Node* leftop, Oid opfamily, Oid collation, Const* pref
                             "no >= operator for opfamily %u when generate indexqual condition by prefix quals",
                             opfamily))));
             minstr = pad_string_in_like(content, prefix_const, padLen, false);
-            if (minstr != NULL) {
-                expr = make_opclause(oproid, BOOLOID, false, (Expr*)leftop, (Expr*)minstr, InvalidOid, collation);
-                result = lappend(result, make_simple_restrictinfo(expr));
+            if (minstr == NULL) {
+                /* The prefix already fills the column or prefix index. */
+                return result;
             }
-            
-            oproid = get_opfamily_member(opfamily, datatype, datatype, BTLessEqualStrategyNumber);
+            expr = make_opclause(oproid, BOOLOID, false, (Expr*)leftop, (Expr*)minstr, InvalidOid, collation);
+            result = lappend(result, make_simple_restrictinfo(expr));
+
+            greaterstr = make_ascii_prefix_successor(prefix_const, datatype, collation);
+            bool useSuccessor = (greaterstr != NULL);
+            oproid = get_opfamily_member(opfamily, datatype, datatype,
+                useSuccessor ? BTLessStrategyNumber : BTLessEqualStrategyNumber);
             if (oproid == InvalidOid)
                 ereport(ERROR,
                     (errmodule(MOD_OPT),
                         errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
                         (errmsg(
-                            "no <= operator for opfamily %u when generate indexqual condition by prefix quals",
-                            opfamily))));
-            greaterstr = pad_string_in_like(content, prefix_const, padLen, true);
+                            "no %s operator for opfamily %u when generate indexqual condition by prefix quals",
+                            useSuccessor ? "<" : "<=", opfamily))));
+            if (!useSuccessor) {
+                greaterstr = pad_string_in_like(content, prefix_const, padLen, true);
+            }
             if (greaterstr != NULL) {
                 expr = make_opclause(oproid, BOOLOID, false, (Expr*)leftop, (Expr*)greaterstr, InvalidOid, collation);
                 result = lappend(result, make_simple_restrictinfo(expr));
