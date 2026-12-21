@@ -149,7 +149,7 @@ static void InsertItemToTokenMetaList(Relation index, BM25EntryPages &bm25EntryP
     BM25TokenMetaPage tokenMeta = (BM25TokenMetaPage)palloc0(itemSize);
     errno_t rc = strncpy_s(tokenMeta->token, BM25_MAX_TOKEN_LEN, tokenData.tokenValue, BM25_MAX_TOKEN_LEN - 1);
     securec_check_c(rc, "\0", "\0");
-    tokenMeta->tokenId = BM25AllocateTokenId(index);
+    tokenMeta->tokenId = BM25AllocateTokenId(index, building);
     tokenData.tokenId = tokenMeta->tokenId;
     tokenMeta->hashValue = tokenData.hashValue;
     tokenMeta->maxScore = 0;
@@ -234,8 +234,8 @@ static void VarBlockCollectPostingCallback(const VarBlockChunkHeader *hdr, const
     }
 }
 
-static void AppendPostingToVarBlockTail(Relation index, ForkNumber forkNum, ItemPointerData *tailCtid,
-    const BM25TokenPostingItem *item, bool building)
+static void AppendBuildPosting(Relation index, ForkNumber forkNum, ItemPointerData *tailCtid,
+    const BM25TokenPostingItem *item)
 {
     BlockNumber blkno = ItemPointerGetBlockNumber(tailCtid);
     OffsetNumber offno = ItemPointerGetOffsetNumber(tailCtid);
@@ -249,38 +249,17 @@ static void AppendPostingToVarBlockTail(Relation index, ForkNumber forkNum, Item
 
     if (hdr->payload_len + BM25_POSTING_ITEM_ALIGNED_SIZE > payloadCapacity) {
         UnlockReleaseBuffer(buf);
-        ItemPointerData newTail = VarBlockExtendChain(index, forkNum, tailCtid, building);
-        *tailCtid = newTail;
-        AppendPostingToVarBlockTail(index, forkNum, tailCtid, item, building);
+        *tailCtid = VarBlockExtendChain(index, forkNum, tailCtid, true);
+        AppendBuildPosting(index, forkNum, tailCtid, item);
         return;
     }
 
-    if (building) {
-        char *payload = (char *)hdr + sizeof(VarBlockChunkHeader);
-        errno_t rc = memcpy_s(payload + hdr->payload_len, payloadCapacity - hdr->payload_len,
-            item, BM25_POSTING_ITEM_ALIGNED_SIZE);
-        if (rc != EOK) {
-            UnlockReleaseBuffer(buf);
-            ereport(ERROR, (errmsg("VarBlock append: memcpy_s failed")));
-        }
-        hdr->payload_len += (uint16)BM25_POSTING_ITEM_ALIGNED_SIZE;
-        MarkBufferDirty(buf);
-    } else {
-        GenericXLogState *state = GenericXLogStart(index);
-        Page wpage = GenericXLogRegisterBuffer(state, buf, GENERIC_XLOG_FULL_IMAGE);
-        ItemId wid = PageGetItemId(wpage, offno);
-        VarBlockChunkHeader *whdr = (VarBlockChunkHeader *)PageGetItem(wpage, wid);
-        char *payload = (char *)whdr + sizeof(VarBlockChunkHeader);
-        errno_t rc = memcpy_s(payload + whdr->payload_len, payloadCapacity - whdr->payload_len,
-            item, BM25_POSTING_ITEM_ALIGNED_SIZE);
-        if (rc != EOK) {
-            GenericXLogAbort(state);
-            UnlockReleaseBuffer(buf);
-            ereport(ERROR, (errmsg("VarBlock append: memcpy_s failed")));
-        }
-        whdr->payload_len += (uint16)BM25_POSTING_ITEM_ALIGNED_SIZE;
-        GenericXLogFinish(state);
-    }
+    char *payload = (char *)hdr + sizeof(VarBlockChunkHeader);
+    errno_t rc = memcpy_s(payload + hdr->payload_len, payloadCapacity - hdr->payload_len,
+        item, BM25_POSTING_ITEM_ALIGNED_SIZE);
+    securec_check(rc, "\0", "\0");
+    hdr->payload_len += (uint16)BM25_POSTING_ITEM_ALIGNED_SIZE;
+    MarkBufferDirty(buf);
     UnlockReleaseBuffer(buf);
 }
 
@@ -349,14 +328,13 @@ static ItemPointerData VarBlockRewriteSortedOneChunk(VarBlockSortedRewriteState 
 static void VarBlockRewriteSortedIntoExistingChain(const BM25VarBlockSortedRewriteArgs *args)
 {
     Assert(args->chainHead != NULL && ItemPointerIsValid(args->chainHead) && args->count > 0 && args->items != NULL);
-    const int maxChain = 10000000; /* keep in sync with VARBLOCK_MAX_CHAIN_LENGTH in varblock.cpp */
     uint32 idx = 0;
     VarBlockSortedRewriteState st = { args->index, args->forkNum, args->items, args->count, &idx, args->building };
     ItemPointerData cur = *args->chainHead;
     int nvisited = 0;
 
     while (ItemPointerIsValid(&cur)) {
-        if (++nvisited > maxChain) {
+        if (++nvisited > VARBLOCK_MAX_CHAIN_LENGTH) {
             ereport(ERROR,
                 (errmsg("VarBlock chain exceeds maximum length during reorder (possible cycle or corruption)")));
         }
@@ -485,6 +463,13 @@ static void InsertItemToPostingList(Relation index, BM25PageLocationInfo &tokenM
     BM25TokenData &tokenData, uint32 docLength, uint32 docId, float score, ForkNumber forkNum, bool building,
     bool useVarBlockPosting, bool docIdIsMonotonicNew)
 {
+    if (useVarBlockPosting && !building) {
+        BM25TokenPostingItem item = {docId, (uint16)Min(docLength, PG_UINT16_MAX),
+            (uint16)Min(tokenData.tokenFreq, PG_UINT16_MAX)};
+        BM25InsertPosting(index, tokenMetaLocation, item, score);
+        return;
+    }
+
     Page cpageTokenMeta;
     BlockNumber postingBlkno = InvalidBlockNumber;
     uint32 docCount = 0;
@@ -504,31 +489,11 @@ static void InsertItemToPostingList(Relation index, BM25PageLocationInfo &tokenM
             ItemPointerData head = VarBlockAllocFirstChunk(index, forkNum, 0, building);
             tokenMeta->postingChainHead = head;
             tokenMeta->postingChainTail = head;
-        } else {
-            /*
-             * Crash after VarBlockExtendChain linked a new chunk but before tokenMeta commit
-             * can leave postingChainTail stale; walk next_ctid to the real tail before append.
-             */
-            ItemPointerData syncStart = ItemPointerIsValid(&tokenMeta->postingChainTail) ?
-                tokenMeta->postingChainTail : tokenMeta->postingChainHead;
-            ItemPointerData realTail = VarBlockFindTailCtid(index, forkNum, &syncStart);
-            if (ItemPointerIsValid(&realTail)) {
-                tokenMeta->postingChainTail = realTail;
-            }
         }
-        BM25TokenPostingItem postingItem;
-        postingItem.docId = docId;
-        postingItem.docLength = (uint16)(docLength > PG_UINT16_MAX ? PG_UINT16_MAX : docLength);
-        postingItem.freq = (uint16)(tokenData.tokenFreq > PG_UINT16_MAX ? PG_UINT16_MAX : tokenData.tokenFreq);
-        AppendPostingToVarBlockTail(index, forkNum, &tokenMeta->postingChainTail, &postingItem, building);
-        if (needSortedPostingRewrite) {
-            BM25ReorderVarBlockArgs vbReorderArgs = { index, forkNum, &tokenMeta->postingChainHead,
-                &tokenMeta->postingChainTail, docCount, false };
-            ReorderPostingVarBlock(&vbReorderArgs);
-            if (!ItemPointerIsValid(&tokenMeta->postingChainHead)) {
-                tokenMeta->docCount = 0;
-            }
-        }
+        /* Parallel CREATE INDEX reorders privately before LogNewpageRange. */
+        BM25TokenPostingItem postingItem = {docId, (uint16)Min(docLength, PG_UINT16_MAX),
+            (uint16)Min(tokenData.tokenFreq, PG_UINT16_MAX)};
+        AppendBuildPosting(index, forkNum, &tokenMeta->postingChainTail, &postingItem);
         BM25CommitBuf(cbufTokenMeta, &metaState, building);
         return;
     }
@@ -590,9 +555,16 @@ static void InsertItemToPostingList(Relation index, BM25PageLocationInfo &tokenM
     return;
 }
 
+static void ResolveToken(Relation index, BM25EntryPages &pages, BM25TokenData &token,
+    BM25PageLocationInfo &location, ForkNumber forkNum, bool building)
+{
+    uint32 bucket = token.hashValue % (pages.maxHashBucketCount * BM25_BUCKET_PAGE_ITEM_SIZE);
+    InsertItemToTokenMetaList(index, pages, bucket, token, location, forkNum, building);
+}
+
 static void InsertToIvertedList(Relation index, uint32 docId, BM25TokenizedDocData &tokenizedDoc, float avgdl,
     BM25EntryPages &bm25EntryPages, ForkNumber forkNum, bool building, bool useVarBlockPosting,
-    bool docIdIsMonotonicNew)
+    bool docIdIsMonotonicNew, const BM25PageLocationInfo *locations = NULL)
 {
     BM25Scorer scorer = BM25Scorer(u_sess->attr.attr_sql.bm25_k1, u_sess->attr.attr_sql.bm25_b, avgdl);
     float docLen = 0;
@@ -600,11 +572,13 @@ static void InsertToIvertedList(Relation index, uint32 docId, BM25TokenizedDocDa
         float freqVal = tokenizedDoc.tokenDatas[tokenIdx].tokenFreq;
         docLen += freqVal;
         float score = scorer.GetDocBM25Score(freqVal, docLen);
-        uint32 bucketIdx = tokenizedDoc.tokenDatas[tokenIdx].hashValue %
-            (bm25EntryPages.maxHashBucketCount * BM25_BUCKET_PAGE_ITEM_SIZE);
-        BM25PageLocationInfo tokenMetaLocation{0};
-        InsertItemToTokenMetaList(index, bm25EntryPages, bucketIdx, tokenizedDoc.tokenDatas[tokenIdx],
-            tokenMetaLocation, forkNum, building);
+        BM25PageLocationInfo tokenMetaLocation;
+        if (locations != NULL) {
+            tokenMetaLocation = locations[tokenIdx];
+        } else {
+            ResolveToken(index, bm25EntryPages, tokenizedDoc.tokenDatas[tokenIdx], tokenMetaLocation,
+                forkNum, building);
+        }
         InsertItemToPostingList(index, tokenMetaLocation, tokenizedDoc.tokenDatas[tokenIdx], tokenizedDoc.docLength,
             docId, score, forkNum, building, useVarBlockPosting, docIdIsMonotonicNew);
     }
@@ -673,51 +647,48 @@ static void InsertDocForwardItem(Relation index, uint32 docId, BM25TokenizedDocD
     BM25EntryPages &bm25EntryPages, uint64 forwardStart, uint64 forwardEnd, ForkNumber forkNum, bool building,
     uint32 indexVersion)
 {
-    Buffer buf;
-    Page page;
-    Buffer metabuf;
-    Page metapage;
-    uint16 offset;
-    uint64 tokenIdx = forwardStart;
-    BlockNumber forwardBlkno;
-    BlockNumber docForwardBlknoTable;
-    BlockNumber curBlockIdx;
-    BlockNumber preBlockIdx;
-    GenericXLogState *state = nullptr;
-    BM25DocForwardMetaPage metaForwardPage;
-
-    /* open forward list */
-    metabuf = ReadBuffer(index, bm25EntryPages.docForwardPage);
+    Buffer metabuf = ReadBuffer(index, bm25EntryPages.docForwardPage);
     LockBuffer(metabuf, BUFFER_LOCK_SHARE);
-    metapage = BufferGetPage(metabuf);
-    metaForwardPage = BM25PageGetDocForwardMeta(metapage);
-    docForwardBlknoTable = metaForwardPage->docForwardBlknoTable;
+    BlockNumber docForwardBlknoTable = BM25PageGetDocForwardMeta(BufferGetPage(metabuf))->docForwardBlknoTable;
     UnlockReleaseBuffer(metabuf);
 
-    curBlockIdx = tokenIdx / BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
-    preBlockIdx = curBlockIdx;
-    forwardBlkno = SeekBlocknoForForwardToken(index, tokenIdx, docForwardBlknoTable);
-    buf = ReadBuffer(index, forwardBlkno);
-    LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
-    BM25GetPage(index, &page, buf, &state, building);
-    for (uint32 i = 0; i < tokenizedDoc.tokenCount; i++) {
+    /* A shorter occupant must terminate the old manifest, including when
+     * the terminator is the first slot of the next page. */
+    const bool online = !building && indexVersion >= BM25_VERSION_VARBLOCK_POSTING;
+    const bool terminate = online && forwardEnd - forwardStart + 1 > tokenizedDoc.tokenCount;
+    uint64 preBlockIdx = PG_UINT64_MAX;
+    Buffer buf = InvalidBuffer;
+    Page page = NULL;
+    GenericXLogState *state = nullptr;
+    for (uint64 i = 0; i < (uint64)tokenizedDoc.tokenCount + terminate; i++) {
+        uint64 tokenIdx = forwardStart + i;
         Assert(forwardEnd >= tokenIdx);
-        curBlockIdx = tokenIdx / BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
+        uint64 curBlockIdx = tokenIdx / BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
         if (curBlockIdx != preBlockIdx) {
-            BM25CommitBuf(buf, &state, building);
-            forwardBlkno = SeekBlocknoForForwardToken(index, tokenIdx, docForwardBlknoTable);
+            if (BufferIsValid(buf)) {
+                BM25CommitBuf(buf, &state, building);
+            }
+            BlockNumber forwardBlkno = SeekBlocknoForForwardToken(index, tokenIdx, docForwardBlknoTable);
             buf = ReadBuffer(index, forwardBlkno);
             LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
-            BM25GetPage(index, &page, buf, &state, building);
+            if (online) {
+                state = GenericXLogStart(index);
+                page = BM25RegisterArray(state, buf);
+            } else {
+                BM25GetPage(index, &page, buf, &state, building);
+            }
             preBlockIdx = curBlockIdx;
         }
-        offset = tokenIdx % BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
+        uint16 offset = tokenIdx % BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
         BM25DocForwardItem *forwardItem = (BM25DocForwardItem*)((char *)page +
             BM25PageDocumentAreaOffset(indexVersion) + offset * BM25_DOCUMENT_FORWARD_ITEM_SIZE);
-        forwardItem->tokenId = tokenizedDoc.tokenDatas[i].tokenId;
-        forwardItem->tokenHash = tokenizedDoc.tokenDatas[i].hashValue;
-        forwardItem->docId = docId;
-        tokenIdx++;
+        if (i == tokenizedDoc.tokenCount) {
+            forwardItem->docId = BM25_INVALID_DOC_ID;
+        } else {
+            forwardItem->tokenId = tokenizedDoc.tokenDatas[i].tokenId;
+            forwardItem->tokenHash = tokenizedDoc.tokenDatas[i].hashValue;
+            forwardItem->docId = docId;
+        }
     }
     BM25CommitBuf(buf, &state, building);
 }
@@ -834,14 +805,31 @@ static bool BM25InsertDocument(Relation index, Datum *values, ItemPointerData &c
         MemoryContextDelete(tempCtx);
         return false;
     }
-    bool docIdIsMonotonicNew = true;
-    uint32 docId = BM25AllocateDocId(index, building, tokenizedDoc.tokenCount, &docIdIsMonotonicNew);
-    float avgdl = 1.f;
-    BM25IncreaseDocAndTokenCount(index, tokenizedDoc.docLength, avgdl, building);
-    InsertToIvertedList(index, docId, tokenizedDoc, avgdl, bm25EntryPages, forkNum, building, useVarBlockPosting,
-        docIdIsMonotonicNew);
-    uint32 docHash = useVarBlockPosting ? crc32(0, reinterpret_cast<const Bytef *>(doc), strlen(doc)) : 0;
-    InsertDocumentItem(index, docId, tokenizedDoc, ctid, bm25EntryPages, forkNum, building, indexVersion, docHash);
+    const uint32 docHash = useVarBlockPosting ? crc32(0, reinterpret_cast<const Bytef *>(doc), strlen(doc)) : 0;
+    if (!building && useVarBlockPosting) {
+        /* TokenMeta slots are stable. Resolve their IDs before writing the complete
+         * forward manifest, so even a partial set of postings can be removed. */
+        BM25PageLocationInfo *locations = (BM25PageLocationInfo *)palloc(
+            mul_size(tokenizedDoc.tokenCount, sizeof(BM25PageLocationInfo)));
+        for (uint32 i = 0; i < tokenizedDoc.tokenCount; i++) {
+            ResolveToken(index, bm25EntryPages, tokenizedDoc.tokenDatas[i], locations[i], forkNum, false);
+        }
+        BM25DocumentReservation slot = BM25ReserveDocument(index, bm25EntryPages, &ctid, tokenizedDoc.tokenCount);
+        InsertDocForwardItem(index, slot.docId, tokenizedDoc, bm25EntryPages, slot.start, slot.end, forkNum,
+            false, indexVersion);
+        float avgdl = BM25BeginPostings(index, slot, tokenizedDoc.docLength);
+        InsertToIvertedList(index, slot.docId, tokenizedDoc, avgdl, bm25EntryPages, forkNum, false, true,
+            !slot.reused, locations);
+        BM25ActivateDocument(index, slot, docHash);
+    } else {
+        bool docIdIsMonotonicNew = true;
+        uint32 docId = BM25AllocateDocId(index, building, tokenizedDoc.tokenCount, &docIdIsMonotonicNew);
+        float avgdl = 1.f;
+        BM25IncreaseDocAndTokenCount(index, tokenizedDoc.docLength, avgdl, building);
+        InsertToIvertedList(index, docId, tokenizedDoc, avgdl, bm25EntryPages, forkNum, building, useVarBlockPosting,
+            docIdIsMonotonicNew);
+        InsertDocumentItem(index, docId, tokenizedDoc, ctid, bm25EntryPages, forkNum, building, indexVersion, docHash);
+    }
     if (tokenizedDoc.tokenDatas != nullptr) {
         pfree(tokenizedDoc.tokenDatas);
     }
@@ -1407,7 +1395,9 @@ bool bm25insert_internal(Relation index, Datum *values, ItemPointer heapCtid)
     BM25MetaPageData meta;
     BM25GetMetaPageInfo(index, &meta);
 
-    if (!meta.lastBacthInsertFailed) {
+    /* Only legacy posting pages still require the abort-time interlock.
+     * V2 reservations survive ERROR and are reclaimed by index vacuum. */
+    if (meta.version == BM25_VERSION && !meta.lastBacthInsertFailed) {
         BM25BatchInsertRecord(index);
     }
     BM25InsertDocument(index, values, *heapCtid, meta.entryPageList, MAIN_FORKNUM, false, meta.version);

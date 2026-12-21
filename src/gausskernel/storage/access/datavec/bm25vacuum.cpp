@@ -32,109 +32,36 @@
 #include "storage/buf/bufpage.h"
 #include "storage/indexfsm.h"
 
-struct DeleteToken {
-    uint32 tokenHash;
-    Vector<uint32> docIds;
-};
+/* VACUUM is serialized by the heap relation lock. This metapage hint is
+ * logged with the first retiring slot and cleared only after the last one. */
+static const uint16 BM25_RETIRE_PENDING = 0x0001;
 
-/* Token meta page slot + outputs for vacuum locate (G.FUD.05) */
-typedef struct BM25TokenMetaPageRef {
-    BM25TokenMetaPage tokenMeta;
-    BlockNumber pageBlkno;
-    OffsetNumber offno;
-} BM25TokenMetaPageRef;
-
-typedef struct BM25TokenMetaVacuumLocate {
-    BlockNumber postingBlkno;
-    ItemPointerData varBlockChainHead;
-    uint32 tokenMetaDocCount;
-    BlockNumber tokenMetaBlkno;
-    OffsetNumber tokenMetaOffno;
-} BM25TokenMetaVacuumLocate;
-
-typedef struct VarBlockVacuumCollector {
-    VarBlockReadContext ctx;
-    Vector<BM25TokenPostingItem> *keptItems;
-    DeleteToken *deleteToken;
-    uint32 totalItems;
-} VarBlockVacuumCollector;
-
-static bool FindDocId(DeleteToken &deleteToken, uint32 docId);
-
-static void VarBlockVacuumCollectCallback(const VarBlockChunkHeader *hdr, const char *payload, VarBlockReadContext *arg)
+static bool HasRetiringDocuments(Relation index)
 {
-    VarBlockVacuumCollector *coll = (VarBlockVacuumCollector *)arg;
-    uint32 len = hdr->payload_len;
-    for (uint32 i = 0; i + BM25_POSTING_ITEM_ALIGNED_SIZE <= len; i += BM25_POSTING_ITEM_ALIGNED_SIZE) {
-        const BM25TokenPostingItem *item = (const BM25TokenPostingItem *)(payload + i);
-        coll->totalItems++;
-        if (!FindDocId(*coll->deleteToken, item->docId)) {
-            coll->keptItems->push_back(*item);
-        }
-    }
-}
-
-static int VarBlockVacuumComparePosting(const void *a, const void *b)
-{
-    uint32 da = ((const BM25TokenPostingItem *)a)->docId;
-    uint32 db = ((const BM25TokenPostingItem *)b)->docId;
-    return (da < db) ? -1 : (da > db) ? 1 : 0;
-}
-
-static void VarBlockAppendPostingTail(Relation index, ForkNumber forkNum, ItemPointerData *tailCtid,
-    const BM25TokenPostingItem *item)
-{
-    BlockNumber blkno = ItemPointerGetBlockNumber(tailCtid);
-    OffsetNumber offno = ItemPointerGetOffsetNumber(tailCtid);
-    Buffer buf = ReadBufferExtended(index, forkNum, blkno, RBM_NORMAL, NULL);
-    LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
+    Buffer buf = ReadBuffer(index, BM25_METAPAGE_BLKNO);
+    LockBuffer(buf, BUFFER_LOCK_SHARE);
     Page page = BufferGetPage(buf);
-    ItemId id = PageGetItemId(page, offno);
-    VarBlockChunkHeader *hdr = (VarBlockChunkHeader *)PageGetItem(page, id);
-    Size chunkTotal = VarBlockSize(hdr->level);
-    Size payloadCapacity = chunkTotal - sizeof(VarBlockChunkHeader);
+    bool pending = BM25PageGetMeta(page)->version >= BM25_VERSION_VARBLOCK_POSTING &&
+        (BM25PageGetOpaque(page)->unused & BM25_RETIRE_PENDING) != 0;
+    UnlockReleaseBuffer(buf);
+    return pending;
+}
 
-    if (hdr->payload_len + BM25_POSTING_ITEM_ALIGNED_SIZE > payloadCapacity) {
-        UnlockReleaseBuffer(buf);
-        ItemPointerData newTail = VarBlockExtendChain(index, forkNum, tailCtid, false);
-        *tailCtid = newTail;
-        VarBlockAppendPostingTail(index, forkNum, tailCtid, item);
-        return;
-    }
-
+static void ClearRetiringDocuments(Relation index)
+{
+    Buffer buf = ReadBuffer(index, BM25_METAPAGE_BLKNO);
+    LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
     GenericXLogState *state = GenericXLogStart(index);
-    Page wpage = GenericXLogRegisterBuffer(state, buf, GENERIC_XLOG_FULL_IMAGE);
-    ItemId wid = PageGetItemId(wpage, offno);
-    VarBlockChunkHeader *whdr = (VarBlockChunkHeader *)PageGetItem(wpage, wid);
-    char *payload = (char *)whdr + sizeof(VarBlockChunkHeader);
-    errno_t rc = memcpy_s(payload + whdr->payload_len, (size_t)(payloadCapacity - whdr->payload_len),
-        item, BM25_POSTING_ITEM_ALIGNED_SIZE);
-    if (rc != EOK) {
-        GenericXLogAbort(state);
-        UnlockReleaseBuffer(buf);
-        ereport(ERROR, (errmsg("VarBlock vacuum append: memcpy_s failed")));
-    }
-    whdr->payload_len += (uint16)BM25_POSTING_ITEM_ALIGNED_SIZE;
+    Page page = GenericXLogRegisterBuffer(state, buf, 0);
+    BM25PageGetOpaque(page)->unused &= ~BM25_RETIRE_PENDING;
     GenericXLogFinish(state);
     UnlockReleaseBuffer(buf);
 }
 
-static bool BuildVarBlockChainFromKeptItems(Relation index, Vector<BM25TokenPostingItem> &keptItems,
-    ItemPointerData *newHead, ItemPointerData *newTail)
-{
-    if (keptItems.size() == 0) {
-        return false;
-    }
-
-    qsort(keptItems.begin(), keptItems.size(), sizeof(BM25TokenPostingItem), VarBlockVacuumComparePosting);
-    *newHead = VarBlockAllocFirstChunk(index, MAIN_FORKNUM, 0, false);
-    *newTail = *newHead;
-    BM25TokenPostingItem *items = keptItems.begin();
-    for (size_t i = 0; i < keptItems.size(); i++) {
-        VarBlockAppendPostingTail(index, MAIN_FORKNUM, newTail, &items[i]);
-    }
-    return true;
-}
+struct DeleteToken {
+    uint32 tokenHash;
+    Vector<BM25DeleteTarget> docIds;
+};
 
 static void MarkDeleteDocuments(Relation index, IndexBulkDeleteCallback callback, void *callbackState,
     Vector<BM25DocumentItem> &deleteDocs, BM25EntryPages &entryPages, BufferAccessStrategy &bas, uint32 indexVersion)
@@ -157,103 +84,173 @@ static void MarkDeleteDocuments(Relation index, IndexBulkDeleteCallback callback
     }
     UnlockReleaseBuffer(buf);
 
+    const bool varBlock = indexVersion >= BM25_VERSION_VARBLOCK_POSTING;
+    bool hintSet = false;
     BlockNumber curBlkno = docMetaData.startDocPage;
-    while (BlockNumberIsValid(curBlkno)) {
+    uint64 firstDocId = 0;
+    while (BlockNumberIsValid(curBlkno) && firstDocId < docMetaData.docCapacity) {
+        vacuum_delay_point();
         cbuf = ReadBufferExtended(index, MAIN_FORKNUM, curBlkno, RBM_NORMAL, bas);
         LockBufferForCleanup(cbuf);
-
-        state = GenericXLogStart(index);
-        cpage = GenericXLogRegisterBuffer(state, cbuf, GENERIC_XLOG_FULL_IMAGE);
+        cpage = BufferGetPage(cbuf);
+        const bool hasReservations = varBlock && BM25ArrayHasWalLayout(cpage);
+        state = NULL;
         for (uint32 i = 0; i < BM25_DOCUMENT_MAX_COUNT_IN_PAGE; i++) {
             BM25DocumentItem *docItem =
                 (BM25DocumentItem*)((char *)cpage + docAreaOff + i * BM25_DOCUMENT_ITEM_SIZE);
-            if (docItem->isActived && callback(&docItem->ctid.t_tid, callbackState, InvalidOid, InvalidBktId)) {
-                docItem->isActived = false;
+            const bool pending = hasReservations && BM25DocPending(docItem);
+            if (varBlock && (docItem->isActived || pending) && docItem->docId != firstDocId + i) {
+                elog(ERROR, "invalid BM25 document slot for docId %u", docItem->docId);
+            }
+            if (pending && BM25DocRetiring(docItem)) {
                 deleteDocs.push_back(*docItem);
+                continue;
+            }
+            if (callback == NULL || !(docItem->isActived || pending) ||
+                !callback(&docItem->ctid.t_tid, callbackState, InvalidOid, InvalidBktId)) {
+                continue;
+            }
+            /* Keep the original state in memory: only incomplete/retried deletes
+             * can legitimately lack an entry from their forward manifest. */
+            deleteDocs.push_back(*docItem);
+            if (state == NULL) {
+                state = GenericXLogStart(index);
+                cpage = varBlock ? BM25RegisterArray(state, cbuf, true) :
+                    GenericXLogRegisterBuffer(state, cbuf, GENERIC_XLOG_FULL_IMAGE);
+                docItem = (BM25DocumentItem *)((char *)cpage + docAreaOff + i * BM25_DOCUMENT_ITEM_SIZE);
+            }
+            docItem->isActived = false;
+            if (varBlock) {
+                docItem->ctid.t_info |= INDEX_AM_RESERVED_BIT;
+                ItemPointerSetInvalid(&docItem->ctid.t_tid);
             }
         }
         curBlkno = BM25PageGetOpaque(cpage)->nextblkno;
-        GenericXLogFinish(state);
+        firstDocId += BM25_DOCUMENT_MAX_COUNT_IN_PAGE;
+        if (state != NULL) {
+            if (varBlock && !hintSet) {
+                Buffer metaBuf = ReadBuffer(index, BM25_METAPAGE_BLKNO);
+                LockBuffer(metaBuf, BUFFER_LOCK_EXCLUSIVE);
+                Page meta = GenericXLogRegisterBuffer(state, metaBuf, 0);
+                BM25PageGetOpaque(meta)->unused |= BM25_RETIRE_PENDING;
+                GenericXLogFinish(state);
+                UnlockReleaseBuffer(metaBuf);
+                hintSet = true;
+            } else {
+                GenericXLogFinish(state);
+            }
+        }
         UnlockReleaseBuffer(cbuf);
+    }
+    if (varBlock && firstDocId < docMetaData.docCapacity) {
+        elog(ERROR, "truncated BM25 document page chain; reindex required");
     }
 }
 
-static void FindDocumetTokens(Relation index, Vector<BM25DocumentItem> &deleteDocs,
+struct BM25ForwardPage {
+    Buffer buf = InvalidBuffer;
+    Page page = NULL;
+    GenericXLogState *state = nullptr;
+};
+
+static void ReleaseForwardPage(BM25ForwardPage &current)
+{
+    if (current.state != nullptr) {
+        GenericXLogFinish(current.state);
+        current.state = nullptr;
+    }
+    UnlockReleaseBuffer(current.buf);
+    current.buf = InvalidBuffer;
+    current.page = NULL;
+}
+
+static void SwitchForwardPage(Relation index, BufferAccessStrategy bas, BM25ForwardPage &current,
+    BlockNumber firstBlock, uint32 docId, bool varBlock)
+{
+    BlockNumber block = firstBlock;
+    if (BufferIsValid(current.buf)) {
+        block = BM25PageGetOpaque(current.page)->nextblkno;
+        ReleaseForwardPage(current);
+    }
+    if (!BlockNumberIsValid(block)) {
+        elog(ERROR, "truncated BM25 forward range for docId %u", docId);
+    }
+    current.buf = ReadBufferExtended(index, MAIN_FORKNUM, block, RBM_NORMAL, bas);
+    if (varBlock) {
+        /* The V2 manifest is the retry record; only its next owner may overwrite it. */
+        LockBuffer(current.buf, BUFFER_LOCK_SHARE);
+        current.page = BufferGetPage(current.buf);
+    } else {
+        LockBufferForCleanup(current.buf);
+        current.state = GenericXLogStart(index);
+        current.page = GenericXLogRegisterBuffer(current.state, current.buf, GENERIC_XLOG_FULL_IMAGE);
+    }
+}
+
+static bool CollectDeleteToken(BM25DocForwardItem *item, const BM25DocumentItem &doc, uint64 tokenIdx,
+    bool varBlock, unordered_map<uint32, DeleteToken> &deleteTokens)
+{
+    if (item->docId == BM25_INVALID_DOC_ID) {
+        if (varBlock && tokenIdx == doc.tokenStartIdx) {
+            elog(ERROR, "empty BM25 forward manifest for docId %u", doc.docId);
+        }
+        return false;
+    }
+    if (varBlock && item->docId != doc.docId) {
+        elog(ERROR, "BM25 forward owner mismatch for docId %u", doc.docId);
+    }
+    DeleteToken &token = deleteTokens[item->tokenId];
+    if (varBlock && token.docIds.size() != 0 && token.tokenHash != item->tokenHash) {
+        elog(ERROR, "ambiguous BM25 tokenId %u; reindex required", item->tokenId);
+    }
+    token.tokenHash = item->tokenHash;
+    token.docIds.push_back({item->docId, !doc.isActived});
+    if (!varBlock) {
+        item->docId = BM25_INVALID_DOC_ID;
+    }
+    return true;
+}
+
+static void FindDocumentTokens(Relation index, Vector<BM25DocumentItem> &deleteDocs,
     unordered_map<uint32, DeleteToken> &deleteTokens, BM25EntryPages &entryPages, BufferAccessStrategy &bas,
     uint32 indexVersion)
 {
-    Page page;
-    Buffer buf;
-    Buffer cbuf;
-    Page cpage;
-    GenericXLogState *state = nullptr;
-    BlockNumber curBlkno;
-    BlockNumber preBlockIdx;
-    BlockNumber curBlockIdx;
-    uint64 startTokenIdx;
-    uint64 endTokenIdx;
-    uint16 offset;
-    BM25DocForwardItem *forwardItem = nullptr;
-    const Size docAreaOff = BM25PageDocumentAreaOffset(indexVersion);
-
-    /* read forward meta data */
-    buf = ReadBuffer(index, entryPages.docForwardPage);
+    Buffer buf = ReadBuffer(index, entryPages.docForwardPage);
     LockBuffer(buf, BUFFER_LOCK_SHARE);
-    page = BufferGetPage(buf);
-    BM25DocForwardMetaPageData forwardData = *BM25PageGetDocForwardMeta(page);
+    BM25DocForwardMetaPageData forwardData = *BM25PageGetDocForwardMeta(BufferGetPage(buf));
     UnlockReleaseBuffer(buf);
 
-    /* find all doc tokens */
+    const Size docAreaOff = BM25PageDocumentAreaOffset(indexVersion);
+    const bool varBlock = indexVersion >= BM25_VERSION_VARBLOCK_POSTING;
     for (uint32 i = 0; i < deleteDocs.size(); ++i) {
-        startTokenIdx = deleteDocs[i].tokenStartIdx;
-        endTokenIdx = deleteDocs[i].tokenEndIdx;
-        curBlkno = SeekBlocknoForForwardToken(index, startTokenIdx, forwardData.docForwardBlknoTable);
-        preBlockIdx = startTokenIdx / BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
-
-        cbuf = ReadBufferExtended(index, MAIN_FORKNUM, curBlkno, RBM_NORMAL, bas);
-        LockBufferForCleanup(cbuf);
-        state = GenericXLogStart(index);
-        cpage = GenericXLogRegisterBuffer(state, cbuf, GENERIC_XLOG_FULL_IMAGE);
-        while (startTokenIdx <= endTokenIdx) {
-            curBlockIdx = startTokenIdx / BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
-            if (curBlockIdx != preBlockIdx) {
-                curBlkno = BM25PageGetOpaque(cpage)->nextblkno;
-                preBlockIdx = startTokenIdx / BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
-
-                GenericXLogFinish(state);
-                UnlockReleaseBuffer(cbuf);
-
-                cbuf = ReadBufferExtended(index, MAIN_FORKNUM, curBlkno, RBM_NORMAL, bas);
-                LockBufferForCleanup(cbuf);
-                state = GenericXLogStart(index);
-                cpage = GenericXLogRegisterBuffer(state, cbuf, GENERIC_XLOG_FULL_IMAGE);
+        const BM25DocumentItem &doc = deleteDocs[i];
+        if (varBlock && doc.docLength == 0) {
+            continue;
+        }
+        if (varBlock && (doc.tokenEndIdx < doc.tokenStartIdx || doc.tokenEndIdx >= forwardData.size)) {
+            elog(ERROR, "invalid BM25 forward range for docId %u", doc.docId);
+        }
+        BlockNumber firstBlock = SeekBlocknoForForwardToken(index, doc.tokenStartIdx, forwardData.docForwardBlknoTable);
+        BM25ForwardPage current;
+        for (uint64 idx = doc.tokenStartIdx; idx <= doc.tokenEndIdx; ++idx) {
+            uint16 offset = idx % BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
+            if (idx == doc.tokenStartIdx || offset == 0) {
+                SwitchForwardPage(index, bas, current, firstBlock, doc.docId, varBlock);
             }
-            offset = startTokenIdx % BM25_DOC_FORWARD_MAX_COUNT_IN_PAGE;
-            forwardItem =
-                (BM25DocForwardItem*)((char *)cpage + docAreaOff + offset * BM25_DOCUMENT_FORWARD_ITEM_SIZE);
-            if (forwardItem->docId == BM25_INVALID_DOC_ID) {
+            BM25DocForwardItem *item = (BM25DocForwardItem *)((char *)current.page + docAreaOff +
+                offset * BM25_DOCUMENT_FORWARD_ITEM_SIZE);
+            if (!CollectDeleteToken(item, doc, idx, varBlock, deleteTokens)) {
                 break;
             }
-            if (deleteTokens.find(forwardItem->tokenId) == deleteTokens.end()) {
-                DeleteToken deleteToken;
-                deleteToken.tokenHash = forwardItem->tokenHash;
-                deleteToken.docIds.push_back(forwardItem->docId);
-                deleteTokens.insert({forwardItem->tokenId, deleteToken});
-            } else {
-                deleteTokens[forwardItem->tokenId].docIds.push_back(forwardItem->docId);
-            }
-            forwardItem->docId = BM25_INVALID_DOC_ID;
-            startTokenIdx++;
         }
-        GenericXLogFinish(state);
-        UnlockReleaseBuffer(cbuf);
+        ReleaseForwardPage(current);
     }
 }
 
 static bool FindDocId(DeleteToken &deleteToken, uint32 docId)
 {
     for (size_t idx = 0; idx < deleteToken.docIds.size(); ++idx) {
-        if (deleteToken.docIds[idx] == docId) {
+        if (deleteToken.docIds[idx].docId == docId) {
             return true;
         }
     }
@@ -281,19 +278,6 @@ static void BM25UpdateTokenMeta(Relation index, uint32 deletedDocCount, BlockNum
     return;
 }
 
-static void AssignTokenMetaLocateForVacuum(const BM25MetaPageData &meta, const BM25TokenMetaPageRef *pageRef,
-    BM25TokenMetaVacuumLocate *out)
-{
-    ItemPointerSetInvalid(&out->varBlockChainHead);
-    out->postingBlkno = pageRef->tokenMeta->postingBlkno;
-    if (meta.version >= BM25_VERSION_VARBLOCK_POSTING) {
-        out->varBlockChainHead = pageRef->tokenMeta->postingChainHead;
-    }
-    out->tokenMetaDocCount = pageRef->tokenMeta->docCount;
-    out->tokenMetaBlkno = pageRef->pageBlkno;
-    out->tokenMetaOffno = pageRef->offno;
-}
-
 static void VacuumInvertedList(Relation index, uint32 tokenId, DeleteToken &deleteToken)
 {
     BM25MetaPageData meta;
@@ -313,18 +297,20 @@ static void VacuumInvertedList(Relation index, uint32 tokenId, DeleteToken &dele
 
     /* find tokenMeta */
     if (!BlockNumberIsValid(tokenMetasBlkno)) {
+        if (meta.version >= BM25_VERSION_VARBLOCK_POSTING) {
+            elog(ERROR, "missing BM25 bucket for token %u; reindex required", tokenId);
+        }
         return;
     }
     BlockNumber postingBlkno = InvalidBlockNumber;
     ItemPointerData varBlockChainHead;
     ItemPointerSetInvalid(&varBlockChainHead);
-    uint32 tokenMetaDocCount = 0;
     BlockNumber tokenMetaBlkno = InvalidBlockNumber;
     OffsetNumber tokenMetaOffno = InvalidOffsetNumber;
     Buffer cTokenMetasbuf;
     Page cTokenMetaspage;
     BlockNumber nextTokenMetasBlkno = tokenMetasBlkno;
-    while (BlockNumberIsValid(nextTokenMetasBlkno)) {
+    while (BlockNumberIsValid(nextTokenMetasBlkno) && !BlockNumberIsValid(tokenMetaBlkno)) {
         cTokenMetasbuf = ReadBuffer(index, nextTokenMetasBlkno);
         LockBuffer(cTokenMetasbuf, BUFFER_LOCK_SHARE);
         cTokenMetaspage = BufferGetPage(cTokenMetasbuf);
@@ -332,69 +318,30 @@ static void VacuumInvertedList(Relation index, uint32 tokenId, DeleteToken &dele
         for (OffsetNumber offnoTokenMeta = FirstOffsetNumber; offnoTokenMeta <= maxoffno; offnoTokenMeta++) {
             BM25TokenMetaPage tokenMeta =
                 (BM25TokenMetaPage)PageGetItem(cTokenMetaspage, PageGetItemId(cTokenMetaspage, offnoTokenMeta));
-            if ((tokenMeta->hashValue == deleteToken.tokenHash) && (tokenMeta->tokenId == tokenId)) {
-                BM25TokenMetaPageRef pageRef = { tokenMeta, nextTokenMetasBlkno, offnoTokenMeta };
-                BM25TokenMetaVacuumLocate locate;
-                AssignTokenMetaLocateForVacuum(meta, &pageRef, &locate);
-                postingBlkno = locate.postingBlkno;
-                varBlockChainHead = locate.varBlockChainHead;
-                tokenMetaDocCount = locate.tokenMetaDocCount;
-                tokenMetaBlkno = locate.tokenMetaBlkno;
-                tokenMetaOffno = locate.tokenMetaOffno;
-                break;
+            if (tokenMeta->hashValue != deleteToken.tokenHash || tokenMeta->tokenId != tokenId) {
+                continue;
             }
+            if (meta.version >= BM25_VERSION_VARBLOCK_POSTING) {
+                varBlockChainHead = tokenMeta->postingChainHead;
+            } else {
+                postingBlkno = tokenMeta->postingBlkno;
+            }
+            tokenMetaBlkno = nextTokenMetasBlkno;
+            tokenMetaOffno = offnoTokenMeta;
+            break;
         }
         nextTokenMetasBlkno = BM25PageGetOpaque(cTokenMetaspage)->nextblkno;
         UnlockReleaseBuffer(cTokenMetasbuf);
     }
 
-    /* VarBlock posting chain: collect kept items, rebuild chain, update tokenMeta */
-    if (meta.version >= BM25_VERSION_VARBLOCK_POSTING && ItemPointerIsValid(&varBlockChainHead)) {
-        Vector<BM25TokenPostingItem> keptItems;
-        VarBlockVacuumCollector collector;
-        collector.ctx.reserved = 0;
-        collector.keptItems = &keptItems;
-        collector.deleteToken = &deleteToken;
-        collector.totalItems = 0;
-        VarBlockReadChain(index, MAIN_FORKNUM, &varBlockChainHead, VarBlockVacuumCollectCallback, &collector.ctx);
-        uint32 chainTotalCount = collector.totalItems;
-        uint32 keptCount = (uint32)keptItems.size();
-        uint32 deletedCount = (chainTotalCount >= keptCount) ? (chainTotalCount - keptCount) : 0;
-        if (unlikely(tokenMetaDocCount != chainTotalCount)) {
-            ereport(WARNING,
-                (errmsg("bm25 varblock docCount mismatch in vacuum, tokenMeta=%u chain=%u",
-                    tokenMetaDocCount, chainTotalCount)));
+    if (meta.version >= BM25_VERSION_VARBLOCK_POSTING) {
+        if (!BlockNumberIsValid(tokenMetaBlkno)) {
+            elog(ERROR, "missing BM25 metadata for token %u; reindex required", tokenId);
         }
-        if (deletedCount > 0) {
-            /*
-             * Order matters for crash safety: build the new chain and switch tokenMeta to it
-             * before freeing the old chain. If we freed first, a crash before meta commit would
-             * leave tokenMeta pointing at deleted chunks; freeing after meta points to the new
-             * chain only leaks old pages until a later cleanup if we crash between meta and free.
-             */
-            ItemPointerData oldChainHead = varBlockChainHead;
-            ItemPointerData newHead;
-            ItemPointerData newTail;
-            bool haveNewChain = BuildVarBlockChainFromKeptItems(index, keptItems, &newHead, &newTail);
-            Buffer metaBuf = ReadBuffer(index, tokenMetaBlkno);
-            LockBuffer(metaBuf, BUFFER_LOCK_EXCLUSIVE);
-            GenericXLogState *state = GenericXLogStart(index);
-            Page metaPage = GenericXLogRegisterBuffer(state, metaBuf, GENERIC_XLOG_FULL_IMAGE);
-            BM25TokenMetaPage tokenMeta =
-                (BM25TokenMetaPage)PageGetItem(metaPage, PageGetItemId(metaPage, tokenMetaOffno));
-            if (haveNewChain) {
-                tokenMeta->postingChainHead = newHead;
-                tokenMeta->postingChainTail = newTail;
-            } else {
-                ItemPointerSetInvalid(&tokenMeta->postingChainHead);
-                ItemPointerSetInvalid(&tokenMeta->postingChainTail);
-            }
-            tokenMeta->docCount = keptCount;
-            GenericXLogFinish(state);
-            UnlockReleaseBuffer(metaBuf);
-
-            VarBlockFreeChain(index, MAIN_FORKNUM, &oldChainHead, false);
-        }
+        /* MarkDeleteDocuments produces ascending IDs. A reserved term can
+         * have a durable token ID but no posting chain yet. */
+        BM25PageLocationInfo location = {tokenMetaBlkno, tokenMetaOffno};
+        BM25DeletePostings(index, location, varBlockChainHead, deleteToken.docIds.begin(), deleteToken.docIds.size());
         return;
     }
 
@@ -451,8 +398,7 @@ static void VacuumInvertedList(Relation index, uint32 tokenId, DeleteToken &dele
 }
 
 
-static void DeleteTokensFromPostinglist(Relation index, unordered_map<uint32, DeleteToken> deleteTokens,
-    BM25EntryPages &entryPages)
+static void DeleteTokensFromPostinglist(Relation index, unordered_map<uint32, DeleteToken> &deleteTokens)
 {
     for (auto iter = deleteTokens.begin(); iter != deleteTokens.end(); iter++) {
         VacuumInvertedList(index, iter->first, iter->second);
@@ -534,18 +480,19 @@ static void BulkDeleteDocuments(Relation index, IndexBulkDeleteCallback callback
 
     MarkDeleteDocuments(index, callback, callbackState, deleteDocs, entryPages, bas, meta.version);
 
-    if (deleteDocs.size() == 0) {
-        return;
+    if (deleteDocs.size() != 0) {
+        FindDocumentTokens(index, deleteDocs, deleteTokens, entryPages, bas, meta.version);
+        DeleteTokensFromPostinglist(index, deleteTokens);
+        if (meta.version >= BM25_VERSION_VARBLOCK_POSTING) {
+            BM25RetireDocuments(index, entryPages, deleteDocs.begin(), deleteDocs.size());
+        } else {
+            UpdateBM25Statistics(index, deleteDocs, entryPages);
+            AddDocIdsIntoFreeList(index, deleteDocs, entryPages);
+        }
     }
-
-    FindDocumetTokens(index, deleteDocs, deleteTokens, entryPages, bas, meta.version);
-
-    DeleteTokensFromPostinglist(index, deleteTokens, entryPages);
-
-    UpdateBM25Statistics(index, deleteDocs, entryPages);
-
-    AddDocIdsIntoFreeList(index, deleteDocs, entryPages);
-
+    if (meta.version >= BM25_VERSION_VARBLOCK_POSTING && (deleteDocs.size() != 0 || callback == NULL)) {
+        ClearRetiringDocuments(index);
+    }
     FreeAccessStrategy(bas);
 }
 
@@ -574,6 +521,12 @@ IndexBulkDeleteResult *bm25vacuumcleanup_internal(IndexVacuumInfo *info, IndexBu
 
     if (info->analyze_only)
         return stats;
+
+    /* Even a bypassed VACUUM may finish a previously approved batch. A NULL
+     * callback cannot approve new TIDs or reclaim a concurrent reservation. */
+    if (HasRetiringDocuments(rel)) {
+        BulkDeleteDocuments(rel, NULL, NULL);
+    }
 
     /*
      * Clean up trailing placeholder chunks left by VarBlockFreeChain.
