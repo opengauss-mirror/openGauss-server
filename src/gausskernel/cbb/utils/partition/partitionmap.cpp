@@ -1392,6 +1392,9 @@ ListPartitionMap *CopyListPartitionMap(ListPartitionMap *src_lpm)
 {
     ListPartitionMap *dst_lpm = (ListPartitionMap *)palloc0(sizeof(ListPartitionMap));
     *dst_lpm = *src_lpm;
+    /* Each local map builds its own hash table. */
+    dst_lpm->lastFoundEntry = NULL;
+    dst_lpm->lastFoundCount = 0;
 
     /* copy base class */
     dst_lpm->base.partitionKey = int2vectorCopy(src_lpm->base.partitionKey);

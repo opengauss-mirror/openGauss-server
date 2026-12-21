@@ -282,6 +282,7 @@ static PartitionMap *CopyRangePartitionMap(RangePartitionMap *src_rpm)
     RangePartitionMap *dst_rpm = (RangePartitionMap *)palloc(sizeof(RangePartitionMap));
 
     *dst_rpm = *src_rpm;
+    dst_rpm->lastFoundCount = 0;
 
     dst_rpm->base.partitionKey = int2vectorCopy(src_rpm->base.partitionKey);
 

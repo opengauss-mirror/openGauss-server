@@ -2345,7 +2345,7 @@ void CStorePartitionInsert::BatchInsert(_in_ Datum* values, _in_ const bool* nul
         partKeyValues[i] = transformDatum2Const(
                                (partitionedRel)->rd_att, col_location, values[col_location - 1], nulls[col_location - 1], &consts[i]);
     }
-    partitionRoutingForValue((partitionedRel), partKeyValues, partkeyColNum, true, false, (&matchPartition));
+    partitionRoutingForValue(partitionedRel, partKeyValues, partkeyColNum, true, false, &matchPartition, true);
 
     if (!OidIsValid(matchPartition.partitionId)) {
         if (options & HEAP_INSERT_SKIP_ERROR) {
