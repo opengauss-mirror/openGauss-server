@@ -24154,14 +24154,19 @@ ExplainStmt:
 						/*
 						 * While the inner statement is lexed, scan.l treats
 						 * '?' as a parameter placeholder -- but only when the
-						 * option list enables GENERIC_PLAN.  The mid-rule
-						 * action runs before the first token of
+						 * option list enables GENERIC_PLAN and only in
+						 * B-format databases, where '?' is the customary
+						 * placeholder (as in B-mode PBE queries).  In other
+						 * compatibility modes '?' keeps its operator
+						 * meaning, so '?'-named operators (jsonb '?', '?|',
+						 * '?&', ...) stay usable inside GENERIC_PLAN.  The
+						 * mid-rule action runs before the first token of
 						 * ExplainableStmt is scanned (only the lookahead
 						 * token, which cannot itself be a '?', may already
 						 * have been read).
 						 */
 						u_sess->parser_cxt.qmark_param_mode =
-							ExplainGenericPlanEnabled($3);
+							ExplainGenericPlanEnabled($3) && DB_IS_CMPT(B_FORMAT);
 						if (u_sess->parser_cxt.qmark_param_mode)
 							u_sess->parser_cxt.has_dollar = false;
 					}
