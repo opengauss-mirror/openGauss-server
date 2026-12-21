@@ -481,12 +481,10 @@ void BM25InsertPosting(Relation index, const BM25PageLocationInfo &location, con
     float score);
 void BM25DeletePostings(Relation index, const BM25PageLocationInfo &location, ItemPointerData head,
     const BM25DeleteTarget *docIds, size_t count);
-/*
- * docIdIsMonotonicNew: if non-NULL, set to true when docId comes from nextDocId (append preserves
- * posting sort); false when taken from the free list (may need full reorder to keep docId order).
- */
+void BM25RetireDocuments(Relation index, const BM25EntryPages &pages, const BM25DocumentItem *docs, size_t count);
+/* Allocation order does not imply publication order. Only the legacy page format uses this hint. */
 uint32 BM25AllocateDocId(Relation index, bool building, uint32 docTokenCount, bool *docIdIsMonotonicNew);
-uint32 BM25AllocateTokenId(Relation index);
+uint32 BM25AllocateTokenId(Relation index, bool building);
 void BM25IncreaseDocAndTokenCount(Relation index, uint32 tokenCount, float &avgdl, bool building);
 void RecordDocBlkno2DocBlknoTable(Relation index, BM25DocMetaPage docMetaPage,
     BlockNumber newDocBlkno, bool building, ForkNumber forkNum);
