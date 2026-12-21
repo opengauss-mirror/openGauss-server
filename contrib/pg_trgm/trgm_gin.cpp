@@ -15,16 +15,10 @@
  */
 #include "postgres.h"
 #include "knl/knl_variable.h"
-#if defined(PG_TRGM_STAGED_UPGRADE)
 #include "trgm_opengauss.h"
-#else
-
-#include "trgm.h"
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
 #include "access/gin.h"
 #include "access/skey.h"
-#if defined(PG_TRGM_STAGED_UPGRADE)
 #include "fmgr.h"
 #include "trgm.h"
 
@@ -38,20 +32,6 @@ extern "C" Datum gin_trgm_consistent(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(gin_trgm_consistent);
 extern "C" Datum gin_trgm_triconsistent(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(gin_trgm_triconsistent);
-#else
-
-PG_FUNCTION_INFO_V1(gin_extract_trgm);
-extern "C" Datum gin_extract_trgm(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(gin_extract_value_trgm);
-extern "C" Datum gin_extract_value_trgm(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(gin_extract_query_trgm);
-extern "C" Datum gin_extract_query_trgm(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(gin_trgm_consistent);
-extern "C" Datum gin_trgm_consistent(PG_FUNCTION_ARGS);
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
 /*
  * This function can only be called if a pre-9.1 version of the GIN operator
@@ -70,33 +50,18 @@ Datum gin_extract_trgm(PG_FUNCTION_ARGS)
 
 Datum gin_extract_value_trgm(PG_FUNCTION_ARGS)
 {
-#if defined(PG_TRGM_STAGED_UPGRADE)
     text* val = (text*)PG_GETARG_TEXT_PP(0);
     int32* nentries = (int32*)PG_GETARG_POINTER(1);
     Datum* entries = NULL;
     TRGM* trg;
-#else
-    text* val = (text*)PG_GETARG_TEXT_P(0);
-    int32* nentries = (int32*)PG_GETARG_POINTER(1);
-    Datum* entries = NULL;
-    TRGM* trg = NULL;
-#endif /* PG_TRGM_STAGED_UPGRADE */
     int32 trglen;
 
     *nentries = 0;
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     trg = GenerateTrgm(VARDATA_ANY(val), VARSIZE_ANY_EXHDR(val));
     trglen = ARRNELEM(trg);
     if (trglen > 0) {
         trgm* ptr;
-#else
-    trg = generate_trgm(VARDATA(val), VARSIZE(val) - VARHDRSZ);
-    trglen = ARRNELEM(trg);
-
-    if (trglen > 0) {
-        trgm* ptr = NULL;
-#endif /* PG_TRGM_STAGED_UPGRADE */
         int32 i;
 
         *nentries = trglen;
@@ -114,7 +79,6 @@ Datum gin_extract_value_trgm(PG_FUNCTION_ARGS)
     PG_RETURN_POINTER(entries);
 }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 static TRGM* GinExtractRegex(text* val, Oid collation, Pointer** extra_data)
 {
     TRGM* trg;
@@ -143,15 +107,9 @@ static TRGM* GinExtractRegex(text* val, Oid collation, Pointer** extra_data)
 Datum gin_extract_query_trgm(PG_FUNCTION_ARGS)
 {
     text* val = (text*)PG_GETARG_TEXT_PP(0);
-#else
-Datum gin_extract_query_trgm(PG_FUNCTION_ARGS)
-{
-    text* val = (text*)PG_GETARG_TEXT_P(0);
-#endif /* PG_TRGM_STAGED_UPGRADE */
     int32* nentries = (int32*)PG_GETARG_POINTER(1);
     StrategyNumber strategy = PG_GETARG_UINT16(2);
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     Pointer** extra_data = (Pointer**)PG_GETARG_POINTER(4);
 
     int32* searchMode = (int32*)PG_GETARG_POINTER(6);
@@ -159,25 +117,14 @@ Datum gin_extract_query_trgm(PG_FUNCTION_ARGS)
     TRGM* trg;
     int32 trglen;
     trgm* ptr;
-#else
-    int32* searchMode = (int32*)PG_GETARG_POINTER(6);
-    Datum* entries = NULL;
-    TRGM* trg = NULL;
-    int32 trglen;
-    trgm* ptr = NULL;
-#endif /* PG_TRGM_STAGED_UPGRADE */
     int32 i;
 
     switch (strategy) {
         case SimilarityStrategyNumber:
-#if defined(PG_TRGM_STAGED_UPGRADE)
         case WORD_SIMILARITY_STRATEGY_NUMBER:
         case STRICT_WORD_SIMILARITY_STRATEGY_NUMBER:
         case EQUAL_STRATEGY_NUMBER:
             trg = GenerateTrgm(VARDATA_ANY(val), VARSIZE_ANY_EXHDR(val));
-#else
-            trg = generate_trgm(VARDATA(val), VARSIZE(val) - VARHDRSZ);
-#endif /* PG_TRGM_STAGED_UPGRADE */
             break;
         case ILikeStrategyNumber:
 #ifndef IGNORECASE
@@ -190,7 +137,6 @@ Datum gin_extract_query_trgm(PG_FUNCTION_ARGS)
              * For wildcard search we extract all the trigrams that every
              * potentially-matching string must include.
              */
-#if defined(PG_TRGM_STAGED_UPGRADE)
             trg = GenerateWildcardTrgm(VARDATA_ANY(val), VARSIZE_ANY_EXHDR(val));
             break;
         case REG_EXP_I_CASE_STRATEGY_NUMBER:
@@ -205,9 +151,6 @@ Datum gin_extract_query_trgm(PG_FUNCTION_ARGS)
                 *searchMode = GIN_SEARCH_MODE_ALL;
                 PG_RETURN_POINTER(entries);
             }
-#else
-            trg = generate_wildcard_trgm(VARDATA(val), VARSIZE(val) - VARHDRSZ);
-#endif /* PG_TRGM_STAGED_UPGRADE */
             break;
         default:
             elog(ERROR, "unrecognized strategy number: %d", strategy);
@@ -238,7 +181,6 @@ Datum gin_extract_query_trgm(PG_FUNCTION_ARGS)
     PG_RETURN_POINTER(entries);
 }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 template <typename Value>
 static int32 CountTrigramMatches(const Value* check, int32 nkeys)
 {
@@ -273,32 +215,23 @@ static bool GinTernaryGraphMatches(const GinTernaryValue* check, int32 nkeys, Tr
     return result;
 }
 
-#endif /* PG_TRGM_STAGED_UPGRADE */
 Datum gin_trgm_consistent(PG_FUNCTION_ARGS)
 {
     bool* check = (bool*)PG_GETARG_POINTER(0);
     StrategyNumber strategy = PG_GETARG_UINT16(1);
 
     int32 nkeys = PG_GETARG_INT32(3);
-#if defined(PG_TRGM_STAGED_UPGRADE)
     Pointer* extra_data = (Pointer*)PG_GETARG_POINTER(4);
     bool* recheck = (bool*)PG_GETARG_POINTER(5);
     bool res;
     int32 ntrue;
     double nlimit;
-#else
-
-    bool* recheck = (bool*)PG_GETARG_POINTER(5);
-    bool res = false;
-    int32 i, ntrue;
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
     /* All cases served by this function are inexact */
     *recheck = true;
 
     switch (strategy) {
         case SimilarityStrategyNumber:
-#if defined(PG_TRGM_STAGED_UPGRADE)
         case WORD_SIMILARITY_STRATEGY_NUMBER:
         case STRICT_WORD_SIMILARITY_STRATEGY_NUMBER:
             nlimit = index_strategy_get_limit(strategy);
@@ -322,20 +255,6 @@ Datum gin_trgm_consistent(PG_FUNCTION_ARGS)
              * So, independently on DIVUNION the upper bound formula is the same.
              */
             res = (nkeys == 0) ? false : (((((float4)ntrue) / ((float4)nkeys))) >= nlimit);
-#else
-            /* Count the matches */
-            ntrue = 0;
-            for (i = 0; i < nkeys; i++) {
-                if (check[i])
-                    ntrue++;
-            }
-#ifdef DIVUNION
-            res = (nkeys == ntrue) ? true
-                                   : ((((((float4)ntrue) / ((float4)(nkeys - ntrue)))) >= trgm_limit) ? true : false);
-#else
-            res = (nkeys == 0) ? false : ((((((float4)ntrue) / ((float4)nkeys))) >= trgm_limit) ? true : false);
-#endif
-#endif /* PG_TRGM_STAGED_UPGRADE */
             break;
         case ILikeStrategyNumber:
 #ifndef IGNORECASE
@@ -343,7 +262,6 @@ Datum gin_trgm_consistent(PG_FUNCTION_ARGS)
 #endif
             /* FALL THRU */
         case LikeStrategyNumber:
-#if defined(PG_TRGM_STAGED_UPGRADE)
         case EQUAL_STRATEGY_NUMBER:
             /* Check if all extracted trigrams are presented. */
             res = AllTrigramsPresent(check, nkeys);
@@ -359,15 +277,6 @@ Datum gin_trgm_consistent(PG_FUNCTION_ARGS)
                 res = true;
             } else {
                 res = TrigramsMatchGraph((TrgmPackedGraph*)extra_data[0], check);
-#else
-            /* Check if all extracted trigrams are presented. */
-            res = true;
-            for (i = 0; i < nkeys; i++) {
-                if (!check[i]) {
-                    res = false;
-                    break;
-                }
-#endif /* PG_TRGM_STAGED_UPGRADE */
             }
             break;
         default:
@@ -378,7 +287,6 @@ Datum gin_trgm_consistent(PG_FUNCTION_ARGS)
 
     PG_RETURN_BOOL(res);
 }
-#if defined(PG_TRGM_STAGED_UPGRADE)
 
 /*
  * In all cases, GIN_TRUE is at least as favorable to inclusion as
@@ -452,4 +360,3 @@ Datum gin_trgm_triconsistent(PG_FUNCTION_ARGS)
     Assert(res != GIN_TRUE);
     PG_RETURN_GIN_TERNARY_VALUE(res);
 }
-#endif /* PG_TRGM_STAGED_UPGRADE */

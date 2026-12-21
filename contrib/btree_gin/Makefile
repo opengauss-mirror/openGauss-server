@@ -24,3 +24,7 @@ top_builddir = ../..
 include $(top_builddir)/src/Makefile.global
 include $(top_srcdir)/contrib/contrib-global.mk
 endif
+
+# Loadable modules require PIC rather than the kernel executable's PIE flags.
+override CPPFLAGS := $(filter-out -fPIE -fpie,$(CPPFLAGS)) -fPIC
+override CXXFLAGS := $(filter-out -fPIE -fpie,$(CXXFLAGS)) -fPIC

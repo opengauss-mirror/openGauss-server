@@ -15,13 +15,10 @@
  */
 #include "postgres.h"
 #include "knl/knl_variable.h"
-#if defined(PG_TRGM_STAGED_UPGRADE)
 #include "trgm_opengauss.h"
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
 #include <ctype.h>
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 #include "catalog/pg_type.h"
 #include "common/int.h"
 
@@ -32,16 +29,9 @@
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/pg_crc.h"
-#else
-#include "trgm.h"
-
-#include "catalog/pg_type.h"
-#include "tsearch/ts_locale.h"
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
 PG_MODULE_MAGIC;
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 /* GUC variables */
 THR_LOCAL double similarity_threshold = 0.3f;
 THR_LOCAL double word_similarity_threshold = 0.6f;
@@ -124,32 +114,9 @@ void _PG_init(void)
  * Deprecated function.
  * Use "pg_trgm.similarity_threshold" GUC variable instead of this function.
  */
-#else
-float4 trgm_limit = 0.3f;
-
-PG_FUNCTION_INFO_V1(set_limit);
-extern "C" Datum set_limit(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(show_limit);
-extern "C" Datum show_limit(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(show_trgm);
-extern "C" Datum show_trgm(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(similarity);
-extern "C" Datum similarity(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(similarity_dist);
-extern "C" Datum similarity_dist(PG_FUNCTION_ARGS);
-
-PG_FUNCTION_INFO_V1(similarity_op);
-extern "C" Datum similarity_op(PG_FUNCTION_ARGS);
-
-#endif /* PG_TRGM_STAGED_UPGRADE */
 Datum set_limit(PG_FUNCTION_ARGS)
 {
     float4 nlimit = PG_GETARG_FLOAT4(0);
-#if defined(PG_TRGM_STAGED_UPGRADE)
     char* nlimitStr;
     Oid func_out_oid;
     bool isVarlena;
@@ -193,82 +160,28 @@ Datum show_limit(PG_FUNCTION_ARGS)
 }
 
 static int CompTrgm(const void* a, const void* b)
-#else
-
-    if (nlimit < 0 || nlimit > 1.0)
-        elog(ERROR, "wrong limit, should be between 0 and 1");
-    trgm_limit = nlimit;
-    PG_RETURN_FLOAT4(trgm_limit);
-}
-
-Datum show_limit(PG_FUNCTION_ARGS)
-{
-    PG_RETURN_FLOAT4(trgm_limit);
-}
-
-static int comp_trgm(const void* a, const void* b)
-#endif /* PG_TRGM_STAGED_UPGRADE */
 {
     return CMPTRGM(a, b);
 }
-#if !defined(PG_TRGM_STAGED_UPGRADE)
-
-static int unique_array(trgm* a, int len)
-{
-    trgm *curend, *tmp;
-
-    curend = tmp = a;
-    while (tmp - a < len) {
-        if (CMPTRGM(tmp, curend)) {
-            curend++;
-            CPTRGM(curend, tmp);
-            tmp++;
-        } else {
-            tmp++;
-        }
-    }
-
-    return curend + 1 - a;
-}
-
-#ifdef KEEPONLYALNUM
-#define iswordchr(c) (t_isalpha(c) || t_isdigit(c))
-#else
-#define iswordchr(c) (!t_isspace(c))
-#endif
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
 /*
  * Finds first word in string, returns pointer to the word,
  * endword points to the character after word
  */
-#if defined(PG_TRGM_STAGED_UPGRADE)
 static char* FindWord(char* str, int lenstr, char** endword, int* charlen)
-#else
-static char* find_word(char* str, int lenstr, char** endword, int* charlen)
-#endif /* PG_TRGM_STAGED_UPGRADE */
 {
     char* beginword = str;
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     while (beginword - str < lenstr && !IsWordCharacter(beginword)) {
         beginword += pg_mblen(beginword);
     }
-#else
-    while (beginword - str < lenstr && !iswordchr(beginword))
-        beginword += pg_mblen(beginword);
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
     if (beginword - str >= lenstr)
         return NULL;
 
     *endword = beginword;
     *charlen = 0;
-#if defined(PG_TRGM_STAGED_UPGRADE)
     while (*endword - str < lenstr && IsWordCharacter(*endword)) {
-#else
-    while (*endword - str < lenstr && iswordchr(*endword)) {
-#endif /* PG_TRGM_STAGED_UPGRADE */
         *endword += pg_mblen(*endword);
         (*charlen)++;
     }
@@ -276,7 +189,6 @@ static char* find_word(char* str, int lenstr, char** endword, int* charlen)
     return beginword;
 }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 /*
  * Reduce a trigram (three possibly multi-byte characters) to a trgm,
  * which is always exactly three bytes.  If we have three single-byte
@@ -299,48 +211,18 @@ void CompactTrigram(trgm* tptr, char* str, int bytelen)
         CPTRGM(tptr, &crc);
     }
 }
-#else
-#ifdef USE_WIDE_UPPER_LOWER
-static void cnt_trigram(trgm* tptr, char* str, int bytelen)
-{
-    if (bytelen == 3) {
-        CPTRGM(tptr, str);
-    } else {
-        pg_crc32 crc;
-
-        INIT_CRC32(crc);
-        COMP_CRC32(crc, str, bytelen);
-        FIN_CRC32(crc);
-
-        /*
-         * use only 3 upper bytes from crc, hope, it's good enough hashing
-         */
-        CPTRGM(tptr, &crc);
-    }
-}
-#endif
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
 /*
  * Adds trigrams from words (already padded).
  */
-#if defined(PG_TRGM_STAGED_UPGRADE)
 static trgm* MakeTrigrams(trgm* tptr, char* str, int bytelen, int charlen)
-#else
-static trgm* make_trigrams(trgm* tptr, char* str, int bytelen, int charlen)
-#endif /* PG_TRGM_STAGED_UPGRADE */
 {
     char* ptr = str;
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     if (charlen < TRIGRAM_CHARACTER_COUNT) {
-#else
-    if (charlen < 3) {
-#endif /* PG_TRGM_STAGED_UPGRADE */
         return tptr;
     }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     if (bytelen > charlen) {
         /* Find multibyte character boundaries and apply compact_trigram */
         int lenfirst = pg_mblen(str), lenmiddle = pg_mblen(str + lenfirst),
@@ -358,26 +240,6 @@ static trgm* make_trigrams(trgm* tptr, char* str, int bytelen, int charlen)
         }
     } else {
         /* Fast path when there are no multibyte characters */
-#else
-#ifdef USE_WIDE_UPPER_LOWER
-    if (pg_database_encoding_max_length() > 1) {
-        int lenfirst = pg_mblen(str), lenmiddle = pg_mblen(str + lenfirst),
-            lenlast = pg_mblen(str + lenfirst + lenmiddle);
-
-        while ((ptr - str) + lenfirst + lenmiddle + lenlast <= bytelen) {
-            cnt_trigram(tptr, ptr, lenfirst + lenmiddle + lenlast);
-
-            ptr += lenfirst;
-            tptr++;
-
-            lenfirst = lenmiddle;
-            lenmiddle = lenlast;
-            lenlast = pg_mblen(ptr + lenfirst + lenmiddle);
-        }
-    } else
-#endif
-    {
-#endif /* PG_TRGM_STAGED_UPGRADE */
         Assert(bytelen == charlen);
 
         while (ptr - str < bytelen - 2 /* number of trigrams = strlen - 2 */) {
@@ -390,7 +252,6 @@ static trgm* make_trigrams(trgm* tptr, char* str, int bytelen, int charlen)
     return tptr;
 }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 /*
  * Make array of trigrams without sorting and removing duplicate items.
  *
@@ -417,29 +278,6 @@ static int GenerateTrgmOnly(trgm* trg, char* str, int slen, TrgmBound* bounds)
 
     /* Allocate a buffer for case-folded, blank-padded words */
     buf = (char*)palloc(slen * pg_database_encoding_max_length() + TRGM_MULTIBYTE_BUFFER_PADDING);
-#else
-TRGM* generate_trgm(char* str, int slen)
-{
-    TRGM* trg = NULL;
-    char* buf = NULL;
-    trgm* tptr = NULL;
-    int len, charlen, bytelen;
-    char *bword = NULL;
-    char *eword = NULL;
-
-    trg = (TRGM*)palloc(TRGMHDRSIZE + sizeof(trgm) * (slen / 2 + 1) * 3);
-    trg->flag = ARRKEY;
-    SET_VARSIZE(trg, TRGMHDRSIZE);
-
-    if (slen + LPADDING + RPADDING < 3 || slen == 0) {
-        return trg;
-    }
-
-    tptr = GETARR(trg);
-
-    buf = (char*)palloc(sizeof(char) * (slen + 4));
-
-#endif /* PG_TRGM_STAGED_UPGRADE */
     if (LPADDING > 0) {
         *buf = ' ';
         if (LPADDING > 1) {
@@ -448,11 +286,7 @@ TRGM* generate_trgm(char* str, int slen)
     }
 
     eword = str;
-#if defined(PG_TRGM_STAGED_UPGRADE)
     while ((bword = FindWord(eword, slen - (eword - str), &eword, &charlen)) != NULL) {
-#else
-    while ((bword = find_word(eword, slen - (eword - str), &eword, &charlen)) != NULL) {
-#endif /* PG_TRGM_STAGED_UPGRADE */
 #ifdef IGNORECASE
         bword = lowerstr_with_len(bword, eword - bword);
         bytelen = strlen(bword);
@@ -460,22 +294,15 @@ TRGM* generate_trgm(char* str, int slen)
         bytelen = eword - bword;
 #endif
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
         TrgmCopyMemory(buf + LPADDING, bword, bytelen);
-#else
-        memcpy(buf + LPADDING, bword, bytelen);
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
 #ifdef IGNORECASE
         pfree(bword);
 #endif
-#if defined(PG_TRGM_STAGED_UPGRADE)
 
-#endif /* PG_TRGM_STAGED_UPGRADE */
         buf[LPADDING + bytelen] = ' ';
         buf[LPADDING + bytelen + 1] = ' ';
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
         /* Calculate trigrams marking their bounds if needed */
         if (bounds) {
             bounds[tptr - trg] |= TRGM_BOUND_LEFT;
@@ -484,17 +311,10 @@ TRGM* generate_trgm(char* str, int slen)
         if (bounds) {
             bounds[tptr - trg - 1] |= TRGM_BOUND_RIGHT;
         }
-#else
-        /*
-         * count trigrams
-         */
-        tptr = make_trigrams(tptr, buf, bytelen + LPADDING + RPADDING, charlen + LPADDING + RPADDING);
-#endif /* PG_TRGM_STAGED_UPGRADE */
     }
 
     pfree(buf);
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     return tptr - trg;
 }
 
@@ -542,14 +362,6 @@ TRGM* GenerateTrgm(char* str, int slen)
     if (len > 1) {
         qsort(GETARR(trg), len, sizeof(trgm), CompTrgm);
         len = Qunique(GETARR(trg), len, sizeof(trgm), CompTrgm);
-#else
-    if ((len = tptr - GETARR(trg)) == 0)
-        return trg;
-
-    if (len > 0) {
-        qsort((void*)GETARR(trg), len, sizeof(trgm), comp_trgm);
-        len = unique_array(GETARR(trg), len);
-#endif /* PG_TRGM_STAGED_UPGRADE */
     }
 
     SET_VARSIZE(trg, CALCGTSIZE(ARRKEY, len));
@@ -557,7 +369,6 @@ TRGM* GenerateTrgm(char* str, int slen)
     return trg;
 }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 /*
  * Make array of positional trigrams from two trigram arrays trg1 and trg2.
  *
@@ -869,27 +680,6 @@ static const char* GetWildcardPart(const char* str, int lenstr, char* buf, Size 
 {
     const char* beginword = str;
     const char* endword;
-#else
-/*
- * Extract the next non-wildcard part of a search string, ie, a word bounded
- * by '_' or '%' meta-characters, non-word characters or string end.
- *
- * str: source string, of length lenstr bytes (need not be null-terminated)
- * buf: where to return the substring (must be long enough)
- * *bytelen: receives byte length of the found substring
- * *charlen: receives character length of the found substring
- *
- * Returns pointer to end+1 of the found substring in the source string.
- * Returns NULL if no word found (in which case buf, bytelen, charlen not set)
- *
- * If the found word is bounded by non-word characters or string boundaries
- * then this function will include corresponding padding spaces into buf.
- */
-static const char* get_wildcard_part(const char* str, int lenstr, char* buf, int* bytelen, int* charlen)
-{
-    const char* beginword = str;
-    const char* endword = NULL;
-#endif /* PG_TRGM_STAGED_UPGRADE */
     char* s = buf;
     bool in_leading_wildcard_meta = false;
     bool in_trailing_wildcard_meta = false;
@@ -904,28 +694,17 @@ static const char* get_wildcard_part(const char* str, int lenstr, char* buf, int
      */
     while (beginword - str < lenstr) {
         if (in_escape) {
-#if defined(PG_TRGM_STAGED_UPGRADE)
             if (IsWordCharacter(beginword)) {
                 break;
             }
-#else
-            if (iswordchr(beginword))
-                break;
-#endif /* PG_TRGM_STAGED_UPGRADE */
             in_escape = false;
             in_leading_wildcard_meta = false;
         } else {
             if (ISESCAPECHAR(beginword)) {
                 in_escape = true;
-#if defined(PG_TRGM_STAGED_UPGRADE)
             } else if (IsWildcardCharacter(beginword)) {
                 in_leading_wildcard_meta = true;
             } else if (IsWordCharacter(beginword)) {
-#else
-            } else if (ISWILDCARDCHAR(beginword)) {
-                in_leading_wildcard_meta = true;
-            } else if (iswordchr(beginword)) {
-#endif /* PG_TRGM_STAGED_UPGRADE */
                 break;
             } else {
                 in_leading_wildcard_meta = false;
@@ -964,32 +743,18 @@ static const char* get_wildcard_part(const char* str, int lenstr, char* buf, int
     while (endword - str < lenstr) {
         clen = pg_mblen(endword);
         if (in_escape) {
-#if defined(PG_TRGM_STAGED_UPGRADE)
             if (IsWordCharacter(endword)) {
                 errno_t copyRc = memcpy_s(s, bufferSize - (s - buf), endword, clen);
                 securec_check(copyRc, "", "");
-#else
-            if (iswordchr(endword)) {
-                memcpy(s, endword, clen);
-#endif /* PG_TRGM_STAGED_UPGRADE */
                 (*charlen)++;
                 s += clen;
             } else {
-#if defined(PG_TRGM_STAGED_UPGRADE)
                 /*
                  * Back up endword to the escape character when stopping at an
                  * escaped char, so that subsequent get_wildcard_part will
                  * restart from the escape character.  We assume here that
                  * escape chars are single-byte.
                  */
-#else
-                /*
-                 * Back up endword to the escape character when stopping at
-                 * an escaped char, so that subsequent get_wildcard_part will
-                 * restart from the escape character.  We assume here that
-                 * escape chars are single-byte.
-                 */
-#endif /* PG_TRGM_STAGED_UPGRADE */
                 endword--;
                 break;
             }
@@ -997,20 +762,12 @@ static const char* get_wildcard_part(const char* str, int lenstr, char* buf, int
         } else {
             if (ISESCAPECHAR(endword)) {
                 in_escape = true;
-#if defined(PG_TRGM_STAGED_UPGRADE)
             } else if (IsWildcardCharacter(endword)) {
                 in_trailing_wildcard_meta = true;
                 break;
             } else if (IsWordCharacter(endword)) {
                 errno_t copyRc = memcpy_s(s, bufferSize - (s - buf), endword, clen);
                 securec_check(copyRc, "", "");
-#else
-            } else if (ISWILDCARDCHAR(endword)) {
-                in_trailing_wildcard_meta = true;
-                break;
-            } else if (iswordchr(endword)) {
-                memcpy(s, endword, clen);
-#endif /* PG_TRGM_STAGED_UPGRADE */
                 (*charlen)++;
                 s += clen;
             } else {
@@ -1046,7 +803,6 @@ static const char* get_wildcard_part(const char* str, int lenstr, char* buf, int
  * wildcard string.  For example, given pattern "a%bcd%" the trigrams
  * " a", "bcd" would be extracted.
  */
-#if defined(PG_TRGM_STAGED_UPGRADE)
 TRGM* GenerateWildcardTrgm(const char* str, int slen)
 {
     TRGM* trg;
@@ -1063,44 +819,20 @@ TRGM* GenerateWildcardTrgm(const char* str, int slen)
     trg->flag = ARRKEY;
     SET_VARSIZE(trg, TRGMHDRSIZE);
     if (slen + LPADDING + RPADDING < TRIGRAM_CHARACTER_COUNT || slen == 0) {
-#else
-TRGM* generate_wildcard_trgm(const char* str, int slen)
-{
-    TRGM* trg = NULL;
-    char *buf = NULL;
-    char *buf2 = NULL;
-    trgm* tptr = NULL;
-    int len, charlen, bytelen;
-    const char* eword = NULL;
-
-    trg = (TRGM*)palloc(TRGMHDRSIZE + sizeof(trgm) * (slen / 2 + 1) * 3);
-    trg->flag = ARRKEY;
-    SET_VARSIZE(trg, TRGMHDRSIZE);
-
-    if (slen + LPADDING + RPADDING < 3 || slen == 0) {
-#endif /* PG_TRGM_STAGED_UPGRADE */
         return trg;
     }
 
     tptr = GETARR(trg);
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     /* Allocate a buffer for blank-padded, but not yet case-folded, words */
     Size bufferSize = (Size)slen + TRGM_MULTIBYTE_BUFFER_PADDING;
     buf = (char*)palloc(bufferSize);
-#else
-    buf = (char*)palloc(sizeof(char) * (slen + 4));
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
     /*
      * Extract trigrams from each substring extracted by get_wildcard_part.
      */
     eword = str;
-#if defined(PG_TRGM_STAGED_UPGRADE)
     while ((eword = GetWildcardPart(eword, slen - (eword - str), buf, bufferSize, &bytelen, &charlen)) != NULL) {
-#else
-    while ((eword = get_wildcard_part(eword, slen - (eword - str), buf, &bytelen, &charlen)) != NULL) {
-#endif /* PG_TRGM_STAGED_UPGRADE */
 #ifdef IGNORECASE
         buf2 = lowerstr_with_len(buf, bytelen);
         bytelen = strlen(buf2);
@@ -1111,36 +843,23 @@ TRGM* generate_wildcard_trgm(const char* str, int slen)
         /*
          * count trigrams
          */
-#if defined(PG_TRGM_STAGED_UPGRADE)
         tptr = MakeTrigrams(tptr, buf2, bytelen, charlen);
 
-#else
-        tptr = make_trigrams(tptr, buf2, bytelen, charlen);
-#endif /* PG_TRGM_STAGED_UPGRADE */
 #ifdef IGNORECASE
         pfree(buf2);
 #endif
     }
 
     pfree(buf);
-#if !defined(PG_TRGM_STAGED_UPGRADE)
-
-#endif /* PG_TRGM_STAGED_UPGRADE */
     if ((len = tptr - GETARR(trg)) == 0)
         return trg;
 
     /*
      * Make trigrams unique.
      */
-#if defined(PG_TRGM_STAGED_UPGRADE)
     if (len > 1) {
         qsort(GETARR(trg), len, sizeof(trgm), CompTrgm);
         len = Qunique(GETARR(trg), len, sizeof(trgm), CompTrgm);
-#else
-    if (len > 0) {
-        qsort((void*)GETARR(trg), len, sizeof(trgm), comp_trgm);
-        len = unique_array(GETARR(trg), len);
-#endif /* PG_TRGM_STAGED_UPGRADE */
     }
 
     SET_VARSIZE(trg, CALCGTSIZE(ARRKEY, len));
@@ -1163,7 +882,6 @@ uint32 trgm2int(trgm* ptr)
 
 Datum show_trgm(PG_FUNCTION_ARGS)
 {
-#if defined(PG_TRGM_STAGED_UPGRADE)
     text* in = PG_GETARG_TEXT_PP(0);
     TRGM* trg;
     Datum* d;
@@ -1172,34 +890,15 @@ Datum show_trgm(PG_FUNCTION_ARGS)
     int i;
 
     trg = GenerateTrgm(VARDATA_ANY(in), VARSIZE_ANY_EXHDR(in));
-#else
-    text* in = PG_GETARG_TEXT_P(0);
-    TRGM* trg = NULL;
-    Datum* d = NULL;
-    ArrayType* a = NULL;
-    trgm* ptr = NULL;
-    int i;
-    const int bufsize = 12;
-
-    trg = generate_trgm(VARDATA(in), VARSIZE(in) - VARHDRSZ);
-#endif /* PG_TRGM_STAGED_UPGRADE */
     d = (Datum*)palloc(sizeof(Datum) * (1 + ARRNELEM(trg)));
 
     for (i = 0, ptr = GETARR(trg); i < ARRNELEM(trg); i++, ptr++) {
-#if defined(PG_TRGM_STAGED_UPGRADE)
         text* item = (text*)palloc(
             VARHDRSZ + Max(TRGM_HEX_BUFFER_SIZE, pg_database_encoding_max_length() * TRIGRAM_CHARACTER_COUNT));
         if (pg_database_encoding_max_length() > 1 && !ISPRINTABLETRGM(ptr)) {
             int trigramPrintRc =
                 snprintf_s(VARDATA(item), TRGM_HEX_BUFFER_SIZE, TRGM_HEX_BUFFER_SIZE - 1, "0x%06x", trgm2int(ptr));
             securec_check_ss(trigramPrintRc, "", "");
-#else
-        text* item = (text*)palloc(VARHDRSZ + Max(bufsize, pg_database_encoding_max_length() * 3));
-
-        if (pg_database_encoding_max_length() > 1 && !ISPRINTABLETRGM(ptr)) {
-            int rc = snprintf_s(VARDATA(item), bufsize, bufsize - 1, "0x%06x", trgm2int(ptr));
-            securec_check_ss(rc, "", "");
-#endif /* PG_TRGM_STAGED_UPGRADE */
             SET_VARSIZE(item, VARHDRSZ + strlen(VARDATA(item)));
         } else {
             SET_VARSIZE(item, VARHDRSZ + 3);
@@ -1220,11 +919,7 @@ Datum show_trgm(PG_FUNCTION_ARGS)
     PG_RETURN_POINTER(a);
 }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 float4 cnt_sml(TRGM* trg1, TRGM* trg2, bool inexact)
-#else
-float4 cnt_sml(TRGM* trg1, TRGM* trg2)
-#endif /* PG_TRGM_STAGED_UPGRADE */
 {
     trgm *ptr1, *ptr2;
     int count = 0;
@@ -1242,9 +937,6 @@ float4 cnt_sml(TRGM* trg1, TRGM* trg2)
 
     while (ptr1 - GETARR(trg1) < len1 && ptr2 - GETARR(trg2) < len2) {
         int res = CMPTRGM(ptr1, ptr2);
-#if !defined(PG_TRGM_STAGED_UPGRADE)
-
-#endif /* PG_TRGM_STAGED_UPGRADE */
         if (res < 0)
             ptr1++;
         else if (res > 0)
@@ -1256,31 +948,19 @@ float4 cnt_sml(TRGM* trg1, TRGM* trg2)
         }
     }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     /*
      * If inexact then len2 is equal to count, because we don't know actual
      * length of second string in inexact search and we can assume that count
      * is a lower bound of len2.
      */
     return CalcSimilarity(count, len1, inexact ? count : len2);
-#else
-#ifdef DIVUNION
-    return ((float4)count) / ((float4)(len1 + len2 - count));
-#else
-    return ((float4)count) / ((float4)((len1 > len2) ? len1 : len2));
-#endif
-#endif /* PG_TRGM_STAGED_UPGRADE */
 }
 
 /*
  * Returns whether trg2 contains all trigrams in trg1.
  * This relies on the trigram arrays being sorted.
  */
-#if defined(PG_TRGM_STAGED_UPGRADE)
 bool TrgmContainedBy(TRGM* trg1, TRGM* trg2)
-#else
-bool trgm_contained_by(TRGM* trg1, TRGM* trg2)
-#endif /* PG_TRGM_STAGED_UPGRADE */
 {
     trgm *ptr1, *ptr2;
     int len1, len2;
@@ -1293,9 +973,6 @@ bool trgm_contained_by(TRGM* trg1, TRGM* trg2)
 
     while (ptr1 - GETARR(trg1) < len1 && ptr2 - GETARR(trg2) < len2) {
         int res = CMPTRGM(ptr1, ptr2);
-#if !defined(PG_TRGM_STAGED_UPGRADE)
-
-#endif /* PG_TRGM_STAGED_UPGRADE */
         if (res < 0)
             return false;
         else if (res > 0)
@@ -1311,7 +988,6 @@ bool trgm_contained_by(TRGM* trg1, TRGM* trg2)
         return true;
 }
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
 /*
  * Return a palloc'd boolean array showing, for each trigram in "query",
  * whether it is present in the trigram array "key".
@@ -1355,33 +1031,19 @@ Datum similarity(PG_FUNCTION_ARGS)
 {
     text* in1 = PG_GETARG_TEXT_PP(0);
     text* in2 = PG_GETARG_TEXT_PP(1);
-#else
-Datum similarity(PG_FUNCTION_ARGS)
-{
-    text* in1 = PG_GETARG_TEXT_P(0);
-    text* in2 = PG_GETARG_TEXT_P(1);
-#endif /* PG_TRGM_STAGED_UPGRADE */
     TRGM *trg1, *trg2;
     float4 res;
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     trg1 = GenerateTrgm(VARDATA_ANY(in1), VARSIZE_ANY_EXHDR(in1));
     trg2 = GenerateTrgm(VARDATA_ANY(in2), VARSIZE_ANY_EXHDR(in2));
 
     res = cnt_sml(trg1, trg2, false);
-#else
-    trg1 = generate_trgm(VARDATA(in1), VARSIZE(in1) - VARHDRSZ);
-    trg2 = generate_trgm(VARDATA(in2), VARSIZE(in2) - VARHDRSZ);
-
-    res = cnt_sml(trg1, trg2);
-#endif /* PG_TRGM_STAGED_UPGRADE */
 
     pfree(trg1);
     pfree(trg2);
     PG_FREE_IF_COPY(in1, 0);
     PG_FREE_IF_COPY(in2, 1);
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     PG_RETURN_FLOAT4(res);
 }
 
@@ -1409,7 +1071,6 @@ Datum strict_word_similarity(PG_FUNCTION_ARGS)
 
     PG_FREE_IF_COPY(in1, 0);
     PG_FREE_IF_COPY(in2, 1);
-#endif /* PG_TRGM_STAGED_UPGRADE */
     PG_RETURN_FLOAT4(res);
 }
 
@@ -1424,7 +1085,6 @@ Datum similarity_op(PG_FUNCTION_ARGS)
 {
     float4 res = DatumGetFloat4(DirectFunctionCall2(similarity, PG_GETARG_DATUM(0), PG_GETARG_DATUM(1)));
 
-#if defined(PG_TRGM_STAGED_UPGRADE)
     PG_RETURN_BOOL(res >= similarity_threshold);
 }
 
@@ -1537,7 +1197,3 @@ Datum strict_word_similarity_dist_commutator_op(PG_FUNCTION_ARGS)
     PG_FREE_IF_COPY(in2, 1);
     PG_RETURN_FLOAT4(1.0 - res);
 }
-#else
-    PG_RETURN_BOOL(res >= trgm_limit);
-}
-#endif /* PG_TRGM_STAGED_UPGRADE */
