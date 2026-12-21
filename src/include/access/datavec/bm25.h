@@ -232,6 +232,49 @@ static_assert(sizeof(BM25DocumentItem) == BM25_DISK_DOC_SIZE &&
     offsetof(BM25DocumentItem, tokenEndIdx) == BM25_DISK_TOKEN_END_OFFSET &&
     BM25_DOCUMENT_MAX_COUNT_IN_PAGE == BM25_DISK_DOCS_PER_PAGE, "BM25 document page layout changed");
 
+/* Active V2 slots use the AM bit for the CRC. On inactive slots it denotes
+ * ownership only after the page has been converted to the WAL array layout.
+ * A valid TID means inserting; an invalid TID means approved for retirement. */
+static inline bool BM25ArrayHasWalLayout(Page page)
+{
+    return ((PageHeader)page)->pd_upper == BM25PageDocumentAreaOffset(BM25_VERSION_VARBLOCK_POSTING);
+}
+
+static inline bool BM25DocPending(const BM25DocumentItem *doc)
+{
+    return !doc->isActived && (doc->ctid.t_info & INDEX_AM_RESERVED_BIT) != 0;
+}
+
+static inline bool BM25DocRetiring(const BM25DocumentItem *doc)
+{
+    return BM25DocPending(doc) && !ItemPointerIsValid(&doc->ctid.t_tid);
+}
+
+static inline BM25DocumentItem *BM25DocSlot(Page page, uint32 docId)
+{
+    return (BM25DocumentItem *)((char *)page + BM25PageDocumentAreaOffset(BM25_VERSION_VARBLOCK_POSTING) +
+        (docId % BM25_DOCUMENT_MAX_COUNT_IN_PAGE) * BM25_DOCUMENT_ITEM_SIZE);
+}
+
+struct BM25DocumentReservation {
+    uint32 docId;
+    BlockNumber block;
+    uint64 start;
+    uint64 end;
+    bool reused;
+};
+
+struct BM25DeleteTarget {
+    uint32 docId;
+    bool allowMissing;
+};
+
+Page BM25RegisterArray(GenericXLogState *state, Buffer buf, bool documentPage = false);
+BM25DocumentReservation BM25ReserveDocument(Relation index, const BM25EntryPages &pages, ItemPointer ctid,
+    uint32 tokenCount);
+float BM25BeginPostings(Relation index, const BM25DocumentReservation &slot, uint32 length);
+void BM25ActivateDocument(Relation index, const BM25DocumentReservation &slot, uint32 docHash);
+
 typedef struct BM25FreeDocumentItem {
     uint32 docId;
     uint32 tokenCapacity;
@@ -433,6 +476,11 @@ void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap);
 void BM25AppendPage(Relation index, Buffer *buf, Page *page, ForkNumber forkNum, GenericXLogState **state,
     bool building);
 void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap);
+/* Online VarBlock writers never unlink a chunk or move postings to an existing neighbour. */
+void BM25InsertPosting(Relation index, const BM25PageLocationInfo &location, const BM25TokenPostingItem &item,
+    float score);
+void BM25DeletePostings(Relation index, const BM25PageLocationInfo &location, ItemPointerData head,
+    const BM25DeleteTarget *docIds, size_t count);
 /*
  * docIdIsMonotonicNew: if non-NULL, set to true when docId comes from nextDocId (append preserves
  * posting sort); false when taken from the free list (may need full reorder to keep docId order).
