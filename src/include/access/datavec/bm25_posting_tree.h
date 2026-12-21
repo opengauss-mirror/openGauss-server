@@ -34,9 +34,11 @@ bool IsPostingTreeRef(Relation index, const StorageRoot& storage, const Director
 // structural changes; ordinary delta appends use a shared tuple lock and CAS.
 // Retired objects are only candidates: enqueue them after publishing any new
 // term-anchor reference, while retaining the existing reader/recycle protocol.
+// When supplied, inserted reports whether this call added a distinct row key.
 DirectoryRef InsertPostingTree(Relation index, const StorageRoot& storage, const DirectoryRef& root,
     const BlockPosting& posting, std::vector<StorageExtent>* retired = nullptr,
-    PositionIOBudget* budget = nullptr, bool building = false, PostingTreeWriteStats* stats = nullptr);
+    PositionIOBudget* budget = nullptr, bool building = false, PostingTreeWriteStats* stats = nullptr,
+    bool* inserted = nullptr);
 
 // Input block descriptors must be sorted, disjoint, complete, and immutable.
 // All leaves/internal nodes are written once, bottom-up, with empty deltas.

@@ -314,5 +314,44 @@ DEALLOCATE bm25_match_param;
 DEALLOCATE bm25_match_param_oracle;
 DEALLOCATE bm25_match_default_param;
 DEALLOCATE bm25_match_all_param;
+
+-- Force a large posting tree with both sealed blocks and online appends.
+-- The ordinary fallback must be able to read the same document frequencies
+-- even when a full TopK snapshot does not fit in work_mem.
+INSERT INTO bm25_match_test.docs
+SELECT i, CASE WHEN i % 7 = 0 THEN 'apple apple banana' ELSE 'apple banana' END,
+       'alpha beta', 'keep' FROM generate_series(100, 1123) AS i;
+DO $memory$
+DECLARE
+    query_text text := $query$
+        SELECT id, pg_catalog.bm25_score(a,'apple banana') AS score
+        FROM bm25_match_test.docs
+        WHERE pg_catalog.bm25_match_phrase(a,'apple banana')
+        ORDER BY score DESC,id LIMIT 10
+    $query$;
+    line text;
+    native boolean := false;
+    fallback boolean := false;
+    ranked text;
+    expected text;
+    actual text;
+BEGIN
+    ranked := 'SELECT json_agg(row_to_json(r) ORDER BY r.score DESC,r.id)::text FROM (' || query_text || ') r';
+    PERFORM set_config('work_mem', '256MB', true);
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF) ' || query_text LOOP
+        native := native OR line LIKE '%BM25 Execution Mode: Score-First%';
+    END LOOP;
+    EXECUTE ranked INTO expected;
+    PERFORM set_config('work_mem', '64kB', true);
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF) ' || query_text LOOP
+        fallback := fallback OR line LIKE '%BM25 Fallback Reason: BM25 scan memory exceeds work_mem%';
+    END LOOP;
+    EXECUTE ranked INTO actual;
+    IF NOT native OR NOT fallback OR expected IS NULL OR expected IS DISTINCT FROM actual THEN
+        RAISE EXCEPTION 'low memory BM25 mismatch: native %, fallback %, expected %, actual %',
+            native, fallback, expected, actual;
+    END IF;
+END;
+$memory$;
 ROLLBACK;
 SELECT 'bm25_match regression: ok';

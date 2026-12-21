@@ -61,24 +61,20 @@ struct PostingBlockBytes {
 };
 
 struct BlockPosting {
+    BlockPosting() : key(0), documentLength(0), accountingOwner(false) {}
+    BlockPosting(uint64_t rowKey, uint64_t length, std::vector<uint64_t> rowPositions, bool owner = false)
+        : key(rowKey), documentLength(length), positions(std::move(rowPositions)), accountingOwner(owner) {}
+
     uint64_t key;
     uint64_t documentLength;
     std::vector<uint64_t> positions;
-    uint64_t frequency = 0;
+    bool accountingOwner;
 };
 
-inline uint64_t PostingFrequency(const BlockPosting& posting)
-{
-    return posting.frequency != 0 ? posting.frequency : posting.positions.size();
-}
-
-inline bool PostingHasExternalPositions(const BlockPosting& posting)
-{
-    return posting.positions.empty() && posting.frequency != 0;
-}
-
 struct PostingBlockHeader {
-    uint32_t postingCount;
+    // These fields are explicitly serialized; their native bitfield order is never persisted.
+    uint32_t postingCount : 31;
+    uint32_t accountingEncoding : 1;
     uint32_t keyBytes;
     uint32_t statsBytes;
     uint32_t positionBytes;
@@ -86,7 +82,6 @@ struct PostingBlockHeader {
     uint64_t lastKey;
     uint64_t maxTf;
     uint64_t minDocumentLength;
-    bool externalPositions = false;
 };
 
 struct PostingBlockRowStats {
@@ -95,6 +90,19 @@ struct PostingBlockRowStats {
     uint32_t positionOffset;
     uint32_t positionBytes;
 };
+
+// Position streams are limited to 16 MiB, leaving this bit free without
+// increasing each decoded row's memory footprint.
+constexpr uint32_t POSTING_ACCOUNTING_OWNER_MASK = UINT32_C(0x80000000);
+inline bool HasAccountingOwner(const PostingBlockRowStats& row)
+{
+    return (row.positionOffset & POSTING_ACCOUNTING_OWNER_MASK) != 0;
+}
+
+inline uint32_t PostingPositionOffset(const PostingBlockRowStats& row)
+{
+    return row.positionOffset & ~POSTING_ACCOUNTING_OWNER_MASK;
+}
 
 struct PostingBlockData {
     std::array<uint8_t, BM25_POSITION_BLOCK_HEADER_SIZE> header;
@@ -106,8 +114,8 @@ struct PostingBlockData {
 namespace block_detail {
 
 constexpr uint32_t MAGIC = 0x4b423550;  // P5BK on disk
-constexpr uint32_t VERSION = 1;
-constexpr uint32_t EXTERNAL_POSITION_VERSION = 2;
+constexpr uint32_t LEGACY_VERSION = 1;
+constexpr uint32_t VERSION = 2;
 
 inline bool IsHeapRootKey(uint64_t key)
 {
@@ -171,8 +179,7 @@ inline bool IsValidHeader(const PostingBlockHeader& h)
     const uint64_t bytes = static_cast<uint64_t>(h.keyBytes) + h.statsBytes + h.positionBytes;
     return bytes <= BM25_POSITION_MAX_BLOCK_BYTES - BM25_POSITION_BLOCK_HEADER_SIZE &&
         h.postingCount > 0 && h.postingCount <= h.keyBytes && h.postingCount <= h.statsBytes / 3 &&
-        h.maxTf > 0 && (h.externalPositions ? h.positionBytes == 0 :
-            h.postingCount <= h.positionBytes && h.maxTf <= h.positionBytes) &&
+        h.postingCount <= h.positionBytes && h.maxTf > 0 && h.maxTf <= h.positionBytes &&
         h.minDocumentLength > 0 && IsHeapRootKey(h.firstKey) && IsHeapRootKey(h.lastKey) &&
         (h.postingCount == 1 ? h.firstKey == h.lastKey : h.firstKey < h.lastKey);
 }
@@ -180,7 +187,7 @@ inline bool IsValidHeader(const PostingBlockHeader& h)
 inline void EncodeHeader(const PostingBlockHeader& h, uint8_t* out)
 {
     WriteFixed(out, 4, MAGIC);
-    WriteFixed(out + 4, 4, h.externalPositions ? EXTERNAL_POSITION_VERSION : VERSION);
+    WriteFixed(out + 4, 4, h.accountingEncoding ? VERSION : LEGACY_VERSION);
     WriteFixed(out + 8, 4, h.postingCount);
     WriteFixed(out + 12, 4, h.keyBytes);
     WriteFixed(out + 16, 4, h.statsBytes);
@@ -197,29 +204,26 @@ inline void EncodeHeader(const PostingBlockHeader& h, uint8_t* out)
  * Version 1 stores a fixed little-endian header and three independent streams. Row keys and positions
  * are unsigned LEB128 deltas, with the first value absolute. Each stats entry stores the TF, document
  * length and byte size of the matching position slice as unsigned LEB128.
- * Version 2 retains TF/length and stores zero position bytes; an owning auxiliary index holds positions.
- * A block must use one representation throughout, so conversions cannot silently discard positions.
+ * Version 2 packs one document-accounting owner bit into the TF varint.
+ * Existing v1 blocks remain readable and have no accounting owner.
  */
 inline bool EncodePostingBlock(const std::vector<BlockPosting>& postings, PostingBlockData* out)
 {
     constexpr size_t budget = BM25_POSITION_MAX_BLOCK_BYTES - BM25_POSITION_BLOCK_HEADER_SIZE;
-    if (out == nullptr || postings.empty() || postings.size() > budget / 4) {
+    if (out == nullptr || postings.empty() || postings.size() > budget / 5) {
         return false;
     }
     PostingBlockData data;
     PostingBlockHeader h = {};
     h.postingCount = static_cast<uint32_t>(postings.size());
+    h.accountingEncoding = 1;
     h.firstKey = postings.front().key;
     h.lastKey = postings.back().key;
     h.minDocumentLength = UINT64_MAX;
-    h.externalPositions = PostingHasExternalPositions(postings.front());
     uint64_t prevKey = 0;
     for (const BlockPosting& p : postings) {
-        const uint64_t tf = PostingFrequency(p);
         if (!block_detail::IsHeapRootKey(p.key) || p.key <= prevKey ||
-            tf == 0 || tf > p.documentLength ||
-            PostingHasExternalPositions(p) != h.externalPositions ||
-            (!h.externalPositions && tf != p.positions.size()) ||
+            p.positions.empty() || p.positions.size() > p.documentLength ||
             !block_detail::WriteVarint(p.key - prevKey, &data.keys,
                 budget - data.stats.size() - data.positions.size())) {
             return false;
@@ -236,8 +240,10 @@ inline bool EncodePostingBlock(const std::vector<BlockPosting>& postings, Postin
             }
             prevPosition = position;
         }
+        const uint64_t tf = p.positions.size();
         const size_t statsLimit = budget - data.keys.size() - data.positions.size();
-        if (!block_detail::WriteVarint(tf, &data.stats, statsLimit) ||
+        if (tf > UINT64_MAX / 2 ||
+            !block_detail::WriteVarint((tf << 1) | (p.accountingOwner ? 1 : 0), &data.stats, statsLimit) ||
             !block_detail::WriteVarint(p.documentLength, &data.stats, statsLimit) ||
             !block_detail::WriteVarint(data.positions.size() - positionStart, &data.stats, statsLimit)) {
             return false;
@@ -260,15 +266,18 @@ inline bool EncodePostingBlock(const std::vector<BlockPosting>& postings, Postin
 inline bool DecodePostingBlockHeader(PostingBlockBytes bytes, PostingBlockHeader* out)
 {
     if (out == nullptr || bytes.data == nullptr || bytes.size != BM25_POSITION_BLOCK_HEADER_SIZE ||
-        block_detail::ReadFixed(bytes.data, 4) != block_detail::MAGIC) {
+        block_detail::ReadFixed(bytes.data, 4) != block_detail::MAGIC ||
+        (block_detail::ReadFixed(bytes.data + 4, 4) != block_detail::LEGACY_VERSION &&
+            block_detail::ReadFixed(bytes.data + 4, 4) != block_detail::VERSION)) {
         return false;
     }
-    const uint64_t version = block_detail::ReadFixed(bytes.data + 4, 4);
-    if (version != block_detail::VERSION && version != block_detail::EXTERNAL_POSITION_VERSION) {
+    const uint64_t count = block_detail::ReadFixed(bytes.data + 8, 4);
+    if (count >= POSTING_ACCOUNTING_OWNER_MASK) {
         return false;
     }
     const PostingBlockHeader h = {
-        static_cast<uint32_t>(block_detail::ReadFixed(bytes.data + 8, 4)),
+        static_cast<uint32_t>(count),
+        static_cast<uint32_t>(block_detail::ReadFixed(bytes.data + 4, 4) == block_detail::VERSION),
         static_cast<uint32_t>(block_detail::ReadFixed(bytes.data + 12, 4)),
         static_cast<uint32_t>(block_detail::ReadFixed(bytes.data + 16, 4)),
         static_cast<uint32_t>(block_detail::ReadFixed(bytes.data + 20, 4)),
@@ -276,7 +285,6 @@ inline bool DecodePostingBlockHeader(PostingBlockBytes bytes, PostingBlockHeader
         block_detail::ReadFixed(bytes.data + 32, 8),
         block_detail::ReadFixed(bytes.data + 40, 8),
         block_detail::ReadFixed(bytes.data + 48, 8),
-        version == block_detail::EXTERNAL_POSITION_VERSION,
     };
     if (!block_detail::IsValidHeader(h)) {
         return false;
@@ -328,15 +336,19 @@ inline bool DecodePostingBlockStats(const PostingBlockHeader& h, PostingBlockByt
     for (uint32_t i = 0; i < h.postingCount; ++i) {
         PostingBlockRowStats row = {};
         uint64_t positionBytes = 0;
-        if (!block_detail::ReadVarint(bytes, &offset, &row.tf) ||
+        uint64_t encodedTf = 0;
+        if (!block_detail::ReadVarint(bytes, &offset, &encodedTf) ||
             !block_detail::ReadVarint(bytes, &offset, &row.documentLength) ||
-            !block_detail::ReadVarint(bytes, &offset, &positionBytes) ||
-            row.tf == 0 || row.tf > row.documentLength ||
-            (h.externalPositions ? positionBytes != 0 : positionBytes < row.tf) ||
-            positionBytes > h.positionBytes - positions) {
+            !block_detail::ReadVarint(bytes, &offset, &positionBytes)) {
             return false;
         }
-        row.positionOffset = positions;
+        row.tf = h.accountingEncoding ? encodedTf >> 1 : encodedTf;
+        if (row.tf == 0 || row.tf > row.documentLength ||
+            positionBytes < row.tf || positionBytes > h.positionBytes - positions) {
+            return false;
+        }
+        row.positionOffset = positions |
+            (h.accountingEncoding && (encodedTf & 1) != 0 ? POSTING_ACCOUNTING_OWNER_MASK : 0);
         row.positionBytes = static_cast<uint32_t>(positionBytes);
         positions += row.positionBytes;
         if (maxTf < row.tf) {
@@ -385,11 +397,12 @@ inline bool DecodePostingPositionSlice(PostingBlockBytes bytes, uint64_t tf, std
 inline bool DecodePostingPositions(PostingBlockBytes bytes, const PostingBlockRowStats& row,
     std::vector<uint64_t>* out)
 {
-    if (bytes.data == nullptr || row.positionOffset > bytes.size ||
-        row.positionBytes > bytes.size - row.positionOffset) {
+    const uint32_t offset = PostingPositionOffset(row);
+    if (bytes.data == nullptr || offset > bytes.size ||
+        row.positionBytes > bytes.size - offset) {
         return false;
     }
-    return DecodePostingPositionSlice(PostingBlockBytes(bytes.data + row.positionOffset, row.positionBytes),
+    return DecodePostingPositionSlice(PostingBlockBytes(bytes.data + offset, row.positionBytes),
         row.tf, out);
 }
 
@@ -407,9 +420,6 @@ inline bool ValidatePostingBlock(const PostingBlockData& data)
         !DecodePostingBlockStats(h, PostingBlockBytes(data.stats), &stats) ||
         data.positions.size() != h.positionBytes) {
         return false;
-    }
-    if (h.externalPositions) {
-        return true;
     }
     for (const PostingBlockRowStats& row : stats) {
         std::vector<uint64_t> positions;

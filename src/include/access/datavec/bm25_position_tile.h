@@ -182,10 +182,8 @@ inline bool DecodePositionTile(PostingBlockBytes bytes, std::vector<BlockPosting
     std::vector<BlockPosting> postings;
     postings.reserve(keys.size());
     for (size_t i = 0; i < keys.size(); ++i) {
-        BlockPosting posting{keys[i], stats[i].documentLength, {}};
-        if (header.externalPositions) {
-            posting.frequency = stats[i].tf;
-        } else if (!DecodePostingPositions(PostingBlockBytes(data.positions), stats[i], &posting.positions)) {
+        BlockPosting posting{keys[i], stats[i].documentLength, {}, HasAccountingOwner(stats[i])};
+        if (!DecodePostingPositions(PostingBlockBytes(data.positions), stats[i], &posting.positions)) {
             return false;
         }
         postings.push_back(std::move(posting));

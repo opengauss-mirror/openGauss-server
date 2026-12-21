@@ -42,7 +42,7 @@ static THR_LOCAL int creatingRole = 0;
 
 /*
  * A parent relation lock protects the ownership mapping from independent DDL.
- * Cache only completely validated positive mappings, never Relation pointers.
+ * Cache validated mappings or a confirmed absence, using relation identities.
  * A bounded POD cache needs no cross-session memory-context ownership; relcache
  * invalidation also clears entries created by a subsequently aborted command.
  */
@@ -64,7 +64,7 @@ static void InvalidateAuxiliaryCache(Datum argument, Oid relation)
     for (unsigned int i = 0; i < AUXILIARY_CACHE_SIZE; ++i) {
         AuxiliaryCacheEntry& entry = auxiliaryCache[i];
         if (!OidIsValid(relation) || entry.owner == relation || entry.auxiliary == relation) {
-            entry.auxiliary = InvalidOid;
+            entry.owner = InvalidOid;
         }
     }
 }
@@ -85,7 +85,7 @@ static AuxiliaryCacheEntry* FindCachedAuxiliary(Relation owner, Bm25AuxIndexRole
 {
     for (unsigned int i = 0; i < AUXILIARY_CACHE_SIZE; ++i) {
         AuxiliaryCacheEntry& entry = auxiliaryCache[i];
-        if (OidIsValid(entry.auxiliary) && entry.database == u_sess->proc_cxt.MyDatabaseId &&
+        if (OidIsValid(entry.owner) && entry.database == u_sess->proc_cxt.MyDatabaseId &&
             entry.owner == RelationGetRelid(owner) && entry.role == (int)role &&
             RelFileNodeEquals(entry.ownerNode, owner->rd_node)) {
             return &entry;
@@ -277,6 +277,8 @@ void Bm25AuxIndexCatalogCreated(Relation heap, Relation auxiliary, Datum relopti
     parent.objectId = owner;
     child.objectSubId = parent.objectSubId = 0;
     recordDependencyOn(&child, &parent, DEPENDENCY_INTERNAL);
+    InvalidateAuxiliaryCache((Datum)0, owner);
+    CacheInvalidateRelcacheByRelid(owner);
 }
 
 Oid Bm25FindAuxIndex(Relation owner, Bm25AuxIndexRole role, bool missingOk)
@@ -289,6 +291,10 @@ Oid Bm25FindAuxIndex(Relation owner, Bm25AuxIndexRole role, bool missingOk)
     EnsureAuxiliaryCacheCallback();
     const AuxiliaryCacheEntry* cached = FindCachedAuxiliary(owner, role);
     if (cached != NULL) {
+        if (!OidIsValid(cached->auxiliary) && !missingOk) {
+            ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
+                errmsg("BM25 index \"%s\" is missing its auxiliary index", RelationGetRelationName(owner))));
+        }
         return cached->auxiliary;
     }
     Relation dependencies = heap_open(DependRelationId, AccessShareLock);
@@ -330,9 +336,8 @@ Oid Bm25FindAuxIndex(Relation owner, Bm25AuxIndexRole role, bool missingOk)
         ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
             errmsg("BM25 index \"%s\" is missing its auxiliary index", RelationGetRelationName(owner))));
     }
-    if (OidIsValid(result)) {
-        CacheAuxiliary(owner, role, result);
-    }
+    // Cache the inline case too, so inserts need no repeat pg_depend scan.
+    CacheAuxiliary(owner, role, result);
     return result;
 }
 

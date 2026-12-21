@@ -10,14 +10,18 @@
 
 #include "access/datavec/bm25.h"
 #include "access/datavec/bm25_position_storage.h"
+#include "access/datavec/bm25_position_owner.h"
 #include "access/datavec/varblock.h"
 #include "access/generic_xlog.h"
 #include "commands/tablespace.h"
+#include "knl/knl_variable.h"
 #include "miscadmin.h"
 #include "storage/buf/bufmgr.h"
 #include "storage/buf/bufpage.h"
 #include "storage/indexfsm.h"
+#include "storage/freespace.h"
 #include "storage/lmgr.h"
+#include "utils/memutils.h"
 
 namespace bm25_position {
 namespace {
@@ -320,50 +324,199 @@ static Size ExtentChunkSize(const StorageExtent& extent, Size offset)
     return Min(PAYLOAD_BYTES, extent.byteSize - offset);
 }
 
-// Called under the extension lock, which serializes all allocations. The
-// reclaim lock excludes sweep during the probe and subsequent allocation.
+enum class FreePageProbe { Free, Other, Busy };
+
+// Never wait for a candidate latch under the extension lock. A token append
+// may already hold its old tail latch while requesting that same lock.
+static FreePageProbe ProbePositionFreePage(Relation index, BlockNumber block, PositionIOBudget* budget)
+{
+    CHECK_FOR_INTERRUPTS();
+    if (budget != nullptr) {
+        budget->Charge(1);
+    }
+    Buffer buffer = ReadBufferExtended(index, MAIN_FORKNUM, block, RBM_NORMAL, nullptr);
+    if (!BufferIsValid(buffer)) {
+        InvalidStorage(index, block);
+    }
+    if (!ConditionalLockBuffer(buffer)) {
+        ReleaseBuffer(buffer);
+        return FreePageProbe::Busy;
+    }
+    const Page page = BufferGetPage(buffer);
+    const bool free = ValidatePageHeader(page, PageKind::Free, FREE_BYTES);
+    if (!free) {
+        // Correct a stale whole-page hint without losing packed blob capacity.
+        // Do not rebuild the upper map here: that also resets its scan hints.
+        RecordPageWithFreeSpace(index, block, VarBlockImmutableFreeSpace(page));
+    }
+    UnlockReleaseBuffer(buffer);
+    return free ? FreePageProbe::Free : FreePageProbe::Other;
+}
+
+// One palloc'd POD in rd_indexcxt, as required by the rd_amcache contract.
+// Losing this backend-local hint on invalidation/reconnect affects only reuse
+// efficiency; no allocation or object reference depends on it.
+struct PositionReuseCursor {
+    uint32_t magic;
+    RelFileNode node;
+    BlockNumber nextBlock;
+    BlockNumber scanEnd;
+};
+
+static PositionReuseCursor* GetPositionReuseCursor(Relation index, BlockNumber end, BlockNumber pages)
+{
+    constexpr uint32_t magic = 0x42524631; // BRF1
+    PositionReuseCursor* cursor = static_cast<PositionReuseCursor*>(index->rd_amcache);
+    if (cursor == nullptr) {
+        cursor = static_cast<PositionReuseCursor*>(
+            MemoryContextAllocZero(index->rd_indexcxt, sizeof(PositionReuseCursor)));
+        cursor->magic = magic;
+        // Zero is not a valid allocator page, so force first-use seeding.
+        cursor->nextBlock = InvalidBlockNumber;
+        index->rd_amcache = cursor;
+    } else if (cursor->magic != magic) {
+        // A future BM25 cache user must not be mistaken for this optional hint.
+        return nullptr;
+    }
+    if (cursor->nextBlock == InvalidBlockNumber || !RelFileNodeEquals(cursor->node, index->rd_node)) {
+        cursor->node = index->rd_node;
+        cursor->scanEnd = end;
+        uint64_t seed = static_cast<uint64_t>(t_thrd.proc_cxt.MyProcPid);
+        seed ^= static_cast<uint64_t>(index->rd_node.relNode) * UINT64CONST(0x9e3779b97f4a7c15);
+        seed ^= static_cast<uint64_t>(index->rd_node.dbNode) << 32;
+        seed ^= static_cast<uint64_t>(index->rd_node.spcNode) * UINT64CONST(0xbf58476d1ce4e5b9);
+        seed ^= static_cast<uint16_t>(index->rd_node.bucketNode);
+        seed ^= seed >> 30;
+        seed *= UINT64CONST(0xbf58476d1ce4e5b9);
+        seed ^= seed >> 27;
+        cursor->nextBlock = 1 + static_cast<BlockNumber>(seed % (end - pages));
+    } else if (cursor->nextBlock == POSITION_STORAGE_META_BLOCK || cursor->scanEnd <= 1 ||
+        cursor->scanEnd > end || cursor->nextBlock >= cursor->scanEnd) {
+        // Zero means the preceding fixed-range pass finished. Refresh the
+        // horizon only at this boundary, so concurrent extension cannot keep
+        // moving the end away from a scanner that must return to low blocks.
+        cursor->scanEnd = end;
+        cursor->nextBlock = 1;
+    } else if (pages > cursor->scanEnd - 1) {
+        // A larger request may not fit within an old short scan horizon.
+        cursor->scanEnd = end;
+        if (cursor->nextBlock > end - pages) {
+            cursor->nextBlock = 1;
+        }
+    }
+    return cursor;
+}
+
+// Finish at a fixed horizon rather than joining the physical tail to block 1.
+// The next call starts a new pass and refreshes the horizon. Wide arithmetic
+// also handles indexes close to the BlockNumber limit safely.
+static void AdvancePositionReuseCursor(PositionReuseCursor* cursor, uint64_t steps)
+{
+    const uint64_t next = static_cast<uint64_t>(cursor->nextBlock) + steps;
+    cursor->nextBlock = next >= cursor->scanEnd ? POSITION_STORAGE_META_BLOCK : static_cast<BlockNumber>(next);
+}
+
+static void SavePositionReuseCursor(Relation index, const PositionReuseCursor& value)
+{
+    // An open index's rd_amcache can be freed by relcache reload. Fetch its
+    // current pointer only in this non-interruptible, catalog-free fragment;
+    // never retain that pointer across buffer I/O or CHECK_FOR_INTERRUPTS.
+    PositionReuseCursor* current = static_cast<PositionReuseCursor*>(index->rd_amcache);
+    if (current != nullptr && current->magic == value.magic &&
+        RelFileNodeEquals(current->node, value.node) && RelFileNodeEquals(index->rd_node, value.node)) {
+        current->nextBlock = value.nextBlock;
+        current->scanEnd = value.scanEnd;
+    }
+}
+
+// Called under the extension lock, which serializes whole-page allocation.
+// The caller's recycle guard excludes sweep through probe and initialization.
 static BlockNumber TryFindFreeExtent(Relation index, BlockNumber pages, PositionIOBudget* budget)
 {
     const BlockNumber end = RelationGetNumberOfBlocks(index);
-    BlockNumber skipped[8];
-    size_t skippedCount = 0;
-    BlockNumber selected = InvalidBlockNumber;
-    for (size_t attempt = 0; attempt < lengthof(skipped); ++attempt) {
-        const BlockNumber block = GetFreeIndexPage(index);
-        if (block == InvalidBlockNumber) {
+    if (pages == 0 || end <= 1 || pages > end - 1) {
+        return InvalidBlockNumber;
+    }
+    if (pages == 1) {
+        // The index FSM helper asks for only half a page. This shared FSM also
+        // contains partial blobs, so request the highest category instead.
+        // Eight attempts bound stale/busy hint work, not extent-search progress.
+        for (size_t attempt = 0; attempt < 8; ++attempt) {
+            const BlockNumber block = GetPageWithFreeSpace(index, MaxFSMRequestSize);
+            if (block == InvalidBlockNumber) {
+                break;
+            }
+            RecordUsedIndexPage(index, block);
+            if (block != POSITION_STORAGE_META_BLOCK && block < end &&
+                ProbePositionFreePage(index, block, budget) == FreePageProbe::Free) {
+                return block;
+            }
+            // A busy candidate's unverified hint remains consumed. A later
+            // sweep can republish it if it was genuinely Free; never restore
+            // an unverified whole-page hint over another allocator's result.
+        }
+        return InvalidBlockNumber;
+    }
+
+    // Fresh online imports normally have no reusable whole-page pool. Avoid
+    // 128 leaf-hint reads for every extent in that case. This getter consumes
+    // no free-space value; the physical cursor below still determines progress.
+    if (GetPageWithFreeSpace(index, MaxFSMRequestSize) == InvalidBlockNumber) {
+        return InvalidBlockNumber;
+    }
+    PositionReuseCursor local;
+    {
+        const PositionReuseCursor* cached = GetPositionReuseCursor(index, end, pages);
+        if (cached == nullptr) {
+            return InvalidBlockNumber;
+        }
+        local = *cached;
+    }
+    PositionReuseCursor* cursor = &local;
+    constexpr uint32_t maxHintPositions = 128;
+    const uint64_t dataLimit = Max(static_cast<uint64_t>(maxHintPositions), static_cast<uint64_t>(pages));
+    uint64_t dataReads = 0;
+    const BlockNumber lastStart = local.scanEnd - pages;
+    for (uint32_t hints = 0; hints < maxHintPositions && cursor->nextBlock != POSITION_STORAGE_META_BLOCK;) {
+        CHECK_FOR_INTERRUPTS();
+        const BlockNumber block = cursor->nextBlock;
+        if (block > lastStart) {
+            // Do not join a fixed scan horizon to the beginning of the file.
+            cursor->nextBlock = POSITION_STORAGE_META_BLOCK;
+            SavePositionReuseCursor(index, local);
             break;
         }
-        if (block == POSITION_STORAGE_META_BLOCK || block >= end) {
+        ++hints;
+        if (GetRecordedFreeSpace(index, block) < MaxFSMRequestSize) {
+            AdvancePositionReuseCursor(cursor, 1);
+            SavePositionReuseCursor(index, local);
             continue;
         }
+        if (dataLimit - dataReads < pages) {
+            // Keep this candidate's START for a fresh full validation on the
+            // next call. Resuming inside it could miss an exactly-sized run.
+            return InvalidBlockNumber;
+        }
         BlockNumber matched = 0;
-        for (; matched < pages && matched < end - block; ++matched) {
-            CHECK_FOR_INTERRUPTS();
-            if (budget != nullptr) {
-                budget->Charge(1);
-            }
-            Buffer buffer = ReadPositionBuffer(index, block + matched, BUFFER_LOCK_SHARE);
-            const bool free = ValidatePageHeader(BufferGetPage(buffer), PageKind::Free, FREE_BYTES);
-            UnlockReleaseBuffer(buffer);
-            if (!free) {
+        for (; matched < pages; ++matched) {
+            ++dataReads;
+            if (ProbePositionFreePage(index, block + matched, budget) != FreePageProbe::Free) {
                 break;
             }
         }
         if (matched == pages) {
-            selected = block;
-            break;
+            AdvancePositionReuseCursor(cursor, pages);
+            SavePositionReuseCursor(index, local);
+            return block;
         }
-        if (matched != 0) {
-            skipped[skippedCount++] = block;
-        }
+        // Every start in this short prefix crosses its first non-Free page.
+        // For a busy page the skip is conservative for this pass only; a new
+        // pass will reconsider it. Correct Free hints were never consumed.
+        const uint64_t skipped = static_cast<uint64_t>(matched) + 1;
+        AdvancePositionReuseCursor(cursor, skipped);
+        SavePositionReuseCursor(index, local);
     }
-    for (size_t n = 0; n < skippedCount; ++n) {
-        // Preserve short free ranges for smaller allocations.
-        if (selected == InvalidBlockNumber || skipped[n] < selected || skipped[n] - selected >= pages) {
-            RecordFreeIndexPage(index, skipped[n]);
-        }
-    }
-    return selected;
+    return InvalidBlockNumber;
 }
 
 // Reserve exactly one extent. These new pages are not discoverable via the
@@ -404,7 +557,9 @@ static StorageExtent WriteExtent(Relation index, PageKind kind, const BytePart* 
     if (budget != nullptr) {
         budget->Charge(pageCount);
     }
-    const bool canReuse = PositionPageReuseEnabled(index);
+    // A build writes a private, newly allocated relfilenode. It has no retired
+    // graph to reuse, and can keep its batched contiguous extension path.
+    const bool canReuse = !building && PositionPageReuseEnabled(index);
     Buffer reserved[MAX_POSITION_EXTENSION_PINS];
     const bool batched = !building && !canReuse && ReservePositionExtent(index, pageCount, reserved);
     bool extensionLocked = !batched;
@@ -474,6 +629,32 @@ static StorageExtent WriteExtent(Relation index, PageKind kind, const BytePart* 
     return extent;
 }
 
+static bool ReusablePositionPage(Page page)
+{
+    return ValidatePageHeader(page, PageKind::Free, FREE_BYTES);
+}
+
+// Return a pinned, exclusively latched page. A logged Free marker, never an
+// FSM hint alone, authorizes reinitialization by the token/blob allocator.
+static Buffer AllocatePositionPage(Relation index, ForkNumber fork)
+{
+    Assert(fork == MAIN_FORKNUM);
+    LockRelationForExtension(index, ExclusiveLock);
+    const BlockNumber free = PositionPageReuseEnabled(index) ? TryFindFreeExtent(index, 1, nullptr) : InvalidBlockNumber;
+    Buffer buffer = ReadPositionBuffer(index, free == InvalidBlockNumber ? P_NEW : free, BUFFER_LOCK_EXCLUSIVE);
+    const bool valid = free == InvalidBlockNumber ? PageIsNew(BufferGetPage(buffer)) :
+        ReusablePositionPage(BufferGetPage(buffer));
+    UnlockRelationForExtension(index, ExclusiveLock);
+    if (!valid) {
+        const BlockNumber block = BufferGetBlockNumber(buffer);
+        UnlockReleaseBuffer(buffer);
+        InvalidStorage(index, block);
+    }
+    return buffer;
+}
+
+static const VarBlockBlobAllocator POSITION_BLOB_ALLOCATOR = {AllocatePositionPage, ReusablePositionPage};
+
 static ItemPointerData ExtentItem(const StorageExtent& extent)
 {
     ItemPointerData item;
@@ -487,8 +668,10 @@ static StorageExtent WritePacked(Relation index, PageKind kind, const void* data
     if (budget != nullptr) {
         budget->Charge(1);
     }
-    ItemPointerData item = kind == PageKind::Posting ? VarBlockWriteCompact(index, MAIN_FORKNUM, data, size, building) :
-        VarBlockWriteImmutable(index, MAIN_FORKNUM, data, size, 0, building);
+    const auto *allocator = !building && PositionPageReuseEnabled(index) ? &POSITION_BLOB_ALLOCATOR : nullptr;
+    ItemPointerData item = kind == PageKind::Posting ?
+        VarBlockWriteCompactWithAllocator(index, MAIN_FORKNUM, data, size, building, allocator) :
+        VarBlockWriteImmutableWithAllocator(index, MAIN_FORKNUM, data, size, 0, building, allocator);
     return StorageExtent(ItemPointerGetBlockNumber(&item), static_cast<uint32_t>(size),
         ItemPointerGetOffsetNumber(&item));
 }
@@ -621,6 +804,28 @@ static bool IsMarked(const PositionPageMap& pages, BlockNumber block)
     return (pages.live[block / 8] & (1u << (block % 8))) != 0;
 }
 
+struct PackedMarkState {
+    Relation index;
+    PositionPageMap *pages;
+};
+
+static void MarkPackedChunk(const ItemPointerData *item, void *arg)
+{
+    auto& state = *static_cast<PackedMarkState *>(arg);
+    auto& pages = *state.pages;
+    const BlockNumber block = ItemPointerGetBlockNumber(item);
+    if (block == POSITION_STORAGE_META_BLOCK || block >= pages.blockCount ||
+        (IsMarked(pages, block) && pages.slots.find(block) == pages.slots.end())) {
+        InvalidStorage(state.index, block);
+    }
+    auto& slots = pages.slots[block];
+    const OffsetNumber offset = ItemPointerGetOffsetNumber(item);
+    if (std::find(slots.begin(), slots.end(), offset) == slots.end()) {
+        slots.push_back(offset);
+    }
+    pages.live[block / 8] |= static_cast<uint8_t>(1u << (block % 8));
+}
+
 static void MarkExtent(Relation index, PositionPageMap& pages, PageKind kind, const StorageExtent& extent)
 {
     const Size maximum = kind == PageKind::Posting ? MAX_POSTING_BYTES : POSITION_STORAGE_MAX_DIRECTORY_BYTES;
@@ -630,13 +835,17 @@ static void MarkExtent(Relation index, PositionPageMap& pages, PageKind kind, co
         InvalidStorage(index, extent.firstBlock);
     }
     if (extent.firstSlot != 0) {
-        pages.live[extent.firstBlock / 8] |= (1u << (extent.firstBlock % 8));
+        const ItemPointerData item = ExtentItem(extent);
+        PackedMarkState state{index, &pages};
+        if (!VarBlockVisitImmutable(index, MAIN_FORKNUM, &item, extent.byteSize, MarkPackedChunk, &state)) {
+            InvalidStorage(index, extent.firstBlock);
+        }
         return;
     }
     for (Size offset = 0; offset < extent.byteSize; offset += PAYLOAD_BYTES) {
         CHECK_FOR_INTERRUPTS();
         const BlockNumber block = extent.firstBlock + static_cast<BlockNumber>(offset / PAYLOAD_BYTES);
-        if (IsMarked(pages, block)) {
+        if (pages.slots.find(block) != pages.slots.end()) {
             InvalidStorage(index, block);
         }
         Buffer buffer = ReadPositionBuffer(index, block, BUFFER_LOCK_SHARE);
@@ -818,6 +1027,7 @@ struct PositionTokenScan {
     std::vector<uint8_t> overflow;
     std::exception_ptr exception;
     bool corrupt = false;
+    PositionPageMap* pages = nullptr;
 };
 
 static bool ScanPositionTokenItems(Page page, PositionTokenScan& scan)
@@ -867,12 +1077,20 @@ static bool ScanPositionTokenItems(Page page, PositionTokenScan& scan)
                 scan.corrupt = true;
                 return true;
             }
+            if (scan.pages != nullptr) {
+                MarkExtent(scan.index, *scan.pages, PageKind::Directory, extent);
+            }
+            if (scan.counters != nullptr) {
+                ReserveScanMemory(scan.counters, scan.counters->directoryScratchBytes, 2 * extent.byteSize);
+            }
             ReadExtentBytes(scan.index, PageKind::Directory, extent, 0, extent.byteSize, scan.overflow,
                 scan.counters == nullptr ? nullptr : &scan.counters->directoryPageAccesses, nullptr);
             key = scan.overflow.data();
         }
 
         if (scan.all != nullptr) {
+            ChargeScanMemory(scan.counters, 2 * static_cast<uint64_t>(keySize) +
+                sizeof(TermSlotBucket::value_type) + 8 * sizeof(void*));
             std::string term(reinterpret_cast<const char*>(key), keySize);
             if (term.find('\0') != std::string::npos || PositionTermHash(term) != hash ||
                 !scan.all->emplace(std::move(term), slot).second) {
@@ -894,10 +1112,18 @@ static bool ScanPositionTokenItems(Page page, PositionTokenScan& scan)
     return false;
 }
 
-static bool VisitPositionTokenPage(Buffer, Page page, void* arg)
+static bool VisitPositionTokenPage(Buffer buffer, Page page, void* arg)
 {
     auto& scan = *static_cast<PositionTokenScan*>(arg);
     try {
+        if (scan.pages != nullptr) {
+            auto& pages = *scan.pages;
+            const BlockNumber block = BufferGetBlockNumber(buffer);
+            if (block == POSITION_STORAGE_META_BLOCK || block >= pages.blockCount || IsMarked(pages, block)) {
+                InvalidStorage(scan.index, block);
+            }
+            pages.live[block / 8] |= static_cast<uint8_t>(1u << (block % 8));
+        }
         return ScanPositionTokenItems(page, scan);
     } catch (...) {
         // The shared visitor returns the still locked page to our caller.
@@ -931,16 +1157,7 @@ static void ScanPositionTokenBucket(BlockNumber head, PositionTokenScan& scan)
 
 static Buffer AllocatePositionTokenPage(Relation index, ForkNumber fork)
 {
-    Assert(fork == MAIN_FORKNUM);
-    LockRelationForExtension(index, ExclusiveLock);
-    Buffer buffer = ReadPositionBuffer(index, P_NEW, BUFFER_LOCK_EXCLUSIVE);
-    UnlockRelationForExtension(index, ExclusiveLock);
-    if (!PageIsNew(BufferGetPage(buffer))) {
-        const BlockNumber block = BufferGetBlockNumber(buffer);
-        UnlockReleaseBuffer(buffer);
-        InvalidStorage(index, block);
-    }
-    return buffer;
+    return AllocatePositionPage(index, fork);
 }
 
 static Size EncodePositionTokenItem(Relation index, size_t bucket, const std::string& term, const DirectoryRef& ref,
@@ -960,8 +1177,9 @@ static Size EncodePositionTokenItem(Relation index, size_t bucket, const std::st
         std::copy(term.begin(), term.end(), bytes + POSITION_TOKEN_HEADER_BYTES);
         return POSITION_TOKEN_HEADER_BYTES + keySize;
     }
-    const StorageExtent extent = WritePositionDirectory(index, std::vector<uint8_t>(term.begin(), term.end()),
-        nullptr, true, building);
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    owner.Get().assign(term.begin(), term.end());
+    const StorageExtent extent = WritePositionDirectory(index, owner.Get(), nullptr, true, building);
     uint8_t* key = bytes + POSITION_TOKEN_HEADER_BYTES;
     WriteHeaderField(key, 0, extent.firstBlock);
     WriteHeaderField(key, 4, extent.byteSize);
@@ -1008,7 +1226,9 @@ DirectoryRef LookupPositionBucketTerm(Relation index, const StorageRoot& root, c
     const BlockNumber head = ReadPositionBucketLinks(index, root, directory, bucket, counters).head;
     const PositionLookupTarget target{PositionTermHash(term), 0, &term};
     DirectoryRef ref;
-    PositionTokenScan scan{index, bucket, &target, &target + 1, &ref, 1, nullptr, counters, {}, {}};
+    BackendScopedOwner<PositionTokenScan> owner;
+    auto& scan = owner.Get();
+    scan = {index, bucket, &target, &target + 1, &ref, 1, nullptr, counters, {}, {}};
     ScanPositionTokenBucket(head, scan);
     return ref;
 }
@@ -1024,7 +1244,11 @@ void LookupPositionBucketTerms(Relation index, const StorageRoot& root, const Te
     if (head == InvalidBlockNumber) {
         return;
     }
-    std::vector<PositionLookupTarget> targets;
+    struct Scratch { std::vector<PositionLookupTarget> targets; PositionTokenScan scan; };
+    BackendScopedOwner<Scratch> owner;
+    auto& targets = owner.Get().targets;
+    auto& scan = owner.Get().scan;
+    ChargeScanMemory(counters, 2 * static_cast<uint64_t>(terms.size()) * sizeof(PositionLookupTarget));
     targets.reserve(terms.size());
     for (size_t i = 0; i < terms.size(); ++i) {
         targets.push_back({PositionTermHash(*terms[i]), i, terms[i]});
@@ -1032,7 +1256,7 @@ void LookupPositionBucketTerms(Relation index, const StorageRoot& root, const Te
     std::sort(targets.begin(), targets.end(), [](const PositionLookupTarget& a, const PositionLookupTarget& b) {
         return a.hash < b.hash;
     });
-    PositionTokenScan scan{index, bucket, targets.data(), targets.data() + targets.size(), refs.data(), terms.size(),
+    scan = {index, bucket, targets.data(), targets.data() + targets.size(), refs.data(), terms.size(),
         nullptr, counters, {}, {}};
     ScanPositionTokenBucket(head, scan);
 }
@@ -1042,7 +1266,21 @@ void ReadPositionDiskHashBucket(Relation index, const StorageRoot& root, const T
 {
     const BlockNumber head = ReadPositionBucketLinks(index, root, directory, bucket, counters).head;
     terms.clear();
-    PositionTokenScan scan{index, bucket, nullptr, nullptr, nullptr, 0, &terms, counters, {}, {}};
+    BackendScopedOwner<PositionTokenScan> owner;
+    auto& scan = owner.Get();
+    scan = {index, bucket, nullptr, nullptr, nullptr, 0, &terms, counters, {}, {}};
+    ScanPositionTokenBucket(head, scan);
+}
+
+void MarkPositionDiskHashBucket(Relation index, const StorageRoot& root, const TermDirectory& directory,
+    size_t bucket, TermSlotBucket& terms, PositionPageMap& pages)
+{
+    const BlockNumber head = ReadPositionBucketLinks(index, root, directory, bucket, nullptr).head;
+    terms.clear();
+    BackendScopedOwner<PositionTokenScan> owner;
+    auto& scan = owner.Get();
+    scan = {index, bucket, nullptr, nullptr, nullptr, 0, &terms, nullptr, {}, {}};
+    scan.pages = &pages;
     ScanPositionTokenBucket(head, scan);
 }
 
@@ -1300,6 +1538,27 @@ void PopPositionRetired(Relation index, size_t limit, std::vector<StorageExtent>
     UnlockReleaseBuffer(buffer);
 }
 
+void ClearPositionRetired(Relation index)
+{
+    Assert(CheckLockRelationOid(RelationGetRelid(index), AccessExclusiveLock));
+    Buffer buffer = ReadPositionBuffer(index, POSITION_STORAGE_META_BLOCK, BUFFER_LOCK_EXCLUSIVE);
+    Page page = BufferGetPage(buffer);
+    StorageRoot root = {};
+    if (!DecodeMeta(page, root)) {
+        UnlockReleaseBuffer(buffer);
+        InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
+    }
+    if (root.retiredCount != 0) {
+        GenericXLogState* state = GenericXLogStart(index);
+        page = GenericXLogRegisterBuffer(state, buffer, 0);
+        auto* content = reinterpret_cast<uint8_t*>(PageGetContents(page));
+        WriteHeaderField(content, RETIRED_COUNT_OFFSET, 0);
+        WriteHeaderField(content, RETIRED_HEAD_OFFSET, 0);
+        GenericXLogFinish(state);
+    }
+    UnlockReleaseBuffer(buffer);
+}
+
 StorageExtent WritePositionDirectory(Relation index, const std::vector<uint8_t>& bytes,
     PositionIOBudget* budget, bool pack, bool building)
 {
@@ -1342,6 +1601,9 @@ void ReadPositionDirectory(Relation index, const StorageRoot& root, std::vector<
     if (!RelFileNodeEquals(index->rd_node, root.relFileNode) ||
         (!IsEmptyDirectory(root.directory) && !IsValidExtent(root.directory, POSITION_STORAGE_MAX_DIRECTORY_BYTES))) {
         InvalidStorage(index, POSITION_STORAGE_META_BLOCK);
+    }
+    if (counters != nullptr) {
+        ReserveScanMemory(counters, counters->directoryScratchBytes, 2 * static_cast<uint64_t>(root.directory.byteSize));
     }
     ReadExtentBytes(index, PageKind::Directory, root.directory, 0, root.directory.byteSize, bytes,
         counters == nullptr ? nullptr : &counters->directoryPageAccesses, budget);
@@ -1407,9 +1669,6 @@ void WritePositionPostingBlock(Relation index, const PostingBlockData& data, Blo
         uint8_t* packed = static_cast<uint8_t*>(palloc(size));
         Size offset = 0;
         for (const BytePart& part : parts) {
-            if (part.size == 0) {
-                continue;
-            }
             errno_t rc = memcpy_s(packed + offset, size - offset, part.data, part.size);
             securec_check(rc, "", "");
             offset += part.size;
@@ -1442,6 +1701,24 @@ bool InitPositionPageMap(Relation index, PositionPageMap& pages)
     return true;
 }
 
+void MarkPositionBucketHeads(Relation index, PositionPageMap& pages, const TermDirectory& directory)
+{
+    if (!directory.HasStableBucketHeads()) {
+        return;
+    }
+    const BlockNumber block = directory.bucketHeadBlock;
+    if (block == POSITION_STORAGE_META_BLOCK || block >= pages.blockCount || IsMarked(pages, block)) {
+        InvalidStorage(index, block);
+    }
+    Buffer buffer = ReadPositionBuffer(index, block, BUFFER_LOCK_SHARE);
+    const bool valid = ValidatePageHeader(BufferGetPage(buffer), PageKind::BucketHeads, BUCKET_HEAD_BYTES);
+    UnlockReleaseBuffer(buffer);
+    if (!valid) {
+        InvalidStorage(index, block);
+    }
+    pages.live[block / 8] |= static_cast<uint8_t>(1u << (block % 8));
+}
+
 void MarkPositionDirectoryExtent(Relation index, PositionPageMap& pages, const StorageExtent& extent)
 {
     if (!IsEmptyDirectory(extent)) {
@@ -1459,7 +1736,8 @@ void MarkPositionPostingExtent(Relation index, PositionPageMap& pages, const Blo
     PostingBlockHeader header;
     ReadPostingHeader(index, entry.block, extent, header, nullptr);
     const auto& dir = entry.header;
-    if (header.postingCount != dir.postingCount || header.keyBytes != dir.keyBytes ||
+    if (header.postingCount != dir.postingCount || header.accountingEncoding != dir.accountingEncoding ||
+        header.keyBytes != dir.keyBytes ||
         header.statsBytes != dir.statsBytes || header.positionBytes != dir.positionBytes ||
         header.firstKey != dir.firstKey || header.lastKey != dir.lastKey || header.maxTf != dir.maxTf ||
         header.minDocumentLength != dir.minDocumentLength) {
@@ -1479,6 +1757,11 @@ BlockNumber SweepPositionPages(Relation index, const PositionPageMap& pages)
     for (BlockNumber block = 1; block < pages.blockCount; ++block) {
         CHECK_FOR_INTERRUPTS();
         if (IsMarked(pages, block)) {
+            const auto packed = pages.slots.find(block);
+            if (packed != pages.slots.end() &&
+                !VarBlockSweepImmutablePage(index, MAIN_FORKNUM, block, packed->second.data(), packed->second.size())) {
+                InvalidStorage(index, block);
+            }
             continue;
         }
         Buffer buffer = ReadPositionBuffer(index, block, BUFFER_LOCK_EXCLUSIVE);

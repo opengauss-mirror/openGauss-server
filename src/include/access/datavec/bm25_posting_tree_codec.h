@@ -70,9 +70,8 @@ inline uint32_t Checksum(const uint8_t* bytes, size_t used)
 
 inline bool SamePosting(const BlockPosting& a, const BlockPosting& b)
 {
-    return a.key == b.key && a.documentLength == b.documentLength &&
-        PostingFrequency(a) == PostingFrequency(b) &&
-        PostingHasExternalPositions(a) == PostingHasExternalPositions(b) && a.positions == b.positions;
+    return a.key == b.key && a.documentLength == b.documentLength && a.positions == b.positions &&
+        a.accountingOwner == b.accountingOwner;
 }
 
 inline bool EncodeDelta(const std::vector<BlockPosting>& rows, std::vector<uint8_t>& bytes)
@@ -133,10 +132,8 @@ inline bool DecodeDelta(PostingBlockBytes bytes, std::vector<BlockPosting>& rows
     std::vector<BlockPosting> result;
     result.reserve(decodedKeys.size());
     for (size_t i = 0; i < decodedKeys.size(); ++i) {
-        BlockPosting row{decodedKeys[i], decodedStats[i].documentLength, {}};
-        if (header.externalPositions) {
-            row.frequency = decodedStats[i].tf;
-        } else if (!DecodePostingPositions(PostingBlockBytes(positions, header.positionBytes), decodedStats[i],
+        BlockPosting row{decodedKeys[i], decodedStats[i].documentLength, {}, HasAccountingOwner(decodedStats[i])};
+        if (!DecodePostingPositions(PostingBlockBytes(positions, header.positionBytes), decodedStats[i],
             &row.positions)) {
             return false;
         }
@@ -170,26 +167,18 @@ inline bool Contents(const PostingTreeNode& node)
         return false;
     }
     RowKey previous = 0;
-    bool hasPositionMode = false;
-    bool externalPositions = false;
     for (const auto& entry : node.blocks) {
         if (entry.header.firstKey <= previous || entry.header.lastKey >= node.highKey ||
-            entry.header.postingCount > POSTING_TREE_MAX_BLOCK_POSTINGS ||
-            (hasPositionMode && entry.header.externalPositions != externalPositions)) {
+            entry.header.postingCount > POSTING_TREE_MAX_BLOCK_POSTINGS) {
             return false;
         }
-        hasPositionMode = true;
-        externalPositions = entry.header.externalPositions;
         previous = entry.header.lastKey;
     }
     previous = 0;
     for (const auto& row : node.delta) {
-        if (row.key <= previous || row.key >= node.highKey ||
-            (hasPositionMode && PostingHasExternalPositions(row) != externalPositions)) {
+        if (row.key <= previous || row.key >= node.highKey) {
             return false;
         }
-        hasPositionMode = true;
-        externalPositions = PostingHasExternalPositions(row);
         previous = row.key;
     }
     return true;
@@ -312,11 +301,8 @@ inline PostingTreeDeltaResult AppendPostingTreeDelta(PostingTreeNode& node, cons
 {
     if (!posting_tree_detail::Capacity(capacity) || node.level != 0 ||
         !posting_tree_detail::Contents(node) || node.generation == UINT64_MAX ||
-        !block_detail::IsHeapRootKey(row.key) || row.key >= node.highKey || PostingFrequency(row) == 0 ||
-        PostingFrequency(row) > row.documentLength ||
-        (!PostingHasExternalPositions(row) && PostingFrequency(row) != row.positions.size()) ||
-        (!node.blocks.empty() && node.blocks.front().header.externalPositions != PostingHasExternalPositions(row)) ||
-        (!node.delta.empty() && PostingHasExternalPositions(node.delta.front()) != PostingHasExternalPositions(row))) {
+        !block_detail::IsHeapRootKey(row.key) || row.key >= node.highKey || row.positions.empty() ||
+        row.positions.size() > row.documentLength) {
         return PostingTreeDeltaResult::Invalid;
     }
     const auto found = std::lower_bound(node.delta.begin(), node.delta.end(), row.key,

@@ -39,13 +39,15 @@ struct CorpusStats {
 };
 
 // Resolve independently of the existence and visibility of physical indexes.
+// A RANGE heap leaf resolves its parent table's column binding.
 // Metadata writers may pass SnapshotSelf while holding the heap DDL lock.
 bool ResolveColumnAnalyzer(Relation heap, AttrNumber attribute, Snapshot snapshot, std::int64_t* version);
 // First CREATE INDEX can establish the binding under the heap's ShareLock.
 // Subsequent builds can pin a different analyzer without changing the binding.
 std::int64_t ResolveOrRegisterBuildAnalyzer(Relation heap, Relation index, AttrNumber attribute);
 
-// A logical index keeps one analyzer for its lifetime, including REINDEX.
+// A logical index keeps one analyzer for its lifetime, including REINDEX,
+// and all its LOCAL RANGE index leaves use that same binding.
 // SnapshotSelf is accepted for kernel DDL under the physical index locks.
 bool ResolveIndexAnalyzer(Relation index, Snapshot snapshot, std::int64_t* version);
 void RecordIndexAnalyzer(Relation heap, Relation index, AttrNumber attribute, std::int64_t version);
@@ -60,12 +62,16 @@ void BindColumnAnalyzer(Relation heap, AttrNumber attribute, std::int64_t versio
     bool replaceExisting);
 
 // The provider must have already proved that its base relation has no view barrier or inherited children.
+// Pass the logical heap. The corpus of a RANGE heap covers every physical leaf.
 // Return false if the current role cannot read the complete column corpus.
 bool CanUseSharedCorpus(Relation heap, AttrNumber attribute);
 
 // Read a complete published version for this query as of its snapshot. An absent term in that version has DF=0.
 bool ReadPublishedCorpus(Relation heap, AttrNumber attribute, Snapshot snapshot, const LoadedAnalyzer& analyzer,
     const AnalyzedText& query, CorpusStats* output);
+
+// Missing or ambiguous mapping makes the LOCAL positional index unavailable.
+Oid FindPositionIndexPartition(Oid indexOid, Oid heapOid);
 
 // Read the physical corpus maintained by one usable positional index. Once a
 // statement selects an index it passes that OID back, rather than changing its

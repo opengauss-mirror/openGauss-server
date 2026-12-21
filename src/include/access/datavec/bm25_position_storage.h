@@ -61,9 +61,14 @@ void LookupPositionBucketTerms(Relation index, const StorageRoot& root, const Te
     ScanCounters* counters = nullptr);
 void ReadPositionDiskHashBucket(Relation index, const StorageRoot& root, const TermDirectory& directory,
     size_t bucket, TermSlotBucket& terms, ScanCounters* counters = nullptr);
+void MarkPositionDiskHashBucket(Relation index, const StorageRoot& root, const TermDirectory& directory,
+    size_t bucket, TermSlotBucket& terms, struct PositionPageMap& pages);
 // The bucket (or the entire topology) must be locked against concurrent writers.
 void AppendPositionBucketTerms(Relation index, const StorageRoot& root, const TermDirectory& directory,
     size_t bucket, const TermSlotBucket& terms, bool building = false);
+// Stable maintenance additionally excludes writers that temporarily drop the
+// bucket lock while updating a LARGE tree: hold the bucket maintenance fence
+// exclusively (or the global topology lock exclusively) through publication.
 void RewritePositionDiskHashBucket(Relation index, const StorageRoot& root, const TermDirectory& directory,
     size_t bucket, const TermSlotBucket& terms);
 
@@ -100,6 +105,8 @@ void EnqueuePositionRetired(Relation index, const std::vector<StorageExtent>& ca
 // The caller must exclude readers before freeing the popped extents.
 // Removing the entries is WAL-logged before returning them for reuse.
 void PopPositionRetired(Relation index, size_t limit, std::vector<StorageExtent>& out);
+// Under maintenance exclusion, clear BEFORE any reachability sweep can recycle an address.
+void ClearPositionRetired(Relation index);
 
 StorageExtent WritePositionDirectory(Relation index, const std::vector<uint8_t>& bytes,
     PositionIOBudget* budget = nullptr, bool pack = true, bool building = false);
@@ -122,14 +129,14 @@ void ReadPositionPostingHeader(Relation index, uint64_t block, PostingBlockHeade
 struct PositionPageMap {
     BlockNumber blockCount;
     uint8_t* live;
+    std::map<BlockNumber, std::vector<OffsetNumber>> slots;
 };
 
 bool PositionPageReuseEnabled(Relation index);
-// Allocate in the caller's memory context. Mark under an ordinary relation
-// lock, which protects immutable extents from other sweeps. To sweep, acquire
-// AccessExclusiveLock and recheck the marked root and relation size. Keep the
-// exclusive lock through transaction end if any pages were freed.
+// Acquire AccessExclusiveLock and the recycle guard BEFORE marking mutable
+// topology. Keep both through sweep, and the relation lock through commit.
 bool InitPositionPageMap(Relation index, PositionPageMap& pages);
+void MarkPositionBucketHeads(Relation index, PositionPageMap& pages, const TermDirectory& directory);
 void MarkPositionDirectoryExtent(Relation index, PositionPageMap& pages, const StorageExtent& extent);
 void MarkPositionPostingExtent(Relation index, PositionPageMap& pages, const BlockDirectoryEntry& entry);
 BlockNumber SweepPositionPages(Relation index, const PositionPageMap& pages);

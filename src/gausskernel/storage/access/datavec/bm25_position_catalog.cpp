@@ -36,9 +36,11 @@
 #include "catalog/pg_am.h"
 #include "catalog/pg_authid.h"
 #include "catalog/pg_namespace.h"
+#include "catalog/pg_partition_fn.h"
 #include "catalog/pg_type.h"
 #include "commands/sequence.h"
 #include "fmgr.h"
+#include "knl/knl_thread.h"
 #include "knl/knl_variable.h"
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
@@ -46,12 +48,15 @@
 #include "storage/lmgr.h"
 #include "storage/smgr/fd.h"
 #include "utils/acl.h"
+#include "utils/catcache.h"
 #include "utils/fmgroids.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/partitionmap.h"
 #include "utils/sec_rls_utils.h"
 #include "utils/snapmgr.h"
+#include "utils/syscache.h"
 #include "utils/timestamp.h"
 
 namespace bm25_position {
@@ -308,10 +313,31 @@ std::int64_t TermHash(const std::string& term)
 
 bool WritableColumn(Relation heap, AttrNumber attribute)
 {
-    return IS_SINGLE_NODE && IsTextColumn(heap, attribute) && heap->rd_rel->relkind == RELKIND_RELATION &&
+    const bool supportedLayout = RelationIsNonpartitioned(heap) ||
+        (RelationIsCommonPartitioned(heap) && heap->partMap != nullptr && PartitionMapIsRange(heap->partMap));
+    return IsTextColumn(heap, attribute) && RelationIsRelation(heap) &&
         heap->rd_rel->relnamespace != PG_CATALOG_NAMESPACE && heap->rd_rel->relpersistence == RELPERSISTENCE_PERMANENT &&
-        !heap->rd_rel->relhassubclass && !RelationIsPartitioned(heap) && !RELATION_OWN_BUCKET(heap) &&
+        !heap->rd_rel->relhassubclass && supportedLayout && !RelationIsPartition(heap) && !RELATION_OWN_BUCKET(heap) &&
         !RelationIsColStore(heap) && !RelationIsUstoreFormat(heap);
+}
+
+Oid LogicalIndexOid(Relation index)
+{
+    // A local index leaf shares the logical parent's pg_index descriptor.
+    return RelationIsPartition(index) ? index->rd_index->indexrelid : RelationGetRelid(index);
+}
+
+Relation OpenIndexBindingHeap(Relation heap, Relation index)
+{
+    if (!RelationIsPartition(index)) {
+        return heap;
+    }
+    if (index->rd_index == nullptr || !RelationIsPartition(heap) ||
+        heap->parentId != index->rd_index->indrelid || RelationGetRelid(heap) != index->rd_partHeapOid ||
+        index->parentId != index->rd_index->indexrelid) {
+        ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("invalid positional BM25 local index leaf")));
+    }
+    return heap_open(heap->parentId, AccessShareLock);
 }
 
 Datum RequiredAttribute(HeapTuple tuple, Relation relation, AttrNumber number)
@@ -480,6 +506,57 @@ void CheckCorpusCounts(const CorpusStats& stats)
     }
 }
 
+template <typename ConsumeDocument>
+void ScanCorpusHeap(Relation heap, AttrNumber attribute, Snapshot snapshot, const LoadedAnalyzer& analyzer,
+    AnalyzedText& document, const ConsumeDocument& consume)
+{
+    TableScanDesc scan = tableam_scan_begin(heap, snapshot, 0, nullptr);
+    HeapTuple tuple;
+    while ((tuple = static_cast<HeapTuple>(tableam_scan_getnexttuple(scan, ForwardScanDirection))) != nullptr) {
+        CHECK_FOR_INTERRUPTS();
+        bool isNull = false;
+        Datum datum = heap_getattr(tuple, attribute, RelationGetDescr(heap), &isNull);
+        if (isNull) {
+            continue;
+        }
+        auto* field = DatumGetTextPP(datum);
+        const auto status = AnalyzeText(analyzer.tokenizer, VARDATA_ANY(field), VARSIZE_ANY_EXHDR(field),
+            false, document);
+        if (reinterpret_cast<const char*>(field) != DatumGetPointer(datum)) {
+            pfree(field);
+        }
+        if (status != JIEBA_POSITION_OK) {
+            ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("could not analyze positional BM25 corpus")));
+        }
+        if (document.length != 0) {
+            consume(document);
+        }
+    }
+    tableam_scan_end(scan);
+}
+
+template <typename ConsumeDocument>
+void ScanColumnCorpus(Relation heap, AttrNumber attribute, Snapshot snapshot, const LoadedAnalyzer& analyzer,
+    AnalyzedText& document, const ConsumeDocument& consume)
+{
+    if (!RelationIsPartitioned(heap)) {
+        ScanCorpusHeap(heap, attribute, snapshot, analyzer, document, consume);
+        return;
+    }
+    // The score uses the logical heap's entire corpus, independent of query partition pruning.
+    List* partitions = relationGetPartitionOidList(heap);
+    ListCell* cell = nullptr;
+    foreach (cell, partitions) {
+        CHECK_FOR_INTERRUPTS();
+        Partition partition = partitionOpen(heap, lfirst_oid(cell), AccessShareLock);
+        Relation leaf = partitionGetRelation(heap, partition);
+        ScanCorpusHeap(leaf, attribute, snapshot, analyzer, document, consume);
+        releaseDummyRelation(&leaf);
+        partitionClose(heap, partition, NoLock);
+    }
+    releasePartitionOidList(&partitions);
+}
+
 } // namespace
 
 bool ResolveColumnAnalyzer(Relation heap, AttrNumber attribute, Snapshot snapshot, std::int64_t* version)
@@ -493,7 +570,7 @@ bool ResolveColumnAnalyzer(Relation heap, AttrNumber attribute, Snapshot snapsho
         return false;
     }
     ScanKeyData keys[2];
-    ColumnScanKeys(keys, RelationGetRelid(heap), attribute, 1);
+    ColumnScanKeys(keys, RelationIsPartition(heap) ? heap->parentId : RelationGetRelid(heap), attribute, 1);
     SysScanDesc scan = BeginCatalogScan(bindings, BINDING_KEY, snapshot, 2, keys);
     HeapTuple tuple;
     std::int64_t result = 0;
@@ -524,7 +601,7 @@ bool ResolveIndexAnalyzer(Relation index, Snapshot snapshot, std::int64_t* versi
         return false;
     }
     ScanKeyData key;
-    ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationGetRelid(index)));
+    ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(LogicalIndexOid(index)));
     SysScanDesc scan = BeginCatalogScan(indexes, INDEX_KEY, snapshot, 1, &key);
     HeapTuple tuple;
     std::int64_t resolved = 0;
@@ -546,8 +623,10 @@ bool ResolveIndexAnalyzer(Relation index, Snapshot snapshot, std::int64_t* versi
 
 void RecordIndexAnalyzer(Relation heap, Relation index, AttrNumber attribute, std::int64_t version)
 {
-    if (!WritableColumn(heap, attribute) || index->rd_rel->relam != BM25_AM_OID || index->rd_index == nullptr ||
-        IndexRelationGetNumberOfAttributes(index) != 1 || index->rd_index->indrelid != RelationGetRelid(heap) ||
+    Relation logicalHeap = OpenIndexBindingHeap(heap, index);
+    if (!WritableColumn(logicalHeap, attribute) || index->rd_rel->relam != BM25_AM_OID ||
+        index->rd_index == nullptr || IndexRelationGetNumberOfAttributes(index) != 1 ||
+        index->rd_index->indrelid != RelationGetRelid(logicalHeap) ||
         index->rd_index->indkey.values[0] != attribute || version <= 0) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("unsupported positional BM25 index binding")));
     }
@@ -559,14 +638,17 @@ void RecordIndexAnalyzer(Relation heap, Relation index, AttrNumber attribute, st
             ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
                 errmsg("cannot change the analyzer of an existing positional BM25 index")));
         }
-        return;
+    } else {
+        // The caller has already loaded the immutable analyzer from the catalog.
+        Relation indexes = OpenCatalogForWrite(INDEX_TABLE, INDEX_TYPES);
+        Datum values[] = {ObjectIdGetDatum(LogicalIndexOid(index)), ObjectIdGetDatum(RelationGetRelid(logicalHeap)),
+            Int16GetDatum(attribute), Int64GetDatum(version)};
+        InsertTuple(indexes, values);
+        heap_close(indexes, NoLock);
     }
-    // The caller has already loaded the immutable analyzer from the catalog.
-    Relation indexes = OpenCatalogForWrite(INDEX_TABLE, INDEX_TYPES);
-    Datum values[] = {ObjectIdGetDatum(RelationGetRelid(index)), ObjectIdGetDatum(RelationGetRelid(heap)),
-        Int16GetDatum(attribute), Int64GetDatum(version)};
-    InsertTuple(indexes, values);
-    heap_close(indexes, NoLock);
+    if (logicalHeap != heap) {
+        heap_close(logicalHeap, AccessShareLock);
+    }
 }
 
 LoadedAnalyzer LoadAnalyzer(std::int64_t version, Snapshot snapshot, MemoryContext owner)
@@ -635,7 +717,7 @@ LoadedAnalyzer LoadAnalyzer(std::int64_t version, Snapshot snapshot, MemoryConte
 
 static std::int64_t RegisterAnalyzerInternal(bool useHmm, bool foldAscii, bytea* const (&resources)[5])
 {
-    if (GetDatabaseEncoding() != PG_UTF8 || !IS_SINGLE_NODE) {
+    if (GetDatabaseEncoding() != PG_UTF8) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("positional BM25 analyzer registration requires a single-node UTF-8 database")));
     }
@@ -665,7 +747,7 @@ std::int64_t RegisterAnalyzer(bool useHmm, bool foldAscii, bytea* const (&resour
     return RegisterAnalyzerInternal(useHmm, foldAscii, resources);
 }
 
-std::int64_t ResolveOrRegisterBuildAnalyzer(Relation heap, Relation index, AttrNumber attribute)
+static std::int64_t ResolveOrRegisterLogicalBuildAnalyzer(Relation heap, Relation index, AttrNumber attribute)
 {
     if (!WritableColumn(heap, attribute) || GetDatabaseEncoding() != PG_UTF8) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("unsupported positional BM25 column")));
@@ -720,6 +802,16 @@ std::int64_t ResolveOrRegisterBuildAnalyzer(Relation heap, Relation index, AttrN
     }
     heap_close(bindings, NoLock);
     return requested != 0 ? requested : version;
+}
+
+std::int64_t ResolveOrRegisterBuildAnalyzer(Relation heap, Relation index, AttrNumber attribute)
+{
+    Relation logicalHeap = OpenIndexBindingHeap(heap, index);
+    const auto version = ResolveOrRegisterLogicalBuildAnalyzer(logicalHeap, index, attribute);
+    if (logicalHeap != heap) {
+        heap_close(logicalHeap, AccessShareLock);
+    }
+    return version;
 }
 
 static bool HasPreparedPositionIndex(Relation heap, AttrNumber attribute, std::int64_t version)
@@ -838,7 +930,8 @@ static bool UsableCorpusIndex(Relation index, Relation heap, AttrNumber attribut
         !IndexIsValid(index->rd_index) || !index->rd_index->indisready ||
         !GetIndexVisibleStateByTuple(index->rd_indextuple) ||
         !GetIndexEnableStateByTuple(index->rd_indextuple) || !Bm25HasPositions(index) ||
-        !RelationIsPermanent(index) || RelationIsPartitioned(index) || RelationIsPartition(index) ||
+        !RelationIsPermanent(index) || RelationIsPartitioned(index) != RelationIsPartitioned(heap) ||
+        RelationIsPartition(index) ||
         RelationIsBucket(index) || RelationIsSegmentTable(index) || RELATION_OWN_BUCKET(index) ||
         index->rd_index->indnatts != 1 || IndexRelationGetNumberOfKeyAttributes(index) != 1 ||
         index->rd_index->indkey.values[0] != attribute || RelationGetDescr(index)->attrs[0].atttypid != TEXTOID ||
@@ -856,6 +949,87 @@ static bool UsableCorpusIndex(Relation index, Relation heap, AttrNumber attribut
     }
     std::int64_t recorded = 0;
     return ResolveIndexAnalyzer(index, snapshot, &recorded) && recorded == analyzer;
+}
+
+Oid FindPositionIndexPartition(Oid indexOid, Oid heapOid)
+{
+    CatCList* matches = SearchSysCacheList2(PARTINDEXTBLPARENTOID, ObjectIdGetDatum(heapOid),
+        ObjectIdGetDatum(indexOid));
+    Oid leafOid = InvalidOid;
+    if (matches->n_members == 1) {
+        leafOid = HeapTupleGetOid(t_thrd.lsc_cxt.FetchTupleFromCatCList(matches, 0));
+    }
+    ReleaseSysCacheList(matches);
+    return leafOid;
+}
+
+static bool ReadRangeIndexCorpus(Relation index, Relation heap, Snapshot snapshot,
+    const AnalyzedText& query, CorpusStats* output)
+{
+    MemoryContext work = AllocSetContextCreate(CurrentMemoryContext, "BM25 RANGE index corpus", ALLOCSET_SMALL_SIZES);
+    auto& result = NewContextObject<CorpusStats>(work);
+    auto& leafStats = NewContextObject<CorpusStats>(work);
+    AllocateFrequencies(result, query.terms.size());
+    // A deterministic diagnostic identifier for the vector of leaf generations.
+    std::uint64_t generation = UINT64_C(14695981039346656037);
+    List* heapLeaves = relationGetPartitionOidList(heap);
+    ListCell* cell = nullptr;
+    bool complete = true;
+    foreach (cell, heapLeaves) {
+        CHECK_FOR_INTERRUPTS();
+        const Oid heapOid = lfirst_oid(cell);
+        Partition heapLeaf = tryPartitionOpen(heap, heapOid, AccessShareLock);
+        if (heapLeaf == nullptr) {
+            complete = false;
+            break;
+        }
+        // Retain the table-partition lock while this statement can reuse the corpus.
+        partitionClose(heap, heapLeaf, NoLock);
+        const Oid leafOid = FindPositionIndexPartition(RelationGetRelid(index), heapOid);
+        if (!OidIsValid(leafOid)) {
+            complete = false;
+            break;
+        }
+        Partition partition = tryPartitionOpen(index, leafOid, AccessShareLock);
+        if (partition == nullptr) {
+            complete = false;
+            break;
+        }
+        if (partition->pd_part->indisusable && partition->pd_part->indextblid == heapOid) {
+            Relation leaf = partitionGetRelation(index, partition);
+            complete = ReadPositionIndexCorpus(leaf, snapshot, query, &leafStats);
+            releaseDummyRelation(&leaf);
+        } else {
+            complete = false;
+        }
+        partitionClose(index, partition, complete ? NoLock : AccessShareLock);
+        if (!complete) {
+            break;
+        }
+        if (leafStats.documentFrequencies.size() != result.documentFrequencies.size() ||
+            result.documents > UINT64_MAX - leafStats.documents ||
+            result.totalTerms > UINT64_MAX - leafStats.totalTerms) {
+            ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("invalid positional BM25 RANGE corpus counts")));
+        }
+        result.documents += leafStats.documents;
+        result.totalTerms += leafStats.totalTerms;
+        for (std::size_t i = 0; i < result.documentFrequencies.size(); ++i) {
+            // The leaf reader bounds each DF by the leaf's document count.
+            result.documentFrequencies[i] += leafStats.documentFrequencies[i];
+        }
+        generation = (generation ^ leafOid) * UINT64_C(1099511628211);
+        generation = (generation ^ static_cast<std::uint64_t>(leafStats.version)) * UINT64_C(1099511628211);
+    }
+    releasePartitionOidList(&heapLeaves);
+    if (!complete) {
+        MemoryContextDelete(work);
+        return false;
+    }
+    CheckCorpusCounts(result);
+    result.version = static_cast<std::int64_t>((generation >> 1) | 1);
+    *output = std::move(result);
+    MemoryContextDelete(work);
+    return true;
 }
 
 bool ReadColumnIndexCorpus(Relation heap, AttrNumber attribute, Snapshot snapshot, const LoadedAnalyzer& analyzer,
@@ -876,8 +1050,10 @@ bool ReadColumnIndexCorpus(Relation heap, AttrNumber attribute, Snapshot snapsho
         }
         bool usable = false;
         try {
-            usable = UsableCorpusIndex(index, heap, attribute, snapshot, analyzer.version) &&
-                ReadPositionIndexCorpus(index, snapshot, query, output);
+            if (UsableCorpusIndex(index, heap, attribute, snapshot, analyzer.version)) {
+                usable = RelationIsPartitioned(heap) ? ReadRangeIndexCorpus(index, heap, snapshot, query, output) :
+                    ReadPositionIndexCorpus(index, snapshot, query, output);
+            }
         } catch (...) {
             relation_close(index, AccessShareLock);
             list_free(indexes);
@@ -885,7 +1061,7 @@ bool ReadColumnIndexCorpus(Relation heap, AttrNumber attribute, Snapshot snapsho
         }
         if (usable) {
             *sourceIndex = RelationGetRelid(index);
-            // Keep the selected physical source stable for later score calls
+            // Keep the selected logical index stable for later score calls
             // in this transaction. Resource-owner cleanup releases the lock.
             relation_close(index, NoLock);
             found = true;
@@ -979,44 +1155,132 @@ bool ComputeColumnCorpus(Relation heap, AttrNumber attribute, Snapshot snapshot,
     auto& result = NewContextObject<CorpusStats>(work);
     auto& document = NewContextObject<AnalyzedText>(work);
     AllocateFrequencies(result, query.terms.size());
-    TableScanDesc scan = tableam_scan_begin(heap, snapshot, 0, nullptr);
-    HeapTuple tuple;
-    while ((tuple = static_cast<HeapTuple>(tableam_scan_getnexttuple(scan, ForwardScanDirection))) != nullptr) {
-        CHECK_FOR_INTERRUPTS();
-        bool isNull = false;
-        Datum datum = heap_getattr(tuple, attribute, RelationGetDescr(heap), &isNull);
-        if (isNull) {
-            continue;
-        }
-        auto* field = DatumGetTextPP(datum);
-        auto status = AnalyzeText(analyzer.tokenizer, VARDATA_ANY(field), VARSIZE_ANY_EXHDR(field), false, document);
-        if (reinterpret_cast<const char*>(field) != DatumGetPointer(datum)) {
-            pfree(field);
-        }
-        if (status != JIEBA_POSITION_OK) {
-            ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION),
-                errmsg("could not analyze document for positional BM25 corpus")));
-        }
-        if (document.length == 0) {
-            continue;
-        }
+    ScanColumnCorpus(heap, attribute, snapshot, analyzer, document, [&](const AnalyzedText& analyzed) {
         if (result.documents == std::numeric_limits<std::uint64_t>::max() ||
-            result.totalTerms > std::numeric_limits<std::uint64_t>::max() - document.length) {
+            result.totalTerms > std::numeric_limits<std::uint64_t>::max() - analyzed.length) {
             ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("positional BM25 corpus is too large")));
         }
         ++result.documents;
-        result.totalTerms += document.length;
-        for (const auto& term : document.terms) {
+        result.totalTerms += analyzed.length;
+        for (const auto& term : analyzed.terms) {
             const std::size_t termIndex = FindTerm(query, term.text.data(), term.text.size());
             if (termIndex != query.terms.size()) {
                 ++result.documentFrequencies[termIndex];
             }
         }
-    }
-    tableam_scan_end(scan);
+    });
     *output = std::move(result);
     MemoryContextDelete(work);
     return true;
+}
+
+static std::int64_t PublishColumnCorpus(Relation heap, AttrNumber attribute, Snapshot snapshot,
+    const LoadedAnalyzer& analyzer)
+{
+    Relation versions = OpenCatalogForWrite(STATS_TABLE, STATS_TYPES);
+    Relation terms = OpenCatalogForWrite(STATS_TERM_TABLE, STATS_TERM_TYPES);
+    auto version = NextVersion();
+    // Bound memory before enabling a publisher for this layout. A later implementation can spill.
+    constexpr std::size_t MAX_UNIQUE_TERMS = 1024 * 1024;
+    constexpr std::size_t MAX_TERM_BYTES = 64 * 1024 * 1024;
+    constexpr auto MAX_COUNT = std::numeric_limits<std::int64_t>::max();
+    MemoryContext work = AllocSetContextCreate(CurrentMemoryContext, "BM25 corpus publication", ALLOCSET_SMALL_SIZES);
+    auto& frequencies = NewContextObject<std::map<std::string, std::int64_t>>(work);
+    auto& document = NewContextObject<AnalyzedText>(work);
+    std::size_t termBytes = 0;
+    std::int64_t documents = 0;
+    std::int64_t totalTerms = 0;
+    ScanColumnCorpus(heap, attribute, snapshot, analyzer, document, [&](const AnalyzedText& analyzed) {
+        if (documents == MAX_COUNT || static_cast<std::uint64_t>(MAX_COUNT - totalTerms) < analyzed.length) {
+            ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("positional BM25 corpus is too large")));
+        }
+        ++documents;
+        totalTerms += static_cast<std::int64_t>(analyzed.length);
+        for (const auto& term : analyzed.terms) {
+            auto existing = frequencies.lower_bound(term.text);
+            if (existing != frequencies.end() && existing->first == term.text) {
+                ++existing->second;
+                continue;
+            }
+            if (frequencies.size() >= MAX_UNIQUE_TERMS || term.text.size() > MAX_TERM_BYTES - termBytes) {
+                ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    errmsg("positional BM25 corpus vocabulary exceeds the publication budget")));
+            }
+            try {
+                frequencies.emplace_hint(existing, term.text, 1);
+            } catch (const std::bad_alloc&) {
+                ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory computing positional BM25 DF")));
+            }
+            termBytes += term.text.size();
+        }
+    });
+
+    // No snapshot may see the complete bit without seeing all term rows from the same transaction.
+    Datum header[] = {Int64GetDatum(version), ObjectIdGetDatum(RelationGetRelid(heap)), Int16GetDatum(attribute),
+        Int64GetDatum(analyzer.version), Int64GetDatum(documents), Int64GetDatum(totalTerms), BoolGetDatum(true),
+        TimestampTzGetDatum(GetCurrentTimestamp())};
+    InsertTuple(versions, header);
+    CatalogIndexState termIndexes = CatalogOpenIndexes(terms);
+    for (const auto& entry : frequencies) {
+        CHECK_FOR_INTERRUPTS();
+        auto* term = static_cast<bytea*>(palloc(VARHDRSZ + entry.first.size()));
+        SET_VARSIZE(term, VARHDRSZ + entry.first.size());
+        std::copy(entry.first.begin(), entry.first.end(), VARDATA(term));
+        Datum values[] = {Int64GetDatum(version), PointerGetDatum(term), Int64GetDatum(entry.second),
+            Int64GetDatum(TermHash(entry.first))};
+        InsertTuple(terms, values, termIndexes);
+        pfree(term);
+    }
+    CatalogCloseIndexes(termIndexes);
+
+    // The publisher lock serializes this scan with other refreshes and binding changes.
+    // MVCC keeps the old header and DFs visible to readers with an older snapshot;
+    // ordinary VACUUM can reclaim those tuples when their snapshot horizon advances.
+    ScanKeyData keys[4];
+    ColumnScanKeys(keys, RelationGetRelid(heap), attribute, 2);
+    ScanKeyInit(&keys[2], 4, BTEqualStrategyNumber, F_INT8EQ, Int64GetDatum(analyzer.version));
+    ScanKeyInit(&keys[3], 1, BTLessStrategyNumber, F_INT8LT, Int64GetDatum(version));
+    SysScanDesc old = BeginCatalogScan(versions, STATS_COLUMN_KEY, SnapshotSelf, 4, keys);
+    HeapTuple tuple;
+    while ((tuple = systable_getnext(old)) != nullptr) {
+        CHECK_FOR_INTERRUPTS();
+        RemoveCorpusVersion(versions, terms, tuple);
+    }
+    systable_endscan(old);
+    MemoryContextDelete(work);
+    heap_close(terms, NoLock);
+    heap_close(versions, NoLock);
+    return version;
+}
+
+static std::int64_t RefreshColumnCorpus(Oid heapOid, AttrNumber attribute, bool useSpecifiedAnalyzer,
+    std::int64_t analyzerVersion)
+{
+    CheckAdmin();
+    Snapshot snapshot = GetActiveSnapshot();
+    CheckSnapshot(snapshot);
+    // Serialize publishers and exclude binding switches and DDL through commit.
+    // Ordinary writes remain compatible with this lock and obey our scan snapshot.
+    Relation heap = heap_open(heapOid, ShareUpdateExclusiveLock);
+    if (!CanUseSharedCorpus(heap, attribute)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot publish positional BM25 statistics for this corpus")));
+    }
+    std::int64_t snapshotBinding = 0;
+    if (!ResolveColumnAnalyzer(heap, attribute, snapshot, &snapshotBinding)) {
+        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("no positional BM25 analyzer is bound to column")));
+    }
+    std::int64_t currentBinding = 0;
+    if (!ResolveColumnAnalyzer(heap, attribute, SnapshotSelf, &currentBinding) || currentBinding != snapshotBinding) {
+        ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+            errmsg("positional BM25 column binding changed since the refresh snapshot")));
+    }
+    MemoryContext work = AllocSetContextCreate(CurrentMemoryContext, "BM25 statistics refresh", ALLOCSET_SMALL_SIZES);
+    auto analyzer = LoadAnalyzer(useSpecifiedAnalyzer ? analyzerVersion : snapshotBinding, snapshot, work);
+    auto published = PublishColumnCorpus(heap, attribute, snapshot, analyzer);
+    MemoryContextDelete(work);
+    heap_close(heap, NoLock);
+    return published;
 }
 
 void RemoveColumnCatalogEntries(Oid heap, AttrNumber attribute)
@@ -1099,3 +1363,15 @@ Datum bm25_position_bind(PG_FUNCTION_ARGS)
     heap_close(heap, NoLock);
     PG_RETURN_VOID();
 }
+
+Datum bm25_position_refresh_stats(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_INT64(bm25_position::RefreshColumnCorpus(PG_GETARG_OID(0), PG_GETARG_INT16(1), false, 0));
+}
+
+Datum bm25_position_refresh_stats_for_analyzer(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_INT64(bm25_position::RefreshColumnCorpus(
+        PG_GETARG_OID(0), PG_GETARG_INT16(1), true, PG_GETARG_INT64(2)));
+}
+

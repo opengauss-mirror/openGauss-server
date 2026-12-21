@@ -172,7 +172,7 @@ void CopyTotals(const CorpusSource& source, CorpusStats& corpus)
 CorpusSource& SelectSource(StatementCache& cache, const QueryEntry& entry, Oid index,
     const CorpusStats& corpus, ScanCounters* counters = nullptr)
 {
-    (void)counters;
+    ChargeScanMemory(counters, 2 * sizeof(CorpusSource) + 128);
     cache.sources.emplace_back();
     auto& source = cache.sources.back();
     source.rte = entry.rte;
@@ -233,6 +233,9 @@ void LoadScores(StatementCache& cache, Relation heap, AttrNumber attr, QueryEntr
             const auto pinned = source->nativeDf.find(result.terms.terms[i].text);
             corpus.documentFrequencies[i] = pinned != source->nativeDf.end() ? pinned->second :
                 std::min(corpus.documentFrequencies[i], corpus.documents);
+            if (RelationIsPartitioned(heap) && pinned == source->nativeDf.end()) {
+                source->nativeDf.emplace(result.terms.terms[i].text, corpus.documentFrequencies[i]);
+            }
         }
         FinishScores(cache, entry, source->index);
         return;
@@ -242,6 +245,12 @@ void LoadScores(StatementCache& cache, Relation heap, AttrNumber attr, QueryEntr
         if (ReadColumnIndexCorpus(heap, attr, cache.snapshot, result.analyzer,
             result.terms, InvalidOid, &corpus, &selected)) {
             source = &SelectSource(cache, entry, selected, corpus);
+            if (RelationIsPartitioned(heap)) {
+                // Every native leaf and a later ordinary projection share this shard corpus.
+                for (std::size_t i = 0; i < result.terms.terms.size(); ++i) {
+                    source->nativeDf.emplace(result.terms.terms[i].text, corpus.documentFrequencies[i]);
+                }
+            }
             FinishScores(cache, entry, source->index);
             return;
         }
@@ -342,7 +351,6 @@ bool GetPositionCorpusSource(EState* estate, const Bm25PositionExpr* expr,
 const PreparedPositionQuery& BindPositionIndexCorpus(EState* estate, const Bm25PositionExpr* expr,
     Datum query, Oid index, const CorpusStats& corpus, ScanCounters* counters)
 {
-    (void)counters;
     try {
         PreparePositionQuery(estate, expr, query, false);
         auto& cache = GetCache(estate);
@@ -375,6 +383,14 @@ const PreparedPositionQuery& BindPositionIndexCorpus(EState* estate, const Bm25P
         // Exhaustion selects the retained ordinary plan. Reserve everything
         // before publishing any source/pins, so that exception leaves this
         // statement's existing scoring state unchanged.
+        if (source == nullptr) {
+            ChargeScanMemory(counters, 2 * sizeof(CorpusSource) + 128);
+        }
+        for (const auto& term : result.terms.terms) {
+            if (source == nullptr || source->nativeDf.find(term.text) == source->nativeDf.end()) {
+                ChargeScanMemory(counters, ScanMemorySum(256, ScanMemoryProduct(term.text.size(), 2)));
+            }
+        }
         if (source == nullptr) {
             // The native attempt releases its own relation reference on
             // fallback/end. Keep the scoring source stable beyond that point.

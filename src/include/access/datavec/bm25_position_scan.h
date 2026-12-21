@@ -11,6 +11,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <chrono>
+#include <limits>
 #include <vector>
 
 #include "access/datavec/bm25_position_block.h"
@@ -22,8 +24,59 @@ using RowKey = std::uint64_t;
 
 enum class ScanStep { Found, End, Error };
 
+// Timings are inclusive: Prepare contains LookupCapture; LookupCapture contains
+// NodeDecode and DeltaEncode; Admission contains HeapQual and position work.
+// CollectTopK must preserve these fields populated during query preparation.
+enum class ScanTiming : std::size_t {
+    Execution, Prepare, LookupCapture, NodeDecode, DeltaEncode, CandidateSeek,
+    Bound, Score, Admission, HeapQual, PositionRead, PositionMatch, TopK, Output, Count
+};
+
+// Backend scans reserve a conservative envelope before growing their private
+// C++ containers. Portable callers and maintenance operations leave this unset.
+// Exhaustion is a C++ exception so temporary objects unwind before the backend
+// closes the attempt and selects its retained ordinary SQL plan.
+struct ScanMemoryBudgetExceeded {};
+
+inline std::uint64_t ScanMemorySum(std::uint64_t a, std::uint64_t b)
+{
+    const auto limit = std::numeric_limits<std::uint64_t>::max();
+    return b > limit - a ? limit : a + b;
+}
+
+inline std::uint64_t ScanMemoryProduct(std::uint64_t a, std::uint64_t b)
+{
+    const auto limit = std::numeric_limits<std::uint64_t>::max();
+    return a != 0 && b > limit / a ? limit : a * b;
+}
+
+class ScanMemoryBudget {
+public:
+    explicit ScanMemoryBudget(std::uint64_t limit = 0) : limit_(limit) {}
+
+    void Charge(std::uint64_t bytes)
+    {
+        if (used_ > limit_ || bytes > limit_ - used_) {
+            throw ScanMemoryBudgetExceeded{};
+        }
+        used_ += bytes;
+    }
+
+    std::uint64_t Used() const { return used_; }
+    std::uint64_t Limit() const { return limit_; }
+
+private:
+    std::uint64_t limit_;
+    std::uint64_t used_ = 0;
+};
+
 struct ScanCounters {
     std::uint64_t candidates;
+    std::uint64_t candidateSeekCalls;
+    std::uint64_t preseekBoundChecks;
+    std::uint64_t preseekComputedRanges;
+    std::uint64_t preseekSkippedRanges;
+    std::uint64_t preseekForcedSeeks;
     std::uint64_t filtered;
     std::uint64_t scored;
     std::uint64_t scorePrechecks;
@@ -49,6 +102,58 @@ struct ScanCounters {
     std::uint64_t heapPageReads;
     RowKey firstSkippedRow;
     RowKey firstSkippedEnd;
+    std::uint64_t pairedImpactFormulaEvaluations = 0;
+    std::uint64_t pairedImpactMemoHits = 0;
+    bool timingEnabled = false;
+    std::uint64_t timingNanos[static_cast<std::size_t>(ScanTiming::Count)]{};
+    ScanMemoryBudget* memoryBudget = nullptr;
+    std::uint64_t directoryScratchBytes = 0;
+    std::uint64_t reservedMemoryBytes = 0;
+    std::uint64_t memoryLimitBytes = 0;
+};
+
+inline void ChargeScanMemory(ScanCounters* counters, std::uint64_t bytes)
+{
+    if (counters != nullptr && counters->memoryBudget != nullptr) {
+        counters->memoryBudget->Charge(bytes);
+    }
+}
+
+inline void ReserveScanMemory(ScanCounters* counters, std::uint64_t& reserved, std::uint64_t desired)
+{
+    if (desired > reserved) {
+        ChargeScanMemory(counters, desired - reserved);
+        reserved = desired;
+    }
+}
+
+// A disabled timer performs no clock calls. Backend callers enable this only
+// for EXPLAIN ANALYZE TIMING ON; standalone tests can opt in explicitly.
+class ScopedScanTimer final {
+public:
+    ScopedScanTimer(ScanCounters* counters, ScanTiming phase)
+        : total_(counters != nullptr && counters->timingEnabled ?
+            &counters->timingNanos[static_cast<std::size_t>(phase)] : nullptr)
+    {
+        if (total_ != nullptr) {
+            started_ = std::chrono::steady_clock::now();
+        }
+    }
+
+    ~ScopedScanTimer()
+    {
+        if (total_ != nullptr) {
+            *total_ += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - started_).count());
+        }
+    }
+
+    ScopedScanTimer(const ScopedScanTimer&) = delete;
+    ScopedScanTimer& operator=(const ScopedScanTimer&) = delete;
+
+private:
+    std::uint64_t* total_;
+    std::chrono::steady_clock::time_point started_;
 };
 
 class KeyCursor {
@@ -94,26 +199,6 @@ struct TermFrequency {
     std::uint64_t tf;
     std::uint64_t documentLength;
 };
-
-struct LazyPhraseTerm {
-    std::uint64_t queryPosition;
-    std::size_t termIndex;
-};
-
-struct LazyPhraseScratch {
-    std::vector<std::size_t> order;
-    std::vector<std::uint64_t> starts;
-    std::vector<std::vector<std::uint64_t>> positions;
-};
-
-using PhrasePositionLoader = ScanStep (*)(void* context, std::size_t termIndex,
-    std::vector<std::uint64_t>& positions);
-
-// Load each distinct word at most once, checking its offsets before loading the
-// next word. Scratch capacity is retained across visible candidate documents.
-bool MatchOrderedPhraseLazy(const std::vector<LazyPhraseTerm>& terms,
-    const std::vector<std::uint64_t>& termFrequencies, PhrasePositionLoader load,
-    void* context, LazyPhraseScratch& scratch);
 
 struct TermRange {
     RowKey lastKey;
@@ -164,8 +249,8 @@ public:
     ScanStep Read(RowKey key, TermFrequency& result) override;
     bool AdvanceShallow(RowKey firstKey, TermRange& result) override;
     ScanStep ReadPositions(RowKey key, std::vector<std::uint64_t>& positions);
+    ScanStep ReadAccountingOwner(RowKey key, bool& owner);
     /* Preserve stored TF without loading external position payloads during rewrites. */
-    ScanStep ReadStoredPosting(RowKey key, BlockPosting& posting);
 
 private:
     std::size_t FindBlock(RowKey target);
@@ -198,10 +283,21 @@ public:
     bool ScoreUpper(RowKey firstKey, const ScoringParameters& parameters, double idf,
         std::uint64_t queryTf, RowKey& lastKey, double& upper, ScanCounters* counters = nullptr) override;
     ScanStep ReadPositions(RowKey key, std::vector<std::uint64_t>& positions);
-    ScanStep ReadStoredPosting(RowKey key, BlockPosting& posting);
+    ScanStep ReadAccountingOwner(RowKey key, bool& owner);
 
 private:
+    struct ImpactMemo {
+        const std::vector<TermFrequency>* impacts = nullptr;
+        ScoringParameters parameters{};
+        double idf = 0.0;
+        std::uint64_t queryTf = 0;
+        double upper = 0.0;
+    };
+
     std::vector<BlockCursor*> segments_;
+    // Directory impacts are immutable for this cursor's entire lifetime.
+    // Keep independent entries: a short delta range must not evict the base.
+    std::vector<ImpactMemo> impactMemos_;
     BooleanCursor keys_;
 };
 
@@ -246,6 +342,7 @@ struct RankedRow {
     double score;
     bool scoreIsNull;
     SecondaryKey secondary;
+    std::uint32_t partition = 0;
 };
 
 struct TopKOptions {

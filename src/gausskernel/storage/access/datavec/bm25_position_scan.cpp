@@ -47,7 +47,7 @@ static std::vector<TermFrequency> BuildBlockImpacts(const std::vector<Row>& post
 std::vector<TermFrequency> BuildBlockImpacts(const std::vector<BlockPosting>& postings)
 {
     return BuildBlockImpacts(postings, [](const BlockPosting& posting) {
-        return TermFrequency{PostingFrequency(posting), posting.documentLength};
+        return TermFrequency{posting.positions.size(), posting.documentLength};
     });
 }
 
@@ -339,6 +339,16 @@ ScanStep BlockCursor::Read(RowKey key, TermFrequency& result)
     return step;
 }
 
+ScanStep BlockCursor::ReadAccountingOwner(RowKey key, bool& owner)
+{
+    const PostingBlockRowStats* stats = nullptr;
+    const auto step = ReadStats(key, stats);
+    if (step == ScanStep::Found) {
+        owner = HasAccountingOwner(*stats);
+    }
+    return step;
+}
+
 bool BlockCursor::AdvanceShallow(RowKey firstKey, TermRange& result)
 {
     if (!valid_) {
@@ -363,11 +373,8 @@ ScanStep BlockCursor::ReadPositions(RowKey key, std::vector<std::uint64_t>& posi
     if (step != ScanStep::Found) {
         return step;
     }
-    if (directory_[loadedStatsBlock_].header.externalPositions) {
-        return ScanStep::Error;
-    }
     const bool decoded = source_.ReadBytes(directory_[loadedStatsBlock_].block, PostingStream::Positions,
-        stats->positionOffset, stats->positionBytes, scratch_) && scratch_.size() == stats->positionBytes &&
+        PostingPositionOffset(*stats), stats->positionBytes, scratch_) && scratch_.size() == stats->positionBytes &&
         DecodePostingPositionSlice(PostingBlockBytes(scratch_), stats->tf, &positions);
     ReleaseLargeScratch();
     if (!decoded) {
@@ -379,25 +386,8 @@ ScanStep BlockCursor::ReadPositions(RowKey key, std::vector<std::uint64_t>& posi
     return ScanStep::Found;
 }
 
-ScanStep BlockCursor::ReadStoredPosting(RowKey key, BlockPosting& posting)
-{
-    const PostingBlockRowStats* stats = nullptr;
-    const auto step = ReadStats(key, stats);
-    if (step != ScanStep::Found) {
-        return step;
-    }
-    BlockPosting stored{key, stats->documentLength, {}};
-    if (directory_[loadedStatsBlock_].header.externalPositions) {
-        stored.frequency = stats->tf;
-    } else if (ReadPositions(key, stored.positions) != ScanStep::Found) {
-        return ScanStep::Error;
-    }
-    posting = std::move(stored);
-    return ScanStep::Found;
-}
-
 MergedPostingCursor::MergedPostingCursor(const std::vector<BlockCursor*>& segments)
-    : segments_(segments),
+    : segments_(segments), impactMemos_(segments.size()),
       keys_(BooleanCursor::Operation::Union, std::vector<KeyCursor*>(segments.begin(), segments.end()))
 {}
 
@@ -410,6 +400,17 @@ ScanStep MergedPostingCursor::Read(RowKey key, TermFrequency& result)
 {
     for (auto* segment : segments_) {
         const auto step = segment == nullptr ? ScanStep::Error : segment->Read(key, result);
+        if (step != ScanStep::End) {
+            return step;
+        }
+    }
+    return ScanStep::End;
+}
+
+ScanStep MergedPostingCursor::ReadAccountingOwner(RowKey key, bool& owner)
+{
+    for (auto* segment : segments_) {
+        const auto step = segment == nullptr ? ScanStep::Error : segment->ReadAccountingOwner(key, owner);
         if (step != ScanStep::End) {
             return step;
         }
@@ -443,7 +444,8 @@ bool MergedPostingCursor::ScoreUpper(RowKey firstKey, const ScoringParameters& p
     upper = 0.0;
     TermRange fallback{lastKey, 0, 0, true};
     bool usedImpacts = false;
-    for (auto* segment : segments_) {
+    for (std::size_t i = 0; i < segments_.size(); ++i) {
+        auto* segment = segments_[i];
         TermRange range{};
         if (segment == nullptr || !segment->AdvanceShallow(firstKey, range) || range.lastKey < firstKey) {
             return false;
@@ -451,7 +453,24 @@ bool MergedPostingCursor::ScoreUpper(RowKey firstKey, const ScoringParameters& p
         lastKey = std::min(lastKey, range.lastKey);
         if (range.known && range.impacts != nullptr && !range.impacts->empty()) {
             usedImpacts = true;
-            upper = std::max(upper, ScoreImpacts(*range.impacts, parameters, idf, queryTf));
+            auto& memo = impactMemos_[i];
+            if (memo.impacts == range.impacts && memo.parameters.k1 == parameters.k1 &&
+                memo.parameters.b == parameters.b && memo.parameters.averageLength == parameters.averageLength &&
+                memo.idf == idf && memo.queryTf == queryTf) {
+                if (counters != nullptr) {
+                    ++counters->pairedImpactMemoHits;
+                }
+            } else {
+                memo.impacts = range.impacts;
+                memo.parameters = parameters;
+                memo.idf = idf;
+                memo.queryTf = queryTf;
+                memo.upper = ScoreImpacts(*range.impacts, parameters, idf, queryTf);
+                if (counters != nullptr) {
+                    ++counters->pairedImpactFormulaEvaluations;
+                }
+            }
+            upper = std::max(upper, memo.upper);
         } else {
             fallback.known = fallback.known && range.known;
             if (range.maxTf != 0) {
@@ -480,17 +499,6 @@ ScanStep MergedPostingCursor::ReadPositions(RowKey key, std::vector<std::uint64_
 {
     for (auto* segment : segments_) {
         const auto step = segment == nullptr ? ScanStep::Error : segment->ReadPositions(key, positions);
-        if (step != ScanStep::End) {
-            return step;
-        }
-    }
-    return ScanStep::End;
-}
-
-ScanStep MergedPostingCursor::ReadStoredPosting(RowKey key, BlockPosting& posting)
-{
-    for (auto* segment : segments_) {
-        const auto step = segment == nullptr ? ScanStep::Error : segment->ReadStoredPosting(key, posting);
         if (step != ScanStep::End) {
             return step;
         }
@@ -539,77 +547,6 @@ bool MatchOrderedPhrase(const std::vector<PhraseTerm>& terms)
         }
     }
     return false;
-}
-
-bool MatchOrderedPhraseLazy(const std::vector<LazyPhraseTerm>& terms,
-    const std::vector<std::uint64_t>& termFrequencies, PhrasePositionLoader load,
-    void* context, LazyPhraseScratch& scratch)
-{
-    scratch.order.clear();
-    scratch.starts.clear();
-    if (terms.empty() || load == nullptr) {
-        return false;
-    }
-    for (std::size_t i = 0; i < terms.size(); ++i) {
-        const auto term = terms[i].termIndex;
-        if (term >= termFrequencies.size() || termFrequencies[term] == 0 ||
-            (i > 0 && terms[i - 1].queryPosition >= terms[i].queryPosition)) {
-            return false;
-        }
-        if (std::find(scratch.order.begin(), scratch.order.end(), term) == scratch.order.end()) {
-            scratch.order.push_back(term);
-        }
-    }
-    // Break ties by term identity so sorting needs no per-document temporary allocation.
-    std::sort(scratch.order.begin(), scratch.order.end(),
-        [&termFrequencies](std::size_t a, std::size_t b) {
-            return termFrequencies[a] == termFrequencies[b] ? a < b : termFrequencies[a] < termFrequencies[b];
-        });
-    scratch.positions.resize(termFrequencies.size());
-    const auto queryBase = terms.front().queryPosition;
-    const auto lastOffset = terms.back().queryPosition - queryBase;
-    bool anchored = false;
-    for (const auto term : scratch.order) {
-        auto& positions = scratch.positions[term];
-        positions.clear();
-        if (load(context, term, positions) != ScanStep::Found || positions.empty()) {
-            return false;
-        }
-        for (const auto& occurrence : terms) {
-            if (occurrence.termIndex != term) {
-                continue;
-            }
-            const auto offset = occurrence.queryPosition - queryBase;
-            if (!anchored) {
-                for (const auto position : positions) {
-                    if (position >= offset) {
-                        const auto start = position - offset;
-                        if (lastOffset <= std::numeric_limits<std::uint64_t>::max() - start) {
-                            scratch.starts.push_back(start);
-                        }
-                    }
-                }
-                anchored = true;
-            } else {
-                // Both lists are ordered. Intersect valid starts in place, retaining
-                // only starts whose required relative position exists in this word.
-                std::size_t kept = 0;
-                auto position = positions.begin();
-                for (const auto start : scratch.starts) {
-                    const auto wanted = start + offset;
-                    position = std::lower_bound(position, positions.end(), wanted);
-                    if (position != positions.end() && *position == wanted) {
-                        scratch.starts[kept++] = start;
-                    }
-                }
-                scratch.starts.resize(kept);
-            }
-            if (scratch.starts.empty()) {
-                return false;
-            }
-        }
-    }
-    return true;
 }
 
 namespace {
@@ -746,6 +683,11 @@ bool CollectTopK(KeyCursor& candidates, AdmissionFilter& filter, const ScoreExpr
     ScanCounters localStats{};
     auto& stats = counters == nullptr ? localStats : *counters;
     stats.candidates = 0;
+    stats.candidateSeekCalls = 0;
+    stats.preseekBoundChecks = 0;
+    stats.preseekComputedRanges = 0;
+    stats.preseekSkippedRanges = 0;
+    stats.preseekForcedSeeks = 0;
     stats.filtered = 0;
     stats.scored = 0;
     stats.scorePrechecks = 0;
@@ -755,6 +697,8 @@ bool CollectTopK(KeyCursor& candidates, AdmissionFilter& filter, const ScoreExpr
     stats.termBoundComputations = 0;
     stats.pairedTermBounds = 0;
     stats.fallbackTermBounds = 0;
+    stats.pairedImpactFormulaEvaluations = 0;
+    stats.pairedImpactMemoHits = 0;
     stats.pruningPauses = 0;
     stats.pruningPausedCandidates = 0;
     stats.hasThreshold = false;
@@ -797,14 +741,71 @@ bool CollectTopK(KeyCursor& candidates, AdmissionFilter& filter, const ScoreExpr
     constexpr RowKey lastPossible = std::numeric_limits<RowKey>::max();
     constexpr std::uint32_t unproductiveRangeLimit = 128;
     constexpr std::uint32_t pauseLength = 4096;
+    constexpr std::uint32_t preseekRangeLimit = 128;
     std::uint32_t unproductiveRanges = 0;
     std::uint32_t pauseRemaining = 0;
+    std::uint32_t consecutivePreseekSkips = 0;
     bool hasBound = false;
     RowKey boundEnd = 0;
     double bound = 0.0;
     for (RowKey target = 0;;) {
+        // Filtering can end before an independent scoring column. Bound the
+        // number of score intervals visited before checking candidate progress.
+        const bool forceSeek = consecutivePreseekSkips == preseekRangeLimit;
+        stats.preseekForcedSeeks += forceSeek;
+        bool skipBeforeSeek = false;
+        {
+            ScopedScanTimer timer(&stats, ScanTiming::Bound);
+            // The heap contains only admitted rows. A strict score bound for
+            // every key in this interval can reject it before AND/OR candidate
+            // discovery, including when scoring and filtering use other terms.
+            if (!forceSeek && !nullScore && heap.size() == options.k && pauseRemaining == 0) {
+                ++stats.preseekBoundChecks;
+                if (!hasBound || target > boundEnd) {
+                    if (hasBound && ++unproductiveRanges == unproductiveRangeLimit) {
+                        // No candidate has been consumed yet. The after-Seek
+                        // path counts down the first of these paused rows.
+                        pauseRemaining = pauseLength;
+                        unproductiveRanges = 0;
+                        hasBound = false;
+                        ++stats.pruningPauses;
+                    } else {
+                        if (!RangeBound(expression, target, work.termBounds, boundEnd, bound, stats)) {
+                            return false;
+                        }
+                        hasBound = true;
+                        ++stats.boundRanges;
+                        ++stats.preseekComputedRanges;
+                    }
+                }
+                // Equal primary scores still need admission and the SQL tie-break.
+                skipBeforeSeek = hasBound && bound < heap.front().score;
+            }
+        }
+        if (skipBeforeSeek) {
+            if (stats.skippedRanges == 0) {
+                stats.firstSkippedRow = target;
+                stats.firstSkippedEnd = boundEnd;
+            }
+            ++stats.skippedRanges;
+            ++stats.preseekSkippedRanges;
+            ++consecutivePreseekSkips;
+            hasBound = false;
+            unproductiveRanges = 0;
+            if (boundEnd == lastPossible) {
+                break;
+            }
+            target = boundEnd + 1;
+            continue;
+        }
         RowKey row = 0;
-        const auto step = candidates.Seek(target, row);
+        ScanStep step;
+        {
+            ScopedScanTimer timer(&stats, ScanTiming::CandidateSeek);
+            ++stats.candidateSeekCalls;
+            step = candidates.Seek(target, row);
+        }
+        consecutivePreseekSkips = 0;
         if (step == ScanStep::End) {
             break;
         }
@@ -814,31 +815,34 @@ bool CollectTopK(KeyCursor& candidates, AdmissionFilter& filter, const ScoreExpr
         ++stats.candidates;
         RowKey last = row;
         bool skip = false;
-        if (pauseRemaining != 0) {
-            --pauseRemaining;
-            ++stats.pruningPausedCandidates;
-        } else if (!nullScore && heap.size() == options.k) {
-            // A bound computed for an earlier candidate still covers the
-            // suffix of that range. Compare it to the current threshold.
-            if (!hasBound || row > boundEnd) {
-                if (hasBound && ++unproductiveRanges == unproductiveRangeLimit) {
-                    // Check every row for a while, then try pruning again in the next range.
-                    pauseRemaining = pauseLength - 1;
-                    unproductiveRanges = 0;
-                    hasBound = false;
-                    ++stats.pruningPauses;
-                    ++stats.pruningPausedCandidates;
-                } else {
-                    if (!RangeBound(expression, row, work.termBounds, boundEnd, bound, stats)) {
-                        return false;
+        {
+            ScopedScanTimer timer(&stats, ScanTiming::Bound);
+            if (pauseRemaining != 0) {
+                --pauseRemaining;
+                ++stats.pruningPausedCandidates;
+            } else if (!nullScore && heap.size() == options.k) {
+                // A bound computed for an earlier candidate still covers the
+                // suffix of that range. Compare it to the current threshold.
+                if (!hasBound || row > boundEnd) {
+                    if (hasBound && ++unproductiveRanges == unproductiveRangeLimit) {
+                        // Check every row for a while, then try pruning again in the next range.
+                        pauseRemaining = pauseLength - 1;
+                        unproductiveRanges = 0;
+                        hasBound = false;
+                        ++stats.pruningPauses;
+                        ++stats.pruningPausedCandidates;
+                    } else {
+                        if (!RangeBound(expression, row, work.termBounds, boundEnd, bound, stats)) {
+                            return false;
+                        }
+                        hasBound = true;
+                        ++stats.boundRanges;
                     }
-                    hasBound = true;
-                    ++stats.boundRanges;
                 }
+                // Equal primary scores can still change the answer via the secondary key.
+                skip = hasBound && bound < heap.front().score;
             }
-            // Equal primary scores can still change the answer via the secondary key.
-            skip = hasBound && bound < heap.front().score;
-        }
+            }
 
         if (skip) {
             if (stats.skippedRanges == 0) {
@@ -853,8 +857,11 @@ bool CollectTopK(KeyCursor& candidates, AdmissionFilter& filter, const ScoreExpr
             RankedRow current{row, 0.0, nullScore, {0, false}};
             const bool precheck = allowScorePrecheck && heap.size() == options.k;
             if (precheck) {
-                if (!ScoreAt(expression, row, current.score)) {
-                    return false;
+                {
+                    ScopedScanTimer timer(&stats, ScanTiming::Score);
+                    if (!ScoreAt(expression, row, current.score)) {
+                        return false;
+                    }
                 }
                 ++stats.scorePrechecks;
                 // The heap contains only admitted rows. Equal scores still need the SQL tie-break.
@@ -867,7 +874,11 @@ bool CollectTopK(KeyCursor& candidates, AdmissionFilter& filter, const ScoreExpr
                     continue;
                 }
             }
-            const auto admitted = filter.Check(row, current.secondary);
+            ScanStep admitted;
+            {
+                ScopedScanTimer timer(&stats, ScanTiming::Admission);
+                admitted = filter.Check(row, current.secondary);
+            }
             if (admitted == ScanStep::Error) {
                 return false;
             }
@@ -875,11 +886,15 @@ bool CollectTopK(KeyCursor& candidates, AdmissionFilter& filter, const ScoreExpr
                 ++stats.filtered;
             } else {
                 if (!nullScore) {
-                    if (!precheck && !ScoreAt(expression, row, current.score)) {
-                        return false;
+                    if (!precheck) {
+                        ScopedScanTimer timer(&stats, ScanTiming::Score);
+                        if (!ScoreAt(expression, row, current.score)) {
+                            return false;
+                        }
                     }
                     ++stats.scored;
                 }
+                ScopedScanTimer timer(&stats, ScanTiming::TopK);
                 if (heap.size() == options.k && better(current, heap.front())) {
                     std::pop_heap(heap.begin(), heap.end(), better);
                     heap.pop_back();
@@ -901,9 +916,12 @@ bool CollectTopK(KeyCursor& candidates, AdmissionFilter& filter, const ScoreExpr
         target = last + 1;
     }
 
-    std::sort_heap(heap.begin(), heap.end(), better);
-    result.swap(heap);
-    heap.clear();
+    {
+        ScopedScanTimer timer(&stats, ScanTiming::TopK);
+        std::sort_heap(heap.begin(), heap.end(), better);
+        result.swap(heap);
+        heap.clear();
+    }
     return true;
 }
 

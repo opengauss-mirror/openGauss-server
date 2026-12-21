@@ -322,7 +322,8 @@ inline bool WriteBlockEntry(Writer& w, const BlockDirectoryEntry& entry, bool wi
     if (withSlot) {
         w.Fixed(SLOT_BYTES, PositionAddressSlot(entry.block));
     }
-    w.Fixed(4, h.postingCount);
+    w.Fixed(4, static_cast<uint32_t>(h.postingCount) |
+        (h.accountingEncoding ? POSTING_ACCOUNTING_OWNER_MASK : 0));
     w.Fixed(4, h.keyBytes);
     w.Fixed(4, h.statsBytes);
     w.Fixed(4, h.positionBytes);
@@ -339,12 +340,12 @@ inline bool ReadBlockEntry(Reader& r, BlockDirectoryEntry& entry, bool withSlot,
     const uint16_t slot = withSlot ? static_cast<uint16_t>(r.Fixed(SLOT_BYTES)) : 0;
     entry.block = PositionAddress(block, slot);
     auto& h = entry.header;
-    h.postingCount = r.Number();
+    const uint32_t countAndEncoding = r.Number();
+    h.postingCount = countAndEncoding & ~POSTING_ACCOUNTING_OWNER_MASK;
+    h.accountingEncoding = (countAndEncoding & POSTING_ACCOUNTING_OWNER_MASK) != 0;
     h.keyBytes = r.Number();
     h.statsBytes = r.Number();
     h.positionBytes = r.Number();
-    /* V1 always contains positions; a zero-length stream identifies V2. */
-    h.externalPositions = h.positionBytes == 0;
     h.firstKey = r.Fixed(8);
     h.lastKey = r.Fixed(8);
     h.maxTf = r.Fixed(8);

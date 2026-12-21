@@ -386,12 +386,11 @@ Datum bm25insert(PG_FUNCTION_ARGS)
     Datum *values = (Datum *)PG_GETARG_POINTER(1);
     bool *isnull = reinterpret_cast<bool *>(PG_GETARG_POINTER(2));
     ItemPointer ht_ctid = (ItemPointer)PG_GETARG_POINTER(3);
-    Relation heapRel = (Relation)PG_GETARG_POINTER(4);
     if (isnull[0]) {
         PG_RETURN_BOOL(false);
     }
 
-    bool result = Bm25HasPositions(rel) ? bm25_position::InsertPositionIndex(rel, heapRel, values[0], ht_ctid) :
+    bool result = Bm25HasPositions(rel) ? bm25_position::InsertPositionIndex(rel, values[0], ht_ctid) :
         bm25insert_internal(rel, values, ht_ctid);
 
     PG_RETURN_BOOL(result);

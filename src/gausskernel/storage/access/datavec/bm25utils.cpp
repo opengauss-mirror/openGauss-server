@@ -1,14 +1,16 @@
 /*
- * Copyright (c) 2026 Huawei Technologies Co., Ltd.
- * openGauss-server is licensed under Mulan PSL v2.
+ * Copyright (c) 2025 Huawei Technologies Co.,Ltd.
+ *
+ * openGauss is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
+ *
  *          http://license.coscl.org.cn/MulanPSL2
+ *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
- *
  * -------------------------------------------------------------------------
  *
  * bm25utils.cpp
@@ -179,8 +181,19 @@ Buffer BM25FindTokenPage(Relation index, ForkNumber forkNum, BlockNumber head, i
     BM25TokenPageVisitor visit, void *arg, bool *found, uint64 *pageVisits, uint16 pageId)
 {
     *found = false;
+    const bool recycledPages = pageId == BM25_POSITION_TOKEN_PAGE_ID;
+    const BlockNumber blockCount = recycledPages ? RelationGetNumberOfBlocksInFork(index, forkNum) : 0;
+    uint64 visited = 0;
     for (BlockNumber block = head; BlockNumberIsValid(block);) {
         CHECK_FOR_INTERRUPTS();
+        // Positional token chains can append a reclaimed lower-numbered page.
+        // Their bucket lock stabilizes the chain; a bounded walk still rejects
+        // cycles and out-of-range references without a per-lookup set.
+        if (recycledPages && (block >= blockCount || ++visited > blockCount)) {
+            ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
+                errmsg("invalid or cyclic positional BM25 token chain in index \"%s\"",
+                    RelationGetRelationName(index))));
+        }
         Buffer buffer = ReadBufferExtended(index, forkNum, block, RBM_NORMAL, nullptr);
         LockBuffer(buffer, lockMode);
         if (pageVisits != nullptr) {
@@ -196,8 +209,7 @@ Buffer BM25FindTokenPage(Relation index, ForkNumber forkNum, BlockNumber head, i
         if (!BlockNumberIsValid(next)) {
             return buffer;
         }
-        // The chain allocator appends fresh blocks at end of file.
-        if (next <= block) {
+        if ((recycledPages && (next == block || next >= blockCount)) || (!recycledPages && next <= block)) {
             ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
                 errmsg("invalid BM25 token page link %u to %u in index \"%s\"", block, next,
                     RelationGetRelationName(index))));
@@ -227,7 +239,11 @@ ItemPointerData BM25AppendTokenItem(Relation index, ForkNumber forkNum, Buffer t
     const bool newPage = !hasTail || PageGetFreeSpace(BufferGetPage(tail)) < alignedSize;
     Buffer target = newPage ? allocate(index, forkNum) : tail;
     const BlockNumber block = BufferGetBlockNumber(target);
-    Assert(!newPage || !hasTail || block > BufferGetBlockNumber(tail));
+    if (newPage && hasTail &&
+        (pageId == BM25_POSITION_TOKEN_PAGE_ID ? block == BufferGetBlockNumber(tail) :
+            block <= BufferGetBlockNumber(tail))) {
+        ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("invalid BM25 token append allocation")));
+    }
     GenericXLogState *state = building ? nullptr : GenericXLogStart(index);
     Page page = building ? BufferGetPage(target) :
         GenericXLogRegisterBuffer(state, target, newPage ? GENERIC_XLOG_FULL_IMAGE : 0);
@@ -262,6 +278,22 @@ ItemPointerData BM25AppendTokenItem(Relation index, ForkNumber forkNum, Buffer t
 /*
  * Get the metapage info
  */
+static bool BM25MetaPageSupported(BM25MetaPage meta)
+{
+    return meta->magicNumber == BM25_MAGIC_NUMBER &&
+        (meta->version == BM25_VERSION || meta->version == BM25_VERSION_VARBLOCK_POSTING);
+}
+
+static void BM25CheckMetaPage(BM25MetaPage meta)
+{
+    if (unlikely(!BM25MetaPageSupported(meta))) {
+        ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
+            errmsg("unsupported or corrupt BM25 index format (magic %u, version %u)",
+                meta->magicNumber, meta->version),
+            errhint("Rebuild the index from the heap using a version that supports its index definition.")));
+    }
+}
+
 void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap)
 {
     Buffer buf;
@@ -272,9 +304,7 @@ void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap)
     LockBuffer(buf, BUFFER_LOCK_SHARE);
     page = BufferGetPage(buf);
     metapBuf = BM25PageGetMeta(page);
-    if (unlikely(metapBuf->magicNumber != BM25_MAGIC_NUMBER))
-        elog(ERROR, "bm25 index is not valid");
-    Assert(metapBuf->version == BM25_VERSION || metapBuf->version == BM25_VERSION_VARBLOCK_POSTING);
+    BM25CheckMetaPage(metapBuf);
     errno_t rc = memcpy_s(metap, sizeof(BM25MetaPageData), metapBuf, sizeof(BM25MetaPageData));
     securec_check(rc, "\0", "\0");
     UnlockReleaseBuffer(buf);
@@ -292,8 +322,7 @@ uint32 BM25AllocateNewDocId(Relation index, bool building)
     LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
     BM25GetPage(index, &page, buf, &state, building);
     metapBuf = BM25PageGetMeta(page);
-    if (unlikely(metapBuf->magicNumber != BM25_MAGIC_NUMBER))
-        elog(ERROR, "bm25 index is not valid");
+    BM25CheckMetaPage(metapBuf);
     docId = metapBuf->nextDocId;
     if (unlikely(docId == BM25_INVALID_DOC_ID)) {
         elog(ERROR, "bm25 doc id exhausted, please rebuild index.");
@@ -372,8 +401,7 @@ uint32 BM25AllocateTokenId(Relation index)
     LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
     page = BufferGetPage(buf);
     metapBuf = BM25PageGetMeta(page);
-    if (unlikely(metapBuf->magicNumber != BM25_MAGIC_NUMBER))
-        elog(ERROR, "bm25 index is not valid");
+    BM25CheckMetaPage(metapBuf);
     tokenId = metapBuf->nextTokenId;
     metapBuf->nextTokenId++;
     MarkBufferDirty(buf);
@@ -392,8 +420,7 @@ void BM25IncreaseDocAndTokenCount(Relation index, uint32 tokenCount, float &avgd
     LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
     BM25GetPage(index, &page, buf, &state, building);
     metapBuf = BM25PageGetMeta(page);
-    if (unlikely(metapBuf->magicNumber != BM25_MAGIC_NUMBER))
-        elog(ERROR, "bm25 index is not valid");
+    BM25CheckMetaPage(metapBuf);
     metapBuf->documentCount++;
     metapBuf->tokenCount += tokenCount;
     avgdl = (metapBuf->tokenCount * 1.0) / metapBuf->documentCount;
@@ -685,11 +712,11 @@ void BM25BatchInsertAbort()
         LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
         BM25GetPage(index, &page, buf, &state, false);
         metapBuf = BM25PageGetMeta(page);
-        if (unlikely(metapBuf->magicNumber != BM25_MAGIC_NUMBER)) {
+        if (unlikely(!BM25MetaPageSupported(metapBuf))) {
             GenericXLogAbort(state);
             UnlockReleaseBuffer(buf);
             BM25CloseIndexByOid(rootIndex, handles);
-            elog(ERROR, "bm25 index is not valid");
+            elog(ERROR, "unsupported or corrupt BM25 index format during abort cleanup");
         }
         metapBuf->lastBacthInsertFailed = true;
         BM25CommitBuf(buf, &state, false);

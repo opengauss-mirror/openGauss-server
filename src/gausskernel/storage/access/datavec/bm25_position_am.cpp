@@ -6,24 +6,21 @@
 
 #include "postgres.h"
 
-#include <cstring>
 #include <memory>
 #include <new>
 #include <limits>
-#include <unordered_set>
 
 #include "access/datavec/bm25.h"
-#include "access/datavec/bm25_aux_index.h"
-#include "access/datavec/bm25_aux_position.h"
 #include "access/datavec/bm25_position_am.h"
 #include "access/datavec/bm25_position_catalog.h"
 #include "access/datavec/bm25_position_copy_stats.h"
 #include "access/datavec/bm25_position_document.h"
+#include "access/datavec/bm25_position_owner.h"
 #include "access/datavec/bm25_position_tile.h"
 #include "access/datavec/bm25_posting_tree.h"
 #include "access/datavec/varblock.h"
+#include "access/genam.h"
 #include "access/heapam.h"
-#include "access/nbtree.h"
 #include "access/tableam.h"
 #include "access/xlog.h"
 #include "catalog/index.h"
@@ -119,17 +116,71 @@ constexpr size_t BUILD_BATCH_BYTES = 16 * 1024 * 1024;
 constexpr size_t POSTING_TARGET_BYTES = 64 * 1024;
 constexpr size_t POSTINGS_PER_BLOCK = 128;
 constexpr uint64_t MAX_COMPACTION_PAGE_VISITS = 128 * 1024;
-// Requires recovery, replay and promotion tests with reuse enabled.
-constexpr bool ENABLE_POSITION_PAGE_REUSE = false;
 constexpr size_t POSITION_RETIRE_BATCH = 512;
 constexpr size_t POSITION_RECLAIM_BATCH = 64;
 using TermPostings = std::map<std::string, std::vector<BlockPosting>>;
 
 using TermSegments = std::vector<std::vector<BlockDirectoryEntry>>;
 
+// These guards supplement backend resource-owner cleanup for ordinary C++
+// exceptions. Backend ERROR still releases non-session locks at transaction end.
+class PositionPageLock {
+public:
+    PositionPageLock(Relation index, BlockNumber block) : index_(index), block_(block) {}
+    ~PositionPageLock() { Release(); }
+    void Acquire(int mode)
+    {
+        Assert(mode_ == 0);
+        LockPage(index_, block_, mode);
+        mode_ = mode;
+    }
+    void Release()
+    {
+        if (mode_ != 0) {
+            UnlockPage(index_, block_, mode_);
+            mode_ = 0;
+        }
+    }
+    PositionPageLock(const PositionPageLock&) = delete;
+    PositionPageLock& operator=(const PositionPageLock&) = delete;
+private:
+    Relation index_;
+    BlockNumber block_;
+    int mode_ = 0;
+};
+
+class PositionBucketFence {
+public:
+    PositionBucketFence(Relation index, size_t bucket) : index_(index)
+    {
+        Assert(bucket < POSITION_DIRECTORY_BUCKETS);
+        // Virtual tuple lock only. The metapage has no posting tuples and tree
+        // roots never live on block 0, so no physical tuple or page is reserved.
+        ItemPointerSet(&tuple_, POSITION_STORAGE_META_BLOCK, static_cast<OffsetNumber>(bucket + 1));
+    }
+    ~PositionBucketFence() { Release(); }
+    void Acquire(int mode)
+    {
+        Assert(mode_ == 0);
+        LockTuple(index_, &tuple_, mode);
+        mode_ = mode;
+    }
+    void Release()
+    {
+        if (mode_ != 0) {
+            UnlockTuple(index_, &tuple_, mode_);
+            mode_ = 0;
+        }
+    }
+    PositionBucketFence(const PositionBucketFence&) = delete;
+    PositionBucketFence& operator=(const PositionBucketFence&) = delete;
+private:
+    Relation index_;
+    ItemPointerData tuple_;
+    int mode_ = 0;
+};
+
 struct BuildState {
-    Relation heap = nullptr;
-    Relation auxiliary = nullptr;
     LoadedAnalyzer analyzer;
     MemoryContext tupleContext;
     TermPostings batch;
@@ -143,7 +194,6 @@ struct BuildState {
 struct RemovedCorpusCounts {
     uint64_t documents = 0;
     uint64_t totalTerms = 0;
-    std::unordered_set<RowKey> keys;
 };
 
 template <typename T>
@@ -209,6 +259,8 @@ static StorageExtent AsExtent(const DirectoryRef& ref)
 
 static void RetirePacked(std::vector<StorageExtent>* retired, const StorageExtent& extent)
 {
+    // This bounded queue accelerates online reuse; it is not an ownership
+    // ledger. Maintenance reachability also recovers overflow and whole pages.
     if (retired != nullptr && extent.firstSlot != 0 && retired->size() < POSITION_RETIRE_BATCH) {
         retired->push_back(extent);
     }
@@ -225,8 +277,10 @@ static void ReadDirectoryRef(Relation index, const StorageRoot& root, const Dire
 static bool ReadTermSlot(Relation index, const StorageRoot& root, const DirectoryRef& slot,
     std::vector<DirectoryRef>& refs, ScanCounters* counters = nullptr)
 {
-    std::vector<uint8_t> bytes;
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    auto& bytes = owner.Get();
     ReadDirectoryRef(index, root, slot, bytes, counters);
+    ChargeScanMemory(counters, 8 * static_cast<uint64_t>(bytes.size()));
     if (!DecodeTermSlot(PostingBlockBytes(bytes), refs)) {
         return false;
     }
@@ -252,8 +306,10 @@ static bool ReadBucket(Relation index, const StorageRoot& root, const TermDirect
     if (ref.Empty()) {
         return true;
     }
-    std::vector<uint8_t> bytes;
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    auto& bytes = owner.Get();
     ReadDirectoryRef(index, root, ref, bytes, counters);
+    ChargeScanMemory(counters, 16 * static_cast<uint64_t>(bytes.size()));
     const PostingBlockBytes source(bytes);
     return IsTermSlotBucket(source) ? DecodeTermSlotBucket(number, source, bucket.slots) :
         DecodeTermBucket(number, source, bucket.legacy);
@@ -263,15 +319,20 @@ static bool ReadAppendSegment(Relation index, const StorageRoot& root, const App
     std::vector<BlockDirectoryEntry>& blocks, ScanCounters* counters, PositionIOBudget* budget,
     std::vector<StorageExtent>* retired = nullptr)
 {
-    std::vector<uint8_t> bytes;
+    struct Scratch { std::vector<uint8_t> bytes; AppendDirectoryChunk chunk; };
+    BackendScopedOwner<Scratch> owner;
+    auto& bytes = owner.Get().bytes;
+    auto& chunk = owner.Get().chunk;
     if (!anchor.base.Empty()) {
         ReadDirectoryRef(index, root, anchor.base, bytes, counters, budget);
+        ChargeScanMemory(counters, 16 * static_cast<uint64_t>(bytes.size()));
         if (!DecodeTermSegment(PostingBlockBytes(bytes), blocks)) {
             return false;
         }
         RetirePacked(retired, AsExtent(anchor.base));
     }
     const size_t baseSize = blocks.size();
+    ChargeScanMemory(counters, 2 * static_cast<uint64_t>(baseSize + anchor.totalEntries) * sizeof(BlockDirectoryEntry));
     blocks.resize(baseSize + anchor.totalEntries);
     size_t left = anchor.totalEntries;
     size_t take = anchor.tailEntries;
@@ -285,7 +346,7 @@ static bool ReadAppendSegment(Relation index, const StorageRoot& root, const App
         if (ref.Empty() || take > left) {
             return false;
         }
-        AppendDirectoryChunk chunk;
+        chunk = {};
         ReadDirectoryRef(index, root, ref, bytes, counters, budget);
         if (!DecodeAppendDirectoryChunk(PostingBlockBytes(bytes), chunk) || chunk.entries.size() < take ||
             (last != 0 && chunk.entries[take - 1].header.lastKey != last) ||
@@ -307,13 +368,23 @@ static bool ReadSegmentRefs(Relation index, const StorageRoot& root, const std::
     TermSegments& segments, ScanCounters* counters = nullptr, PositionIOBudget* budget = nullptr,
     std::vector<StorageExtent>* retired = nullptr, std::vector<uint8_t> bytes = {})
 {
-    TermSegments decoded(refs.size());
+    struct Scratch { TermSegments decoded; std::vector<uint8_t> bytes; };
+    BackendScopedOwner<Scratch> owner;
+    auto& decoded = owner.Get().decoded;
+    auto& ownedBytes = owner.Get().bytes;
+    ownedBytes.swap(bytes);
+    ChargeScanMemory(counters, 2 * static_cast<uint64_t>(refs.size()) * sizeof(std::vector<BlockDirectoryEntry>));
+    decoded.resize(refs.size());
     for (size_t i = 0; i < refs.size(); ++i) {
-        if (i != 0 || bytes.empty()) {
-            ReadDirectoryRef(index, root, refs[i], bytes, counters, budget);
+        if (i != 0 || ownedBytes.empty()) {
+            ReadDirectoryRef(index, root, refs[i], ownedBytes, counters, budget);
         }
-        const PostingBlockBytes source(bytes);
+        const PostingBlockBytes source(ownedBytes);
         AppendDirectory anchor;
+        if (!IsAppendDirectory(source)) {
+            // Includes decoder temporaries, retained entries and impact pairs.
+            ChargeScanMemory(counters, 16 * static_cast<uint64_t>(ownedBytes.size()));
+        }
         const bool valid = IsAppendDirectory(source) ?
             DecodeAppendDirectory(source, anchor) &&
                 ReadAppendSegment(index, root, anchor, decoded[i], counters, budget, retired) :
@@ -342,16 +413,22 @@ static bool CaptureTiles(Relation index, const StorageRoot& root, PostingBlockBy
     PositionTileSnapshots& snapshots, std::vector<BlockDirectoryEntry>& entries, ScanCounters* counters = nullptr,
     PositionIOBudget* budget = nullptr)
 {
-    TileRanges ranges;
+    struct Scratch { TileRanges ranges; std::vector<uint8_t> bytes; PostingBlockData data; };
+    BackendScopedOwner<Scratch> owner;
+    auto& ranges = owner.Get().ranges;
+    auto& bytes = owner.Get().bytes;
+    auto& data = owner.Get().data;
+    ChargeScanMemory(counters, 8 * static_cast<uint64_t>(directory.size));
     if (!DecodeTileRanges(directory, ranges)) {
         return false;
     }
-    std::vector<uint8_t> bytes;
     for (const TileRange& range : ranges) {
+        ChargeScanMemory(counters, 2 * static_cast<uint64_t>(range.tile.bytes) +
+            sizeof(PostingBlockData) + sizeof(BlockDirectoryEntry) + 8 * sizeof(void*));
         ReadDirectoryRef(index, root, range.tile, bytes, counters, budget);
         BlockDirectoryEntry entry;
         entry.block = PositionAddress(range.tile.firstBlock, range.tile.slot);
-        PostingBlockData data;
+        data = {};
         if (!TilePostingData(PostingBlockBytes(bytes), data, entry.header) ||
             TileRangeForKey(entry.header.firstKey) != range.range ||
             !snapshots.emplace(entry.block, std::move(data)).second) {
@@ -380,7 +457,8 @@ static bool PopulateBlockImpacts(const PostingBlockData& data, BlockDirectoryEnt
 
 static StorageExtent WriteRootDirectory(Relation index, const TermDirectory& directory)
 {
-    std::vector<uint8_t> bytes;
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    auto& bytes = owner.Get();
     if (!EncodeTermDirectory(directory, bytes)) {
         RaiseLimit();
     }
@@ -393,7 +471,8 @@ static DirectoryRef WriteBucket(Relation index, size_t number, const TermSlotBuc
     if (bucket.empty()) {
         return DirectoryRef();
     }
-    std::vector<uint8_t> bytes;
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    auto& bytes = owner.Get();
     if (!EncodeTermSlotBucket(number, bucket, bytes)) {
         RaiseLimit();
     }
@@ -402,16 +481,19 @@ static DirectoryRef WriteBucket(Relation index, size_t number, const TermSlotBuc
 
 static std::vector<uint8_t> TermSlotBytes(const std::vector<DirectoryRef>& refs)
 {
-    std::vector<uint8_t> bytes;
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    auto& bytes = owner.Get();
     if (!EncodeTermSlot(refs, bytes)) {
         RaiseLimit();
     }
-    return bytes;
+    return std::move(bytes);
 }
 
 static DirectoryRef WriteTermSlot(Relation index, const std::vector<DirectoryRef>& refs, bool building = false)
 {
-    const DirectoryRef slot = ToDirectoryRef(WritePositionDirectory(index, TermSlotBytes(refs), nullptr, true, building));
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    owner.Get() = TermSlotBytes(refs);
+    const DirectoryRef slot = ToDirectoryRef(WritePositionDirectory(index, owner.Get(), nullptr, true, building));
     if (slot.slot == 0) {
         RaiseLimit();
     }
@@ -424,7 +506,8 @@ static DirectoryRef WriteSegmentDirectory(Relation index, const std::vector<Bloc
     if (blocks.empty()) {
         return DirectoryRef();
     }
-    std::vector<uint8_t> directory;
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    auto& directory = owner.Get();
     if (!EncodeTermSegment(blocks, directory)) {
         RaiseLimit();
     }
@@ -476,19 +559,19 @@ private:
         if (pending_.empty()) {
             return;
         }
-        PostingBlockData data;
-        if (!EncodePostingBlock(pending_, &data)) {
+        data_ = {};
+        entry_ = {};
+        if (!EncodePostingBlock(pending_, &data_)) {
             RaiseLimit();
         }
-        BlockDirectoryEntry entry;
-        WritePositionPostingBlock(index_, data, entry, budget_, building_);
-        entry.impacts = BuildBlockImpacts(pending_);
+        WritePositionPostingBlock(index_, data_, entry_, budget_, building_);
+        entry_.impacts = BuildBlockImpacts(pending_);
         if (rewriteStats_ != nullptr) {
             rewriteStats_->rewritePostings += pending_.size();
-            rewriteStats_->rewritePostingBytes += data.header.size() + data.keys.size() + data.stats.size() +
-                data.positions.size();
+            rewriteStats_->rewritePostingBytes += data_.header.size() + data_.keys.size() + data_.stats.size() +
+                data_.positions.size();
         }
-        blocks_.push_back(std::move(entry));
+        blocks_.push_back(std::move(entry_));
         pending_.clear();
         pendingBytes_ = 0;
     }
@@ -499,6 +582,8 @@ private:
     CopyWriteStats* rewriteStats_;
     std::vector<BlockPosting> pending_;
     std::vector<BlockDirectoryEntry> blocks_;
+    PostingBlockData data_;
+    BlockDirectoryEntry entry_;
     size_t pendingBytes_ = 0;
 };
 
@@ -507,13 +592,15 @@ static std::vector<BlockDirectoryEntry> WriteSortedBlocks(Relation index, std::v
     std::sort(postings.begin(), postings.end(), [](const BlockPosting& left, const BlockPosting& right) {
         return left.key < right.key;
     });
-    PostingWriter writer(index);
+    BackendScopedOwner<std::unique_ptr<PostingWriter>> owner;
+    owner.Get().reset(new PostingWriter(index));
+    auto& writer = *owner.Get();
     uint64_t previous = 0;
     const BlockPosting* prior = nullptr;
     for (const auto& posting : postings) {
         if (posting.key == previous) {
             if (prior == nullptr || posting.documentLength != prior->documentLength ||
-                PostingFrequency(posting) != PostingFrequency(*prior) || posting.positions != prior->positions) {
+                posting.positions != prior->positions || posting.accountingOwner != prior->accountingOwner) {
                 RaiseCorruption(index);
             }
             continue;
@@ -545,19 +632,38 @@ static DirectoryRef RewriteTerm(Relation index, const StorageRoot& root, const s
     std::vector<StorageExtent>* retired = nullptr, CopyWriteStats* stats = nullptr,
     RemovedCorpusCounts* removed = nullptr)
 {
-    TermSegments directories;
-    PositionTileSnapshots snapshots;
-    std::vector<uint8_t> firstBytes;
+    struct Scratch {
+        TermSegments directories;
+        PositionTileSnapshots snapshots;
+        std::vector<uint8_t> firstBytes;
+        std::vector<DirectoryRef> sealed;
+        std::vector<BlockDirectoryEntry> entries;
+        std::vector<BlockDirectoryEntry> disjoint;
+        std::vector<BlockDirectoryEntry> finished;
+        std::unique_ptr<RelationPostingSource> source;
+        std::vector<std::unique_ptr<BlockCursor>> owned;
+        std::vector<BlockCursor*> children;
+        std::unique_ptr<MergedPostingCursor> probe;
+        std::unique_ptr<MergedPostingCursor> cursor;
+        std::unique_ptr<PostingWriter> writer;
+        BlockPosting posting;
+    };
+    BackendScopedOwner<Scratch> owner;
+    auto& scratch = owner.Get();
+    auto& directories = scratch.directories;
+    auto& snapshots = scratch.snapshots;
+    auto& firstBytes = scratch.firstBytes;
     const bool hasTree = refs.size() == 1 && IsPostingTreeRef(index, root, refs.front());
     const bool hasTiles = !refs.empty() &&
         ReadPossibleTileDirectory(index, root, refs.front(), firstBytes, nullptr, budget);
-    const std::vector<DirectoryRef> sealed = hasTiles ? std::vector<DirectoryRef>(refs.begin() + 1, refs.end()) : refs;
+    auto& sealed = scratch.sealed;
+    sealed.assign(hasTiles ? refs.begin() + 1 : refs.begin(), refs.end());
     if (hasTree) {
         if (!CapturePostingTree(index, root, refs.front(), directories, snapshots, nullptr, budget)) {
             RaiseCorruption(index);
         }
     } else if (hasTiles) {
-        std::vector<BlockDirectoryEntry> entries;
+        auto& entries = scratch.entries;
         if (!CaptureTiles(index, root, PostingBlockBytes(firstBytes), snapshots, entries, nullptr, budget) ||
             !ReadSegmentRefs(index, root, sealed, directories, nullptr, budget, retired)) {
             RaiseCorruption(index);
@@ -569,7 +675,7 @@ static DirectoryRef RewriteTerm(Relation index, const StorageRoot& root, const s
         RaiseCorruption(index);
     }
     if (!hasTree && !hasTiles && callback == nullptr && directories.size() == 2) {
-        std::vector<BlockDirectoryEntry> disjoint;
+        auto& disjoint = scratch.disjoint;
         if (MergeDisjointTermDirectories(directories[0], directories[1], disjoint)) {
             *changed = true;
             if (stats != nullptr) {
@@ -578,9 +684,10 @@ static DirectoryRef RewriteTerm(Relation index, const StorageRoot& root, const s
             return WriteSegmentDirectory(index, disjoint, budget);
         }
     }
-    RelationPostingSource source(index, nullptr, budget, false, &snapshots);
-    std::vector<std::unique_ptr<BlockCursor>> owned;
-    std::vector<BlockCursor*> children;
+    scratch.source.reset(new RelationPostingSource(index, nullptr, budget, false, &snapshots));
+    auto& source = *scratch.source;
+    auto& owned = scratch.owned;
+    auto& children = scratch.children;
     auto reset = [&]() {
         children.clear();
         owned.clear();
@@ -594,7 +701,8 @@ static DirectoryRef RewriteTerm(Relation index, const StorageRoot& root, const s
     if (callback != nullptr) {
         // Detect change with keys alone, so a no-op VACUUM doesn't read position
         // payloads or allocate replacement pages.
-        MergedPostingCursor probe(children);
+        scratch.probe.reset(new MergedPostingCursor(children));
+        auto& probe = *scratch.probe;
         for (RowKey target = 0, key = 0;; target = key + 1) {
             CHECK_FOR_INTERRUPTS();
             const ScanStep step = probe.Seek(target, key);
@@ -610,13 +718,16 @@ static DirectoryRef RewriteTerm(Relation index, const StorageRoot& root, const s
                 break;
             }
         }
+        scratch.probe.reset();
         reset();
     }
-    MergedPostingCursor cursor(children);
+    scratch.cursor.reset(new MergedPostingCursor(children));
+    auto& cursor = *scratch.cursor;
     RowKey key = 0;
     RowKey target = 0;
-    PostingWriter writer(index, budget, false, stats);
-    BlockPosting posting;
+    scratch.writer.reset(new PostingWriter(index, budget, false, stats));
+    auto& writer = *scratch.writer;
+    auto& posting = scratch.posting;
     *changed = true;
     for (;;) {
         CHECK_FOR_INTERRUPTS();
@@ -629,27 +740,38 @@ static DirectoryRef RewriteTerm(Relation index, const StorageRoot& root, const s
         }
         target = key + 1;
         if (firstDeleted != 0 && (key == firstDeleted || (key > firstDeleted && CanRemove(key, callback, state)))) {
-            if (removed != nullptr && removed->keys.insert(key).second) {
+            bool accountingOwner = false;
+            if (removed != nullptr) {
                 TermFrequency frequency;
-                if (cursor.Read(key, frequency) != ScanStep::Found ||
-                    !AddCorpusCounts(removed->documents, removed->totalTerms, 1, frequency.documentLength)) {
+                if (cursor.ReadAccountingOwner(key, accountingOwner) != ScanStep::Found ||
+                    (accountingOwner && cursor.Read(key, frequency) != ScanStep::Found)) {
                     RaiseCorruption(index);
+                }
+                if (accountingOwner && !AddCorpusCounts(removed->documents, removed->totalTerms,
+                    1, frequency.documentLength)) {
+                    RaiseLimit();
                 }
             }
             continue;
         }
         TermFrequency frequency;
         if (cursor.Read(key, frequency) != ScanStep::Found ||
-            cursor.ReadStoredPosting(key, posting) != ScanStep::Found ||
-            PostingFrequency(posting) != frequency.tf) {
+            cursor.ReadAccountingOwner(key, posting.accountingOwner) != ScanStep::Found ||
+            cursor.ReadPositions(key, posting.positions) != ScanStep::Found ||
+            posting.positions.size() != frequency.tf) {
             RaiseCorruption(index);
         }
         posting.key = key;
         posting.documentLength = frequency.documentLength;
         writer.Add(posting);
     }
-    const DirectoryRef result = hasTree ? BuildPostingTree(index, writer.FinishBlocks(), false, budget) :
-        writer.Finish();
+    DirectoryRef result;
+    if (hasTree) {
+        scratch.finished = writer.FinishBlocks();
+        result = BuildPostingTree(index, scratch.finished, false, budget);
+    } else {
+        result = writer.Finish();
+    }
     if (stats != nullptr) {
         ++stats->postingMerges;
     }
@@ -944,6 +1066,7 @@ struct PreparedDocument {
     SlotUpdates updates;
     std::vector<StorageExtent> retired;
     std::vector<StorageExtent> reclaim;
+    bool ownerDuplicate = false;
 };
 
 static void ReclaimPreparedSlots(Relation index, std::vector<StorageExtent>& reclaim)
@@ -979,12 +1102,15 @@ static void ReclaimPreparedSlots(Relation index, std::vector<StorageExtent>& rec
 
 static void PrepareDocument(uint64_t key, AnalyzedText& document, PreparedDocument& prepared)
 {
+    bool accountingOwner = true;
     for (auto& term : document.terms) {
         auto& postings = prepared.postings[TermBucketNumber(term.text)];
         postings.emplace_back();
         PreparedPosting& posting = postings.back();
         posting.term = std::move(term.text);
-        prepared.single.push_back(BlockPosting{key, document.length, {}, term.positions.size()});
+        prepared.single.push_back(BlockPosting{key, document.length, std::move(term.positions)});
+        prepared.single.back().accountingOwner = accountingOwner;
+        accountingOwner = false;
         if (!EncodePostingBlock(prepared.single, &posting.data)) {
             RaiseLimit();
         }
@@ -1149,9 +1275,16 @@ static bool PublishPreparedBuckets(Relation index, uint64_t analyzerVersion, Pre
         // directory extent. Read the head only after taking that bucket lock.
         const BlockNumber bucketBlock = stableHeads ? static_cast<BlockNumber>(n + 1) :
             directory.buckets[n].firstBlock;
+        PositionBucketFence maintenanceFence(index, n);
+        if (sharedTopology && stableHeads) {
+            // Keep this shared fence even while a LARGE writer drops its bucket
+            // lock. VACUUM must not replace the anchor beneath that old-root write.
+            maintenanceFence.Acquire(ShareLock);
+        }
+        PositionPageLock bucketGuard(index, bucketBlock);
         bool bucketLocked = sharedTopology && stableHeads;
         if (bucketLocked) {
-            LockPage(index, bucketBlock, ExclusiveLock);
+            bucketGuard.Acquire(ExclusiveLock);
         }
         if (diskHash) {
             prepared.terms.clear();
@@ -1178,7 +1311,7 @@ static bool PublishPreparedBuckets(Relation index, uint64_t analyzerVersion, Pre
             if (existingOnly && !bucketLocked) {
                 // The directory cannot replace this bucket until we release the
                 // shared topology guard. One bucket lock at a time avoids cycles.
-                LockPage(index, bucketBlock, ExclusiveLock);
+                bucketGuard.Acquire(ExclusiveLock);
                 bucketLocked = true;
             }
             auto& refs = prepared.refs;
@@ -1202,18 +1335,24 @@ static bool PublishPreparedBuckets(Relation index, uint64_t analyzerVersion, Pre
                 const DirectoryRef previous = refs.empty() ? DirectoryRef() : refs.front();
                 // A large root never moves during DML. Its own shared structural
                 // lock and leaf CAS protect updates, independently of this bucket.
+                // The maintenance fence still protects its published anchor.
                 // Do not expose new, not-yet-published bucket entries on this path.
                 const bool releaseBucket = bucketLocked && !bucketChanged && bucket.slots.empty() &&
                     !previous.Empty() && previous.bytes == POSTING_TREE_LARGE_BYTES;
                 if (releaseBucket) {
                     ApplySlotUpdates(index, prepared.updates);
-                    UnlockPage(index, bucketBlock, ExclusiveLock);
+                    bucketGuard.Release();
                     bucketLocked = false;
                 }
+                bool inserted = false;
                 DirectoryRef replacement = InsertPostingTree(index, root, previous, posting.row, retired, &budget,
-                    false, copyWriteStats == nullptr ? nullptr : &copyWriteStats->tree);
+                    false, copyWriteStats == nullptr ? nullptr : &copyWriteStats->tree,
+                    posting.row.accountingOwner ? &inserted : nullptr);
+                if (posting.row.accountingOwner) {
+                    prepared.ownerDuplicate = !inserted;
+                }
                 if (releaseBucket) {
-                    LockPage(index, bucketBlock, ExclusiveLock);
+                    bucketGuard.Acquire(ExclusiveLock);
                     bucketLocked = true;
                     // Another writer may have created a later term while this
                     // bucket was unlocked. Never publish a second anchor from
@@ -1256,8 +1395,11 @@ static bool PublishPreparedBuckets(Relation index, uint64_t analyzerVersion, Pre
         }
         if (bucketLocked) {
             ApplySlotUpdates(index, prepared.updates);
-            UnlockPage(index, bucketBlock, ExclusiveLock);
+            bucketGuard.Release();
         }
+        // Stable anchors are fully published before this iteration releases
+        // its shared maintenance fence. Only legacy topology can defer them.
+        Assert(!sharedTopology || !stableHeads || prepared.updates.empty());
     }
     Assert(!sharedTopology || !rootChanged);
     const StorageExtent replacement = rootChanged ? WriteRootDirectory(index, directory) : StorageExtent();
@@ -1278,16 +1420,49 @@ static void PublishPreparedDocument(Relation index, uint64_t analyzerVersion, ui
     try {
         auto& prepared = NewContextObject<PreparedDocument>(work);
         PrepareDocument(key, document, prepared);
+        if (document.length > static_cast<uint64_t>(INT64_MAX)) {
+            RaiseLimit();
+        }
+        // Count before the first posting publication, after in-memory
+        // preparation succeeds. As with the original AM these are physical,
+        // not MVCC counters. An error before the owner is published, or between
+        // a vacuum bucket publication and its debit, can retain an overcount
+        // until REINDEX; transaction abort does not roll these counters back.
+        const bool counted = AdjustPositionCorpusStats(index, 1, static_cast<int64_t>(document.length));
+        if (!counted) {
+            // A legacy metapage has no maintained corpus and its existing
+            // postings have no owner. Preserve that invariant, including
+            // idempotent retries against old immutable postings. Only this
+            // legacy path re-encodes the one owner-bearing prepared row.
+            for (auto& bucket : prepared.postings) {
+                for (auto& posting : bucket) {
+                    if (!posting.row.accountingOwner) {
+                        continue;
+                    }
+                    posting.row.accountingOwner = false;
+                    prepared.single.push_back(posting.row);
+                    if (!EncodePostingBlock(prepared.single, &posting.data)) {
+                        RaiseLimit();
+                    }
+                    prepared.single.clear();
+                }
+            }
+        }
         PositionIOBudget budget(MAX_COMPACTION_PAGE_VISITS);
-        LockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
+        PositionPageLock topology(index, POSITION_STORAGE_META_BLOCK);
+        topology.Acquire(ShareLock);
         const bool pending = PublishPreparedBuckets(index, analyzerVersion, prepared, budget, true);
-        UnlockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
+        topology.Release();
         if (pending) {
             // Do not upgrade a held shared lock. Re-read the topology under the
             // exclusive lock: another writer may already have inserted the terms.
-            LockPage(index, POSITION_STORAGE_META_BLOCK, ExclusiveLock);
+            topology.Acquire(ExclusiveLock);
             PublishPreparedBuckets(index, analyzerVersion, prepared, budget, false);
-            UnlockPage(index, POSITION_STORAGE_META_BLOCK, ExclusiveLock);
+            topology.Release();
+        }
+        if (counted && prepared.ownerDuplicate &&
+            !AdjustPositionCorpusStats(index, -1, -static_cast<int64_t>(document.length))) {
+            RaiseCorruption(index);
         }
     } catch (const PositionIOBudgetExceeded&) {
         RaiseCompactionLimit();
@@ -1333,8 +1508,11 @@ static size_t DocumentBytes(const AnalyzedText& document)
 
 static void AppendDocument(TermPostings& batch, uint64_t key, AnalyzedText& document)
 {
+    bool accountingOwner = true;
     for (auto& term : document.terms) {
-        batch[term.text].push_back(BlockPosting{key, document.length, {}, term.positions.size()});
+        batch[term.text].push_back(BlockPosting{key, document.length, std::move(term.positions)});
+        batch[term.text].back().accountingOwner = accountingOwner;
+        accountingOwner = false;
     }
     document.terms.clear();
 }
@@ -1364,7 +1542,6 @@ static void BuildCallback(Relation index, HeapTuple heapTuple, Datum* values, co
         PublishBatch(index, static_cast<uint64_t>(state.analyzer.version), state.batch);
         state.batchBytes = 0;
     }
-    WriteAuxPositionDocument(state.heap, state.auxiliary, &heapTuple->t_self, state.document);
     AppendDocument(state.batch, MakeKey(&heapTuple->t_self), state.document);
     state.batchBytes += bytes;
     ++state.indexed;
@@ -1418,7 +1595,6 @@ struct WorkerBuildState {
     Tuplesortstate* sort;
     MemoryContext tupleContext;
     AnalyzedText document;
-    std::vector<uint8_t> encodedDocument;
     double indexed = 0;
     uint64_t documents = 0;
     uint64_t totalTerms = 0;
@@ -1433,37 +1609,24 @@ static void SortPostingCallback(Relation, HeapTuple heapTuple, Datum* values, co
     const MemoryContext previous = MemoryContextSwitchTo(state.tupleContext);
     if (ReadDocument(values[0], state.shared->analyzer, state.document)) {
         const Datum key = Int64GetDatum(static_cast<int64>(MakeKey(&heapTuple->t_self)));
-        if (!AddCorpusCounts(state.documents, state.totalTerms, 1, state.document.length)) {
+        if (state.document.length > (UINT64_MAX >> 1) ||
+            !AddCorpusCounts(state.documents, state.totalTerms, 1, state.document.length)) {
             RaiseLimit();
         }
-        // Workers only write their temporary sort runs. The leader builds the
-        // auxiliary relation with the native bulk loader after they finish.
-        EncodeAuxPositionDocument(state.document, state.encodedDocument);
-        bytea* document = static_cast<bytea*>(palloc(VARHDRSZ + state.encodedDocument.size()));
-        SET_VARSIZE(document, VARHDRSZ + state.encodedDocument.size());
-        errno_t rc = memcpy_s(VARDATA(document), state.encodedDocument.size(), state.encodedDocument.data(),
-            state.encodedDocument.size());
-        securec_check(rc, "", "");
-        text* emptyTerm = cstring_to_text("");
-        auto* slot = state.slot;
-        slot->tts_values[SORT_BUCKET - 1] = Int32GetDatum(-1);
-        slot->tts_values[SORT_TERM - 1] = PointerGetDatum(emptyTerm);
-        slot->tts_values[SORT_KEY - 1] = key;
-        slot->tts_values[SORT_PAYLOAD - 1] = PointerGetDatum(document);
-        for (int i = 0; i < SORT_PAYLOAD; ++i) {
-            slot->tts_isnull[i] = false;
-        }
-        ExecStoreVirtualTuple(slot);
-        tuplesort_puttupleslot(state.sort, slot);
-        ExecClearTuple(slot);
-        pfree(emptyTerm);
-        pfree(document);
+        bool accountingOwner = true;
         for (const auto& term : state.document.terms) {
             // This payload only travels between tuplesort participants on this server.
-            const uint64_t statistics[2] = {state.document.length, term.positions.size()};
-            bytea* payload = static_cast<bytea*>(palloc(VARHDRSZ + sizeof(statistics)));
-            SET_VARSIZE(payload, VARHDRSZ + sizeof(statistics));
-            const errno_t rc = memcpy_s(VARDATA(payload), sizeof(statistics), statistics, sizeof(statistics));
+            const Size bytes = term.positions.size() * sizeof(uint64_t);
+            if (bytes > MaxAllocSize - VARHDRSZ - sizeof(uint64_t)) {
+                RaiseLimit();
+            }
+            bytea* payload = static_cast<bytea*>(palloc(VARHDRSZ + sizeof(uint64_t) + bytes));
+            SET_VARSIZE(payload, VARHDRSZ + sizeof(uint64_t) + bytes);
+            const uint64_t lengthAndOwner = (state.document.length << 1) | (accountingOwner ? 1 : 0);
+            accountingOwner = false;
+            errno_t rc = memcpy_s(VARDATA(payload), sizeof(uint64_t), &lengthAndOwner, sizeof(uint64_t));
+            securec_check(rc, "\0", "\0");
+            rc = memcpy_s(VARDATA(payload) + sizeof(uint64_t), bytes, term.positions.data(), bytes);
             securec_check(rc, "\0", "\0");
             text* termText = cstring_to_text_with_len(term.text.data(), term.text.size());
             auto* slot = state.slot;
@@ -1527,99 +1690,40 @@ struct PostingMergeState {
     BlockPosting last{};
     BlockPosting next{};
     int bucket = -1;
-    BTSpool* auxiliarySpool = nullptr;
-    uint64_t auxiliaryChunks = 0;
-    RowKey lastAuxiliaryKey = 0;
-    std::vector<uint8_t> lastAuxiliaryDocument;
 };
-
-static void SpoolSortedAuxiliaryDocument(Relation index, TupleTableSlot* slot, PostingMergeState& state)
-{
-    auto* term = DatumGetTextPP(slot->tts_values[SORT_TERM - 1]);
-    if (VARSIZE_ANY_EXHDR(term) != 0) {
-        RaiseCorruption(index);
-    }
-    if (PointerGetDatum(term) != slot->tts_values[SORT_TERM - 1]) {
-        pfree(term);
-    }
-    const RowKey key = DatumGetInt64(slot->tts_values[SORT_KEY - 1]);
-    auto* payload = DatumGetByteaPP(slot->tts_values[SORT_PAYLOAD - 1]);
-    const auto* bytes = reinterpret_cast<const uint8_t*>(VARDATA_ANY(payload));
-    const Size length = VARSIZE_ANY_EXHDR(payload);
-    uint32_t block;
-    uint16_t offset;
-    if (state.auxiliarySpool == nullptr || key < state.lastAuxiliaryKey ||
-        !DecodeHeapRootKey(key, &block, &offset)) {
-        RaiseCorruption(index);
-    }
-    if (key == state.lastAuxiliaryKey) {
-        // A repeated HOT root must describe the same document; never emit a
-        // duplicate native chunk sequence for it.
-        if (state.lastAuxiliaryDocument.size() != length ||
-            std::memcmp(state.lastAuxiliaryDocument.data(), bytes, length) != 0) {
-            RaiseCorruption(index);
-        }
-    } else {
-        ItemPointerData tid;
-        ItemPointerSet(&tid, block, offset);
-        state.auxiliaryChunks += SpoolAuxPositionDocument(state.auxiliarySpool, &tid,
-            PostingBlockBytes(bytes, length));
-        state.lastAuxiliaryDocument.assign(bytes, bytes + length);
-        state.lastAuxiliaryKey = key;
-    }
-    if (PointerGetDatum(payload) != slot->tts_values[SORT_PAYLOAD - 1]) {
-        pfree(payload);
-    }
-}
 
 static void ReadSortedPosting(Relation index, TupleTableSlot* slot, BlockPosting& posting)
 {
     posting.key = DatumGetInt64(slot->tts_values[SORT_KEY - 1]);
     auto* payload = DatumGetByteaPP(slot->tts_values[SORT_PAYLOAD - 1]);
     const Size len = VARSIZE_ANY_EXHDR(payload);
-    if (len != 2 * sizeof(uint64_t)) {
+    if (len <= sizeof(uint64_t) || len % sizeof(uint64_t) != 0) {
         RaiseCorruption(index);
     }
     const char* data = VARDATA_ANY(payload);
     errno_t rc = memcpy_s(&posting.documentLength, sizeof(uint64_t), data, sizeof(uint64_t));
     securec_check(rc, "\0", "\0");
-    posting.positions.clear();
-    rc = memcpy_s(&posting.frequency, sizeof(uint64_t), data + sizeof(uint64_t), sizeof(uint64_t));
+    posting.accountingOwner = (posting.documentLength & 1) != 0;
+    posting.documentLength >>= 1;
+    const Size bytes = len - sizeof(uint64_t);
+    posting.positions.resize(bytes / sizeof(uint64_t));
+    rc = memcpy_s(posting.positions.data(), bytes, data + sizeof(uint64_t), bytes);
     securec_check(rc, "\0", "\0");
     if (PointerGetDatum(payload) != slot->tts_values[SORT_PAYLOAD - 1]) {
         pfree(payload);
     }
 }
 
-static void MergeSortedPostings(Relation heap, Relation index, Relation auxiliary, MemoryContext work,
-    TupleTableSlot* slot, Tuplesortstate* sort, const StorageRoot& root, const TermDirectory& directory)
+static void MergeSortedPostings(Relation index, MemoryContext work, TupleTableSlot* slot, Tuplesortstate* sort,
+    const StorageRoot& root, const TermDirectory& directory)
 {
     auto& state = NewContextObject<PostingMergeState>(work);
-    if (RelationGetNumberOfBlocks(auxiliary) != 0) {
-        RaiseCorruption(auxiliary);
-    }
-    UtilityDesc memory;
-    errno_t rc = memset_s(&memory, sizeof(memory), 0, sizeof(memory));
-    securec_check(rc, "", "");
-    // The shared posting merge remains alive while this native sort is filled.
-    memory.query_mem[0] = Max(1, u_sess->attr.attr_memory.maintenance_work_mem / 2);
-    state.auxiliarySpool = _bt_spoolinit(heap, auxiliary, false, false, &memory);
     // Keep C++ allocations in a context callback so an ereport cannot leak them.
     struct WriterState {
         std::unique_ptr<PostingWriter> writer;
     };
     auto& writer = NewContextObject<WriterState>(work).writer;
     writer.reset(new PostingWriter(index, nullptr, true));
-    auto finishAuxiliary = [&]() {
-        if (state.auxiliarySpool != nullptr) {
-            _bt_leafbuild(state.auxiliarySpool, nullptr);
-            _bt_spooldestroy(state.auxiliarySpool);
-            state.auxiliarySpool = nullptr;
-            std::vector<uint8_t>().swap(state.lastAuxiliaryDocument);
-            index_update_stats(auxiliary, false, false, InvalidOid, InvalidOid,
-                static_cast<double>(state.auxiliaryChunks));
-        }
-    };
     auto finishBucket = [&]() {
         if (state.bucket >= 0) {
             AppendPositionBucketTerms(index, root, directory, state.bucket, state.slots, true);
@@ -1636,71 +1740,38 @@ static void MergeSortedPostings(Relation heap, Relation index, Relation auxiliar
             state.slots.emplace(std::move(state.term), WriteTermSlot(index, {tree}, true));
         }
     };
-    PG_TRY();
-    {
-        try {
-            while (tuplesort_gettupleslot(sort, true, slot, nullptr)) {
-                CHECK_FOR_INTERRUPTS();
-                heap_slot_getallattrs(slot);
-                for (int attribute = 0; attribute < SORT_PAYLOAD; ++attribute) {
-                    if (slot->tts_isnull[attribute]) {
-                        RaiseCorruption(index);
-                    }
-                }
-                const int bucket = DatumGetInt32(slot->tts_values[SORT_BUCKET - 1]);
-                if (bucket == -1) {
-                    SpoolSortedAuxiliaryDocument(index, slot, state);
-                    continue;
-                }
-                if (bucket < 0 || static_cast<size_t>(bucket) >= POSITION_DIRECTORY_BUCKETS) {
-                    RaiseCorruption(index);
-                }
-                finishAuxiliary();
-                auto* term = DatumGetTextPP(slot->tts_values[SORT_TERM - 1]);
-                const char* bytes = VARDATA_ANY(term);
-                const Size len = VARSIZE_ANY_EXHDR(term);
-                if (bucket != state.bucket || state.term.size() != len ||
-                    state.term.compare(0, len, bytes, len) != 0) {
-                    finishTerm();
-                    if (bucket != state.bucket) {
-                        finishBucket();
-                        state.bucket = bucket;
-                    }
-                    state.term.assign(bytes, len);
-                    state.last.key = 0;
-                }
-                if (PointerGetDatum(term) != slot->tts_values[SORT_TERM - 1]) {
-                    pfree(term);
-                }
-                ReadSortedPosting(index, slot, state.next);
-                if (state.next.key == state.last.key) {
-                    if (state.next.documentLength != state.last.documentLength ||
-                        PostingFrequency(state.next) != PostingFrequency(state.last)) {
-                        RaiseCorruption(index);
-                    }
-                } else {
-                    writer->Add(state.next);
-                    std::swap(state.next, state.last);
-                }
-            }
-            // Empty tables still need the native Btree metapage.
-            finishAuxiliary();
+    while (tuplesort_gettupleslot(sort, true, slot, nullptr)) {
+        CHECK_FOR_INTERRUPTS();
+        heap_slot_getallattrs(slot);
+        const int bucket = DatumGetInt32(slot->tts_values[SORT_BUCKET - 1]);
+        auto* term = DatumGetTextPP(slot->tts_values[SORT_TERM - 1]);
+        const char* bytes = VARDATA_ANY(term);
+        const Size len = VARSIZE_ANY_EXHDR(term);
+        if (bucket != state.bucket || state.term.size() != len || state.term.compare(0, len, bytes, len) != 0) {
             finishTerm();
-            finishBucket();
-        } catch (const std::bad_alloc&) {
-            ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
-                errmsg("out of memory bulk building positional BM25 indexes")));
+            if (bucket != state.bucket) {
+                finishBucket();
+                state.bucket = bucket;
+            }
+            state.term.assign(bytes, len);
+            state.last.key = 0;
+        }
+        if (PointerGetDatum(term) != slot->tts_values[SORT_TERM - 1]) {
+            pfree(term);
+        }
+        ReadSortedPosting(index, slot, state.next);
+        if (state.next.key == state.last.key) {
+            if (state.next.documentLength != state.last.documentLength || state.next.positions != state.last.positions ||
+                state.next.accountingOwner != state.last.accountingOwner) {
+                RaiseCorruption(index);
+            }
+        } else {
+            writer->Add(state.next);
+            std::swap(state.next, state.last);
         }
     }
-    PG_CATCH();
-    {
-        if (state.auxiliarySpool != nullptr) {
-            _bt_spooldestroy(state.auxiliarySpool);
-            state.auxiliarySpool = nullptr;
-        }
-        PG_RE_THROW();
-    }
-    PG_END_TRY();
+    finishTerm();
+    finishBucket();
 }
 
 static void FreePositionParallelSort(ParallelBuildShared* shared)
@@ -1726,8 +1797,7 @@ static void EndPositionParallelBuild(ParallelBuildShared* shared)
     }
 }
 
-static bool BuildPositionParallel(Relation heap, Relation index, Relation auxiliary, IndexInfo* info,
-    const LoadedAnalyzer& analyzer,
+static bool BuildPositionParallel(Relation heap, Relation index, IndexInfo* info, const LoadedAnalyzer& analyzer,
     int requested, MemoryContext work, const StorageRoot& root, const TermDirectory& directory,
     double& tuples, double& indexed, uint64_t& documents, uint64_t& totalTerms)
 {
@@ -1757,10 +1827,10 @@ static bool BuildPositionParallel(Relation heap, Relation index, Relation auxili
             ereport(DEBUG1, (errmsg("positional BM25 build launched %d parallel workers", participants)));
             TupleTableSlot* slot = MakePostingSortSlot();
             SortCoordinateData coordinate = {false, participants, shared->sort};
-            Tuplesortstate* sort = BeginPostingSort(slot, Max(1, workMem / 2), &coordinate);
+            Tuplesortstate* sort = BeginPostingSort(slot, workMem, &coordinate);
             tuplesort_performsort(sort);
             try {
-                MergeSortedPostings(heap, index, auxiliary, work, slot, sort, root, directory);
+                MergeSortedPostings(index, work, slot, sort, root, directory);
             } catch (const std::bad_alloc&) {
                 ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
                     errmsg("out of memory merging positional BM25 postings")));
@@ -1785,8 +1855,7 @@ static bool BuildPositionParallel(Relation heap, Relation index, Relation auxili
     return built;
 }
 
-static void BuildPositionSortedSerial(Relation heap, Relation index, Relation auxiliary, IndexInfo* info,
-    const LoadedAnalyzer& analyzer,
+static void BuildPositionSortedSerial(Relation heap, Relation index, IndexInfo* info, const LoadedAnalyzer& analyzer,
     MemoryContext work, const StorageRoot& root, const TermDirectory& directory, double& tuples, double& indexed,
     uint64_t& documents, uint64_t& totalTerms)
 {
@@ -1796,11 +1865,11 @@ static void BuildPositionSortedSerial(Relation heap, Relation index, Relation au
     state.shared = &shared;
     state.tupleContext = AllocSetContextCreate(work, "BM25 position serial tuple", ALLOCSET_SMALL_SIZES);
     state.slot = MakePostingSortSlot();
-    state.sort = BeginPostingSort(state.slot, Max(1, u_sess->attr.attr_memory.maintenance_work_mem / 2), nullptr);
+    state.sort = BeginPostingSort(state.slot, u_sess->attr.attr_memory.maintenance_work_mem, nullptr);
     // The same final format is produced with zero workers and with parallel build.
     tuples = tableam_index_build_scan(heap, index, info, true, SortPostingCallback, &state, nullptr);
     tuplesort_performsort(state.sort);
-    MergeSortedPostings(heap, index, auxiliary, work, state.slot, state.sort, root, directory);
+    MergeSortedPostings(index, work, state.slot, state.sort, root, directory);
     tuplesort_end(state.sort);
     ExecDropSingleTupleTableSlot(state.slot);
     indexed = state.indexed;
@@ -1810,31 +1879,130 @@ static void BuildPositionSortedSerial(Relation heap, Relation index, Relation au
 
 static void CheckHeap(Relation heap, Relation index, const IndexInfo* info)
 {
-    if (!IS_SINGLE_NODE || GetDatabaseEncoding() != PG_UTF8 ||
+    const bool partition = RelationIsPartition(heap);
+    const bool matchingLocalIndex = partition && RelationIsPartition(index) &&
+        !RelationIsSubPartitionOfSubPartitionTable(heap) &&
+        heap->parentId == index->rd_index->indrelid && RelationGetRelid(heap) == index->rd_partHeapOid;
+    if (GetDatabaseEncoding() != PG_UTF8 ||
         !RelationIsPermanent(heap) || !RelationIsPermanent(index) ||
         !RelationIsRelation(heap) || !RelationIsRowFormat(heap) || !RelationIsAstoreFormat(heap) ||
-        RelationIsPartitioned(heap) || RelationIsPartition(heap) || RelationIsBucket(heap) ||
+        RelationIsPartitioned(heap) || (partition && !matchingLocalIndex) || RelationIsBucket(heap) ||
         RELATION_HAS_BUCKET(heap) || RelationIsSegmentTable(heap) ||
-        RelationIsPartitioned(index) || RelationIsPartition(index) || RelationIsBucket(index) ||
+        RelationIsPartitioned(index) || RelationIsPartition(index) != partition || RelationIsGlobalIndex(index) ||
+        RelationIsBucket(index) ||
         RELATION_HAS_BUCKET(index) || RelationIsSegmentTable(index) ||
         info->ii_Concurrent || info->ii_NumIndexAttrs != 1 || info->ii_NumIndexKeyAttrs != 1 ||
         info->ii_KeyAttrNumbers[0] <= 0 || info->ii_Expressions != NIL || info->ii_Predicate != NIL ||
         RelationGetDescr(index)->attrs[0].atttypid != TEXTOID) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-            errmsg("positional BM25 requires a complete index on one text column of a single-node permanent UTF-8 "
-                   "Astore heap without partitioning, bucketing or segment storage")));
+            errmsg("positional BM25 requires a complete index on one text column of a permanent UTF-8 Astore heap "
+                   "without bucketing or segment storage"),
+            errdetail("Use a LOCAL index for a table with one level of partitioning.")));
     }
+}
+
+static bool IsNewPositionIndex(Relation index)
+{
+    if (!RelationIsPartition(index)) {
+        return index->rd_createSubid != InvalidSubTransactionId;
+    }
+    // A new leaf of an existing index must use its parent's durable binding.
+    Relation parent = index_open(index->rd_index->indexrelid, NoLock);
+    const bool created = parent->rd_createSubid != InvalidSubTransactionId;
+    index_close(parent, NoLock);
+    return created;
 }
 
 struct ReclaimState {
     PositionPageMap pages{};
     TermDirectory directory;
     std::vector<uint8_t> bytes;
-    TermBucket bucket;
+    BucketDirectory bucket;
+    std::vector<DirectoryRef> refs;
     std::vector<BlockDirectoryEntry> entries;
 };
 
-static bool MarkLivePositionGraph(Relation index, const StorageRoot& root, ReclaimState& state)
+static void MarkLiveTermRefs(Relation index, const StorageRoot& root, PositionPageMap& pages,
+    const std::vector<DirectoryRef>& refs)
+{
+    struct Scratch {
+        std::vector<uint8_t> bytes;
+        std::vector<BlockDirectoryEntry> entries;
+        TileRanges ranges;
+        AppendDirectoryChunk chunk;
+    };
+    BackendScopedOwner<Scratch> owner;
+    auto& s = owner.Get();
+    auto markPostings = [&]() {
+        for (const auto& posting : s.entries) {
+            MarkPositionPostingExtent(index, pages, posting);
+        }
+    };
+    for (const auto& ref : refs) {
+        CHECK_FOR_INTERRUPTS();
+        if (IsPostingTreeRef(index, root, ref)) {
+            MarkPostingTree(index, root, ref, pages);
+            continue;
+        }
+        MarkPositionDirectoryExtent(index, pages, AsExtent(ref));
+        ReadDirectoryRef(index, root, ref, s.bytes);
+        const PostingBlockBytes bytes(s.bytes);
+        if (IsTileRangeDirectory(bytes)) {
+            if (!DecodeTileRanges(bytes, s.ranges)) {
+                RaiseCorruption(index);
+            }
+            for (const auto& range : s.ranges) {
+                MarkPositionDirectoryExtent(index, pages, AsExtent(range.tile));
+            }
+        } else if (IsAppendDirectory(bytes)) {
+            AppendDirectory anchor;
+            if (!DecodeAppendDirectory(bytes, anchor)) {
+                RaiseCorruption(index);
+            }
+            if (!anchor.base.Empty()) {
+                MarkPositionDirectoryExtent(index, pages, AsExtent(anchor.base));
+                ReadDirectoryRef(index, root, anchor.base, s.bytes);
+                if (!DecodeTermSegment(PostingBlockBytes(s.bytes), s.entries)) {
+                    RaiseCorruption(index);
+                }
+                markPostings();
+            }
+            DirectoryRef chunk = anchor.tail;
+            size_t remaining = anchor.totalEntries;
+            size_t take = anchor.tailEntries;
+            while (remaining != 0) {
+                CHECK_FOR_INTERRUPTS();
+                if (chunk.Empty() || take == 0 || take > remaining) {
+                    RaiseCorruption(index);
+                }
+                MarkPositionDirectoryExtent(index, pages, AsExtent(chunk));
+                ReadDirectoryRef(index, root, chunk, s.bytes);
+                s.chunk = {};
+                if (!DecodeAppendDirectoryChunk(PostingBlockBytes(s.bytes), s.chunk) || s.chunk.entries.size() < take) {
+                    RaiseCorruption(index);
+                }
+                // Keep even an unpublished tail suffix: a later append may
+                // complete publication of an already WAL-logged chunk.
+                for (const auto& posting : s.chunk.entries) {
+                    MarkPositionPostingExtent(index, pages, posting);
+                }
+                remaining -= take;
+                take = POSITION_APPEND_CHUNK_ENTRIES;
+                chunk = s.chunk.previous;
+            }
+            if (!chunk.Empty()) {
+                RaiseCorruption(index);
+            }
+        } else {
+            if (!DecodeTermSegment(bytes, s.entries)) {
+                RaiseCorruption(index);
+            }
+            markPostings();
+        }
+    }
+}
+
+static void MarkLivePositionGraph(Relation index, const StorageRoot& root, ReclaimState& state)
 {
     MarkPositionDirectoryExtent(index, state.pages, root.directory);
     ReadPositionDirectory(index, root, state.bytes);
@@ -1844,81 +2012,75 @@ static bool MarkLivePositionGraph(Relation index, const StorageRoot& root, Recla
         state.directory.analyzerVersion != static_cast<uint64_t>(analyzerVersion)) {
         RaiseCorruption(index);
     }
-    // Mutable bucket heads can change without advancing the root generation.
-    if (state.directory.HasStableBucketHeads()) {
-        return false;
-    }
+    MarkPositionBucketHeads(index, state.pages, state.directory);
     for (size_t bucket = 0; bucket < POSITION_DIRECTORY_BUCKETS; ++bucket) {
-        const DirectoryRef& bucketRef = state.directory.buckets[bucket];
-        if (bucketRef.Empty()) {
-            continue;
-        }
-        ReadDirectoryRef(index, root, bucketRef, state.bytes);
-        // Root generation alone does not detect mutations of term slots.
-        // The existing sweep protocol is only valid for the legacy graph.
-        if (bucketRef.slot != 0 || IsTermSlotBucket(PostingBlockBytes(state.bytes))) {
-            return false;
-        }
-        MarkPositionDirectoryExtent(index, state.pages, AsExtent(bucketRef));
-        if (!DecodeTermBucket(bucket, PostingBlockBytes(state.bytes), state.bucket)) {
-            RaiseCorruption(index);
-        }
-        for (const auto& term : state.bucket) {
-            for (const auto& segment : term.second) {
-                MarkPositionDirectoryExtent(index, state.pages, AsExtent(segment));
-                ReadDirectoryRef(index, root, segment, state.bytes);
-                if (!DecodeTermSegment(PostingBlockBytes(state.bytes), state.entries)) {
-                    RaiseCorruption(index);
-                }
-                for (const auto& posting : state.entries) {
-                    MarkPositionPostingExtent(index, state.pages, posting);
-                }
+        CHECK_FOR_INTERRUPTS();
+        state.bucket = {};
+        if (state.directory.HasDiskHashBuckets()) {
+            MarkPositionDiskHashBucket(index, root, state.directory, bucket, state.bucket.slots, state.pages);
+        } else {
+            const DirectoryRef ref = state.directory.HasStableBucketHeads() ?
+                ReadPositionBucketHead(index, state.directory, bucket) : state.directory.buckets[bucket];
+            if (ref.Empty()) {
+                continue;
+            }
+            MarkPositionDirectoryExtent(index, state.pages, AsExtent(ref));
+            if (!ReadBucket(index, root, state.directory, bucket, state.bucket)) {
+                RaiseCorruption(index);
             }
         }
+        for (const auto& term : state.bucket.slots) {
+            MarkPositionDirectoryExtent(index, state.pages, AsExtent(term.second));
+            state.refs.clear();
+            if (!ReadTermSlot(index, root, term.second, state.refs)) {
+                RaiseCorruption(index);
+            }
+            MarkLiveTermRefs(index, root, state.pages, state.refs);
+        }
+        for (const auto& term : state.bucket.legacy) {
+            MarkLiveTermRefs(index, root, state.pages, term.second);
+        }
     }
-    return true;
 }
 
 static BlockNumber ReclaimPositionIndex(Relation index)
 {
-    // The caller's existing relation lock rules out any concurrent sweep.
-    // Read immutable extents under that lock, before excluding other readers.
-    if (!PositionPageReuseEnabled(index) || index->rd_refcnt != 1) {
+    // Mutable bucket/slot/tree writes do not advance the root generation.
+    // Exclude all other readers and writers BEFORE taking any graph snapshot.
+    if (!PositionPageReuseEnabled(index) || index->rd_refcnt != 1 ||
+        !ConditionalLockRelation(index, AccessExclusiveLock)) {
         return 0;
     }
-    MemoryContext work = AllocSetContextCreate(CurrentMemoryContext, "BM25 position reclaim", ALLOCSET_DEFAULT_SIZES);
-    MemoryContext previous = MemoryContextSwitchTo(work);
-    auto& state = NewContextObject<ReclaimState>(work);
-    const StorageRoot root = ReadPositionRoot(index);
-    if (!InitPositionPageMap(index, state.pages)) {
-        MemoryContextSwitchTo(previous);
-        MemoryContextDelete(work);
+    // Heavyweight locks alone do not conflict with our own backend. In
+    // particular a nested operation must not invalidate an outer TopK reader.
+    if (!TryLockPositionRecycle(index)) {
+        UnlockRelation(index, AccessExclusiveLock);
         return 0;
     }
     BlockNumber freePages = 0;
     try {
-        // DML may have published or allocated unpublished pages during the
-        // mark. Only sweep if the root and extent count still match under the
-        // lock that excludes readers and writers; abandon this pass otherwise.
-        if (MarkLivePositionGraph(index, root, state) && ConditionalLockRelation(index, AccessExclusiveLock)) {
-            const StorageRoot current = ReadPositionRoot(index);
-            if (PositionPageReuseEnabled(index) && index->rd_refcnt == 1 &&
-                RelFileNodeEquals(current.relFileNode, root.relFileNode) && current.generation == root.generation &&
-                current.directory.firstBlock == root.directory.firstBlock &&
-                current.directory.byteSize == root.directory.byteSize &&
-                state.pages.blockCount == RelationGetNumberOfBlocks(index)) {
-                freePages = SweepPositionPages(index, state.pages);
-            }
-            if (freePages == 0) {
-                UnlockRelation(index, AccessExclusiveLock);
-            }
+        BackendScopedOwner<ReclaimState> owner;
+        auto& state = owner.Get();
+        const StorageRoot root = ReadPositionRoot(index);
+        MemoryContext previous = MemoryContextSwitchTo(owner.Context());
+        const bool mapped = InitPositionPageMap(index, state.pages);
+        MemoryContextSwitchTo(previous);
+        if (!mapped) {
+            UnlockPositionRecycle(index);
+            UnlockRelation(index, AccessExclusiveLock);
+            return 0;
         }
+        MarkLivePositionGraph(index, root, state);
+        // A stale queue entry must never survive recycling of its address.
+        // Clear WAL precedes free WAL. A crash/error thereafter loses only a
+        // hint; the next full graph sweep rediscovers every unreachable slot.
+        ClearPositionRetired(index);
+        freePages = SweepPositionPages(index, state.pages);
     } catch (const std::bad_alloc&) {
         ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory reclaiming positional BM25 pages")));
     }
-    MemoryContextSwitchTo(previous);
-    MemoryContextDelete(work);
-    // After a sweep, retain the relation lock to transaction end for standby lock replay.
+    UnlockPositionRecycle(index);
+    // A sweep can free slots even if freePages==0. Retain AX until commit.
     return freePages;
 }
 
@@ -1941,8 +2103,10 @@ bool PositionPageReuseEnabled(Relation index)
     (void)index;
     return false;
 #else
-    return ENABLE_POSITION_PAGE_REUSE && IS_SINGLE_NODE && !ENABLE_DMS && !g_instance.smb_cxt.use_smb &&
-        !RecoveryInProgress() && RelationIsPermanent(index) && !RelationUsesLocalBuffers(index) &&
+    // Generic WAL has no standby conflict for an old positional graph. Keep
+    // both maintenance reuse and its allocator disabled in HA/recovery modes.
+    return IS_SINGLE_NODE && !ENABLE_DMS && !g_instance.smb_cxt.use_smb &&
+        !RecoveryInProgress() && !XLogStandbyInfoActive() && RelationIsPermanent(index) && !RelationUsesLocalBuffers(index) &&
         !RelationIsPartitioned(index) && !RelationIsPartition(index) &&
         !RELATION_HAS_BUCKET(index) && !RelationIsBucket(index) && !RelationIsSegmentTable(index);
 #endif
@@ -1965,9 +2129,29 @@ bool PositionOnlineReclaimEnabled(Relation index)
 bool ReadPositionTermDirectory(Relation index, const StorageRoot& root, TermDirectory& directory,
     ScanCounters* counters)
 {
-    std::vector<uint8_t> bytes;
+    BackendScopedOwner<std::vector<uint8_t>> owner;
+    auto& bytes = owner.Get();
     ReadPositionDirectory(index, root, bytes, counters);
     return DecodeTermDirectory(PostingBlockBytes(bytes), directory);
+}
+
+template <typename F>
+static bool WithPositionBucketReadLock(Relation index, size_t number, F&& read)
+{
+    LockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
+    const BlockNumber bucket = static_cast<BlockNumber>(number + 1);
+    LockPage(index, bucket, ShareLock);
+    try {
+        const bool valid = read();
+        UnlockPage(index, bucket, ShareLock);
+        UnlockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
+        return valid;
+    } catch (...) {
+        // Memory-budget fallback is a C++ exception, not a transaction abort.
+        UnlockPage(index, bucket, ShareLock);
+        UnlockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
+        throw;
+    }
 }
 
 bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const TermDirectory& directory,
@@ -1977,19 +2161,36 @@ bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const Ter
     if (disjointTree != nullptr) {
         *disjointTree = false;
     }
+    struct Scratch {
+        std::vector<DirectoryRef> refs;
+        std::vector<uint8_t> firstBytes;
+        std::vector<BlockDirectoryEntry> entries;
+        BucketDirectory bucket;
+    };
+    BackendScopedOwner<Scratch> owner;
+    auto& scratch = owner.Get();
+    auto& refs = scratch.refs;
+    auto& firstBytes = scratch.firstBytes;
+    auto& entries = scratch.entries;
     const size_t number = TermBucketNumber(term);
     if (directory.HasDiskHashBuckets()) {
-        const DirectoryRef slot = LookupPositionBucketTerm(index, root, directory, number, term, counters);
+        DirectoryRef slot;
+        // Stabilize both chain topology and the term-slot snapshot. In
+        // particular an absent scoring term must not follow a concurrently
+        // appended token page past the lookup's initial block-count bound.
+        const bool loaded = WithPositionBucketReadLock(index, number, [&]() {
+            slot = LookupPositionBucketTerm(index, root, directory, number, term, counters);
+            return slot.Empty() || ReadTermSlot(index, root, slot, refs, counters);
+        });
+        if (!loaded) {
+            return false;
+        }
         if (slot.Empty()) {
             segments.clear();
             if (disjointTree != nullptr) {
                 *disjointTree = true;
             }
             return true;
-        }
-        std::vector<DirectoryRef> refs;
-        if (!ReadTermSlot(index, root, slot, refs, counters)) {
-            return false;
         }
         if (refs.size() == 1 && IsPostingTreeRef(index, root, refs.front(), counters)) {
             if (disjointTree != nullptr) {
@@ -2003,51 +2204,38 @@ bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const Ter
             }
             // SMALL append and promotion use the same bucket interlock. Re-read
             // its anchor after acquiring it; a cached small root may have moved.
-            LockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
-            const BlockNumber bucket = static_cast<BlockNumber>(number + 1);
-            LockPage(index, bucket, ShareLock);
-            const DirectoryRef current = LookupPositionBucketTerm(index, root, directory, number, term, counters);
-            bool valid = current.Empty() || ReadTermSlot(index, root, current, refs, counters);
-            if (current.Empty()) {
-                segments.clear();
-            } else if (valid) {
-                valid = refs.size() == 1 && CapturePostingTree(index, root, refs.front(), segments, *tiles, counters);
-            }
-            UnlockPage(index, bucket, ShareLock);
-            UnlockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
-            return valid;
+            return WithPositionBucketReadLock(index, number, [&]() {
+                const DirectoryRef current = LookupPositionBucketTerm(index, root, directory, number, term, counters);
+                if (current.Empty()) {
+                    segments.clear();
+                    return true;
+                }
+                return ReadTermSlot(index, root, current, refs, counters) && refs.size() == 1 &&
+                    CapturePostingTree(index, root, refs.front(), segments, *tiles, counters);
+            });
         }
-        std::vector<uint8_t> firstBytes;
         if (!ReadPossibleTileDirectory(index, root, refs.front(), firstBytes, counters)) {
-            const bool loaded = ReadSegmentRefs(index, root, refs, segments, counters, nullptr, nullptr,
-                std::move(firstBytes));
-            if (loaded && disjointTree != nullptr) {
-                *disjointTree = true;
-            }
-            return loaded;
+            return ReadSegmentRefs(index, root, refs, segments, counters, nullptr, nullptr, std::move(firstBytes));
         }
         if (tiles == nullptr) {
             return false;
         }
         // Freeze only the mutable part. Sealed references remain valid after
         // releasing these locks because the scan already holds the recycle guard.
-        LockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
-        const BlockNumber bucket = static_cast<BlockNumber>(number + 1);
-        LockPage(index, bucket, ShareLock);
-        const auto current = LookupPositionBucketTerm(index, root, directory, number, term, counters);
-        bool valid = current.Empty() || ReadTermSlot(index, root, current, refs, counters);
-        if (current.Empty()) {
-            refs.clear();
-        }
-        firstBytes.clear();
-        std::vector<BlockDirectoryEntry> entries;
-        if (valid && !refs.empty() && ReadPossibleTileDirectory(index, root, refs.front(), firstBytes, counters)) {
-            valid = CaptureTiles(index, root, PostingBlockBytes(firstBytes), *tiles, entries, counters);
-            refs.erase(refs.begin());
+        const bool valid = WithPositionBucketReadLock(index, number, [&]() {
+            const auto current = LookupPositionBucketTerm(index, root, directory, number, term, counters);
+            bool captured = current.Empty() || ReadTermSlot(index, root, current, refs, counters);
+            if (current.Empty()) {
+                refs.clear();
+            }
             firstBytes.clear();
-        }
-        UnlockPage(index, bucket, ShareLock);
-        UnlockPage(index, POSITION_STORAGE_META_BLOCK, ShareLock);
+            if (captured && !refs.empty() && ReadPossibleTileDirectory(index, root, refs.front(), firstBytes, counters)) {
+                captured = CaptureTiles(index, root, PostingBlockBytes(firstBytes), *tiles, entries, counters);
+                refs.erase(refs.begin());
+                firstBytes.clear();
+            }
+            return captured;
+        });
         if (!valid || !ReadSegmentRefs(index, root, refs, segments, counters, nullptr, nullptr, std::move(firstBytes))) {
             return false;
         }
@@ -2062,32 +2250,20 @@ bool LoadPositionTermSegments(Relation index, const StorageRoot& root, const Ter
         if (!entries.empty()) {
             segments.insert(segments.begin(), std::move(entries));
         }
-        if (disjointTree != nullptr) {
-            *disjointTree = true;
-        }
         return true;
     }
-    BucketDirectory bucket;
+    auto& bucket = scratch.bucket;
     if (!ReadBucket(index, root, directory, number, bucket, counters)) {
         return false;
     }
     const auto slot = bucket.slots.find(term);
     if (slot != bucket.slots.end()) {
-        std::vector<DirectoryRef> refs;
-        const bool loaded = ReadTermSlot(index, root, slot->second, refs, counters) &&
+        return ReadTermSlot(index, root, slot->second, refs, counters) &&
             ReadSegmentRefs(index, root, refs, segments, counters);
-        if (loaded && disjointTree != nullptr) {
-            *disjointTree = true;
-        }
-        return loaded;
     }
     const auto old = bucket.legacy.find(term);
     if (old != bucket.legacy.end()) {
-        const bool loaded = ReadSegmentRefs(index, root, old->second, segments, counters);
-        if (loaded && disjointTree != nullptr) {
-            *disjointTree = true;
-        }
-        return loaded;
+        return ReadSegmentRefs(index, root, old->second, segments, counters);
     }
     segments.clear();
     if (disjointTree != nullptr) {
@@ -2111,8 +2287,17 @@ bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedTe
         PositionTileSnapshots snapshots;
         CorpusStats corpus{};
     };
-    Scratch scratch;
+    BackendScopedOwner<Scratch> owner;
+    auto& scratch = owner.Get();
+    ScanMemoryBudget memory(ScanMemoryProduct(static_cast<uint64_t>(
+        u_sess->attr.attr_memory.work_mem), 1024));
     ScanCounters counters{};
+    counters.memoryBudget = &memory;
+    // Protect every captured immutable extent until its DF has been copied.
+    // This is deliberately physical index statistics, independent of snapshot
+    // visibility; callers still test each result row using that snapshot.
+    PositionPageLock recycle(index, POSITION_RECYCLE_GUARD_BLOCK);
+    recycle.Acquire(ShareLock);
     PositionCorpusStats totals{};
     if (!ReadPositionCorpusStats(index, &totals) || !totals.available) {
         return false;
@@ -2126,6 +2311,7 @@ bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedTe
             scratch.directory.analyzerVersion != static_cast<uint64_t>(analyzerVersion)) {
             RaiseCorruption(index);
         }
+        ChargeScanMemory(&counters, ScanMemoryProduct(query.terms.size(), sizeof(uint64_t)));
         scratch.corpus.documentFrequencies.reserve(query.terms.size());
         for (const auto& term : query.terms) {
             CHECK_FOR_INTERRUPTS();
@@ -2160,6 +2346,9 @@ bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedTe
             frequency = std::min(frequency, totals.documents);
         }
         *output = std::move(scratch.corpus);
+    } catch (const ScanMemoryBudgetExceeded&) {
+        ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+            errmsg("positional BM25 index statistics exceed work_mem")));
     } catch (const std::bad_alloc&) {
         ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
             errmsg("out of memory reading positional BM25 index statistics")));
@@ -2170,18 +2359,11 @@ bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedTe
 IndexBuildResult* BuildPositionIndex(Relation heap, Relation index, IndexInfo* info)
 {
     CheckHeap(heap, index, info);
-    Relation auxiliary = Bm25OpenAuxIndex(heap, index, BM25_AUX_POSITION_V2, AccessExclusiveLock, true);
-    if (auxiliary == nullptr) {
-        const Oid auxiliaryId = Bm25CreateAuxIndex(heap, index, BM25_AUX_POSITION_V2, false);
-        auxiliary = index_open(auxiliaryId, AccessExclusiveLock);
-    } else {
-        Bm25ResetAuxIndex(auxiliary, false);
-    }
     const AttrNumber attribute = index->rd_index->indkey.values[0];
     int64_t analyzerVersion = 0;
     const bool recorded = ResolveIndexAnalyzer(index, SnapshotSelf, &analyzerVersion);
     if (!recorded) {
-        if (index->rd_createSubid == InvalidSubTransactionId) {
+        if (!IsNewPositionIndex(index)) {
             ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
                 errmsg("positional BM25 index is missing its durable analyzer binding")));
         }
@@ -2207,12 +2389,14 @@ IndexBuildResult* BuildPositionIndex(Relation heap, Relation index, IndexInfo* i
     double indexed = 0;
     uint64_t documents = 0;
     uint64_t totalTerms = 0;
-    const int workers = PlanCreateIndexWorkers(heap, info);
+    // Workers reopen ordinary relations by OID. Local builds already carry a
+    // pinned heap leaf and use the serial path until workers can reopen it.
+    const int workers = RelationIsPartition(heap) ? 0 : PlanCreateIndexWorkers(heap, info);
     const bool built = workers > 0 &&
-        BuildPositionParallel(heap, index, auxiliary, info, state.analyzer, workers, work, root, directory, tuples, indexed,
+        BuildPositionParallel(heap, index, info, state.analyzer, workers, work, root, directory, tuples, indexed,
             documents, totalTerms);
     if (!built) {
-        BuildPositionSortedSerial(heap, index, auxiliary, info, state.analyzer, work, root, directory, tuples, indexed,
+        BuildPositionSortedSerial(heap, index, info, state.analyzer, work, root, directory, tuples, indexed,
             documents, totalTerms);
     }
     if (!SetPositionCorpusStats(index, documents, totalTerms, true)) {
@@ -2223,14 +2407,13 @@ IndexBuildResult* BuildPositionIndex(Relation heap, Relation index, IndexInfo* i
         LogNewpageRange(index, MAIN_FORKNUM, 0, RelationGetNumberOfBlocksInFork(index, MAIN_FORKNUM), false);
     }
     MemoryContextDelete(work);
-    index_close(auxiliary, NoLock);
     IndexBuildResult* result = static_cast<IndexBuildResult*>(palloc(sizeof(IndexBuildResult)));
     result->heap_tuples = tuples;
     result->index_tuples = indexed;
     return result;
 }
 
-bool InsertPositionIndex(Relation index, Relation heap, Datum value, ItemPointer tid)
+bool InsertPositionIndex(Relation index, Datum value, ItemPointer tid)
 {
     int64_t analyzerVersion = 0;
     if (!ResolveIndexAnalyzer(index, SnapshotSelf, &analyzerVersion)) {
@@ -2243,21 +2426,103 @@ bool InsertPositionIndex(Relation index, Relation heap, Datum value, ItemPointer
     const bool nonempty = ReadDocument(value, state.analyzer, state.document);
     MemoryContextSwitchTo(old);
     if (nonempty) {
-        Relation auxiliary = Bm25OpenAuxIndex(heap, index, BM25_AUX_POSITION_V2, RowExclusiveLock);
-        WriteAuxPositionDocument(heap, auxiliary, tid, state.document);
-        index_close(auxiliary, NoLock);
         PublishPreparedDocument(index, static_cast<uint64_t>(analyzerVersion), MakeKey(tid), state.document, work);
-        if (state.document.length > static_cast<uint64_t>(INT64_MAX) ||
-            !AdjustPositionCorpusStats(index, 1, static_cast<int64_t>(state.document.length))) {
-            // Legacy positional indexes predate the metapage counters. They
-            // continue using their catalog statistics until rebuilt.
-            if (state.document.length > static_cast<uint64_t>(INT64_MAX)) {
-                RaiseLimit();
-            }
-        }
     }
     MemoryContextDelete(work);
     return false; // No uniqueness constraint.
+}
+
+struct VacuumBucketState {
+    TermDirectory directory;
+    BucketDirectory bucket;
+    std::vector<DirectoryRef> refs;
+    std::vector<DirectoryRef> replacement;
+};
+
+// Stable formats publish inside one bucket fence. Legacy formats call this
+// under the old global exclusive topology lock and publish one root afterward.
+static bool VacuumPositionBucket(Relation index, const StorageRoot& root, TermDirectory& directory, size_t number,
+    IndexBulkDeleteCallback callback, void* callbackState, VacuumBucketState& scratch)
+{
+    if (!directory.HasStableBucketHeads() && directory.buckets[number].Empty()) {
+        return false;
+    }
+    auto& bucket = scratch.bucket;
+    auto& refs = scratch.refs;
+    bucket = {};
+    refs.clear();
+    scratch.replacement.clear();
+    if (!ReadBucket(index, root, directory, number, bucket)) {
+        RaiseCorruption(index);
+    }
+    bool bucketChanged = false;
+    RemovedCorpusCounts removed;
+    PositionCorpusStats corpus{};
+    const bool maintainCorpus = ReadPositionCorpusStats(index, &corpus) && corpus.available;
+    for (auto term = bucket.slots.begin(); term != bucket.slots.end();) {
+        refs.clear();
+        if (!ReadTermSlot(index, root, term->second, refs)) {
+            RaiseCorruption(index);
+        }
+        bool changed = false;
+        const DirectoryRef replacement = RewriteTerm(index, root, refs, callback, callbackState, &changed,
+            nullptr, nullptr, nullptr, maintainCorpus ? &removed : nullptr);
+        if (changed) {
+            bucketChanged = true;
+            if (replacement.Empty()) {
+                term = bucket.slots.erase(term);
+                continue;
+            }
+            scratch.replacement.assign(1, replacement);
+            term->second = WriteTermSlot(index, scratch.replacement);
+        }
+        ++term;
+    }
+    for (auto term = bucket.legacy.begin(); term != bucket.legacy.end();) {
+        bool changed = false;
+        const DirectoryRef replacement = RewriteTerm(index, root, term->second, callback, callbackState, &changed,
+            nullptr, nullptr, nullptr, maintainCorpus ? &removed : nullptr);
+        if (!changed) {
+            ++term;
+        } else if (replacement.Empty()) {
+            bucketChanged = true;
+            term = bucket.legacy.erase(term);
+        } else {
+            bucketChanged = true;
+            term->second = {replacement};
+            ++term;
+        }
+    }
+    if (!bucketChanged) {
+        return false;
+    }
+    for (const auto& term : bucket.legacy) {
+        bucket.slots.emplace(term.first, WriteTermSlot(index, term.second));
+    }
+    if (removed.documents > static_cast<uint64_t>(INT64_MAX) ||
+        removed.totalTerms > static_cast<uint64_t>(INT64_MAX)) {
+        RaiseLimit();
+    }
+    if (directory.HasDiskHashBuckets()) {
+        RewritePositionDiskHashBucket(index, root, directory, number, bucket.slots);
+    } else if (directory.HasStableBucketHeads()) {
+        WritePositionBucketHead(index, directory, number, WriteBucket(index, number, bucket.slots));
+    } else {
+        directory.buckets[number] = WriteBucket(index, number, bucket.slots);
+        // Old topology has no automatic counters or accounting owners.
+        Assert(removed.documents == 0 && removed.totalTerms == 0);
+        return true;
+    }
+    if (removed.documents != 0) {
+        // Only debit owners once the replacement bucket is reachable. This
+        // follows the original physical-counter semantics; bucket publication
+        // and this update have separate WAL records, not MVCC versioning.
+        if (!AdjustPositionCorpusStats(index, -static_cast<int64_t>(removed.documents),
+            -static_cast<int64_t>(removed.totalTerms))) {
+            RaiseCorruption(index);
+        }
+    }
+    return false;
 }
 
 IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkDeleteResult* stats,
@@ -2267,101 +2532,58 @@ IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkD
     if (callback == nullptr) {
         elog(ERROR, "positional BM25 bulk deletion requires a heap callback");
     }
-    LockPage(index, POSITION_STORAGE_META_BLOCK, ExclusiveLock);
     try {
-        const StorageRoot root = ReadPositionRoot(index);
-        TermDirectory directory;
+        BackendScopedOwner<VacuumBucketState> owner;
+        auto& scratch = owner.Get();
+        auto& directory = scratch.directory;
+        PositionPageLock topology(index, POSITION_STORAGE_META_BLOCK);
+        topology.Acquire(ShareLock);
+        StorageRoot root = ReadPositionRoot(index);
         if (!ReadPositionTermDirectory(index, root, directory)) {
             RaiseCorruption(index);
         }
-        bool modified = false;
         const bool stableHeads = directory.HasStableBucketHeads();
-        const bool diskHash = directory.HasDiskHashBuckets();
-        RemovedCorpusCounts removed;
-        PositionCorpusStats corpus{};
-        const bool maintainCorpus = ReadPositionCorpusStats(index, &corpus) && corpus.available;
-        for (size_t n = 0; n < POSITION_DIRECTORY_BUCKETS; ++n) {
-            if (!stableHeads && directory.buckets[n].Empty()) {
-                continue;
-            }
-            BucketDirectory bucket;
-            if (!ReadBucket(index, root, directory, n, bucket)) {
-                RaiseCorruption(index);
-            }
-            bool bucketChanged = false;
-            for (auto term = bucket.slots.begin(); term != bucket.slots.end();) {
-                std::vector<DirectoryRef> refs;
-                if (!ReadTermSlot(index, root, term->second, refs)) {
-                    RaiseCorruption(index);
-                }
-                bool changed = false;
-                const DirectoryRef replacement = RewriteTerm(index, root, refs, callback, callbackState, &changed,
-                    nullptr, nullptr, nullptr, maintainCorpus ? &removed : nullptr);
-                if (changed) {
-                    bucketChanged = true;
-                    if (replacement.Empty()) {
-                        term = bucket.slots.erase(term);
-                        continue;
+        topology.Release();
+        if (stableHeads) {
+            for (size_t n = 0; n < POSITION_DIRECTORY_BUCKETS; ++n) {
+                CHECK_FOR_INTERRUPTS();
+                topology.Acquire(ShareLock);
+                {
+                    PositionBucketFence maintenanceFence(index, n);
+                    maintenanceFence.Acquire(ExclusiveLock);
+                    PositionPageLock bucketGuard(index, static_cast<BlockNumber>(n + 1));
+                    bucketGuard.Acquire(ExclusiveLock);
+                    // A LARGE writer may drop its bucket latch while keeping
+                    // an old root. The exclusive fence drains those writers
+                    // before we re-read and replace any term anchor.
+                    root = ReadPositionRoot(index);
+                    if (!ReadPositionTermDirectory(index, root, directory) || !directory.HasStableBucketHeads()) {
+                        RaiseCorruption(index);
                     }
-                    term->second = WriteTermSlot(index, {replacement});
+                    VacuumPositionBucket(index, root, directory, n, callback, callbackState, scratch);
                 }
-                ++term;
+                topology.Release();
             }
-            for (auto term = bucket.legacy.begin(); term != bucket.legacy.end();) {
-                bool changed = false;
-                const DirectoryRef replacement = RewriteTerm(index, root, term->second, callback,
-                    callbackState, &changed, nullptr, nullptr, nullptr, maintainCorpus ? &removed : nullptr);
-                if (!changed) {
-                    ++term;
-                } else if (replacement.Empty()) {
-                    bucketChanged = true;
-                    term = bucket.legacy.erase(term);
-                } else {
-                    bucketChanged = true;
-                    term->second = {replacement};
-                    ++term;
-                }
-            }
-            if (bucketChanged) {
-                for (const auto& term : bucket.legacy) {
-                    bucket.slots.emplace(term.first, WriteTermSlot(index, term.second));
-                }
-                if (diskHash) {
-                    RewritePositionDiskHashBucket(index, root, directory, n, bucket.slots);
-                } else if (stableHeads) {
-                    WritePositionBucketHead(index, directory, n, WriteBucket(index, n, bucket.slots));
-                } else {
-                    directory.buckets[n] = WriteBucket(index, n, bucket.slots);
-                    modified = true;
-                }
-            }
-        }
-        // Legacy roots publish all replacements through one root switch.
-        if (modified && !TryPublishPositionRoot(index, root, WriteRootDirectory(index, directory))) {
-            RaiseCorruption(index);
-        }
-        if (maintainCorpus && (removed.documents != 0 || removed.totalTerms != 0)) {
-            if (removed.documents > static_cast<uint64_t>(INT64_MAX) ||
-                removed.totalTerms > static_cast<uint64_t>(INT64_MAX) ||
-                !AdjustPositionCorpusStats(index, -static_cast<int64_t>(removed.documents),
-                    -static_cast<int64_t>(removed.totalTerms))) {
+        } else {
+            // No lock upgrade while shared: re-read after obtaining the legacy
+            // topology exclusion, then retain its existing whole-root protocol.
+            topology.Acquire(ExclusiveLock);
+            root = ReadPositionRoot(index);
+            if (!ReadPositionTermDirectory(index, root, directory)) {
                 RaiseCorruption(index);
             }
+            bool modified = false;
+            for (size_t n = 0; n < POSITION_DIRECTORY_BUCKETS; ++n) {
+                CHECK_FOR_INTERRUPTS();
+                modified |= VacuumPositionBucket(index, root, directory, n, callback, callbackState, scratch);
+            }
+            if (modified && !TryPublishPositionRoot(index, root, WriteRootDirectory(index, directory))) {
+                RaiseCorruption(index);
+            }
+            topology.Release();
         }
     } catch (const std::bad_alloc&) {
         ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory cleaning up positional BM25")));
-    }
-    UnlockPage(index, POSITION_STORAGE_META_BLOCK, ExclusiveLock);
-    const Oid auxiliaryId = Bm25FindAuxIndex(index, BM25_AUX_POSITION_V2, true);
-    Relation auxiliary = OidIsValid(auxiliaryId) ? index_open(auxiliaryId, RowExclusiveLock) : nullptr;
-    if (auxiliary != nullptr) {
-        IndexVacuumInfo auxiliaryInfo = *info;
-        auxiliaryInfo.index = auxiliary;
-        IndexBulkDeleteResult* auxiliaryStats = btbulkdelete_internal(&auxiliaryInfo, nullptr, callback, callbackState);
-        if (auxiliaryStats != nullptr) {
-            pfree(auxiliaryStats);
-        }
-        index_close(auxiliary, NoLock);
     }
     return PositionVacuumStats(info, stats);
 }
@@ -2374,18 +2596,8 @@ IndexBulkDeleteResult* VacuumPositionIndex(IndexVacuumInfo* info, IndexBulkDelet
     stats = PositionVacuumStats(info, stats);
     stats->pages_free = ReclaimPositionIndex(info->index);
     stats->pages_deleted = stats->pages_free;
-    const Oid auxiliaryId = Bm25FindAuxIndex(info->index, BM25_AUX_POSITION_V2, true);
-    Relation auxiliary = OidIsValid(auxiliaryId) ? index_open(auxiliaryId, RowExclusiveLock) : nullptr;
-    if (auxiliary != nullptr) {
-        IndexVacuumInfo auxiliaryInfo = *info;
-        auxiliaryInfo.index = auxiliary;
-        IndexBulkDeleteResult* auxiliaryStats = btvacuumcleanup_internal(&auxiliaryInfo, nullptr);
-        if (auxiliaryStats != nullptr) {
-            pfree(auxiliaryStats);
-        }
-        index_close(auxiliary, NoLock);
-    }
     return stats;
 }
 
 } // namespace bm25_position
+

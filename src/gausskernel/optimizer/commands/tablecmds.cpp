@@ -157,6 +157,7 @@
 #include "storage/tcap.h"
 #include "streaming/streaming_catalog.h"
 #include "tcop/utility.h"
+#include "tcop/stmt_retry.h"
 #include "tcop/ddldeparse.h"
 #include "utils/acl.h"
 #include "utils/aiomem.h"
@@ -36397,3 +36398,5 @@ template HeapTupleData* EvaluateGenExpr<HeapTuple, TAM_HEAP>(
     unsigned long* flag,
     bool* is_null
 );
+
+

@@ -20,20 +20,12 @@ struct Bm25PositionScanDiagnostic {
     static constexpr int MAX_SOURCES = 64;
     Bm25PositionSourceDiagnostic sources[MAX_SOURCES];
     int sourceCount;
-    bool heapCandidates;
-    std::uint64_t heapRootPages;
-    std::uint64_t qualChecks;
-    std::uint64_t qualRejected;
-    Oid plainIndexOid;
-    std::uint64_t plainPostingCount;
-    double plainInitMilliseconds;
-    bool plainZeroFill;
 };
 
 // Returns false before publishing any result if the ordinary path is required.
 extern bool Bm25ReadPositionTopK(ExtensiblePlanState* state, MemoryContext attemptContext,
     const bm25_position::TopKOptions& options, std::vector<bm25_position::RankedRow>& rows,
     bm25_position::ScanCounters& counters, Bm25PositionScanDiagnostic& diagnostic,
-    const char** fallbackReason);
+    const char** fallbackReason, List* partitions);
 
 #endif

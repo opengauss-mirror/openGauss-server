@@ -1,14 +1,16 @@
 /*
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
- * openGauss-server is licensed under Mulan PSL v2.
+ *
+ * openGauss is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
+ *
  *          http://license.coscl.org.cn/MulanPSL2
+ *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
- *
  * -------------------------------------------------------------------------
  *
  * varblock.cpp
@@ -51,6 +53,7 @@ struct VarBlockBlobChunk {
     const char *payload;
     Size len;
     ItemPointerData next;
+    const VarBlockBlobAllocator *allocator = nullptr;
 };
 
 /*
@@ -84,17 +87,19 @@ static void VarBlockFsmUpdateIfMain(Relation rel, ForkNumber forkNum, Buffer buf
     }
     if (building) {
         /*
-         * During CREATE INDEX build we need FSM updates to be immediately visible
-         * to subsequent GetPageWithFreeSpace calls.
+         * Builds and fresh blob pages need FSM updates to be immediately
+         * visible to subsequent GetPageWithFreeSpace calls.
          *
-         * Record the leaf (exact heap blk category) and propagate to upper
-         * levels so GetPageWithFreeSpace can find reusable VarBlock pages
-         * without waiting for vacuum.
+         * Record this block's leaf category, then propagate the actual maximum
+         * of each FSM subtree. UpdateFreeSpaceMap would copy this one page's
+         * category to every ancestor, hiding other reusable pages whenever
+         * this page has less space than its siblings. The range is half-open
+         * and visits only this block's FSM path, not the relation's data pages.
          */
         BlockNumber blkno = BufferGetBlockNumber(buf);
         Size freespace = PageGetFreeSpace(BufferGetPage(buf));
         RecordPageWithFreeSpace(rel, blkno, freespace);
-        UpdateFreeSpaceMap(rel, blkno, blkno, freespace, false);
+        FreeSpaceMapVacuumRange(rel, blkno, blkno + 1);
     } else {
         RecordPageWithFreeSpace(rel, BufferGetBlockNumber(buf), PageGetFreeSpace(BufferGetPage(buf)));
     }
@@ -199,7 +204,22 @@ static OffsetNumber VarBlockAllocOnPage(Buffer buf, Page page, int level, Generi
      * We only need a placeholder and header init, so a zero-filled buffer suffices.
      */
     Item zeroItem = (Item)palloc0(targetSize);
-    OffsetNumber offnum = PageAddItem(page, zeroItem, targetSize, InvalidOffsetNumber, false, false);
+    OffsetNumber reusable = InvalidOffsetNumber;
+    if (blob != nullptr) {
+        // Reuse a retired line pointer as well as its payload capacity. Never
+        // renumber a live slot merely to compact holes on a shared blob page.
+        const OffsetNumber maxOffset = PageGetMaxOffsetNumber(page);
+        for (OffsetNumber off = FirstOffsetNumber; off <= maxOffset; off = OffsetNumberNext(off)) {
+            const ItemId id = PageGetItemId(page, off);
+            if (ItemIdIsNormal(id) && ItemIdGetLength(id) == VAR_BLOCK_PLACEHOLDER_SIZE &&
+                VarBlockIsPlaceholder(reinterpret_cast<VarBlockChunkHeader *>(PageGetItem(page, id)))) {
+                reusable = off;
+                PageIndexTupleDelete(page, off);
+                break;
+            }
+        }
+    }
+    OffsetNumber offnum = PageAddItem(page, zeroItem, targetSize, reusable, false, false);
     if (offnum == InvalidOffsetNumber) {
         pfree(zeroItem);
         if (state != NULL) {
@@ -229,6 +249,11 @@ static bool VarBlockIsBlobPage(Page page)
         PageGetSpecialSize(page) == MAXALIGN(sizeof(uint32)) &&
         header->pd_lower >= SizeOfPageHeaderData && header->pd_lower <= header->pd_upper &&
         header->pd_upper <= header->pd_special && *(const uint32 *)PageGetSpecialPointer(page) == VARBLOCK_BLOB_MAGIC;
+}
+
+Size VarBlockImmutableFreeSpace(Page page)
+{
+    return VarBlockIsBlobPage(page) ? PageGetFreeSpace(page) : 0;
 }
 
 /* First pass: walk chain and count links (same stop conditions as fill pass). */
@@ -361,7 +386,9 @@ static void VarBlockAllocNewChunkOnFreshPage(Relation rel, ForkNumber forkNum, i
     bool building, const VarBlockBlobChunk *blob)
 {
     Buffer buf;
-    if (blob == nullptr) {
+    if (blob != nullptr && blob->allocator != nullptr) {
+        buf = blob->allocator->allocate(rel, forkNum);
+    } else if (blob == nullptr) {
         buf = BM25NewBuffer(rel, forkNum);
     } else {
         LockRelationForExtension(rel, ExclusiveLock);
@@ -419,6 +446,16 @@ static void VarBlockAllocNewChunk(Relation rel, ForkNumber forkNum, int level, I
             LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
             page = BufferGetPage(buf);
             Size avail = PageGetFreeSpace(page);
+            const bool initialize = blob != nullptr && blob->allocator != nullptr &&
+                blob->allocator->isReusable(page);
+            if (initialize) {
+                // Re-enter through the shared allocation lock. Holding this
+                // page latch while waiting for extension would invert the
+                // whole-extent allocator's extension -> buffer lock order.
+                UnlockReleaseBuffer(buf);
+                VarBlockAllocNewChunkOnFreshPage(rel, forkNum, level, ctid, building, blob);
+                return;
+            }
             bool compatible = blob == nullptr ? VarBlockPageCompatible(page) : VarBlockIsBlobPage(page);
             if (compatible && avail >= need) {
                 VarBlockFsmHitCtx hit = { rel, forkNum, buf, page, level, building, blob };
@@ -449,6 +486,12 @@ static int VarBlockBlobLevel(Size capacity)
 ItemPointerData VarBlockWriteImmutable(Relation rel, ForkNumber forkNum, const void *data, Size size, Size minCapacity,
     bool building)
 {
+    return VarBlockWriteImmutableWithAllocator(rel, forkNum, data, size, minCapacity, building, nullptr);
+}
+
+ItemPointerData VarBlockWriteImmutableWithAllocator(Relation rel, ForkNumber forkNum, const void *data, Size size,
+    Size minCapacity, bool building, const VarBlockBlobAllocator *allocator)
+{
     constexpr Size maxChunkCapacity = VAR_BLOCK_LEVEL4_SIZE - sizeof(VarBlockChunkHeader);
     if (data == nullptr || size == 0 || minCapacity > maxChunkCapacity ||
         (minCapacity != 0 && size > maxChunkCapacity)) {
@@ -465,7 +508,7 @@ ItemPointerData VarBlockWriteImmutable(Relation rel, ForkNumber forkNum, const v
         const Size tail = remaining % maxChunkCapacity;
         const Size len = tail == 0 ? maxChunkCapacity : tail;
         remaining -= len;
-        const VarBlockBlobChunk blob = {bytes + remaining, len, head};
+        const VarBlockBlobChunk blob = {bytes + remaining, len, head, allocator};
         VarBlockAllocNewChunk(rel, forkNum, VarBlockBlobLevel(Max(len, minCapacity)), &head, building, &blob);
     }
     return head;
@@ -473,11 +516,17 @@ ItemPointerData VarBlockWriteImmutable(Relation rel, ForkNumber forkNum, const v
 
 ItemPointerData VarBlockWriteCompact(Relation rel, ForkNumber forkNum, const void *data, Size size, bool building)
 {
+    return VarBlockWriteCompactWithAllocator(rel, forkNum, data, size, building, nullptr);
+}
+
+ItemPointerData VarBlockWriteCompactWithAllocator(Relation rel, ForkNumber forkNum, const void *data, Size size,
+    bool building, const VarBlockBlobAllocator *allocator)
+{
     if (data == nullptr || size == 0 || size > VAR_BLOCK_LEVEL4_SIZE - sizeof(VarBlockChunkHeader)) {
         ereport(ERROR, (errmsg("invalid compact VarBlock blob size")));
     }
     ItemPointerData head;
-    VarBlockBlobChunk blob = {static_cast<const char *>(data), size, {}};
+    VarBlockBlobChunk blob = {static_cast<const char *>(data), size, {}, allocator};
     ItemPointerSetInvalid(&blob.next);
     VarBlockAllocNewChunk(rel, forkNum, VARBLOCK_COMPACT_BLOB_LEVEL, &head, building, &blob);
     return head;
@@ -548,6 +597,125 @@ bool VarBlockReadImmutable(Relation rel, ForkNumber forkNum, const ItemPointerDa
         }
         cur = hdr->next_ctid;
         UnlockReleaseBuffer(buf);
+    }
+    return true;
+}
+
+bool VarBlockVisitImmutable(Relation rel, ForkNumber forkNum, const ItemPointerData *head, Size byteSize,
+    VarBlockBlobVisitor visit, void *arg)
+{
+    constexpr Size maxChunkCapacity = VAR_BLOCK_LEVEL4_SIZE - sizeof(VarBlockChunkHeader);
+    if (head == nullptr || !ItemPointerIsValid(head) || byteSize == 0 || visit == nullptr) {
+        return false;
+    }
+    const BlockNumber blockCount = RelationGetNumberOfBlocksInFork(rel, forkNum);
+    ItemPointerData cur = *head;
+    Size remaining = byteSize;
+    while (remaining != 0) {
+        CHECK_FOR_INTERRUPTS();
+        if (!ItemPointerIsValid(&cur) || ItemPointerGetBlockNumber(&cur) >= blockCount) {
+            return false;
+        }
+        Buffer buffer = ReadBufferExtended(rel, forkNum, ItemPointerGetBlockNumber(&cur), RBM_NORMAL, nullptr);
+        LockBuffer(buffer, BUFFER_LOCK_SHARE);
+        VarBlockChunkHeader *hdr = nullptr;
+        const Size expected = Min(remaining, maxChunkCapacity);
+        if (!VarBlockTryGetBlob(BufferGetPage(buffer), ItemPointerGetOffsetNumber(&cur), &hdr) ||
+            hdr->payload_len != expected ||
+            (ItemPointerIsValid(&hdr->next_ctid) != (remaining > expected))) {
+            UnlockReleaseBuffer(buffer);
+            return false;
+        }
+        const ItemPointerData next = hdr->next_ctid;
+        try {
+            visit(&cur, arg);
+        } catch (...) {
+            UnlockReleaseBuffer(buffer);
+            throw;
+        }
+        UnlockReleaseBuffer(buffer);
+        cur = next;
+        remaining -= expected;
+    }
+    return true;
+}
+
+bool VarBlockSweepImmutablePage(Relation rel, ForkNumber forkNum, BlockNumber block,
+    const OffsetNumber *live, size_t liveCount)
+{
+    if (live == nullptr || liveCount == 0 || !CheckLockRelationOid(RelationGetRelid(rel), AccessExclusiveLock)) {
+        return false;
+    }
+    Buffer buffer = ReadBufferExtended(rel, forkNum, block, RBM_NORMAL, nullptr);
+    LockBuffer(buffer, BUFFER_LOCK_EXCLUSIVE);
+    Page page = BufferGetPage(buffer);
+    if (!VarBlockIsBlobPage(page)) {
+        UnlockReleaseBuffer(buffer);
+        return false;
+    }
+    for (size_t i = 0; i < liveCount; ++i) {
+        VarBlockChunkHeader *hdr = nullptr;
+        if (!VarBlockTryGetBlob(page, live[i], &hdr)) {
+            UnlockReleaseBuffer(buffer);
+            return false;
+        }
+    }
+    OffsetNumber dead[BLCKSZ / sizeof(ItemIdData)];
+    size_t deadCount = 0;
+    const OffsetNumber maxOffset = PageGetMaxOffsetNumber(page);
+    for (OffsetNumber off = FirstOffsetNumber; off <= maxOffset; off = OffsetNumberNext(off)) {
+        bool keep = false;
+        for (size_t i = 0; i < liveCount; ++i) {
+            keep |= live[i] == off;
+        }
+        if (keep) {
+            continue;
+        }
+        const ItemId id = PageGetItemId(page, off);
+        const PageHeader header = reinterpret_cast<PageHeader>(page);
+        if (!ItemIdIsNormal(id) || ItemIdGetOffset(id) < header->pd_upper ||
+            ItemIdGetOffset(id) > header->pd_special ||
+            ItemIdGetLength(id) > header->pd_special - ItemIdGetOffset(id) ||
+            ItemIdGetLength(id) < sizeof(VarBlockChunkHeader)) {
+            UnlockReleaseBuffer(buffer);
+            return false;
+        }
+        auto *hdr = reinterpret_cast<VarBlockChunkHeader *>(PageGetItem(page, id));
+        if (VarBlockIsPlaceholder(hdr)) {
+            if (ItemIdGetLength(id) != VAR_BLOCK_PLACEHOLDER_SIZE || hdr->payload_len != 0 ||
+                ItemPointerIsValid(&hdr->next_ctid)) {
+                UnlockReleaseBuffer(buffer);
+                return false;
+            }
+            continue;
+        }
+        if (!VarBlockTryGetBlob(page, off, &hdr)) {
+            UnlockReleaseBuffer(buffer);
+            return false;
+        }
+        dead[deadCount++] = off;
+    }
+    // Full-page validation above precedes any physical change. Item insertion
+    // at the deleted offset preserves every other object's stable address.
+    if (deadCount != 0) {
+        alignas(VarBlockChunkHeader) char placeholder[VAR_BLOCK_PLACEHOLDER_SIZE] = {};
+        VarBlockMakePlaceholder(reinterpret_cast<VarBlockChunkHeader *>(placeholder));
+        GenericXLogState *state = GenericXLogStart(rel);
+        page = GenericXLogRegisterBuffer(state, buffer, GENERIC_XLOG_FULL_IMAGE);
+        for (size_t i = 0; i < deadCount; ++i) {
+            PageIndexTupleDelete(page, dead[i]);
+            if (PageAddItem(page, placeholder, sizeof(placeholder), dead[i], false, false) != dead[i]) {
+                GenericXLogAbort(state);
+                UnlockReleaseBuffer(buffer);
+                return false;
+            }
+        }
+        GenericXLogFinish(state);
+    }
+    VarBlockFsmUpdateIfMain(rel, forkNum, buffer, false);
+    UnlockReleaseBuffer(buffer);
+    if (forkNum == MAIN_FORKNUM) {
+        FreeSpaceMapVacuumRange(rel, block, block + 1);
     }
     return true;
 }

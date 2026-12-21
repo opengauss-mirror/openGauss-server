@@ -7,12 +7,12 @@
 
 #include <cmath>
 
-#include "access/datavec/bm25.h"
 #include "access/datavec/bm25_position_catalog.h"
 #include "access/datavec/bm25_position_expr.h"
 #include "access/datavec/bm25_position_scan.h"
 #include "access/datavec/bm25_position_topk.h"
 #include "access/heapam.h"
+#include "access/transam.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_type.h"
 #include "knl/knl_session.h"
@@ -22,12 +22,13 @@
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "pgxc/pgxc.h"
+#include "utils/lsyscache.h"
+#include "utils/partitionmap.h"
 #include "utils/snapmgr.h"
 #include "utils/spccache.h"
 
 namespace {
 constexpr int MAX_EXPRESSIONS = 32;
-constexpr Oid PLAIN_BM25_SCORE_OPERATOR = 6208;
 
 bool IsSimpleInput(const Expr* value)
 {
@@ -77,19 +78,36 @@ bool IsMatchLeaf(const Node* expr, Index rti, Oid rel)
         leaf->matchMode != NULL && IsSimpleInput(leaf->matchMode) : leaf->matchMode == NULL;
 }
 
-bool IsResidual(Node* expr, Index rti)
+bool IsResidual(Node* expr, Index rti, bool partitioned)
 {
     if (!IsA(expr, OpExpr)) {
         return false;
     }
     auto* op = (OpExpr*)expr;
-    return (op->opno == TEXTEQOID || op->opno == OID_TEXT_LIKE_OP) && list_length(op->args) == 2 &&
-        IsColumn((Node*)linitial(op->args), rti, TEXTOID) && IsSimpleInput((Expr*)lsecond(op->args));
+    if (list_length(op->args) != 2 || !IsSimpleInput((Expr*)lsecond(op->args))) {
+        return false;
+    }
+    auto* left = (Node*)linitial(op->args);
+    if (op->opno == TEXTEQOID) {
+        return IsColumn(left, rti, TEXTOID);
+    }
+    if (!partitioned || op->opno >= FirstNormalObjectId || !IsA(left, Var)) {
+        return false;
+    }
+    const Oid type = ((Var*)left)->vartype;
+    if ((type != INT2OID && type != INT4OID && type != INT8OID && type != DATEOID &&
+        type != TIMESTAMPOID && type != TIMESTAMPTZOID) || !IsColumn(left, rti, type)) {
+        return false;
+    }
+    List* interpretations = get_op_btree_interpretation(op->opno);
+    const bool comparison = interpretations != NIL;
+    list_free_deep(interpretations);
+    return comparison;
 }
 
 // Strip safe residuals from conjunctions. Every arm of a disjunction
 // must still have an indexable candidate before it can be pushed down.
-bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, List** leaves, int depth, int* count,
+bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, bool partitioned, List** leaves, int depth, int* count,
     bool* needsRecheck, Node** candidate)
 {
     if (depth >= MAX_EXPRESSIONS || ++*count > MAX_EXPRESSIONS) {
@@ -100,7 +118,7 @@ bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, List** leaves, int d
         *candidate = expr;
         return true;
     }
-    if (IsResidual(expr, rti)) {
+    if (IsResidual(expr, rti, partitioned)) {
         *needsRecheck = true;
         *candidate = NULL;
         return true;
@@ -116,7 +134,7 @@ bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, List** leaves, int d
     ListCell* lc = NULL;
     foreach (lc, boolean->args) {
         Node* child = NULL;
-        if (!ExtractPhraseCandidate((Node*)lfirst(lc), rti, rel, leaves, depth + 1, count,
+        if (!ExtractPhraseCandidate((Node*)lfirst(lc), rti, rel, partitioned, leaves, depth + 1, count,
             needsRecheck, &child)) {
             return false;
         }
@@ -157,42 +175,6 @@ bool GetScores(Node* expr, Index rti, Oid rel, List** scores, std::size_t depth)
         GetScores((Node*)lsecond(plus->args), rti, rel, scores, depth + 1);
 }
 
-bool IsPlainScore(Node* expr, Index rti)
-{
-    if (!IsA(expr, OpExpr)) {
-        return false;
-    }
-    const auto* score = (const OpExpr*)expr;
-    return score->opno == PLAIN_BM25_SCORE_OPERATOR && list_length(score->args) == 2 &&
-        IsColumn((Node*)linitial(score->args), rti, TEXTOID) && IsSimpleInput((Expr*)lsecond(score->args));
-}
-
-bool FindPlainIndex(Node* score, const RelOptInfo* base, Oid preferred, List** indexOids)
-{
-    const auto* column = (const Var*)linitial(((OpExpr*)score)->args);
-    const IndexOptInfo* best = NULL;
-    int matches = 0;
-    ListCell* lc = NULL;
-    foreach (lc, base->indexlist) {
-        const auto* index = (const IndexOptInfo*)lfirst(lc);
-        if (index->relam == BM25_AM_OID && !index->bm25Positions &&
-            index->nkeycolumns == 1 && index->ncolumns == 1 && index->indexkeys[0] == column->varattno &&
-            index->indpred == NIL && index->indexprs == NIL && !index->ispartitionedindex &&
-            !index->crossbucket && !index->isGlobal && !index->hypothetical &&
-            (!OidIsValid(preferred) || index->indexoid == preferred)) {
-            ++matches;
-            best = index;
-        }
-    }
-    // The legacy operator's score is tied to the scan's dictionary. Preserve
-    // its chosen index, and decline an ambiguous sequential-scan source.
-    if (best == NULL || matches != 1) {
-        return false;
-    }
-    *indexOids = lappend_oid(*indexOids, best->indexoid);
-    return true;
-}
-
 bool FindEligibleIndexes(List* expressions, const RelOptInfo* base, Relation heap, Snapshot snapshot,
     List** indexOids, List** coveredAttributes)
 {
@@ -212,7 +194,8 @@ bool FindEligibleIndexes(List* expressions, const RelOptInfo* base, Relation hea
             const auto* index = (const IndexOptInfo*)lfirst(ic);
             if (index->bm25Positions && index->nkeycolumns == 1 && index->ncolumns == 1 &&
                 index->indexkeys[0] == expr->attno && index->indpred == NIL && index->indexprs == NIL &&
-                !index->ispartitionedindex && !index->crossbucket && !index->isGlobal && !index->hypothetical) {
+                index->ispartitionedindex == RelationIsPartitioned(heap) && !index->crossbucket &&
+                !index->isGlobal && !index->hypothetical) {
                 Relation candidate = relation_open(index->indexoid, NoLock);
                 std::int64_t analyzer = 0;
                 const bool matches = bm25_position::ResolveIndexAnalyzer(candidate, snapshot, &analyzer) &&
@@ -237,10 +220,12 @@ bool FindEligibleIndexes(List* expressions, const RelOptInfo* base, Relation hea
 Plan* Bm25PositionTopKPlan(PlannerInfo* root, Plan* fallback, double estimatedBound)
 {
     Query* query = root->parse;
-    Plan* input = fallback == NULL ? NULL : outerPlan(fallback);
-    if (!IS_SINGLE_NODE || root->query_level != 1 || fallback == NULL || !IsA(fallback, Sort) ||
-        input == NULL || (!IsA(input, SeqScan) && !IsA(input, BitmapHeapScan) && !IsA(input, IndexScan)) ||
-        fallback->dop > 1 || input->dop > 1 ||
+    Plan* source = fallback == NULL ? NULL : outerPlan(fallback);
+    const bool iterator = source != NULL && IsA(source, PartIterator);
+    Plan* input = iterator ? outerPlan(source) : source;
+    if (root->query_level != 1 || fallback == NULL || !IsA(fallback, Sort) ||
+        input == NULL || (!IsA(input, SeqScan) && !IsA(input, BitmapHeapScan)) ||
+        fallback->dop > 1 || input->dop > 1 || source->dop > 1 ||
         query->commandType != CMD_SELECT || query->limitCount == NULL || query->limitIsPercent ||
         query->limitWithTies || query->hasTargetSRFs || query->rowMarks != NIL || query->hasRowSecurity ||
         query->hasAggs || query->hasWindowFuncs || query->distinctClause != NIL || query->setOperations != NULL) {
@@ -248,21 +233,27 @@ Plan* Bm25PositionTopKPlan(PlannerInfo* root, Plan* fallback, double estimatedBo
     }
     auto* sort = (Sort*)fallback;
     auto* scan = (Scan*)input;
+    const bool partitioned = scan->isPartTbl;
+    // Reuse SeqScan initialization for named, static and runtime pruning.
+    // Partitioned bitmap scans may mix local and global indexes.
+    if ((iterator && !partitioned) || (partitioned && !IsA(input, SeqScan)) || scan->tablesample != NULL) {
+        return fallback;
+    }
     Index rti = scan->scanrelid;
     RangeTblEntry* rte = rt_fetch(rti, query->rtable);
     if (sort->numCols != 2 || sort->sortOperators[0] != FLOAT8GTOID ||
-        rte->security_barrier || rte->securityQuals != NIL || !equal(fallback->targetlist, input->targetlist)) {
+        rte->security_barrier || rte->securityQuals != NIL || rte->timecapsule != NULL ||
+        !equal(fallback->targetlist, input->targetlist) ||
+        !equal(source->targetlist, input->targetlist)) {
         return fallback;
     }
     const Oid secondaryType = SecondaryType(sort->sortOperators[1]);
     TargetEntry* orderScore = get_tle_by_resno(input->targetlist, sort->sortColIdx[0]);
     TargetEntry* orderKey = get_tle_by_resno(input->targetlist, sort->sortColIdx[1]);
     List* scores = NIL;
-    const bool plainScore = orderScore != NULL && IsPlainScore((Node*)orderScore->expr, rti);
     if (orderScore == NULL || orderKey == NULL || !OidIsValid(secondaryType) ||
         !IsColumn((Node*)orderKey->expr, rti, secondaryType) ||
-        (!plainScore && !GetScores((Node*)orderScore->expr, rti, rte->relid, &scores, 0)) ||
-        (!plainScore && IsA(input, IndexScan))) {
+        !GetScores((Node*)orderScore->expr, rti, rte->relid, &scores, 0)) {
         return fallback;
     }
     ListCell* lc = NULL;
@@ -279,20 +270,17 @@ Plan* Bm25PositionTopKPlan(PlannerInfo* root, Plan* fallback, double estimatedBo
     List* leaves = NIL;
     List* residual = NIL;
     bool needsRecheck = false;
-    bool hasLike = false;
     int predicateNodes = 0;
     // The BitmapHeapScan may enforce some restrictions through its bitmap
     // alone. Recheck the original base-table quals when bypassing that bitmap.
-    List* quals = (IsA(input, BitmapHeapScan) || IsA(input, IndexScan)) ?
-        (List*)query->jointree->quals : input->qual;
+    List* quals = IsA(input, BitmapHeapScan) ? (List*)query->jointree->quals : input->qual;
     foreach (lc, quals) {
         Node* expr = (Node*)lfirst(lc);
-        if (IsResidual(expr, rti)) {
+        if (IsResidual(expr, rti, partitioned)) {
             residual = lappend(residual, expr);
-            hasLike = hasLike || ((OpExpr*)expr)->opno == OID_TEXT_LIKE_OP;
         } else {
             Node* candidate = NULL;
-            if (!ExtractPhraseCandidate(expr, rti, rte->relid, &leaves, 0, &predicateNodes,
+            if (!ExtractPhraseCandidate(expr, rti, rte->relid, partitioned, &leaves, 0, &predicateNodes,
                 &needsRecheck, &candidate)) {
                 return fallback;
             }
@@ -303,22 +291,17 @@ Plan* Bm25PositionTopKPlan(PlannerInfo* root, Plan* fallback, double estimatedBo
     }
     List* indexOids = NIL;
     List* covered = NIL;
-    // LIKE is a raw-text predicate: a matching substring can lie inside a
-    // token, and therefore have no matching BM25 posting or have score zero.
-    // Plain-score execution filters before ranking and completes zero-score
-    // matches from every heap root whenever positive matches cannot fill K.
-    const bool heapCandidates = plainScore && phraseParts == NIL && hasLike && !needsRecheck;
-    if ((plainScore && !heapCandidates) || (!plainScore && phraseParts == NIL) ||
-        !ActiveSnapshotSet() || !IsMVCCSnapshot(GetActiveSnapshot())) {
+    if (phraseParts == NIL || !ActiveSnapshotSet() || !IsMVCCSnapshot(GetActiveSnapshot())) {
         return fallback;
     }
     const auto* base = root->simple_rel_array[rti];
     Snapshot snapshot = GetActiveSnapshot();
     Relation heap = heap_open(rte->relid, NoLock);
-    const Oid preferredPlainIndex = IsA(input, IndexScan) ? ((IndexScan*)input)->indexid : InvalidOid;
-    const bool hasIndexes = plainScore ? FindPlainIndex((Node*)orderScore->expr, base, preferredPlainIndex, &indexOids) :
-        (FindEligibleIndexes(leaves, base, heap, snapshot, &indexOids, &covered) &&
-        FindEligibleIndexes(scores, base, heap, snapshot, &indexOids, &covered));
+    const bool supportedHeap = !partitioned || (RelationIsPartitioned(heap) && !RelationIsSubPartitioned(heap) &&
+        heap->partMap != NULL && PartitionMapIsRange(heap->partMap));
+    const bool hasIndexes = supportedHeap &&
+        FindEligibleIndexes(leaves, base, heap, snapshot, &indexOids, &covered) &&
+        FindEligibleIndexes(scores, base, heap, snapshot, &indexOids, &covered);
     heap_close(heap, NoLock);
     list_free(covered);
     if (!hasIndexes) {
@@ -336,7 +319,7 @@ Plan* Bm25PositionTopKPlan(PlannerInfo* root, Plan* fallback, double estimatedBo
     const double cpuOp = u_sess->attr.attr_sql.cpu_operator_cost;
     const double cpuTuple = u_sess->attr.attr_sql.cpu_tuple_cost;
     const double phrases = list_length(leaves);
-    const double scoreCount = plainScore ? 1 : list_length(scores);
+    const double scoreCount = list_length(scores);
     const double k = estimatedBound > 0 ? Min(estimatedBound, fallback->plan_rows) : fallback->plan_rows;
     const double logK = std::log2(Max(2.0, k));
     const double candidates = Min(Max(fallback->plan_rows * 4.0, base->tuples * 0.10), base->tuples);
@@ -362,9 +345,8 @@ Plan* Bm25PositionTopKPlan(PlannerInfo* root, Plan* fallback, double estimatedBo
         makeInteger(sort->nullsFirst[0]), makeInteger(sort->nullsFirst[1])), makeInteger(orderScore->resno));
     topk->extensible_private = lappend(topk->extensible_private, makeInteger(needsRecheck));
     topk->extensible_private = lappend(topk->extensible_private, makeInteger(secondaryType));
-    topk->extensible_private = lappend(topk->extensible_private, makeInteger(heapCandidates));
-    topk->extensible_private = lappend(topk->extensible_private, makeInteger(plainScore));
     topk->extensible_relids = bms_make_singleton(rti);
     topk->methods = &Bm25PositionTopKPlanMethods;
     return &topk->scan.plan;
 }
+

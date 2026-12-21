@@ -20,6 +20,7 @@
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "parser/parsetree.h"
+#include "tcop/pquery.h"
 #include "storage/buf/bufmgr.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -40,6 +41,8 @@ struct TopKState {
     PlanState* fallback;
     Ranking* result;
     IndexScanDesc fetch;
+    List* partitions;
+    Relation outputPartition;
     std::size_t next;
     ScanCounters counters;
     Bm25PositionScanDiagnostic diagnostic;
@@ -108,9 +111,11 @@ void SelectBranch(TopKState* state)
         return;
     }
     auto* estate = state->extension.ss.ps.state;
-    const int64 budget = static_cast<int64>(u_sess->attr.attr_memory.work_mem) * 1024;
-    const auto rowBudget = static_cast<int64>(sizeof(RankedRow) * 4);
-    if (state->bound < 0 || state->bound > budget / rowBudget) {
+    const auto configured = u_sess->attr.attr_memory.work_mem;
+    const auto budget = configured > 0 ? ScanMemoryProduct(static_cast<std::uint64_t>(configured), 1024) : 0;
+    const auto rowBudget = static_cast<std::uint64_t>(sizeof(RankedRow) * 4);
+    state->counters.memoryLimitBytes = budget;
+    if (state->bound < 0 || static_cast<std::uint64_t>(state->bound) > budget / rowBudget) {
         UseOrdinary(state, "missing or over-budget tuple bound");
         return;
     }
@@ -128,9 +133,29 @@ void SelectBranch(TopKState* state)
         intVal(list_nth(plan->extensible_private, BM25_PLAN_SCORE_NULLS_FIRST)) != 0,
         intVal(list_nth(plan->extensible_private, BM25_PLAN_SECONDARY_NULLS_FIRST)) != 0};
     state->result = AllocateRanking(state->attempt);
+    // TIMING OFF and ordinary queries must not pay for phase clock reads.
+    const auto* instrument = state->extension.ss.ps.instrument;
+    const bool explicitExplain = ActivePortal != NULL && ActivePortal->commandTag != NULL &&
+        strcmp(ActivePortal->commandTag, "EXPLAIN") == 0;
+    const bool explainRequestedTimer = estate->es_plannedstmt != NULL &&
+        (estate->es_plannedstmt->instrument_option & INSTRUMENT_TIMER) != 0;
+    state->counters.timingEnabled = explicitExplain && explainRequestedTimer &&
+        instrument != NULL && instrument->need_timer;
     const char* fallback = NULL;
+    if (RelationIsPartitioned(state->extension.ss.ss_currentRelation)) {
+        InitFallback(state);
+        PlanState* source = outerPlanState(state->fallback);
+        if (IsA(source, PartIteratorState)) {
+            source = outerPlanState(source);
+        }
+        if (!IsA(source, SeqScanState)) {
+            UseOrdinary(state, "unsupported partition scan");
+            return;
+        }
+        state->partitions = ((SeqScanState*)source)->partitions;
+    }
     if (!Bm25ReadPositionTopK(&state->extension, state->attempt, options, state->result->rows,
-        state->counters, state->diagnostic, &fallback)) {
+        state->counters, state->diagnostic, &fallback, state->partitions)) {
         ExecClearTuple(state->extension.ss.ss_ScanTupleSlot);
         MemoryContextReset(state->attempt);
         state->result = NULL;
@@ -143,6 +168,7 @@ void SelectBranch(TopKState* state)
 
 TupleTableSlot* OutputRanked(TopKState* state)
 {
+    ScopedScanTimer timer(&state->counters, ScanTiming::Output);
     auto& extension = state->extension;
     auto* ps = &extension.ss.ps;
     auto* output = ps->ps_ResultTupleSlot;
@@ -156,7 +182,27 @@ TupleTableSlot* OutputRanked(TopKState* state)
     const auto& ranked = state->result->rows[state->next++];
     const auto* usage = u_sess->instr_cxt.pg_buffer_usage;
     const auto reads = usage == nullptr ? 0 : usage->shared_blks_read;
-    const bool found = Bm25FetchPositionHeapTuple(extension.ss.ss_currentRelation, ps->state->es_snapshot,
+    Relation heap = extension.ss.ss_currentRelation;
+    if (OidIsValid(ranked.partition)) {
+        if (state->outputPartition == NULL || RelationGetRelid(state->outputPartition) != ranked.partition) {
+            if (state->outputPartition != NULL) {
+                releaseDummyRelation(&state->outputPartition);
+            }
+            ListCell* cell = NULL;
+            foreach (cell, state->partitions) {
+                Partition part = (Partition)lfirst(cell);
+                if (PartitionGetPartid(part) == ranked.partition) {
+                    state->outputPartition = partitionGetRelation(heap, part);
+                    break;
+                }
+            }
+            if (state->outputPartition == NULL) {
+                ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("BM25 ranked partition is unavailable")));
+            }
+        }
+        heap = state->outputPartition;
+    }
+    const bool found = Bm25FetchPositionHeapTuple(heap, ps->state->es_snapshot,
         ranked.row, doc, state->fetch);
     state->counters.heapPageReads += usage == nullptr ? 0 : usage->shared_blks_read - reads;
     if (!found) {
@@ -200,6 +246,10 @@ void ResetAttempt(TopKState* state)
 {
     ExecClearTuple(state->extension.ss.ps.ps_ResultTupleSlot);
     ExecClearTuple(state->extension.ss.ss_ScanTupleSlot);
+    if (state->outputPartition != NULL) {
+        releaseDummyRelation(&state->outputPartition);
+    }
+    state->partitions = NIL;
     if (state->attempt != NULL) {
         MemoryContextReset(state->attempt);
     }
@@ -215,10 +265,10 @@ void ResetAttempt(TopKState* state)
 void End(ExtensiblePlanState* extension)
 {
     auto* state = reinterpret_cast<TopKState*>(extension);
+    ResetAttempt(state);
     if (state->fallback != NULL) {
         ExecEndNode(state->fallback);
     }
-    ResetAttempt(state);
     if (state->attempt != NULL) {
         MemoryContextDelete(state->attempt);
     }
@@ -237,6 +287,58 @@ void Rescan(ExtensiblePlanState* extension)
     }
 }
 
+void ExplainPhaseTimings(const ScanCounters& counters, ExplainState* es)
+{
+    if (!es->analyze || !es->timing || !counters.timingEnabled) {
+        return;
+    }
+    const auto ns = [&counters](ScanTiming phase) {
+        return counters.timingNanos[static_cast<std::size_t>(phase)];
+    };
+    const auto emit = [es](const char* label, std::uint64_t nanos) {
+        ExplainPropertyFloat(label, static_cast<double>(nanos) / 1000000.0, 6, es);
+    };
+    const auto remaining = [](std::uint64_t whole, std::uint64_t children) {
+        return whole > children ? whole - children : std::uint64_t{0};
+    };
+    const auto run = ns(ScanTiming::Execution);
+    const auto output = ns(ScanTiming::Output);
+    const auto prepare = ns(ScanTiming::Prepare);
+    const auto lookup = ns(ScanTiming::LookupCapture);
+    const auto decode = ns(ScanTiming::NodeDecode);
+    const auto encode = ns(ScanTiming::DeltaEncode);
+    const auto candidate = ns(ScanTiming::CandidateSeek);
+    const auto bound = ns(ScanTiming::Bound);
+    const auto score = ns(ScanTiming::Score);
+    const auto admission = ns(ScanTiming::Admission);
+    const auto heapQual = ns(ScanTiming::HeapQual);
+    const auto positionRead = ns(ScanTiming::PositionRead);
+    const auto positionMatch = ns(ScanTiming::PositionMatch);
+    const auto topk = ns(ScanTiming::TopK);
+    ExplainPropertyText("BM25 Phase Timing Semantics",
+        "wall time; Prepare includes Lookup Capture; Lookup Capture includes Node Decode and Delta Prepare; "
+        "Admission includes Heap Qual, Position Read and Position Match; child times must not be added twice", es);
+    emit("BM25 Phase Total ms", run + output);
+    emit("BM25 Phase Execution ms", run);
+    emit("BM25 Phase Prepare ms", prepare);
+    emit("BM25 Phase Lookup Capture ms", lookup);
+    emit("BM25 Phase Node Decode ms", decode);
+    emit("BM25 Phase Delta Prepare ms", encode);
+    emit("BM25 Phase Prepare Other ms", remaining(prepare, lookup));
+    emit("BM25 Phase Lookup Other ms", remaining(lookup, decode + encode));
+    emit("BM25 Phase Candidate Seek ms", candidate);
+    emit("BM25 Phase Bound ms", bound);
+    emit("BM25 Phase Score ms", score);
+    emit("BM25 Phase Admission ms", admission);
+    emit("BM25 Phase Heap Qual ms", heapQual);
+    emit("BM25 Phase Position Read ms", positionRead);
+    emit("BM25 Phase Position Match ms", positionMatch);
+    emit("BM25 Phase Admission Other ms", remaining(admission, heapQual + positionRead + positionMatch));
+    emit("BM25 Phase TopK ms", topk);
+    emit("BM25 Phase Execution Other ms", remaining(run, prepare + candidate + bound + score + admission + topk));
+    emit("BM25 Phase Output ms", output);
+}
+
 void Explain(ExtensiblePlanState* extension, List*, ExplainState* es)
 {
     auto* state = reinterpret_cast<TopKState*>(extension);
@@ -253,6 +355,10 @@ void Explain(ExtensiblePlanState* extension, List*, ExplainState* es)
     }
     if (state->bound >= 0) {
         ExplainPropertyLong("BM25 Top K", state->bound, es);
+    }
+    if (state->counters.memoryLimitBytes != 0) {
+        ExplainPropertyLong("BM25 Reserved Memory Bytes", state->counters.reservedMemoryBytes, es);
+        ExplainPropertyLong("BM25 Memory Limit Bytes", state->counters.memoryLimitBytes, es);
     }
     if (state->diagnostic.sourceCount > 0) {
         List* versions = NIL;
@@ -278,19 +384,13 @@ void Explain(ExtensiblePlanState* extension, List*, ExplainState* es)
         ExplainPropertyLong("BM25 Heap Page Reads", state->counters.heapPageReads, es);
     }
     if (state->branch == Branch::Indexed) {
-        ExplainPropertyText("BM25 Candidate Source", OidIsValid(state->diagnostic.plainIndexOid) ?
-            "Plain BM25 postings with heap zero-score completion" :
-            state->diagnostic.heapCandidates ? "Heap roots (strict SQL predicate)" : "Phrase term postings", es);
-        if (OidIsValid(state->diagnostic.plainIndexOid)) {
-            ExplainPropertyLong("BM25 Plain Index OID", state->diagnostic.plainIndexOid, es);
-            ExplainPropertyLong("BM25 Plain Loaded Postings", state->diagnostic.plainPostingCount, es);
-            ExplainPropertyFloat("BM25 Plain Initialization Time", state->diagnostic.plainInitMilliseconds, 3, es);
-            ExplainPropertyText("BM25 Plain Zero Score Completion", state->diagnostic.plainZeroFill ? "yes" : "no", es);
-        }
-        ExplainPropertyLong("BM25 Heap Root Pages", state->diagnostic.heapRootPages, es);
-        ExplainPropertyLong("BM25 SQL Qual Checks", state->diagnostic.qualChecks, es);
-        ExplainPropertyLong("BM25 SQL Qual Rejected", state->diagnostic.qualRejected, es);
+        ExplainPhaseTimings(state->counters, es);
         ExplainPropertyLong("BM25 Candidates", state->counters.candidates, es);
+        ExplainPropertyLong("BM25 Candidate Seek Calls", state->counters.candidateSeekCalls, es);
+        ExplainPropertyLong("BM25 Preseek Bound Checks", state->counters.preseekBoundChecks, es);
+        ExplainPropertyLong("BM25 Preseek Computed Ranges", state->counters.preseekComputedRanges, es);
+        ExplainPropertyLong("BM25 Preseek Skipped Ranges", state->counters.preseekSkippedRanges, es);
+        ExplainPropertyLong("BM25 Preseek Forced Seeks", state->counters.preseekForcedSeeks, es);
         ExplainPropertyLong("BM25 Rejected", state->counters.filtered, es);
         ExplainPropertyLong("BM25 Scored", state->counters.scored, es);
         ExplainPropertyLong("BM25 Score Prechecks", state->counters.scorePrechecks, es);
@@ -300,6 +400,8 @@ void Explain(ExtensiblePlanState* extension, List*, ExplainState* es)
         ExplainPropertyLong("BM25 Term Bound Computations", state->counters.termBoundComputations, es);
         ExplainPropertyLong("BM25 Paired Term Bounds", state->counters.pairedTermBounds, es);
         ExplainPropertyLong("BM25 Fallback Term Bounds", state->counters.fallbackTermBounds, es);
+        ExplainPropertyLong("BM25 Paired Impact Formula Evaluations", state->counters.pairedImpactFormulaEvaluations, es);
+        ExplainPropertyLong("BM25 Paired Impact Memo Hits", state->counters.pairedImpactMemoHits, es);
         ExplainPropertyLong("BM25 Pruning Pauses", state->counters.pruningPauses, es);
         ExplainPropertyLong("BM25 Pruning Paused Candidates", state->counters.pruningPausedCandidates, es);
         ExplainPropertyLong("BM25 Candidate Heap Fetches", state->counters.heapFetches, es);

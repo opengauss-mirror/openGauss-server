@@ -86,7 +86,7 @@ static Node* Bm25BindPositionExprMutator(Node* node, void* context)
             errmsg("the first argument of a positional BM25 call must resolve to a local base-table text column")));
     }
     RangeTblEntry* rte = rt_fetch(document->varno, query->rtable);
-    if (rte->relkind != RELKIND_RELATION || rte->tablesample != NULL || rte->timecapsule != NULL ||
+    if ((rte->relkind != RELKIND_RELATION) || rte->tablesample != NULL || rte->timecapsule != NULL ||
         (rte->inh && has_subclass(rte->relid))) {
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("positional BM25 requires a direct relation without sampled, inherited or time-travel rows")));
@@ -199,3 +199,4 @@ Datum bm25_score(PG_FUNCTION_ARGS)
         errmsg("bm25_score requires a column bound to a positional BM25 query")));
     PG_RETURN_NULL();
 }
+

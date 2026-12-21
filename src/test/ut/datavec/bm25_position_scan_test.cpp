@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -277,6 +278,82 @@ void TestInterleavedPostingLookups()
         (positions == std::vector<std::uint64_t>{1, 2, 3}));
 }
 
+void TestImpactMemoAcrossOverlappingRanges()
+{
+    MemoryBlocks wide, narrow;
+    wide.Add({{1, 10, {0}}, {12, 4, {0, 1, 2, 3}}});
+    narrow.Add({{2, 10, {0}}});
+    narrow.Add({{4, 10, {0}}});
+    wide.directory[0].impacts = {{4, 4}};
+    narrow.directory[0].impacts = {{1, 10}};
+    narrow.directory[1].impacts = {{1, 10}};
+
+    BlockCursor base(wide, wide.directory), delta(narrow, narrow.directory);
+    MergedPostingCursor cursor({&delta, &base});
+    ScanCounters counters{};
+    const ScoringParameters parameters{1.2, 0.75, 8.0};
+    RowKey last = 0;
+    double upper = 0.0;
+    assert(cursor.ScoreUpper(2, parameters, 1, 1, last, upper, &counters) && last == 2);
+    assert(cursor.ScoreUpper(4, parameters, 1, 1, last, upper, &counters) && last == 4);
+    assert(upper == TermScore(parameters, 4, 4, 1, 1));
+    assert(counters.pairedImpactMemoHits == 1 && counters.pairedImpactFormulaEvaluations == 3);
+
+    // Different score groups can share these exact readers.
+    const ScoringParameters other{2.0, 0.5, 9.0};
+    assert(cursor.ScoreUpper(4, other, 1, 1, last, upper, &counters));
+    assert(upper == TermScore(other, 4, 4, 1, 1));
+    assert(cursor.ScoreUpper(4, other, 2, 1, last, upper, &counters));
+    assert(upper == TermScore(other, 4, 4, 2, 1));
+    assert(cursor.ScoreUpper(4, other, 2, 2, last, upper, &counters));
+    assert(upper == TermScore(other, 4, 4, 2, 2));
+    assert(counters.pairedImpactMemoHits == 1 && counters.pairedImpactFormulaEvaluations == 9);
+
+    MergedPostingCursor budgeted({&delta, &base});
+    ScanMemoryBudget budget(1);
+    counters.memoryBudget = &budget;
+    bool rejected = false;
+    try {
+        budgeted.ScoreUpper(4, parameters, 1, 1, last, upper, &counters);
+    } catch (const ScanMemoryBudgetExceeded&) {
+        rejected = true;
+    }
+    assert(rejected && budget.Used() == 0);
+}
+
+void TestFragmentedRanges()
+{
+    // The same reader alternates between wide multi-row blocks and sparse
+    // singletons. Probe forward, backwards, and inside both streams' gaps.
+    MemoryBlocks narrow, wide;
+    std::vector<RowKey> keys;
+    for (RowKey i = 0; i < 400; ++i) {
+        const auto base = i * 16;
+        wide.Add({{base + 1, 2, {0}}, {base + 9, 20, {1, 3, 5, 7}}});
+        narrow.Add({{base + 5, 3, {0, 1, 2}}});
+        keys.insert(keys.end(), {base + 1, base + 5, base + 9});
+    }
+    BlockCursor a(narrow, narrow.directory), b(wide, wide.directory);
+    MergedPostingCursor cursor({&a, &b});
+    const ScoringParameters parameters{1.2, 0.75, 8};
+    for (const auto from : {1u, 7u, 5u, 9u, 10u, 11u, 18u, 29u, 500u, 700u, 6010u, 7200u, 5u}) {
+        RowKey last;
+        double upper;
+        assert(cursor.ScoreUpper(from, parameters, 1.5, 2, last, upper) && last >= from);
+        for (auto it = std::lower_bound(keys.begin(), keys.end(), from); it != keys.end() && *it <= last; ++it) {
+            TermFrequency f{};
+            assert(cursor.Read(*it, f) == ScanStep::Found);
+            assert(upper >= TermScore(parameters, f.tf, f.documentLength, 1.5, 2));
+        }
+    }
+    for (RowKey key = 1; key < 6550; key += 1 + key % 233) {
+        auto it = std::lower_bound(keys.begin(), keys.end(), key);
+        RowKey hit = 0;
+        auto step = cursor.Seek(key, hit);
+        assert(it == keys.end() ? step == ScanStep::End : step == ScanStep::Found && *it == hit);
+    }
+}
+
 class ReverseId final : public AdmissionFilter {
 public:
     ScanStep Check(RowKey row, SecondaryKey& secondary) override
@@ -299,7 +376,8 @@ public:
     bool AdvanceShallow(RowKey row, TermRange& range) override
     {
         ++boundCalls;
-        range = row <= 6 ? TermRange{6, 1, 1, true} : TermRange{9, 0, 0, false};
+        range = row <= 6 ? TermRange{6, 1, 1, true} :
+            TermRange{std::numeric_limits<RowKey>::max(), 0, 0, false};
         return true;
     }
 
@@ -362,8 +440,35 @@ void TestIndependentTermBoundsAndScratchReset()
         MonotonicKeys keys({1, 2, 3, 4, 5, 6, 7, 8, 9});
         assert(CollectTopK(keys, filter, expression, {1, true, false}, rows, &counters, &scratch));
         assert(rows.size() == 1 && rows[0].row == 9);
-        assert(counters.boundRanges == 5 && counters.termBoundComputations == 6);
-        assert(narrow.boundCalls == 5 * run && wide.boundCalls == run);
+        // The final pre-Seek probe also reaches the next wide segment.
+        assert(counters.boundRanges == 6 && counters.termBoundComputations == 7);
+        assert(narrow.boundCalls == 5 * run && wide.boundCalls == 2 * run);
+    }
+}
+
+void TestPreseekPrunesBeforeCandidateReads()
+{
+    std::vector<RowKey> all;
+    for (RowKey row = 1; row <= 260; ++row) {
+        all.push_back(row);
+    }
+    const ScoringParameters parameters{1.2, 0.75, 4.0};
+    AlignedScore score(1, 1);
+    const ScoreExpression expression{{{parameters, {{&score, 1, 1}}, false}}, {0}};
+    std::vector<RankedRow> rows;
+    ScanCounters counters{};
+    for (const bool allowScorePrecheck : {true, false}) {
+        MonotonicKeys keys(all);
+        ReverseId filter;
+        TopKOptions options{1, true, false};
+        options.allowScorePrecheck = allowScorePrecheck;
+        assert(CollectTopK(keys, filter, expression, options, rows, &counters));
+        assert(rows.size() == 1 && rows[0].row == 1);
+        // Even if the score stream extends beyond the candidates, force
+        // progress checks. Interval pruning is safe with residual predicates.
+        assert(keys.calls == 4 && counters.candidateSeekCalls == keys.calls);
+        assert(counters.preseekForcedSeeks == 3 && counters.preseekSkippedRanges >= 260);
+        assert(filter.calls == 1 && counters.scorePrechecks == 0);
     }
 }
 
@@ -446,8 +551,11 @@ int main()
     TestUnionDoesNotReseekAheadOrExhaustedChildren();
     TestOverlappingSegments();
     TestInterleavedPostingLookups();
+    TestImpactMemoAcrossOverlappingRanges();
+    TestFragmentedRanges();
     TestBoundReuseAcrossTiesAndUnknownRanges();
     TestIndependentTermBoundsAndScratchReset();
+    TestPreseekPrunesBeforeCandidateReads();
     TestAdaptiveBoundsScoreWhilePausedAndResume();
     TestParenthesizedScoreOrder();
     TestTiesAndNull();

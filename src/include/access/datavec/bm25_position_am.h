@@ -38,7 +38,7 @@ bool ReadPositionIndexCorpus(Relation index, Snapshot snapshot, const AnalyzedTe
 
 // A new logical index pins the column binding, and REINDEX reuses that pin.
 IndexBuildResult* BuildPositionIndex(Relation heap, Relation index, IndexInfo* info);
-bool InsertPositionIndex(Relation index, Relation heap, Datum value, ItemPointer tid);
+bool InsertPositionIndex(Relation index, Datum value, ItemPointer tid);
 IndexBulkDeleteResult* BulkDeletePositionIndex(IndexVacuumInfo* info, IndexBulkDeleteResult* stats,
     IndexBulkDeleteCallback callback, void* callbackState);
 IndexBulkDeleteResult* VacuumPositionIndex(IndexVacuumInfo* info, IndexBulkDeleteResult* stats);

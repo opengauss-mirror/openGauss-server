@@ -28,6 +28,7 @@
 
 #include "access/generic_xlog.h"
 #include "storage/buf/buf.h"
+#include "storage/buf/bufpage.h"
 #include "storage/item/itemptr.h"
 
 /*
@@ -156,6 +157,23 @@ extern ItemPointerData VarBlockWriteImmutable(Relation rel, ForkNumber forkNum, 
 /* A single immutable chunk with no reserve beyond alignment. */
 extern ItemPointerData VarBlockWriteCompact(Relation rel, ForkNumber forkNum, const void *data, Size size,
     bool building = false);
+/* Optional allocator for a private page format. Original entry points retain their ABI. */
+struct VarBlockBlobAllocator {
+    Buffer (*allocate)(Relation rel, ForkNumber forkNum);
+    bool (*isReusable)(Page page);
+};
+extern ItemPointerData VarBlockWriteImmutableWithAllocator(Relation rel, ForkNumber forkNum, const void *data,
+    Size size, Size minCapacity, bool building, const VarBlockBlobAllocator *allocator);
+extern ItemPointerData VarBlockWriteCompactWithAllocator(Relation rel, ForkNumber forkNum, const void *data,
+    Size size, bool building, const VarBlockBlobAllocator *allocator);
+/* Walk and validate every physical chunk, including continuation slots. */
+using VarBlockBlobVisitor = void (*)(const ItemPointerData *item, void *arg);
+extern bool VarBlockVisitImmutable(Relation rel, ForkNumber forkNum, const ItemPointerData *head, Size byteSize,
+    VarBlockBlobVisitor visit, void *arg);
+/* Maintenance caller must exclude all readers/writers. Preserve every live offset. */
+extern bool VarBlockSweepImmutablePage(Relation rel, ForkNumber forkNum, BlockNumber block,
+    const OffsetNumber *live, size_t liveCount);
+extern Size VarBlockImmutableFreeSpace(Page page);
 extern bool VarBlockReadImmutable(Relation rel, ForkNumber forkNum, const ItemPointerData *head, Size offset,
     Size size, void *out, uint64 *pageVisits = nullptr);
 /*
