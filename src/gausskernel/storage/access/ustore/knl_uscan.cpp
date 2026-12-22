@@ -1480,8 +1480,8 @@ bool UHeapIndexBuildNextPage(UHeapScanDesc scan)
     LockBuffer(buf, BUFFER_LOCK_UNLOCK);
     return true;
 }
-UHeapIndexBuildGetNextTuple
-UHeapTuple (UHeapScanDesc scan, TupleTableSlot *slot)
+
+UHeapTuple UHeapIndexBuildGetNextTuple(UHeapScanDesc scan, TupleTableSlot *slot)
 {
     if (scan->rs_base.rs_snapshot->satisfies != SNAPSHOT_NOW) {
         ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("We must use SnapshotNow to build a ustore index.")));
