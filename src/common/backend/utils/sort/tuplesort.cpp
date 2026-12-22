@@ -194,14 +194,14 @@ bool u_sess->attr.attr_sql.optimize_bounded_sort = true;
  * While building initial runs, tupindex holds the tuple's run number.  During
  * merge passes, we re-use it to hold the input tape number that each tuple in
  * the heap was read from, or to hold the index of the next tuple pre-read
- * from the same tape in the case of pre-read entries.	tupindex goes unused
- * if the sort occurs entirely in memory.
+ * from the same tape in the case of pre-read entries.  A final in-memory
+ * multikey group sort needs no tape index, so it reuses tupindex to mark
+ * rows whose current key equals the preceding row's key.
  */
 typedef struct {
     Tuple tuple;  /* the tuple proper */
     Datum datum1; /* value of first key column */
     bool isnull1; /* is first key column NULL? */
-    bool equalToPrev; /* current key ties the preceding row after insertion or a successful presort check */
     int tupindex; /* see notes above */
 } SortTuple;
 
@@ -887,6 +887,18 @@ static void TuplesortSortEqualGroup(SortTuple* tuples, size_t count, SortKeyLeve
     TuplesortSortLevel(tuples, count, &next);
 }
 
+/* Each level writes its own marks before scanning a completed range. */
+static inline void SetEqualToPrev(SortTuple* row, bool equal)
+{
+    row->tupindex = equal ? 1 : 0;
+}
+
+static inline bool IsEqualToPrev(const SortTuple* row)
+{
+    Assert(row->tupindex == 0 || row->tupindex == 1);
+    return row->tupindex != 0;
+}
+
 /* Both short and presorted ranges have marked adjacent ties in final order.
  * Find each complete run before replacing its keys. The first flag is unused. */
 static void TuplesortSortRuns(SortTuple* tuples, size_t count, SortKeyLevel* level)
@@ -894,7 +906,7 @@ static void TuplesortSortRuns(SortTuple* tuples, size_t count, SortKeyLevel* lev
     size_t start = 0;
     for (size_t end = 1; end <= count; ++end) {
         CHECK_FOR_INTERRUPTS();
-        if (end < count && tuples[end].equalToPrev) {
+        if (end < count && IsEqualToPrev(&tuples[end])) {
             continue;
         }
         if (end - start > 1) {
@@ -910,11 +922,6 @@ struct PrefixSorter {
     static inline int Compare(const SortTuple* left, const SortTuple* right, SortKeyLevel* level)
     {
         return Apply(left->datum1, left->isnull1, right->datum1, right->isnull1, level->key);
-    }
-
-    static inline void SetEqualToPrev(SortTuple* row, bool equal)
-    {
-        row->equalToPrev = equal;
     }
 
 #define ST_SORT Sort
@@ -1771,7 +1778,6 @@ void tuplesort_putdatum(Tuplesortstate* state, Datum val, bool isNull)
 static void puttuple_common(Tuplesortstate* state, SortTuple* tuple)
 {
     int64 memorySize = 0;
-    tuple->equalToPrev = false;
     switch (state->status) {
         case TSS_INITIAL: {
             /*
@@ -2986,7 +2992,6 @@ static bool mergereadnext(Tuplesortstate *state, LogicalTape *srcTape, SortTuple
         return false;
     }
     READTUP(state, stup, srcTape, tuplen);
-    stup->equalToPrev = false;
 
     return true;
 }
