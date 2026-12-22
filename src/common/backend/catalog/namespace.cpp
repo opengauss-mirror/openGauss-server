@@ -1658,9 +1658,8 @@ FuncCandidateList FuncnameGetCandidates(List* names, int nargs, List* argnames, 
     /* check for caller error */
     Assert(nargs >= 0 || !(expand_variadic || expand_defaults));
 
-
-    /* deconstruct the name list */
-    DeconstructQualifiedName(names, &schemaname, &funcname, &pkgname, &typname);
+    /* PL/pgSQL also probes non-function names here while collecting dependencies. */
+    DeconstructQualifiedName(names, &schemaname, &funcname, &pkgname, &typname, !func_create);
     if (schemaname != NULL) {
         // if this function called by ProcedureCreate(A db style), ignore usage right.
         if (func_create)
@@ -3255,7 +3254,8 @@ bool TSConfigIsVisible(Oid cfgid)
  * *nspname_p is set to NULL if there is no explicit schema name.
  */
 
-void DeconstructQualifiedName(const List* names, char** nspname_p, char** objname_p, char **pkgname_p, char** typname_p)
+void DeconstructQualifiedName(const List* names, char** nspname_p, char** objname_p, char** pkgname_p,
+    char** typname_p, bool checkCatalog)
 {
     char* catalogname = NULL;
     char* schemaname = NULL;
@@ -3309,28 +3309,42 @@ void DeconstructQualifiedName(const List* names, char** nspname_p, char** objnam
             break;
         case 3:
             {
-                /* schemaname.pkgname.objname */
-                objname = strVal(lthird(names));
-                pkgname = strVal(lsecond(names));
                 schemaname = strVal(linitial(names));
-                if (nspname_p != NULL) {
-                    nspoid = get_namespace_oid(schemaname, true);
+                pkgname = strVal(lsecond(names));
+                objname = strVal(lthird(names));
+
+                /* Only an object type can qualify a method call. */
+                nspoid = LookupNamespaceNoError(schemaname);
+                if (OidIsValid(nspoid)) {
+                    Oid typeOid = get_typeoid(nspoid, pkgname);
+                    if (OidIsValid(typeOid) && (!checkCatalog || get_typtype(typeOid) == TYPTYPE_ABSTRACT_OBJECT)) {
+                        typname = pkgname;
+                        break;
+                    }
                 }
-                typname = strVal(lsecond(names));
-                if (nspoid != InvalidOid &&
-                    SearchSysCacheExists2(TYPENAMENSP, PointerGetDatum(typname), ObjectIdGetDatum(nspoid))) {
-                    /* schemaname.typname.objname */
-                    objname = strVal(lthird(names));
-                    schemaname = strVal(linitial(names));
-                } else {
-                    typname = NULL;
-                }
-                /* catalogname.schemaname.objname */
-                if (typname == NULL && !OidIsValid(PackageNameGetOid(pkgname, nspoid))) {
-                    catalogname = strVal(linitial(names));
-                    schemaname = strVal(lsecond(names));
-                    pkgname = NULL;
+                /* An invalid namespace would make PackageNameGetOid search the entire path. */
+                if ((OidIsValid(nspoid) || !checkCatalog) && OidIsValid(PackageNameGetOid(pkgname, nspoid))) {
                     break;
+                }
+
+                /* A missing package in a local schema is an ordinary function lookup miss. */
+                if (checkCatalog && OidIsValid(nspoid) && !OidIsValid(LookupNamespaceNoError(pkgname)) &&
+                    !OidIsValid(get_database_oid(schemaname, true))) {
+                    break;
+                }
+
+                /* A probe may still resolve the name as package.record.field or schema.table.column. */
+                catalogname = schemaname;
+                schemaname = pkgname;
+                pkgname = NULL;
+                if (checkCatalog) {
+                    char* dbname = get_and_check_db_name(u_sess->proc_cxt.MyDatabaseId, true);
+                    if (strcmp(catalogname, dbname) != 0) {
+                        ereport(ERROR,
+                            (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                                errmsg("cross-database references are not implemented: %s", NameListToString(names))));
+                    }
+                    pfree_ext(dbname);
                 }
             }
             break;
@@ -3380,7 +3394,7 @@ bool IsPackageFunction(List* funcname)
     bool isSynonymPkg = false;
 
     /* deconstruct the name list */
-    DeconstructQualifiedName(funcname, &schemaname, &func_name, &pkgname);
+    DeconstructQualifiedName(funcname, &schemaname, &func_name, &pkgname, NULL, true);
 
     if (schemaname != NULL) {
         namespaceId = LookupExplicitNamespace(schemaname);

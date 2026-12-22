@@ -691,10 +691,63 @@ end pkg112;
 drop package if exists pkg112;
 set behavior_compat_options='';
 
---fix package synonym 
 DROP DATABASE IF EXISTS db;
 CREATE DATABASE db DBCOMPATIBILITY 'A';
 \c db
+
+-- db is both the current database and a visible package.
+-- regression is both another database and a local schema.
+begin;
+create schema regression;
+set local search_path = regression, public;
+create function public.qn_f() returns int language sql as 'select 11';
+create package regression.db is
+    function qn_f() return int;
+end db;
+/
+create package body regression.db is
+    function qn_f() return int as begin return 22; end;
+end db;
+/
+create synonym public.qn_alias for regression.db;
+do $$
+begin
+    raise info 'local function %', db.public.qn_f();
+    raise info 'package function %', regression.db.qn_f();
+    raise info 'package synonym %', public.qn_alias.qn_f();
+end;
+$$;
+savepoint before_call;
+-- A schema name alone cannot hide a cross-database reference.
+select regression.public.qn_f();
+rollback to savepoint before_call;
+-- An unknown schema must not resolve db through the package search path.
+select postgres.db.qn_f();
+rollback to savepoint before_call;
+-- A missing local package should give a function lookup error.
+select public.qn_missing.qn_f();
+rollback;
+
+-- Swap the names. The same call now has a foreign database qualifier.
+begin;
+create schema db;
+create function db.qn_f() returns int language sql as 'select 33';
+create package public.regression is
+    type rec is record (qn_f int);
+    db rec;
+end regression;
+/
+do $$
+begin
+    regression.db.qn_f := 44;
+    raise info 'database and schema %', db.db.qn_f();
+    raise info 'package field %', regression.db.qn_f;
+end;
+$$;
+select regression.db.qn_f();
+rollback;
+
+-- Package synonyms
 CREATE USER pkg_user1 PASSWORD 'Abc@123456';
 grant all on database db to pkg_user1;
 CREATE USER pkg_user2 PASSWORD 'Abc@123456';
