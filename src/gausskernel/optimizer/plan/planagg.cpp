@@ -589,27 +589,27 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
     subroot->tuple_fraction = 1.0;
     subroot->limit_tuples = 1.0;
 
-    /* 
-     * Generate pathlist by query_planner for final_rel and canonicalize 
+    /*
+     * Generate pathlist by query_planner for final_rel and canonicalize
      * all the pathkeys.
      */
     final_rel = query_planner(subroot, parse->targetList,
                               standard_qp_callback, &qp_extra);
 
-    /* 
-     * In the following, generate the best unsorted and presorted paths for 
-     * this Query (but note there may not be any presorted path). 
+    /*
+     * In the following, generate the best unsorted and presorted paths for
+     * this Query (but note there may not be any presorted path).
      */
     bool has_groupby = true;
 
     /* First of all, estimate the number of groups in the query. */
-    has_groupby = get_number_of_groups(subroot, 
-                                       final_rel, 
+    has_groupby = get_number_of_groups(subroot,
+                                       final_rel,
                                        dNumGroups);
 
     /* Then update the tuple_fraction by the number of groups in the query. */
-    update_tuple_fraction(subroot, 
-                          final_rel, 
+    update_tuple_fraction(subroot,
+                          final_rel,
                           dNumGroups);
 
     /* Partition table optimization */
@@ -617,15 +617,15 @@ static bool build_minmax_path(PlannerInfo* root, MinMaxAggInfo* mminfo, Oid eqop
         get_pathkeys_for_partiteratorpath(final_rel, (Expr*)mminfo->target);
     }
 
-    /* 
-     * Finally, generate the best unsorted and presorted paths for 
-     * this Query. 
+    /*
+     * Finally, generate the best unsorted and presorted paths for
+     * this Query.
      */
-    generate_cheapest_and_sorted_path(subroot, 
+    generate_cheapest_and_sorted_path(subroot,
                                       final_rel,
-                                      &cheapest_path, 
-                                      &sorted_path, 
-                                      dNumGroups, 
+                                      &cheapest_path,
+                                      &sorted_path,
+                                      dNumGroups,
                                       has_groupby,
                                       false);
 
@@ -851,6 +851,23 @@ static Oid fetch_agg_sort_op(Oid aggfnoid)
     aggform = (Form_pg_aggregate)GETSTRUCT(aggTuple);
     aggsortop = aggform->aggsortop;
     ReleaseSysCache(aggTuple);
+
+    /*
+     * Check the aggregate's pg_proc entry to verify input type = result type;
+     * if not, report that there is no sortop.  This guards against incorrect
+     * usage of the SORTOP option.
+     */
+    if (OidIsValid(aggsortop)) {
+        Oid rettype;
+        Oid* argtypes = NULL;
+        int nargs = 0;
+
+        rettype = get_func_signature(aggfnoid, &argtypes, &nargs);
+        if (nargs != 1 || rettype != argtypes[0]) {
+            aggsortop = InvalidOid;
+        }
+        pfree(argtypes);
+    }
 
     return aggsortop;
 }
