@@ -166,7 +166,7 @@ extern bool tuplesort_getdatum(Tuplesortstate* state, bool forward, Datum* val, 
 
 extern void tuplesort_end(Tuplesortstate* state);
 
-extern void tuplesort_get_stats(Tuplesortstate* state, int* sortMethodId, int* spaceTypeId, long* spaceUsed);
+extern bool TuplesortGetStats(Tuplesortstate* state, int* sortMethodId, int* spaceTypeId, long* spaceUsed);
 
 extern int tuplesort_merge_order(double allowedMem);
 extern Size tuplesort_estimate_shared(int nworkers);

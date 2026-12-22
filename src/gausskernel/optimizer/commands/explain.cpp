@@ -5251,6 +5251,9 @@ static void show_sort_info(SortState* sortstate, ExplainState* es)
                     appendStringInfoSpaces(es->str, es->indent * 2);
 
                 show_detail_sortinfo(es, sortMethod, spaceType, sortstate->spaceUsed);
+                if (sortstate->usedMultikeyGroupSort) {
+                    ExplainPropertyText("Multikey Group Sort", "used", es);
+                }
             }
         }
     }

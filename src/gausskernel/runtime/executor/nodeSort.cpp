@@ -274,17 +274,17 @@ static TupleTableSlot* ExecSort(PlanState* state)
 
         /* Cache sort info into SortState for display of explain analyze */
         if (node->ss.ps.instrument != NULL) {
-            tuplesort_get_stats(tuple_sortstate, &(node->sortMethodId), &(node->spaceTypeId), &(node->spaceUsed));
+            node->usedMultikeyGroupSort =
+                TuplesortGetStats(tuple_sortstate, &node->sortMethodId, &node->spaceTypeId, &node->spaceUsed);
         }
 
         if (HAS_INSTR(&node->ss, true)) {
             plan_state->instrument->width = (int)tuplesort_get_avgwidth(tuple_sortstate);
             plan_state->instrument->sysBusy = tuplesort_get_busy_status(tuple_sortstate);
             plan_state->instrument->spreadNum = tuplesort_get_spread_num(tuple_sortstate);
-            tuplesort_get_stats(tuple_sortstate,
-                &(plan_state->instrument->sorthashinfo.sortMethodId),
-                &(plan_state->instrument->sorthashinfo.spaceTypeId),
-                &(plan_state->instrument->sorthashinfo.spaceUsed));
+            plan_state->instrument->sorthashinfo.sortMethodId = node->sortMethodId;
+            plan_state->instrument->sorthashinfo.spaceTypeId = node->spaceTypeId;
+            plan_state->instrument->sorthashinfo.spaceUsed = node->spaceUsed;
         }
         SO1_printf("ExecSort: %s\n", "sorting done");
     }

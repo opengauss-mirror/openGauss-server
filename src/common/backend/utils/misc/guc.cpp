@@ -425,6 +425,7 @@ const char* sync_guc_variable_namelist[] = {"work_mem",
     "gds_debug_mod",
 #endif
     "enable_compress_spill",
+    "enable_multikey_group_sort",
     "resource_track_level",
     "fault_mon_timeout",
     "trace_sort",

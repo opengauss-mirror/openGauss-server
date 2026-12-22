@@ -305,6 +305,7 @@ typedef struct knl_session_attr_sql {
 #endif
     bool enable_stream_noblock_memcopy;
     int stream_noblock_memcopy_buffer_size;
+    bool enable_multikey_group_sort;
 } knl_session_attr_sql;
 
 #endif /* SRC_INCLUDE_KNL_KNL_SESSION_ATTR_SQL */
