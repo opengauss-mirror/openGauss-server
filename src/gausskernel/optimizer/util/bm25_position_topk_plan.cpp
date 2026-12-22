@@ -14,6 +14,7 @@
 #include "access/heapam.h"
 #include "access/transam.h"
 #include "catalog/pg_operator.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_type.h"
 #include "knl/knl_session.h"
 #include "nodes/makefuncs.h"
@@ -35,13 +36,14 @@ bool IsSimpleInput(const Expr* value)
     return IsA(value, Const) || (IsA(value, Param) && ((const Param*)value)->paramkind == PARAM_EXTERN);
 }
 
-bool IsColumn(const Node* value, Index rti, Oid type)
+bool IsColumn(const Node* value, Index rti, Oid type = InvalidOid)
 {
     if (!IsA(value, Var)) {
         return false;
     }
     const Var* var = (const Var*)value;
-    return var->varno == rti && var->varlevelsup == 0 && var->varattno > 0 && var->vartype == type;
+    return var->varno == rti && var->varlevelsup == 0 && var->varattno > 0 &&
+        (!OidIsValid(type) || var->vartype == type);
 }
 
 Oid SecondaryType(Oid order)
@@ -78,36 +80,61 @@ bool IsMatchLeaf(const Node* expr, Index rti, Oid rel)
         leaf->matchMode != NULL && IsSimpleInput(leaf->matchMode) : leaf->matchMode == NULL;
 }
 
-bool IsResidual(Node* expr, Index rti, bool partitioned)
+// ExecQual checks the original expression on the visible row before TopK
+// admission. Pruning can skip rows and fallback can replay the scan, so only
+// accept non-volatile built-ins over this scan's columns and simple inputs.
+bool UnsafeResidual(Node* expr, Index* rti)
 {
-    if (!IsA(expr, OpExpr)) {
+    if (expr == NULL) {
         return false;
     }
-    auto* op = (OpExpr*)expr;
-    if (list_length(op->args) != 2 || !IsSimpleInput((Expr*)lsecond(op->args))) {
-        return false;
+    switch (nodeTag(expr)) {
+        case T_Var:
+            return !IsColumn(expr, *rti);
+        case T_Const:
+        case T_Param:
+            return !IsSimpleInput((Expr*)expr);
+        case T_OpExpr:
+        case T_DistinctExpr: {
+            const auto* op = (const OpExpr*)expr;
+            if (op->opretset || op->opno >= FirstNormalObjectId || op_volatile(op->opno) == PROVOLATILE_VOLATILE) {
+                return true;
+            }
+            break;
+        }
+        case T_ScalarArrayOpExpr: {
+            const Oid opno = ((ScalarArrayOpExpr*)expr)->opno;
+            if (opno >= FirstNormalObjectId || op_volatile(opno) == PROVOLATILE_VOLATILE) {
+                return true;
+            }
+            break;
+        }
+        case T_FuncExpr: {
+            const auto* func = (const FuncExpr*)expr;
+            if (func->funcretset || func->funcid >= FirstNormalObjectId || IsBm25PositionFunction(func->funcid) ||
+                func_volatile(func->funcid) == PROVOLATILE_VOLATILE) {
+                return true;
+            }
+            break;
+        }
+        case T_BoolExpr:
+        case T_NullTest:
+        case T_BooleanTest:
+        case T_RelabelType:
+        case T_CollateExpr:
+        case T_ArrayExpr:
+        case T_List: // Elements of a parameterized IN/NOT IN array.
+            break;
+        default:
+            // In particular, never absorb BM25 leaves or subplans as filters.
+            return true;
     }
-    auto* left = (Node*)linitial(op->args);
-    if (op->opno == TEXTEQOID) {
-        return IsColumn(left, rti, TEXTOID);
-    }
-    if (!partitioned || op->opno >= FirstNormalObjectId || !IsA(left, Var)) {
-        return false;
-    }
-    const Oid type = ((Var*)left)->vartype;
-    if ((type != INT2OID && type != INT4OID && type != INT8OID && type != DATEOID &&
-        type != TIMESTAMPOID && type != TIMESTAMPTZOID) || !IsColumn(left, rti, type)) {
-        return false;
-    }
-    List* interpretations = get_op_btree_interpretation(op->opno);
-    const bool comparison = interpretations != NIL;
-    list_free_deep(interpretations);
-    return comparison;
+    return expression_tree_walker(expr, (bool (*)())UnsafeResidual, rti);
 }
 
 // Strip safe residuals from conjunctions. Every arm of a disjunction
 // must still have an indexable candidate before it can be pushed down.
-bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, bool partitioned, List** leaves, int depth, int* count,
+bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, List** leaves, int depth, int* count,
     bool* needsRecheck, Node** candidate)
 {
     if (depth >= MAX_EXPRESSIONS || ++*count > MAX_EXPRESSIONS) {
@@ -118,7 +145,7 @@ bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, bool partitioned, Li
         *candidate = expr;
         return true;
     }
-    if (IsResidual(expr, rti, partitioned)) {
+    if (depth > 0 && !UnsafeResidual(expr, &rti)) {
         *needsRecheck = true;
         *candidate = NULL;
         return true;
@@ -134,7 +161,7 @@ bool ExtractPhraseCandidate(Node* expr, Index rti, Oid rel, bool partitioned, Li
     ListCell* lc = NULL;
     foreach (lc, boolean->args) {
         Node* child = NULL;
-        if (!ExtractPhraseCandidate((Node*)lfirst(lc), rti, rel, partitioned, leaves, depth + 1, count,
+        if (!ExtractPhraseCandidate((Node*)lfirst(lc), rti, rel, leaves, depth + 1, count,
             needsRecheck, &child)) {
             return false;
         }
@@ -276,11 +303,11 @@ Plan* Bm25PositionTopKPlan(PlannerInfo* root, Plan* fallback, double estimatedBo
     List* quals = IsA(input, BitmapHeapScan) ? (List*)query->jointree->quals : input->qual;
     foreach (lc, quals) {
         Node* expr = (Node*)lfirst(lc);
-        if (IsResidual(expr, rti, partitioned)) {
+        if (!UnsafeResidual(expr, &rti)) {
             residual = lappend(residual, expr);
         } else {
             Node* candidate = NULL;
-            if (!ExtractPhraseCandidate(expr, rti, rte->relid, partitioned, &leaves, 0, &predicateNodes,
+            if (!ExtractPhraseCandidate(expr, rti, rte->relid, &leaves, 0, &predicateNodes,
                 &needsRecheck, &candidate)) {
                 return fallback;
             }

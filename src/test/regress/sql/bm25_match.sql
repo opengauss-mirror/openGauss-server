@@ -84,9 +84,11 @@ BEGIN
     IF plan_text ~ '"Node Type"[[:space:]]*:[[:space:]]*"BM25 TopK Scan"' THEN
         RAISE EXCEPTION '%: comparison query unexpectedly used TopK', label;
     END IF;
-    EXECUTE 'EXPLAIN (FORMAT JSON) ' || native_sql INTO plan_text;
-    IF require_topk AND plan_text !~ '"Node Type"[[:space:]]*:[[:space:]]*"BM25 TopK Scan"' THEN
-        RAISE EXCEPTION '%: indexed query did not use TopK: %', label, plan_text;
+    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ' || native_sql INTO plan_text;
+    IF require_topk AND plan_text !~ '"BM25 Execution Mode"[[:space:]]*:[[:space:]]*"Score-First"' THEN
+        RAISE EXCEPTION '%: indexed query did not execute TopK: %', label, plan_text;
+    ELSIF NOT require_topk AND plan_text ~ '"Node Type"[[:space:]]*:[[:space:]]*"BM25 TopK Scan"' THEN
+        RAISE EXCEPTION '%: unsafe predicate unexpectedly used TopK: %', label, plan_text;
     END IF;
     FOR r IN EXECUTE native_sql LOOP
         native_ids := array_append(native_ids, r.id);
@@ -193,7 +195,62 @@ BEGIN
 END;
 $indexed$;
 
+DO $residuals$
+BEGIN
+    PERFORM bm25_match_test.check_match('NULL document in a different column',
+        $$pg_catalog.bm25_match(b,'alpha') AND a IS NULL$$, ARRAY[7]);
+    PERFORM bm25_match_test.check_match('non-NULL document',
+        $$pg_catalog.bm25_match(b,'alpha') AND a IS NOT NULL$$, ARRAY[1,2,3,5,10,11]);
+    PERFORM bm25_match_test.check_match('LIKE and exact phrase',
+        $$pg_catalog.bm25_match_phrase(a,'apple banana') AND status LIKE 'ke%'$$, ARRAY[1,11]);
+    PERFORM bm25_match_test.check_match('IN with a NULL element',
+        $$pg_catalog.bm25_match(a,'apple banana') AND status IN ('keep',NULL)$$, ARRAY[1,2,3,4,5,11]);
+    -- Exclude high-scoring rows. Applying NOT IN after LIMIT 3 would lose hits.
+    PERFORM bm25_match_test.check_match('NOT IN before LIMIT',
+        $$pg_catalog.bm25_match(a,'apple banana') AND id NOT IN (1,2,10,11)$$, ARRAY[3,4,5]);
+    PERFORM bm25_match_test.check_match('NOT IN never true with a NULL element',
+        $$pg_catalog.bm25_match(b,'alpha') AND a NOT IN ('banana',NULL)$$, ARRAY[]::integer[]);
+    PERFORM bm25_match_test.check_match('ordinary disjunction under AND',
+        $$pg_catalog.bm25_match(b,'alpha') AND (a IS NULL OR status LIKE 'sk%')$$, ARRAY[7,10]);
+    PERFORM bm25_match_test.check_match('recheck filters in their own OR arms',
+        $p$(pg_catalog.bm25_match_phrase(a,'apple banana') AND status LIKE 'sk%')
+            OR (pg_catalog.bm25_match(b,'alpha') AND a IS NULL)$p$, ARRAY[7,10]);
+    -- Row 7 cannot be found in the posting list for carrot.
+    PERFORM bm25_match_test.check_match('ordinary OR arm needs a full scan',
+        $$pg_catalog.bm25_match(a,'carrot') OR a IS NULL$$, ARRAY[6,7], false);
+    PERFORM bm25_match_test.check_match('built-in scalar function',
+        $$pg_catalog.bm25_match(b,'alpha') AND lower(status) NOT LIKE 'sk%'$$, ARRAY[1,2,3,5,7,11]);
+    PERFORM bm25_match_test.check_match('volatile filters cannot be skipped or replayed',
+        $$pg_catalog.bm25_match(b,'alpha') AND random() >= 0$$, ARRAY[1,2,3,5,7,10,11], false);
+    PERFORM bm25_match_test.check_match('subquery result is not an external parameter',
+        $$pg_catalog.bm25_match(b,'alpha') AND id < (SELECT max(id) FROM bm25_match_test.docs)$$,
+        ARRAY[1,2,3,5,7,10], false);
+END;
+$residuals$;
+
 SET LOCAL plan_cache_mode = force_generic_plan;
+PREPARE bm25_residual_params(int,int,text) AS
+    SELECT id, pg_catalog.bm25_score(a,'apple banana') AS score FROM bm25_match_test.docs
+    WHERE pg_catalog.bm25_match(b,'alpha') AND (id IN ($1,$2,NULL) OR status LIKE $3)
+    ORDER BY score DESC,id LIMIT 3;
+DO $params$
+DECLARE plan_text text; r record; ids integer[] := ARRAY[]::integer[];
+BEGIN
+    EXECUTE $$EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON)
+        EXECUTE bm25_residual_params(2,7,'sk%')$$ INTO plan_text;
+    IF plan_text !~ '"BM25 Execution Mode"[[:space:]]*:[[:space:]]*"Score-First"' THEN
+        RAISE EXCEPTION 'parameterized filters did not use TopK: %', plan_text;
+    END IF;
+    FOR r IN EXECUTE $$EXECUTE bm25_residual_params(2,7,'sk%')$$ LOOP
+        ids := array_append(ids,r.id);
+    END LOOP;
+    IF array_length(ids,1) <> 3 OR NOT (ids @> ARRAY[2,7,10]) THEN
+        RAISE EXCEPTION 'unexpected parameterized hits: %', ids;
+    END IF;
+END;
+$params$;
+DEALLOCATE bm25_residual_params;
+
 PREPARE bm25_match_param(text,text) AS
     SELECT id,pg_catalog.bm25_score(a,$1) AS score FROM bm25_match_test.docs
     WHERE pg_catalog.bm25_match(a,$1,$2) ORDER BY score DESC,id LIMIT 3;
