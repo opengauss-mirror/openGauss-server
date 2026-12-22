@@ -1538,6 +1538,18 @@ static void fix_expr_common(PlannerInfo* root, Node* node)
     } else if (IsA(node, Const)) {
         Const* con = (Const*)node;
 
+        /*
+         * A composite Const stores a tuple using the row type layout that was
+         * current when the Const was built.  Track the row relation as a plan
+         * dependency so ALTER TYPE ... ALTER ATTRIBUTE invalidates cached
+         * plans before the stale tuple can be interpreted with a new layout.
+         */
+        if (get_typtype(con->consttype) == TYPTYPE_COMPOSITE) {
+            Oid typrelid = get_typ_typrelid(con->consttype);
+            if (OidIsValid(typrelid))
+                root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, typrelid);
+        }
+
         /* Check for regclass reference */
         if (ISREGCLASSCONST(con))
             root->glob->relationOids = lappend_oid(root->glob->relationOids, DatumGetObjectId(con->constvalue));
