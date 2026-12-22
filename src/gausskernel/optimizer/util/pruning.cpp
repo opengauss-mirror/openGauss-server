@@ -2391,8 +2391,8 @@ static PartKeyRange* constructPartKeyRange(PruningContext* context, int partSeq)
             continue;
         } else {
             if (typeIsNumerable && !CONSTISMIN(left) && !CONSTISMAX(right) && right != NULL) {
-                int8 leftInt = (int8)left->constvalue;
-                int8 rightInt = (int8)right->constvalue;
+                int64 leftInt = DatumGetInt64(left->constvalue);
+                int64 rightInt = DatumGetInt64(right->constvalue);
 
                 if (leftInt + 1 == rightInt) {
                     columnRange->mode = PARTKEY_RANGE_MODE_INCREASE;
@@ -3008,8 +3008,7 @@ static void PartitionPseudoPredicateRangePart(ParseState* pstate, RelOptInfo* re
                 RestrictInfo* rinfo = make_restrictinfo(expr, true, false, false, 0, rel->relids, NULL, NULL, false);
                 *predList = lappend(*predList, rinfo);
             }
-            if (boundaryL != NULL) {
-                Assert(!boundaryL[i]->ismaxvalue);
+            if (boundaryL != NULL && !boundaryL[i]->ismaxvalue) {
                 Expr* expr = PartitionPseudoPredicateConstructPartkeyExpr(pstate, var, boundaryL[i], ">=");
                 RestrictInfo* rinfo = make_restrictinfo(expr, true, false, false, 0, rel->relids, NULL, NULL, false);
                 *predList = lappend(*predList, rinfo);
