@@ -2098,6 +2098,12 @@ static void fio_list_dir_impl(int out, char* buf)
     instance_config.logger.log_level_console = ERROR;
     exclusive_backup = req->exclusive_backup;
 
+    /* the exclusion rules compare names with the tablespace version directory */
+    if (req->exclude && TABLESPACE_VERSION_DIRECTORY_REAL == NULL) {
+        elog(ERROR, "Cannot list directory \"%s\": the remote agent was started without the node name",
+             req->path);
+    }
+
     dir_list_file(file_files, req->path, req->exclude, req->follow_symlink,
                         req->add_root, req->backup_logs, req->skip_hidden,
                         req->external_dir_num, FIO_LOCAL_HOST, req->backup_replslots);
