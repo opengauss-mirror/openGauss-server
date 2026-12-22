@@ -567,17 +567,22 @@ List* deconstruct_jointree(PlannerInfo* root, Relids* non_keypreserved)
     /* Shouldn't be any leftover quals */
     Assert(postponed_qual_list == NIL);
 
-    if (root->parse->commandType == CMD_DELETE ||
-    root->parse->commandType == CMD_UPDATE) {
+    if (root->parse->commandType == CMD_DELETE || root->parse->commandType == CMD_UPDATE) {
         Bitmapset* checkDuplicate = NULL;
         List* result2 = NIL;
         ListCell* lc = NULL;
         foreach (lc, result) {
-            RangeTblRef* rtf = (RangeTblRef*)lfirst(lc);
-            if (!bms_is_member(rtf->rtindex, checkDuplicate)) {
-                result2 = lappend(result2, rtf);
-                checkDuplicate = bms_add_member(checkDuplicate, rtf->rtindex);
+            Node* node = (Node*)lfirst(lc);
+
+            /* Deduplicate only top-level range table references, keeping sub-joinlists intact. */
+            if (IsA(node, RangeTblRef)) {
+                int rtindex = ((RangeTblRef*)node)->rtindex;
+                if (bms_is_member(rtindex, checkDuplicate)) {
+                    continue;
+                }
+                checkDuplicate = bms_add_member(checkDuplicate, rtindex);
             }
+            result2 = lappend(result2, node);
         }
         list_free(result);
         bms_free(checkDuplicate);
