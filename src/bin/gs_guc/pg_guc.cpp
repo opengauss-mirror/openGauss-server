@@ -1668,28 +1668,30 @@ int do_config_reload()
         return FAILURE;
     }
 
-    tnRet = memset_s(&state, sizeof(state), 0, sizeof(state));
-    securec_check_c(tnRet, "\0", "\0");
-    ReadDBStateFile(&state);
-    switch (state.state) {
-        case NORMAL_STATE:
-        case NEEDREPAIR_STATE:
-        case WAITING_STATE:
-        case DEMOTING_STATE:
-        case PROMOTING_STATE:
-        case BUILDING_STATE:
-        case CATCHUP_STATE:
-            break;
-        case COREDUMP_STATE:
-            write_stderr(_("ERROR: gaussDB state is Coredump\n"));
-            return FAILURE;
-        case UNKNOWN_STATE:
-        case STARTING_STATE:
-            write_stderr(_("ERROR: gaussDB state is Unknown or Staring\n"));
-            return FAILURE;
-        default:
-            write_stderr(_("ERROR: gaussDB state is Invalid\n"));
-            return FAILURE;
+    if (nodetype == INSTANCE_DATANODE || nodetype == INSTANCE_COORDINATOR) {
+        tnRet = memset_s(&state, sizeof(state), 0, sizeof(state));
+        securec_check_c(tnRet, "\0", "\0");
+        ReadDBStateFile(&state);
+        switch (state.state) {
+            case NORMAL_STATE:
+            case NEEDREPAIR_STATE:
+            case WAITING_STATE:
+            case DEMOTING_STATE:
+            case PROMOTING_STATE:
+            case BUILDING_STATE:
+            case CATCHUP_STATE:
+                break;
+            case COREDUMP_STATE:
+                write_stderr(_("ERROR: gaussDB state is Coredump\n"));
+                return FAILURE;
+            case UNKNOWN_STATE:
+            case STARTING_STATE:
+                write_stderr(_("ERROR: gaussDB state is Unknown or Staring\n"));
+                return FAILURE;
+            default:
+                write_stderr(_("ERROR: gaussDB state is Invalid\n"));
+                return FAILURE;
+        }
     }
 
     if (kill((pid_t)pid, sig) != 0) {
