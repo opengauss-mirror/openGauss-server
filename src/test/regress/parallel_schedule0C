@@ -29,6 +29,7 @@ test: explain_pbe smp_2
 # test: gs_basebackup
 
 # autonomous transaction Test
+test: autonomous_deadlock
 
 # test object type
 #test: pg_object_type dump_object_type
