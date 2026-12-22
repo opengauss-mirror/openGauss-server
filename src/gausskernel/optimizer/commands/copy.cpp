@@ -100,6 +100,7 @@
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
+#include "utils/int8.h"
 #include "utils/formatting.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -330,6 +331,9 @@ static void RemoteExportFlushData(CopyState cstate);
 static bool CopyReadLine(CopyState cstate);
 static bool CopyReadLineText(CopyState cstate);
 static bool CopyReadLineTextScalar(CopyState cstate);
+static bool CopyLineIsAllAscii(const char* s, int len);
+static bool CopyCanUseTextAttrFastPath(CopyState cstate);
+static int CopyReadAttributesTextFast(CopyState cstate);
 static void bulkload_set_readattrs_func(CopyState cstate);
 static void bulkload_init_time_format(CopyState cstate);
 static Datum CopyReadBinaryAttribute(
@@ -6255,6 +6259,20 @@ CopyState BeginCopyFrom(Relation rel, const char* filename, List* attnamelist,
     cstate->attr_encodings = attr_encodings;
     cstate->in_convert_funcs = in_convert_funcs;
 
+    /* Flatten attnumlist once so NextCopyFrom can walk columns by index. */
+    cstate->attnums_count = list_length(cstate->attnumlist);
+    if (cstate->attnums_count > 0) {
+        ListCell* attCell = NULL;
+        int attIdx = 0;
+
+        cstate->attnums = (int*)palloc(cstate->attnums_count * sizeof(int));
+        foreach (attCell, cstate->attnumlist) {
+            cstate->attnums[attIdx++] = lfirst_int(attCell);
+        }
+    }
+    /* Date/time input may pass a fourth format argument. */
+    cstate->in_fcinfo = (FunctionCallInfo)palloc(SizeForFunctionCallInfo(COPY_INPUT_FCINFO_NARGS));
+
     if (func) {
         progressVals[1] = PROGRESS_COPY_TYPE_CALLBACK;
         cstate->copyGetDataFunc = func;
@@ -6556,15 +6574,49 @@ Datum InputFunctionCallForBulkload(CopyState cstate, FmgrInfo* flinfo, char* str
     int encoding, FmgrInfo* convert_finfo)
 {
     FunctionCallInfo fcinfo = NULL;
-    Datum result;
+    Datum result = (Datum)0;
     bool pushed = false;
     short nargs = 3;
     char* date_time_fmt = NULL;
     char* converted_str = NULL;
     int db_encoding = GetDatabaseEncoding();
+    bool intFastPath = false;
 
-    if (str == NULL && flinfo->fn_strict)
+    if (str == NULL && flinfo->fn_strict) {
         return (Datum)0; /* just return null result */
+    }
+
+    if (str != NULL && db_encoding != encoding) {
+        converted_str = try_fast_encoding_conversion(str, strlen(str), db_encoding, encoding, (void*)convert_finfo);
+    } else {
+        converted_str = str;
+    }
+
+    /*
+     * Common integer columns skip fmgr setup. Fall back when compatibility
+     * flags change int2in/int4in/int8in behavior.
+     */
+    if (converted_str != NULL && !(DB_IS_CMPT(A_FORMAT) && ACCEPT_FLOAT_STR_AS_INT)) {
+        if (flinfo->fn_addr == int2in) {
+            intFastPath = true;
+            result = Int16GetDatum(pg_strtoint16(converted_str, false));
+        } else if (flinfo->fn_addr == int4in && u_sess->parser_cxt.fmt_str == NULL) {
+            intFastPath = true;
+            result = Int32GetDatum(pg_strtoint32(converted_str, false));
+        } else if (flinfo->fn_addr == int8in) {
+            int64 i64 = 0;
+
+            intFastPath = true;
+            (void)scanint8(converted_str, false, &i64, false);
+            result = Int64GetDatum(i64);
+        }
+    }
+    if (intFastPath) {
+        if (converted_str != str) {
+            pfree_ext(converted_str);
+        }
+        return result;
+    }
 
     SPI_STACK_LOG("push cond", NULL, NULL);
     pushed = SPI_push_conditional();
@@ -6601,13 +6653,13 @@ Datum InputFunctionCallForBulkload(CopyState cstate, FmgrInfo* flinfo, char* str
         } break;
     }
 
-    fcinfo = (FunctionCallInfoData*)palloc0(SizeForFunctionCallInfo(nargs));
-    InitFunctionCallInfoData(*fcinfo, flinfo, nargs, InvalidOid, NULL, NULL);
-    if (str != NULL && db_encoding != encoding) {
-        converted_str = try_fast_encoding_conversion(str, strlen(str), db_encoding, encoding, (void*)convert_finfo);
+    fcinfo = cstate->in_fcinfo;
+    if (fcinfo == NULL) {
+        fcinfo = (FunctionCallInfoData*)palloc0(SizeForFunctionCallInfo(nargs));
     } else {
-        converted_str = str;
+        MemSet(fcinfo, 0, SizeForFunctionCallInfo(nargs));
     }
+    InitFunctionCallInfoData(*fcinfo, flinfo, nargs, InvalidOid, NULL, NULL);
 
     fcinfo->args[0].value = CStringGetDatum(converted_str);
     fcinfo->args[1].value = ObjectIdGetDatum(typioparam);
@@ -6693,7 +6745,7 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
     tupDesc = RelationGetDescr(cstate->rel);
     attr = tupDesc->attrs;
     num_phys_attrs = tupDesc->natts;
-    attr_count = list_length(cstate->attnumlist);
+    attr_count = (cstate->attnums != NULL) ? cstate->attnums_count : list_length(cstate->attnumlist);
     nfields = file_has_oids ? (attr_count + 1) : attr_count;
 
     /* Initialize all values for row to NULL */
@@ -6730,7 +6782,6 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
 
     if (!IS_BINARY(cstate)) {
         char** field_strings;
-        ListCell* cur = NULL;
         int fldct;      // total num of field in file
         int fieldno;    // current field count
         char* string = NULL;
@@ -6793,8 +6844,8 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
         }
 
         /* Loop to read the user attributes on the line. */
-        foreach (cur, cstate->attnumlist) {
-            int attnum = lfirst_int(cur);
+        for (i = 0; i < attr_count; i++) {
+            int attnum = (cstate->attnums != NULL) ? cstate->attnums[i] : list_nth_int(cstate->attnumlist, i);
             int m = attnum - 1;
 
             /* Skip the hidden distribute column */
@@ -6851,7 +6902,6 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
     } else {
         /* binary */
         int16 fld_count;
-        ListCell* cur = NULL;
 
         cstate->cur_lineno++;
 
@@ -6938,12 +6988,14 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
         }
 
         i = 0;
-        foreach (cur, cstate->attnumlist) {
-            int attnum = lfirst_int(cur);
+        for (int ai = 0; ai < attr_count; ai++) {
+            int attnum = (cstate->attnums != NULL) ? cstate->attnums[ai] : list_nth_int(cstate->attnumlist, ai);
             int m = attnum - 1;
 
             /* Skip the hidden distribute column */
-            if (pseudoTsDistcol && m == tgt_col_num) continue;
+            if (pseudoTsDistcol && m == tgt_col_num) {
+                continue;
+            }
 
             cstate->cur_attname = NameStr(attr[m].attname);
             i++;
@@ -7119,6 +7171,38 @@ void EndCopyFrom(CopyState cstate)
 }
 
 /*
+ * True when every byte is 0x01-0x7F. Such a line is valid in the usual
+ * server encodings, so COPY can skip pg_verify_mbstr for ASCII-only input.
+ */
+static bool CopyLineIsAllAscii(const char* s, int len)
+{
+    int i = 0;
+
+    if (len <= 0) {
+        return true;
+    }
+
+#ifndef USE_NO_SIMD
+    for (; i + (int)sizeof(Vector8) <= len; i += (int)sizeof(Vector8)) {
+        Vector8 chunk;
+
+        vector8_load(&chunk, (const uint8*)(s + i));
+        if (vector8_is_highbit_set(chunk) || vector8_has_zero(chunk)) {
+            return false;
+        }
+    }
+#endif
+    for (; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+
+        if (c == 0 || c >= 0x80) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
  * Read the next input line and stash it in line_buf, with conversion to
  * server encoding.
  *
@@ -7239,6 +7323,15 @@ retry:
         char* cvt = NULL;
 
         CopyCheckTranscodeLineSize(cstate);
+        /*
+         * Same encoding and every byte is ASCII: the line is already valid
+         * server text, including UTF8. Skip the per-line multibyte walk.
+         */
+        if (cstate->file_encoding == GetDatabaseEncoding() &&
+            CopyLineIsAllAscii(cstate->line_buf.data, cstate->line_buf.len)) {
+            cstate->line_buf_converted = true;
+            return result;
+        }
         cvt = pg_any_to_server(cstate->line_buf.data, cstate->line_buf.len, cstate->file_encoding);
         if (cvt && cvt != cstate->line_buf.data) {
             /* transfer converted data back to line_buf */
@@ -7858,6 +7951,116 @@ void cstate_fields_buffer_init(CopyState cstate)
 }
 
 /*
+ * TEXT field split can use memchr when the delimiter is one ASCII byte and
+ * that byte cannot appear inside a multibyte character of the server encoding.
+ */
+static bool CopyCanUseTextAttrFastPath(CopyState cstate)
+{
+    int encoding = GetDatabaseEncoding();
+
+    if (cstate->delim_len != 1) {
+        return false;
+    }
+    if (cstate->filler != NULL || cstate->sequence != NULL || cstate->constant != NULL) {
+        return false;
+    }
+    if (cstate->illegal_chars_error != NIL) {
+        return false;
+    }
+    if (encoding == PG_GBK || encoding == PG_GB18030 || encoding == PG_GB18030_2022 ||
+        PG_ENCODING_IS_CLIENT_ONLY(encoding)) {
+        return false;
+    }
+    return true;
+}
+
+/*
+ * Split a TEXT line with memchr. Fields are copied into attribute_buf so
+ * line_buf stays intact for error messages. Return -1 when a field needs
+ * de-escaping and the caller should use the byte-by-byte parser.
+ */
+static int CopyReadAttributesTextFast(CopyState cstate)
+{
+    char delimc = cstate->delim[0];
+    char* buf = NULL;
+    char* cur = NULL;
+    char* end = NULL;
+    int fieldno = 0;
+    int len = cstate->line_buf.len;
+    errno_t rc = EOK;
+
+    cstate->has_extra_data = false;
+    cstate->ignored_extra_has_data = false;
+
+    if (cstate->max_fields <= 0) {
+        if (cstate->line_buf.len != 0) {
+            ereport(ERROR, (errcode(ERRCODE_BAD_COPY_FILE_FORMAT), errmsg("extra data after last expected column")));
+        }
+        return 0;
+    }
+
+    resetStringInfo(&cstate->attribute_buf);
+    memset_s(cstate->raw_fields, sizeof(char*) * cstate->max_fields, 0, sizeof(char*) * cstate->max_fields);
+
+    if (cstate->attribute_buf.maxlen <= len + 1) {
+        enlargeStringInfo(&cstate->attribute_buf, len + 1);
+    }
+    buf = cstate->attribute_buf.data;
+    if (len > 0) {
+        rc = memcpy_s(buf, cstate->attribute_buf.maxlen, cstate->line_buf.data, len);
+        securec_check(rc, "\0", "\0");
+    }
+    buf[len] = '\0';
+    cstate->attribute_buf.len = len;
+
+    cur = buf;
+    end = buf + len;
+
+    while (cur <= end) {
+        char* delimPos = NULL;
+        char* fieldEnd = NULL;
+        int fieldLen;
+        bool extraField = (fieldno >= cstate->max_fields);
+
+        if (cur < end) {
+            delimPos = (char*)memchr(cur, delimc, end - cur);
+        }
+        fieldEnd = (delimPos != NULL) ? delimPos : end;
+        fieldLen = fieldEnd - cur;
+
+        if (extraField) {
+            cstate->has_extra_data = true;
+            if (!CopyFieldLooksNullOrEmpty(cstate, cur, fieldEnd, false)) {
+                if (!cstate->without_escaping && memchr(cur, '\\', fieldLen) != NULL) {
+                    return -1;
+                }
+                cstate->ignored_extra_has_data = true;
+            }
+        } else if (fieldLen == cstate->null_print_len &&
+                   memcmp(cur, cstate->null_print, fieldLen) == 0) {
+            cstate->raw_fields[fieldno] = NULL;
+            fieldno++;
+        } else {
+            if (!cstate->without_escaping && fieldLen > 0 && memchr(cur, '\\', fieldLen) != NULL) {
+                return -1;
+            }
+            if (fieldEnd < end) {
+                *fieldEnd = '\0';
+            }
+            cstate->raw_fields[fieldno] = cur;
+            fieldno++;
+        }
+
+        if (delimPos == NULL) {
+            break;
+        }
+        cur = delimPos + 1;
+    }
+
+    return fieldno;
+}
+
+/*
  * @Description: Parse the current line into separate attributes (fields),
  *   performing de-escaping as needed.
  *
@@ -7896,6 +8099,14 @@ static int CopyReadAttributesTextT(CopyState cstate)
     int proc_col_num = 0;
     int max_filler_index = numattrs + list_length(cstate->filler_col_list);
     int encoding = GetDatabaseEncoding();
+
+    if (!multbyteDelim && CopyCanUseTextAttrFastPath(cstate)) {
+        int fastFields = CopyReadAttributesTextFast(cstate);
+
+        if (fastFields >= 0) {
+            return fastFields;
+        }
+    }
 
     cstate->has_extra_data = false;
     cstate->ignored_extra_has_data = false;

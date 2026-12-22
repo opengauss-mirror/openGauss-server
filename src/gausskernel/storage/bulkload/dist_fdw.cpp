@@ -36,6 +36,7 @@
 #include "catalog/pg_foreign_table.h"
 #include "catalog/pg_trigger.h"
 #include "commands/copy.h"
+#include "fmgr.h"
 #include "commands/defrem.h"
 #include "commands/vacuum.h"
 #include "commands/tablecmds.h"
@@ -1638,6 +1639,18 @@ void InitDistImport(DistImportExecutionState *importstate, Relation rel, const c
     importstate->num_defaults = num_defaults;
     importstate->attr_encodings = attr_encodings;
     importstate->in_convert_funcs = in_convert_funcs;
+
+    importstate->attnums_count = list_length(importstate->attnumlist);
+    if (importstate->attnums_count > 0) {
+        ListCell* attCell = NULL;
+        int attIdx = 0;
+
+        importstate->attnums = (int*)palloc(importstate->attnums_count * sizeof(int));
+        foreach (attCell, importstate->attnumlist) {
+            importstate->attnums[attIdx++] = lfirst_int(attCell);
+        }
+    }
+    importstate->in_fcinfo = (FunctionCallInfo)palloc(SizeForFunctionCallInfo(COPY_INPUT_FCINFO_NARGS));
 
     importstate->filename = pstrdup(filename);
 
