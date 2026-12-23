@@ -860,6 +860,10 @@ static bool backup_space_check(const char* backup_path)
     char pretty_backup_bytes[BYTES_PATH_LEN];
     struct statfs diskInfo = {0};
     elog(INFO, "The instance_config.pgdata is: %s", backup_path);
+    if (current.media_type == MEDIA_TYPE_OSS) {
+        calc_data_bytes();
+        return true;
+    }
     int ret = statfs(backup_path, &diskInfo);
     elog(INFO, "bsize:%ld, blocks:%ld, bfree:%ld, bavail:%ld, bfiles:%ld, bffree:%ld,",
         diskInfo.f_bsize, diskInfo.f_blocks, diskInfo.f_bfree, diskInfo.f_bavail, diskInfo.f_files, diskInfo.f_ffree);
