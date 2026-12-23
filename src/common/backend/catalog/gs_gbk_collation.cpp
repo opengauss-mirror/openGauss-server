@@ -2519,17 +2519,45 @@ Datum hash_gbk_chinese_pad_space(const GS_UCHAR *key, size_t len)
     return res;
 }
 
+/* Preserve GBK character boundaries and leave escape handling to GenericMatchText. */
+static void BuildGbkLikeKey(const GS_UCHAR* src, int len, GS_UCHAR* dst)
+{
+    constexpr int gbkDoubleByteLen = 2;
+    int pos = 0;
+    while (pos < len) {
+        if (len - pos >= gbkDoubleByteLen && pg_gbk_islegal(src + pos, gbkDoubleByteLen)) {
+            dst[pos] = src[pos];
+            dst[pos + 1] = src[pos + 1];
+            pos += gbkDoubleByteLen;
+            continue;
+        }
+        /* The GBK sort table permutes the brackets and the LIKE escape character. */
+        GS_UCHAR ch = src[pos];
+        dst[pos] = (ch == '[' || ch == '\\' || ch == ']') ? ch : one_bytes_gbk_sort_order[ch];
+        ++pos;
+    }
+    dst[len] = '\0';
+}
+
 int matchtext_gbk_chinese(GS_UCHAR* s, int slen, GS_UCHAR* p, int plen)
 {
-    int remove_space_len = bpchartruelen((char*)s, slen);
-    GS_UCHAR* sort_s = (GS_UCHAR*)palloc(sizeof(GS_UCHAR*) * (remove_space_len + 1));
-    GS_UCHAR* sort_p = (GS_UCHAR*)palloc(sizeof(GS_UCHAR*) * (remove_space_len + 1));
-    transform_gbk_sort_key(s, remove_space_len, sort_s);
-    transform_gbk_sort_key(p, plen, sort_p);
+    int textLen = bpchartruelen((char*)s, slen);
+    GS_UCHAR* textKey = (GS_UCHAR*)palloc(textLen + 1);
+    GS_UCHAR* patternKey = (GS_UCHAR*)palloc(plen + 1);
+    BuildGbkLikeKey(s, textLen, textKey);
+    BuildGbkLikeKey(p, plen, patternKey);
 
-    int res = GenericMatchText((char*)sort_s, remove_space_len, (char*)sort_p, plen);
-    pfree_ext(sort_s);
-    pfree_ext(sort_p);
+    int result = 0;
+    int dbEncoding = GetDatabaseEncoding();
+    if (dbEncoding == PG_GBK) {
+        result = GenericMatchText((char*)textKey, textLen, (char*)patternKey, plen);
+    } else {
+        DB_ENCODING_SWITCH_TO(PG_GBK);
+        result = GenericMatchText((char*)textKey, textLen, (char*)patternKey, plen);
+        DB_ENCODING_SWITCH_BACK(dbEncoding);
+    }
+    pfree_ext(textKey);
+    pfree_ext(patternKey);
 
-    return res;
+    return result;
 }
