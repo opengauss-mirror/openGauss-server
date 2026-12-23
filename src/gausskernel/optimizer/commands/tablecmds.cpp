@@ -3185,7 +3185,7 @@ ObjectAddress DefineRelation(CreateStmt* stmt, char relkind, Oid ownerId, Object
         InvalidOid,
         typbasetype,
         attrsExtra);
-    
+
     pfree_ext(attrsExtra);
     if (bucketinfo != NULL) {
         pfree_ext(bucketinfo->bucketcol);
@@ -5866,7 +5866,7 @@ static List* MergeAttributes(
                     def->update_default = newdef->update_default;
                 }
                 /*
-                 * Identity and default expr is never inherited. 
+                 * Identity and default expr is never inherited.
                  * The new column can have an identity definition,
                  * so we always just take that one.
                  */
@@ -7123,7 +7123,7 @@ void RenameRelationInternal(Oid myrelid, const char* newrelname, char* newschema
      */
     targetrelation = relation_open(myrelid, AccessExclusiveLock);
 
-    if (DB_IS_CMPT(A_FORMAT) && targetrelation->rd_rel->relkind == RELKIND_VIEW && 
+    if (DB_IS_CMPT(A_FORMAT) && targetrelation->rd_rel->relkind == RELKIND_VIEW &&
         targetrelation->rd_rules != NULL) {
         for (int i = 0; i < targetrelation->rd_rules->numLocks; i++) {
             if (targetrelation->rd_rules->rules[i]->enabled == RULE_INVALID_FORCE_VIEW) {
@@ -8655,7 +8655,7 @@ static void ATController(AlterTableStmt *parsetree, Relation rel, List* cmds, bo
             UnlockRelation(rel, AccessExclusiveLock);
         }
     }
-    
+
 #ifdef PGXC
     /* Invalidate cache for redistributed relation */
     if (doRedistribute) {
@@ -10004,6 +10004,15 @@ static void ATExecCmd(List** wqueue, AlteredTableInfo* tab, Relation rel, AlterT
      * can see the changes so far
      */
     CommandCounterIncrement();
+
+    /* A rule rebuilt during invalidation must see the updated row descriptor. */
+    if (cmd->subtype == AT_AlterColumnType && tab->dependentRuleRelids != NIL) {
+        ListCell* lc = NULL;
+        foreach (lc, tab->dependentRuleRelids) {
+            CacheInvalidateRelcacheByRelid(lfirst_oid(lc));
+        }
+        CommandCounterIncrement();
+    }
 }
 
 typedef void (*ExecRewriteFuncPtr)(AlteredTableInfo*, Oid, LOCKMODE);
@@ -11476,7 +11485,8 @@ static void ATTypedTableRecursion(List** wqueue, Relation rel, AlterTableCmd* cm
  * We assume that functions and views depending on the type are not reasons
  * to reject the ALTER.  (How safe is this really?)
  */
-void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const char* origTypeName)
+static void CheckCompositeTypeDependencies(Oid typeOid, Relation origRelation, const char* origTypeName,
+    List** ruleRelids)
 {
     Relation depRel;
     ScanKeyData key[2];
@@ -11499,6 +11509,14 @@ void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const 
         Form_pg_depend pg_depend = (Form_pg_depend)GETSTRUCT(depTup);
         Relation rel;
         Form_pg_attribute att;
+
+        /* Cached rule constants must be rebuilt with the new row layout. */
+        if (ruleRelids != NULL && pg_depend->classid == RewriteRelationId) {
+            Oid ruleRelid = get_rewrite_relid(pg_depend->objid, true);
+            if (OidIsValid(ruleRelid))
+                *ruleRelids = list_append_unique_oid(*ruleRelids, ruleRelid);
+            continue;
+        }
 
         /* Ignore dependees that aren't user columns of relations */
         /* (we assume system columns are never of rowtypes) */
@@ -11549,7 +11567,7 @@ void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const 
              * A view or composite type itself isn't a problem, but we must
              * recursively check for indirect dependencies via its rowtype.
              */
-            find_composite_type_dependencies(rel->rd_rel->reltype, origRelation, origTypeName);
+            CheckCompositeTypeDependencies(rel->rd_rel->reltype, origRelation, origTypeName, ruleRelids);
         }
 
         relation_close(rel, AccessShareLock);
@@ -11565,7 +11583,12 @@ void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const 
      */
     arrayOid = get_array_type(typeOid);
     if (OidIsValid(arrayOid))
-        find_composite_type_dependencies(arrayOid, origRelation, origTypeName);
+        CheckCompositeTypeDependencies(arrayOid, origRelation, origTypeName, ruleRelids);
+}
+
+void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const char* origTypeName)
+{
+    CheckCompositeTypeDependencies(typeOid, origRelation, origTypeName, NULL);
 }
 
 /*
@@ -13678,7 +13701,7 @@ static ObjectAddress ATExecAddColumn(List** wqueue, AlteredTableInfo* tab, Relat
         return InvalidObjectAddress;
     }
 
-    /* 
+    /*
      * in D-format, one table only have one identity column
      * before add new column, check it.
      */
@@ -13991,9 +14014,9 @@ static ObjectAddress ATExecAddColumn(List** wqueue, AlteredTableInfo* tab, Relat
                 }
             } else if (!IsA(defval, NextValueExpr) &&
                        contain_specified_function((Node*)defval, NEXTVALFUNCOID)) {
-                /* We don't support alter table add column which default with nextval expression. */ 
-                ereport(ERROR, 
-                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+                /* We don't support alter table add column which default with nextval expression. */
+                ereport(ERROR,
+                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                          errmsg("It's not supported to alter table add column default with nextval expression.")));
             } else if (RelationIsCUFormat(rel)) {
                 ATExecAppendDefValExpr(attribute.attnum, defval, tab, colDef, false, false);
@@ -15013,7 +15036,7 @@ static ObjectAddress ATExecSetIdentity(Relation rel, const char *colName, Node *
     foreach(option, castNode(List, def))
     {
         DefElem    *defel = castNode(DefElem, lfirst(option));
- 
+
         if (strcmp(defel->defname, "generated") == 0)
         {
             if (generatedEl)
@@ -15206,7 +15229,7 @@ static bool CheckLastColumn(Relation rel, AttrNumber attrnum)
     return true;
 }
 
-/* 
+/*
  * in D format, check whether this relation
  * already has one identity column
  */
@@ -17988,7 +18011,7 @@ static void ATPrepAlterColumnType(List** wqueue, AlteredTableInfo* tab, Relation
          * For composite types, do this check now.	Tables will check it later
          * when the table is being rewritten.
          */
-        find_composite_type_dependencies(rel->rd_rel->reltype, rel, NULL);
+        CheckCompositeTypeDependencies(rel->rd_rel->reltype, rel, NULL, &tab->dependentRuleRelids);
     }
 
     ReleaseSysCache(tuple);
@@ -21343,7 +21366,7 @@ static void ATExecSetTableSpaceForPartitionP3(Oid tableOid, Oid partOid, Oid new
     if (RelationIsUstoreIndex(rel)) {
         isPcrIndex = UBTreeIndexIsPCRType(rel);
     }
- 
+
     Oid index_rel_oid = rel->rd_id;
     Oid part_rel_oid = partRel->rd_partHeapOid;
 
@@ -21581,7 +21604,7 @@ static void ATExecSetTableSpace(Oid tableOid, Oid newTableSpace, LOCKMODE lockmo
     if (RelationIsUstoreIndex(rel)) {
         isPcrIndex = UBTreeIndexIsPCRType(rel);
     }
- 
+
     Oid rel_id = rel->rd_id;
     relation_close(rel, NoLock);
 
@@ -22075,7 +22098,7 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
                 } else {
                     smgrextend(dest->rd_smgr, forkNum, dest_blkno, bufToWrite, false);
                 }
-                
+
             }
         }
 
