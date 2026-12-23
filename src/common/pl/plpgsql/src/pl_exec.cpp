@@ -3088,11 +3088,41 @@ static bool check_rowtype_compatible_changed(TupleDesc row_tupdesc, TupleDesc ty
 }
 
 
-static inline void gsplsql_report_row_var_check_err(Oid typ_oid)
+static inline void gsplsql_report_row_var_check_err(Oid typ_oid, bool isInit)
 {
-    ereport(ERROR,
-        (errcode(ERRCODE_DATATYPE_MISMATCH), errmodule(MOD_PLSQL),
-            errmsg("type %s has been changed, please switch the session", format_type_be(typ_oid))));
+    if (isInit) {
+        ereport(ERROR,
+            (errcode(ERRCODE_DATATYPE_MISMATCH), errmodule(MOD_PLSQL),
+                errmsg("type %s has been changed, please switch the session", format_type_be(typ_oid))));
+    } else {
+        ereport(ERROR,
+            (errcode(ERRCODE_DATATYPE_MISMATCH), errmodule(MOD_PLSQL),
+                errmsg("row type %s was altered after the variable was declared", format_type_be(typ_oid))));
+    }
+}
+
+/*
+ * A row variable retains a copy of its named type's descriptor. The type
+ * can change during execution, so check the cached descriptor against the
+ * current definition both at initialization and when using it to form a tuple.
+ */
+static void check_rowtype_compatibility(PLpgSQL_row* row, bool isInit)
+{
+    if (row->rowtupdesc && row->rowtupdesc->tdtypeid != RECORDOID) {
+        TupleDesc tup_desc = lookup_rowtype_tupdesc(row->rowtupdesc->tdtypeid, row->rowtupdesc->tdtypmod);
+        bool check_result = false;
+        if (enable_plpgsql_gsdependency_guc()) {
+            check_result = check_rowtype_has_been_changed(row->rowtupdesc, tup_desc);
+        } else {
+            check_result = check_rowtype_compatible_changed(row->rowtupdesc, tup_desc);
+        }
+        if (check_result) {
+            Oid type_oid = tup_desc->tdtypeid;
+            ReleaseTupleDesc(tup_desc);
+            gsplsql_report_row_var_check_err(type_oid, isInit);
+        }
+        ReleaseTupleDesc(tup_desc);
+    }
 }
 
 /* ----------
@@ -3155,21 +3185,7 @@ PLpgSQL_datum* copy_plpgsql_datum(PLpgSQL_datum* datum)
         } break;
         case PLPGSQL_DTYPE_ROW: {
             PLpgSQL_row* row = (PLpgSQL_row*)datum;
-            if (row->rowtupdesc && row->rowtupdesc->tdtypeid != RECORDOID) {
-                TupleDesc tup_desc = lookup_rowtype_tupdesc(row->rowtupdesc->tdtypeid, row->rowtupdesc->tdtypmod);
-                bool check_result = false;
-                if (enable_plpgsql_gsdependency_guc()) {
-                    check_result = check_rowtype_has_been_changed(row->rowtupdesc, tup_desc);
-                } else {
-                    check_result = check_rowtype_compatible_changed(row->rowtupdesc, tup_desc);
-                }
-                if (check_result) {
-                    Oid type_oid = tup_desc->tdtypeid;
-                    ReleaseTupleDesc(tup_desc);
-                    gsplsql_report_row_var_check_err(type_oid);
-                }
-                ReleaseTupleDesc(tup_desc);
-            }
+            check_rowtype_compatibility(row, true);
             result = datum;
         } break;
         case PLPGSQL_DTYPE_EXPR:
@@ -13876,6 +13892,14 @@ HeapTuple make_tuple_from_row(PLpgSQL_execstate* estate, PLpgSQL_row* row, Tuple
 
     if (natts != row->nfields) {
         return NULL;
+    }
+
+    /*
+     * RETURN NEXT and PIPE ROW can supply a separate result descriptor.
+     * In that case the field checks below use the requested result layout.
+     */
+    if (row->dtype == PLPGSQL_DTYPE_ROW && tupdesc == row->rowtupdesc) {
+        check_rowtype_compatibility(row, false);
     }
 
     dvalues = (Datum*)palloc0(natts * sizeof(Datum));
