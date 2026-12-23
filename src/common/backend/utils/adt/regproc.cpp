@@ -24,16 +24,23 @@
 
 #include "access/genam.h"
 #include "access/heapam.h"
+#include "catalog/gs_package.h"
 #include "catalog/indexing.h"
 #include "catalog/namespace.h"
+#include "catalog/objectaddress.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_collation.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_ts_config.h"
 #include "catalog/pg_ts_dict.h"
 #include "catalog/pg_type.h"
+#include "commands/dbcommands.h"
+#include "mb/pg_wchar.h"
 #include "miscadmin.h"
+#include "executor/spi.h"
 #include "parser/parse_type.h"
+#include "utils/acl.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/fmgrtab.h"
@@ -275,7 +282,7 @@ Datum regprocedurein(PG_FUNCTION_ARGS)
             }
             if(count % 2 == 0)
                 pro_name_or_oid = pg_strtolower(pro_name_or_oid);
-        }    
+        }
     }
 
     /*
@@ -317,47 +324,47 @@ char* format_procedure(Oid procedure_oid)
 {
     return format_procedure_internal(procedure_oid, false);
 }
- 
+
 char *
 format_procedure_qualified(Oid procedure_oid)
 {
     return format_procedure_internal(procedure_oid, true);
 }
- 
+
 /*
- * Output an objname/objargs representation for the procedure with the                                                                                         
- * given OID.  If it doesn't exist, an error is thrown.                                                                                                        
+ * Output an objname/objargs representation for the procedure with the
+ * given OID.  If it doesn't exist, an error is thrown.
  *
- * This can be used to feed get_object_address.                                                                                                                
+ * This can be used to feed get_object_address.
  */
 void
-format_procedure_parts(Oid procedure_oid, List **objnames, List **objargs)                                                                                     
-{   
+format_procedure_parts(Oid procedure_oid, List **objnames, List **objargs)
+{
     HeapTuple   proctup;
-    Form_pg_proc procform;                                                                                                                                     
-    int         nargs;                                                                                                                                         
-    int         i;                                                                                                                                             
-    
-    proctup = SearchSysCache1(PROCOID, ObjectIdGetDatum(procedure_oid));                                                                                       
-    
+    Form_pg_proc procform;
+    int         nargs;
+    int         i;
+
+    proctup = SearchSysCache1(PROCOID, ObjectIdGetDatum(procedure_oid));
+
     if (!HeapTupleIsValid(proctup))
-        elog(ERROR, "cache lookup failed for procedure with OID %u", procedure_oid);                                                                           
-    
-    procform = (Form_pg_proc) GETSTRUCT(proctup);                                                                                                              
-    nargs = procform->pronargs;                                                                                                                                
-    
-    *objnames = list_make2(get_namespace_name_or_temp(procform->pronamespace),                                                                                 
-                          pstrdup(NameStr(procform->proname)));                                                                                               
-    *objargs = NIL; 
-    for (i = 0; i < nargs; i++)                                                                                                                                
-    {   
-        Oid         thisargtype = procform->proargtypes.values[i];                                                                                             
-        
-        *objargs = lappend(*objargs, format_type_be_qualified(thisargtype));                                                                                   
-    }                                                                                                                                                          
-    
-    ReleaseSysCache(proctup);                                                                                                                                  
-}                                                                                                                                                              
+        elog(ERROR, "cache lookup failed for procedure with OID %u", procedure_oid);
+
+    procform = (Form_pg_proc) GETSTRUCT(proctup);
+    nargs = procform->pronargs;
+
+    *objnames = list_make2(get_namespace_name_or_temp(procform->pronamespace),
+                          pstrdup(NameStr(procform->proname)));
+    *objargs = NIL;
+    for (i = 0; i < nargs; i++)
+    {
+        Oid         thisargtype = procform->proargtypes.values[i];
+
+        *objargs = lappend(*objargs, format_type_be_qualified(thisargtype));
+    }
+
+    ReleaseSysCache(proctup);
+}
 
 
 char * format_procedure_no_visible(Oid procedure_oid)
@@ -691,7 +698,7 @@ Datum regoperatorin(PG_FUNCTION_ARGS)
             }
             if(count % 2 == 0)
                 opr_name_or_oid = pg_strtolower(opr_name_or_oid);
-        }    
+        }
     }
 
 
@@ -791,13 +798,13 @@ format_operator(Oid operator_oid)
 {
     return format_operator_internal(operator_oid, false);
 }
- 
+
 char *
 format_operator_qualified(Oid operator_oid)
 {
     return format_operator_internal(operator_oid, true);
 }
- 
+
 /*
  * regoperatorout		- converts operator OID to "opr_name(args)"
  */
@@ -1539,4 +1546,860 @@ static void parseNameAndArgTypes(const char* string, bool allowNone, List** name
     }
 
     pfree_ext(rawname);
+}
+
+/*****************************************************************************
+ * Non-throwing lookups for to_reg* on missing or ambiguous objects.
+ *
+ * PostgreSQL passes an ErrorSaveContext to reg*in. The openGauss input
+ * functions report ERROR on a miss and are also used by casts and bootstrap.
+ * Keep those paths unchanged. Use the same catalog lookups here and return
+ * NULL for ordinary misses. Permission and SQL parser errors still propagate.
+ *****************************************************************************/
+
+/*
+ * Bare decimal digits denote an OID, even if there is no catalog entry.
+ * An overflowing sequence is still numeric and must not be retried as a
+ * name. Keep overflow separate from an explicit zero.
+ */
+static bool ParseNumericOid(const char* input, Oid* result, bool* overflow)
+{
+    if (*input < '0' || *input > '9' || input[strspn(input, "0123456789")] != '\0') {
+        return false;
+    }
+    errno = 0;
+    /* Base 10 preserves the openGauss decimal OID convention, including leading zeroes. */
+    uint64 value = pg_strtouint64(input, NULL, 10);
+    *overflow = errno != 0 || value > OID_MAX;
+    *result = *overflow ? InvalidOid : (Oid)value;
+    return true;
+}
+
+/* A dash is the unknown-OID marker except in operator names. */
+static bool ParseDashOrOid(const char* input, Oid* result, bool* overflow)
+{
+    if (strcmp(input, "-") == 0) {
+        *result = InvalidOid;
+        return true;
+    }
+    return ParseNumericOid(input, result, overflow);
+}
+
+/* A multibyte character can contain an ASCII uppercase byte in GBK and GB18030. */
+static void FoldRegIdentifier(char* name)
+{
+    const char* end = name + strlen(name);
+    while (name < end) {
+        int len = GetSafeMbCharLength(name, end - name);
+        if (len == 1) {
+            *name = pg_tolower((unsigned char)*name);
+        }
+        name += len;
+    }
+}
+
+/*
+ * stringToQualifiedNameList reports malformed input as an error. Use its
+ * underlying splitter on the private text_to_cstring buffer instead. Each
+ * String points into that buffer and is consumed before the caller frees it.
+ */
+static List* RegNameList(char* name, bool isCollation = false)
+{
+    List* names = NIL;
+    bool foldQuoted = u_sess->attr.attr_sql.enable_ignore_case_in_dquotes;
+    if (!SplitIdentifierString(name, '.', &names, !foldQuoted || isCollation)) {
+        list_free_ext(names);
+        return NIL;
+    }
+
+    ListCell* cell = NULL;
+    foreach (cell, names) {
+        char* part = (char*)lfirst(cell);
+        /* Try the original spelling of quoted collations such as "C" first. */
+        if (foldQuoted && (!isCollation || cell != list_tail(names))) {
+            FoldRegIdentifier(part);
+        }
+        lfirst(cell) = makeString(part);
+    }
+    return names;
+}
+
+/* A three-part name can qualify a member or start with the database name. */
+struct RegNamePrefix {
+    const char* schema;
+    char* package;
+    char* type;
+    bool retryAsSchema;
+};
+
+/* Resolve the prefix before checking schema visibility or member privileges. */
+static bool ResolveRegNamePrefix(List* names, ObjectType kind, RegNamePrefix& prefix)
+{
+    int parts = list_length(names);
+    bool packageQualified = false;
+    /* Only 3 parts can mean either schema.package.object or database.schema.object. */
+    if (parts == 3 && kind != OBJECT_TABLE) {
+        char* nsp = NULL;
+        char* object = NULL;
+        DeconstructQualifiedName(names, &nsp, &object, &prefix.package, &prefix.type);
+        /*
+         * DeconstructQualifiedName can treat ordinary row types as method
+         * owners, or find a package on the search path if the schema is
+         * absent. Only an actual member qualifier takes precedence.
+         */
+        if (prefix.package != NULL || prefix.type != NULL) {
+            Oid ownerNsp = get_namespace_oid(prefix.schema, true);
+            if (prefix.type != NULL && (!OidIsValid(ownerNsp) ||
+                get_typtype(get_typeoid(ownerNsp, prefix.type)) != TYPTYPE_ABSTRACT_OBJECT)) {
+                prefix.type = NULL;
+            }
+            packageQualified = OidIsValid(ownerNsp) && (prefix.type != NULL ||
+                (prefix.package != NULL && OidIsValid(PackageNameGetOid(prefix.package, ownerNsp))));
+            prefix.retryAsSchema = !packageQualified;
+        }
+    }
+    if (packageQualified && (kind == OBJECT_FUNCTION || kind == OBJECT_TYPE)) {
+        return true;
+    }
+
+    /* Operators and collations always require the database check, even for a package name. */
+    char* database = get_and_check_db_name(u_sess->proc_cxt.MyDatabaseId, true);
+    bool current = strcmp(prefix.schema, database) == 0;
+    pfree_ext(database);
+    /* PostgreSQL rejects 4 parts as malformed before reporting a cross-database reference. */
+    if (!current && parts == 4) {
+        ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR),
+            errmsg("improper qualified name (too many dotted names): %s", NameListToString(names))));
+    }
+    if (!current) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cross-database references are not implemented: %s", NameListToString(names))));
+    }
+    if (packageQualified) {
+        return false;
+    }
+    prefix.schema = strVal(lsecond(names));
+    /* In a 4-part database.schema.package.object name the package follows the schema. */
+    if (parts == 4) {
+        prefix.package = strVal(lthird(names));
+    }
+    return true;
+}
+
+/* Adding or removing a database prefix must not redirect lookup to a package or method. */
+static bool RegSchemaMatches(List* names, const char* schema)
+{
+    char* nsp = NULL;
+    char* object = NULL;
+    char* package = NULL;
+    char* type = NULL;
+    DeconstructQualifiedName(names, &nsp, &object, &package, &type);
+    return package == NULL && type == NULL && nsp != NULL && strcmp(nsp, schema) == 0;
+}
+
+/* Validate a member of a package or object type and record its owner for routine lookup. */
+static bool RegMemberCanResolve(List* names, const RegNamePrefix& prefix, Oid nspid, ObjectAddress* qualifier)
+{
+    if (prefix.type != NULL) {
+        Oid typeOid = get_typeoid(nspid, prefix.type);
+        if (qualifier == NULL || get_typtype(typeOid) != TYPTYPE_ABSTRACT_OBJECT) {
+            return false;
+        }
+        ObjectAddressSet(*qualifier, TypeRelationId, typeOid);
+        return true;
+    }
+    Oid pkgOid = PackageNameGetOid(prefix.package, nspid);
+    if (!OidIsValid(pkgOid)) {
+        return false;
+    }
+    if (qualifier != NULL) {
+        ObjectAddressSet(*qualifier, PackageRelationId, pkgOid);
+        return true;
+    }
+    /*
+     * LookupTypeName can fall back to a synonym or the search path after
+     * a package miss. Require a member before checking arrays and modifiers.
+     */
+    return OidIsValid(LookupTypeInPackage(names, strVal(llast(names)), pkgOid, nspid));
+}
+
+/* Disambiguate schema.object, package.member and type.method on the search path. */
+static bool RegTwoPartNameCanResolve(List*& names, Oid nspid, ObjectType kind, ObjectAddress* qualifier)
+{
+    char* schema = strVal(linitial(names));
+    /* DeconstructQualifiedName considers packages before expanding pg_temp. */
+    Oid pkgNamespace = strcmp(schema, "pg_temp") == 0 ? InvalidOid : nspid;
+    if (OidIsValid(PackageNameGetOid(schema, pkgNamespace))) {
+        if (kind != OBJECT_FUNCTION && kind != OBJECT_TYPE) {
+            return false;
+        }
+        /* An unqualified package uses the search path for member lookup. */
+        RegNamePrefix prefix = {NULL, schema, NULL, false};
+        return RegMemberCanResolve(names, prefix, InvalidOid, qualifier);
+    }
+    Oid typeOid = TypenameGetTypid(schema);
+    if (OidIsValid(typeOid) && get_typtype(typeOid) == TYPTYPE_ABSTRACT_OBJECT) {
+        /* Include the type's schema so FuncnameGetCandidates excludes unrelated routines. */
+        if (kind != OBJECT_FUNCTION) {
+            return false;
+        }
+        ObjectAddressSet(*qualifier, TypeRelationId, typeOid);
+        names = lappend(get_typename_with_schema(typeOid), lsecond(names));
+        return true;
+    }
+    if (!OidIsValid(nspid)) {
+        return false;
+    }
+    /*
+     * A two-part name makes DeconstructQualifiedName try the schema as a
+     * type, which can raise an error for a real schema named "line".
+     * Normal lookup still checks USAGE on the qualified schema.
+     */
+    if (OidIsValid(typeOid) && typeOid < FirstNormalObjectId) {
+        char* database = get_and_check_db_name(u_sess->proc_cxt.MyDatabaseId, true);
+        List* qualified = list_make3(makeString(database), linitial(names), lsecond(names));
+        if (RegSchemaMatches(qualified, schema)) {
+            names = qualified;
+        }
+    }
+    return true;
+}
+
+/*
+ * Several name lookups still call LookupExplicitNamespace in strict mode.
+ * For to_reg* only, screen out missing schemas and temporary schemas owned
+ * by other sessions. Existing schemas still require the usual USAGE checks.
+ */
+static bool RegNameCanResolve(List*& names, ObjectType kind, ObjectAddress* qualifier = NULL)
+{
+    Assert((kind == OBJECT_FUNCTION) == (qualifier != NULL));
+    int parts = list_length(names);
+    if (parts <= 1) {
+        return parts == 1;
+    }
+    bool allowPackage = kind == OBJECT_FUNCTION || kind == OBJECT_TYPE;
+    /* At most 3 parts for database.schema.object, or 4 with an explicit package. */
+    if (parts > (allowPackage ? 4 : 3)) {
+        ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR),
+            errmsg("improper qualified name (too many dotted names): %s", NameListToString(names))));
+    }
+    RegNamePrefix prefix = {strVal(linitial(names)), NULL, NULL, false};
+    /* From 3 parts on, the first identifier can be a database name. */
+    if (parts >= 3 && !ResolveRegNamePrefix(names, kind, prefix)) {
+        return false;
+    }
+    const char* schema = prefix.schema;
+    Oid nspid = LookupNamespaceNoError(schema);
+    if (OidIsValid(nspid) && isTempNamespaceName(schema) && !isTempNamespace(nspid)) {
+        return false;
+    }
+    /* A package called pg_temp must not hide a 2-part temporary row type name. */
+    if (kind == OBJECT_TYPE && (parts == 2 || prefix.retryAsSchema) && strcmp(schema, "pg_temp") == 0 &&
+        OidIsValid(nspid) && OidIsValid(get_typeoid(nspid, strVal(llast(names))))) {
+        char* tempSchema = get_namespace_name(nspid);
+        if (tempSchema == NULL) {
+            return false;
+        }
+        names = list_make2(makeString(tempSchema), llast(names));
+        return true;
+    }
+    if (prefix.retryAsSchema) {
+        /* Strip the verified local database only after checking schema USAGE. */
+        if (!OidIsValid(nspid)) {
+            return false;
+        }
+        (void)LookupExplicitNamespace(schema);
+        names = list_make2(lsecond(names), lthird(names));
+        return RegSchemaMatches(names, schema);
+    }
+    /* Only 2-part non-table names can refer to members via the search path. */
+    if (parts == 2 && kind != OBJECT_TABLE) {
+        return RegTwoPartNameCanResolve(names, nspid, kind, qualifier);
+    }
+    if (!OidIsValid(nspid) || !allowPackage || (prefix.package == NULL && prefix.type == NULL)) {
+        return OidIsValid(nspid);
+    }
+    /* Check USAGE before testing for a member in an explicit schema. */
+    return RegMemberCanResolve(names, prefix, LookupExplicitNamespace(schema), qualifier);
+}
+
+/* Only accept a single, unaliased cast of NULL and no additional SQL clauses. */
+static TypeName* ExtractRegTypeName(List* trees, List* locations, bool foldQuoted)
+{
+    /* The grammar drops empty statements. Reject even a trailing delimiter,
+     * but leave semicolons inside quoted identifiers and comments alone. */
+    if (locations != NIL || list_length(trees) != 1) {
+        return NULL;
+    }
+    SelectStmt* stmt = (SelectStmt*)linitial(trees);
+    if (stmt == NULL || !IsA(stmt, SelectStmt) || stmt->op != SETOP_NONE || list_length(stmt->targetList) != 1 ||
+        stmt->distinctClause != NIL || stmt->intoClause != NULL || stmt->fromClause != NIL ||
+        stmt->startWithClause != NULL || stmt->whereClause != NULL || stmt->groupClause != NIL ||
+        stmt->havingClause != NULL || stmt->windowClause != NIL || stmt->withClause != NULL ||
+        stmt->valuesLists != NIL || stmt->sortClause != NIL || stmt->limitOffset != NULL ||
+        stmt->limitCount != NULL || stmt->lockingClause != NIL) {
+        return NULL;
+    }
+    ResTarget* target = (ResTarget*)linitial(stmt->targetList);
+    if (target == NULL || !IsA(target, ResTarget) || target->name != NULL || target->indirection != NIL ||
+        target->val == NULL || !IsA(target->val, TypeCast)) {
+        return NULL;
+    }
+    TypeCast* cast = (TypeCast*)target->val;
+    TypeName* typeName = cast->typname;
+    if (cast->arg == NULL || !IsA(cast->arg, A_Const) || typeName == NULL || !IsA(typeName, TypeName)) {
+        return NULL;
+    }
+
+    if (foldQuoted) {
+        ListCell* cell = NULL;
+        foreach (cell, typeName->names) {
+            char* part = pstrdup(strVal(lfirst(cell)));
+            FoldRegIdentifier(part);
+            lfirst(cell) = makeString(part);
+        }
+    }
+    return typeName;
+}
+
+/*
+ * Use the database's raw SQL parser for aliases, arrays and modifiers.
+ * Unlike PostgreSQL's type-only grammar, a SELECT can accept extra clauses.
+ * Return NULL for a malformed tree so the caller can report a syntax error.
+ * Only inspect the tree. Never analyze or execute the synthetic statement.
+ */
+static TypeName* ParseRegTypeName(const char* name)
+{
+    StringInfoData buf;
+    initStringInfo(&buf);
+    /*
+     * Keep the declaration inside an expression. A top-level FOR READ ONLY
+     * would leave no trace in the SELECT tree. End any line comment before
+     * closing the expression.
+     */
+    appendStringInfo(&buf, "SELECT (NULL::%s\n)", name);
+
+    ErrorContextCallback context;
+    SetupTypeNameErrorContext(&context, name);
+
+    List* trees = NIL;
+    List* locations = NIL;
+    int encoding = GetDatabaseEncoding();
+    bool foldQuoted = u_sess->attr.attr_sql.enable_ignore_case_in_dquotes && strchr(name, '"') != NULL &&
+        (encoding == PG_GBK || encoding == PG_GB18030 || encoding == PG_GB18030_2022);
+    if (foldQuoted) {
+        /*
+         * The grammar folds quoted identifiers byte by byte. Preserve their
+         * spelling until we can fold whole characters, restoring the session
+         * setting even on a parser error.
+         */
+        PG_TRY();
+        {
+            u_sess->attr.attr_sql.enable_ignore_case_in_dquotes = false;
+            trees = GetRawParser()(buf.data, &locations);
+            u_sess->attr.attr_sql.enable_ignore_case_in_dquotes = true;
+        }
+        PG_CATCH();
+        {
+            u_sess->attr.attr_sql.enable_ignore_case_in_dquotes = true;
+            PG_RE_THROW();
+        }
+        PG_END_TRY();
+    } else {
+        trees = GetRawParser()(buf.data, &locations);
+    }
+    t_thrd.log_cxt.error_context_stack = context.previous;
+    pfree_ext(buf.data);
+
+    return ExtractRegTypeName(trees, locations, foldQuoted);
+}
+
+/*
+ * LookupTypeName validates modifiers and may return an undefined shell.
+ * Avoid the strict parseTypeString path and its PL/pgSQL error handling.
+ */
+static Oid LookupRegType(const char* name, int32* typmod = NULL)
+{
+    /* Only to_regtype accepts a numeric OID, before it calls this parser. */
+    if (name[strspn(name, " \t\n\r\f\v")] == '\0') {
+        return InvalidOid;
+    }
+    TypeName* typeName = ParseRegTypeName(name);
+    /* Reject non-type SQL and PL/pgSQL references before looking up any object. */
+    if (typeName == NULL || typeName->pct_type || typeName->pct_rowtype) {
+        ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("invalid type name \"%s\"", name)));
+    }
+    /* PostgreSQL treats SETOF as a failed scalar lookup, not a grammar error. */
+    if (typeName->setof || (typeName->names != NIL && !RegNameCanResolve(typeName->names, OBJECT_TYPE))) {
+        return InvalidOid;
+    }
+    Type type = LookupTypeName(NULL, typeName, typmod, false);
+    if (!HeapTupleIsValid(type)) {
+        return InvalidOid;
+    }
+    Oid result = ((Form_pg_type)GETSTRUCT(type))->typisdefined ? typeTypeId(type) : InvalidOid;
+    ReleaseSysCache(type);
+    return result;
+}
+
+/*
+ * Read one argument in place. A comma in a quoted name or numeric(8,2)
+ * is part of the type. A bracket may be the trailing byte of a GBK character.
+ * Leave ptr at the separator or at the end of the list.
+ */
+static char* ReadRegArgument(char*& ptr, const char* end)
+{
+    char* arg = ptr;
+    int depth = 0;
+    bool quoted = false;
+    while (ptr < end) {
+        if (*ptr == '"') {
+            quoted = !quoted;
+        }
+        if (!quoted) {
+            if (*ptr == ',' && depth == 0) {
+                break;
+            }
+            if (*ptr == '(' || *ptr == '[') {
+                ++depth;
+            } else if (*ptr == ')' || *ptr == ']') {
+                /* Let the type parser diagnose misplaced but balanced delimiters. */
+                --depth;
+            }
+        }
+        ptr += GetSafeMbCharLength(ptr, end - ptr);
+    }
+    if (quoted || depth != 0) {
+        return NULL;
+    }
+    char* argEnd = ptr;
+    while (argEnd > arg && isspace((unsigned char)argEnd[-1])) {
+        --argEnd;
+    }
+    if (arg == argEnd) {
+        return NULL;
+    }
+    *argEnd = '\0';
+    return arg;
+}
+
+/* A quoted routine name may itself contain parentheses. */
+static char* FindRegSignatureStart(char* ptr, const char* end)
+{
+    bool quoted = false;
+    while (ptr < end) {
+        if (*ptr == '"') {
+            quoted = !quoted;
+        } else if (*ptr == '(' && !quoted) {
+            return ptr;
+        }
+        ptr += GetSafeMbCharLength(ptr, end - ptr);
+    }
+    return NULL;
+}
+
+/*
+ * Follow parseNameAndArgTypes for function and operator signatures. The
+ * strict parser raises ERROR on a malformed list or a missing argument type.
+ * Here only an explicit NONE can stand for a unary operator's absent side.
+ * The caller owns the writable signature and the argument array.
+ */
+static List* ParseRegSignature(char* signature, bool isOperator, int* nargs, Oid* argtypes)
+{
+    char* end = signature + strlen(signature);
+    char* ptr = FindRegSignatureStart(signature, end);
+    if (ptr == NULL) {
+        return NIL;
+    }
+    *ptr++ = '\0';
+    List* names = RegNameList(signature);
+    while (end > ptr && isspace((unsigned char)end[-1])) {
+        --end;
+    }
+    /* Validate argument types before checking name depth and arity. */
+    if (names == NIL || end == ptr || end[-1] != ')') {
+        return NIL;
+    }
+    *--end = '\0';
+    *nargs = 0;
+
+    while (ptr < end) {
+        while (ptr < end && isspace((unsigned char)*ptr)) {
+            ++ptr;
+        }
+        if (ptr == end) {
+            break;
+        }
+        if (*nargs >= FUNC_MAX_ARGS) {
+            return NIL;
+        }
+        char* arg = ReadRegArgument(ptr, end);
+        if (arg == NULL) {
+            return NIL;
+        }
+        Oid typeId = InvalidOid;
+        if (!isOperator || pg_strcasecmp(arg, "none") != 0) {
+            typeId = LookupRegType(arg);
+            if (!OidIsValid(typeId)) {
+                return NIL;
+            }
+        }
+        /* Parse surplus operands for errors, but an operator has only 2 slots. */
+        if (!isOperator || *nargs < 2) {
+            argtypes[*nargs] = typeId;
+        }
+        ++*nargs;
+        if (ptr == end) {
+            return names;
+        }
+        ++ptr;
+    }
+    /* An empty list is valid, a trailing comma is not. */
+    return *nargs == 0 ? names : NIL;
+}
+
+/*
+ * to_regclass - resolve a relation using the normal search path, including
+ * temporary tables and synonyms. A missing relation yields NULL.
+ */
+Datum to_regclass(PG_FUNCTION_ARGS)
+{
+    char* name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseDashOrOid(name, &result, &overflow);
+    if (!numeric) {
+        List* names = RegNameList(name);
+        if (RegNameCanResolve(names, OBJECT_TABLE)) {
+            /*
+             * As in regclassin, do not lock a relation on which the caller
+             * may lack privileges. An unsupported synonym can yield both a
+             * target OID and an error detail when missing_ok is true.
+             */
+            StringInfoData detail;
+            initStringInfo(&detail);
+            result = RangeVarGetRelidExtended(makeRangeVarFromNameList(names), NoLock, true, false, false, true,
+                NULL, NULL, &detail);
+            if (detail.len != 0) {
+                result = InvalidOid;
+            }
+            pfree_ext(detail.data);
+        }
+    }
+    pfree_ext(name);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/* to_regtype - resolve a type declaration like regtypein, returning NULL on a miss. */
+Datum to_regtype(PG_FUNCTION_ARGS)
+{
+    char* name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseDashOrOid(name, &result, &overflow);
+    if (!numeric) {
+        result = LookupRegType(name);
+    }
+    pfree_ext(name);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/*
+ * to_regtypemod - return the modifier of a SQL type declaration.
+ * An unmodified type has modifier -1. A missing type yields NULL.
+ */
+Datum to_regtypemod(PG_FUNCTION_ARGS)
+{
+    int32 typmod = -1;
+    char* name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid oid = LookupRegType(name, &typmod);
+
+    pfree_ext(name);
+    if (!OidIsValid(oid)) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_INT32(typmod);
+}
+
+/*
+ * FuncnameGetCandidates also considers constructors and member methods of
+ * other types. For a qualified probe, check the owner before counting matches.
+ * pg_proc stores the type OID in propackageid for non-package methods.
+ */
+static bool RegRoutineMatchesQualifier(FuncCandidateList candidate, const ObjectAddress& qualifier)
+{
+    if (!OidIsValid(qualifier.objectId)) {
+        return true;
+    }
+    if (qualifier.classId == PackageRelationId) {
+        return candidate->packageOid == qualifier.objectId;
+    }
+    if (OidIsValid(candidate->packageOid)) {
+        return false;
+    }
+    HeapTuple tuple = SearchSysCache1(PROCOID, ObjectIdGetDatum(candidate->oid));
+    if (!HeapTupleIsValid(tuple)) {
+        return false;
+    }
+    bool isNull = false;
+    Datum typeId = SysCacheGetAttr(PROCOID, tuple, Anum_pg_proc_packageid, &isNull);
+    ReleaseSysCache(tuple);
+    return !isNull && DatumGetObjectId(typeId) == qualifier.objectId;
+}
+
+/* to_regproc - a name without argument types must identify one visible function. */
+Datum to_regproc(PG_FUNCTION_ARGS)
+{
+    char* name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseDashOrOid(name, &result, &overflow);
+    if (!numeric) {
+        List* names = RegNameList(name);
+        ObjectAddress qualifier = InvalidObjectAddress;
+        if (!RegNameCanResolve(names, OBJECT_FUNCTION, &qualifier)) {
+            pfree_ext(name);
+            PG_RETURN_NULL();
+        }
+        FuncCandidateList candidate = FuncnameGetCandidates(names, -1, NIL, false, false, false);
+        for (; candidate != NULL; candidate = candidate->next) {
+            if (!RegRoutineMatchesQualifier(candidate, qualifier)) {
+                continue;
+            }
+            if (OidIsValid(result)) {
+                result = InvalidOid; /* More than one visible overload. */
+                break;
+            }
+            result = candidate->oid;
+        }
+    }
+    pfree_ext(name);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/*
+ * to_regprocedure - resolve a function signature like regprocedurein.
+ * Compare declared argument OIDs exactly, including client-encrypted types.
+ */
+Datum to_regprocedure(PG_FUNCTION_ARGS)
+{
+    char* name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseDashOrOid(name, &result, &overflow);
+    if (!numeric) {
+        int nargs = 0;
+        Oid argtypes[FUNC_MAX_ARGS];
+        List* names = ParseRegSignature(name, false, &nargs, argtypes);
+        ObjectAddress qualifier = InvalidObjectAddress;
+        if (!RegNameCanResolve(names, OBJECT_FUNCTION, &qualifier)) {
+            pfree_ext(name);
+            PG_RETURN_NULL();
+        }
+        FuncCandidateList candidate = FuncnameGetCandidates(names, nargs, NIL, false, false, false);
+        for (; candidate != NULL; candidate = candidate->next) {
+            if (memcmp(candidate->args, argtypes, nargs * sizeof(Oid)) == 0 &&
+                RegRoutineMatchesQualifier(candidate, qualifier)) {
+                result = candidate->oid;
+                break;
+            }
+        }
+    }
+    pfree_ext(name);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/*
+ * to_regoper - an operator name must identify one visible candidate across
+ * all arities. A dash is an operator name, so only digits denote an OID.
+ */
+Datum to_regoper(PG_FUNCTION_ARGS)
+{
+    char* name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseNumericOid(name, &result, &overflow);
+    if (!numeric) {
+        List* names = RegNameList(name);
+        if (RegNameCanResolve(names, OBJECT_OPERATOR)) {
+            FuncCandidateList matches = OpernameGetCandidates(names, '\0');
+            if (matches != NULL && matches->next == NULL) {
+                result = matches->oid;
+            }
+        }
+    }
+    pfree_ext(name);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/*
+ * to_regoperator - resolve an operator signature like regoperatorin. A unary
+ * operator also requires two slots, with NONE for the missing operand.
+ */
+Datum to_regoperator(PG_FUNCTION_ARGS)
+{
+    char* name = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseNumericOid(name, &result, &overflow);
+    if (!numeric) {
+        int nargs = 0;
+        /* An operator always has 2 operand slots, including NONE for a unary operator. */
+        Oid argtypes[2];
+        List* names = ParseRegSignature(name, true, &nargs, argtypes);
+        /* Require exactly 2 slots before looking up either operand. */
+        if (nargs == 2 && RegNameCanResolve(names, OBJECT_OPERATOR)) {
+            result = OpernameGetOprid(names, argtypes[0], argtypes[1]);
+        }
+    }
+    pfree_ext(name);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/*
+ * openGauss has no regdatabase, regnamespace, regrole or regcollation
+ * alias types. Use the same OID syntax but return oid for these probes.
+ * An explicit zero or '-' is a result. InvalidOid from a name lookup
+ * indicates a missing object and must become SQL NULL.
+ */
+/* to_regdatabase - resolve a single database name. */
+Datum to_regdatabase(PG_FUNCTION_ARGS)
+{
+    char* dbName = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseDashOrOid(dbName, &result, &overflow);
+    if (!numeric) {
+        List* names = RegNameList(dbName);
+        if (list_length(names) == 1) {
+            result = get_database_oid(strVal(linitial(names)), true);
+        }
+    }
+    pfree_ext(dbName);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/* to_regnamespace - look up the catalog name without expanding the pg_temp relation alias. */
+Datum to_regnamespace(PG_FUNCTION_ARGS)
+{
+    char* schemaName = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseDashOrOid(schemaName, &result, &overflow);
+    if (!numeric) {
+        List* names = RegNameList(schemaName);
+        if (list_length(names) == 1) {
+            result = get_namespace_oid(strVal(linitial(names)), true);
+        }
+    }
+    pfree_ext(schemaName);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/* to_regrole - resolve a role name visible to the current user. */
+Datum to_regrole(PG_FUNCTION_ARGS)
+{
+    char* roleName = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseDashOrOid(roleName, &result, &overflow);
+    if (!numeric) {
+        List* names = RegNameList(roleName);
+        if (list_length(names) == 1) {
+            result = get_role_oid(strVal(linitial(names)), true);
+            /*
+             * Match pg_roles: only SYSADMIN and CREATEROLE can see other
+             * roles. Use the effective role after SET ROLE. Numeric OIDs
+             * are parsed above without checking whether a role exists.
+             */
+            Oid userId = GetUserId();
+            if (result != userId && !systemDBA_arg(userId) && !isSecurityadmin(userId)) {
+                result = InvalidOid;
+            }
+        }
+    }
+    pfree_ext(roleName);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
+}
+
+/* to_regcollation - resolve a collation in the specified schema or search path. */
+Datum to_regcollation(PG_FUNCTION_ARGS)
+{
+    char* collName = text_to_cstring(PG_GETARG_TEXT_PP(0));
+    Oid result = InvalidOid;
+    bool overflow = false;
+
+    bool numeric = ParseDashOrOid(collName, &result, &overflow);
+    if (!numeric) {
+        List* names = RegNameList(collName, true);
+        if (!RegNameCanResolve(names, OBJECT_COLLATION)) {
+            pfree_ext(collName);
+            PG_RETURN_NULL();
+        }
+        result = get_collation_oid(names, true);
+        if (!OidIsValid(result) && u_sess->attr.attr_sql.enable_ignore_case_in_dquotes) {
+            FoldRegIdentifier(strVal(llast(names)));
+            result = get_collation_oid(names, true);
+        }
+        /*
+         * B-format SQL can fall back to a database-wide collation search.
+         * A qualified probe must not report a match from a different schema.
+         */
+        if (DB_IS_CMPT(B_FORMAT) && OidIsValid(result) && list_length(names) > 1) {
+            /* The schema is 2 positions from the end of the qualified name. */
+            const char* schema = strVal(list_nth(names, list_length(names) - 2));
+            HeapTuple tuple = SearchSysCache1(COLLOID, ObjectIdGetDatum(result));
+            if (!HeapTupleIsValid(tuple)) {
+                pfree_ext(collName);
+                PG_RETURN_NULL();
+            }
+            Oid nspid = ((Form_pg_collation)GETSTRUCT(tuple))->collnamespace;
+            ReleaseSysCache(tuple);
+            if (nspid != LookupNamespaceNoError(schema)) {
+                pfree_ext(collName);
+                PG_RETURN_NULL();
+            }
+        }
+    }
+    pfree_ext(collName);
+    if (overflow || (!numeric && !OidIsValid(result))) {
+        PG_RETURN_NULL();
+    }
+    PG_RETURN_OID(result);
 }
