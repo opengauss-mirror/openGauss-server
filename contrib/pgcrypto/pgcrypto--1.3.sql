@@ -1,4 +1,4 @@
-/* contrib/pgcrypto/pgcrypto--1.2.sql */
+/* contrib/pgcrypto/pgcrypto--1.3.sql */
 
 -- complain if script is sourced in psql, rather than via CREATE EXTENSION
 \echo Use "CREATE EXTENSION pgcrypto" to load this file. \quit
@@ -201,7 +201,7 @@ RETURNS bytea
 AS 'MODULE_PATHNAME', 'pg_dearmor'
 LANGUAGE C IMMUTABLE STRICT;
 
--- PGP armor headers (PostgreSQL 1.2 interfaces). UUID is provided by pg_catalog.
+-- PGP armor headers (PostgreSQL 1.3 interfaces). UUID is provided by pg_catalog.
 CREATE FUNCTION armor(bytea, text[], text[])
 RETURNS text
 AS 'MODULE_PATHNAME', 'pg_armor'

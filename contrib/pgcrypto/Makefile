@@ -26,8 +26,8 @@ MODULE_big	= pgcrypto
 OBJS		= $(SRCS:.cpp=.o)
 
 EXTENSION = pgcrypto
-DATA = pgcrypto--1.0.sql pgcrypto--1.2.sql pgcrypto--1.0--1.2.sql \
-	pgcrypto--1.2--1.0.sql pgcrypto--unpackaged--1.0.sql
+DATA = pgcrypto--1.0.sql pgcrypto--1.3.sql pgcrypto--1.0--1.3.sql \
+	pgcrypto--1.3--1.0.sql pgcrypto--unpackaged--1.0.sql
 
 REGRESS = init md5 sha1 hmac-md5 hmac-sha1 blowfish rijndael \
 	$(CF_TESTS) \

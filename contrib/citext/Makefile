@@ -4,7 +4,8 @@ MODULE_big = citext
 OBJS = citext.o citext_hash.o
 
 EXTENSION = citext
-DATA = citext--1.0.sql citext--1.6.sql citext--1.0--1.6.sql citext--1.6--1.0.sql
+DATA = citext--1.0.sql citext--1.6.sql citext--1.0--1.6.sql citext--1.6--1.0.sql \
+	citext--unpackaged--1.0.sql
 
 REGRESS = citext
 

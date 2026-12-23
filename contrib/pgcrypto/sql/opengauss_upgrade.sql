@@ -8,8 +8,8 @@ DROP EXTENSION IF EXISTS pgcrypto CASCADE;
 CREATE EXTENSION pgcrypto VERSION '1.0';
 SELECT 'pgcrypto.baseline' AS test, extversion = '1.0' AS passed
 FROM pg_extension WHERE extname = 'pgcrypto';
-ALTER EXTENSION pgcrypto UPDATE TO '1.2';
-SELECT 'pgcrypto.upgraded' AS test, extversion = '1.2' AS passed
+ALTER EXTENSION pgcrypto UPDATE TO '1.3';
+SELECT 'pgcrypto.upgraded' AS test, extversion = '1.3' AS passed
 FROM pg_extension WHERE extname = 'pgcrypto';
 SELECT 'crypto.armor_roundtrip' AS test,
        dearmor(armor(convert_to('hello 中文', 'UTF8'), ARRAY['Version', 'Comment'], ARRAY['openGauss', 'regression'])) =
@@ -24,12 +24,12 @@ SELECT 'crypto.legacy_digest' AS test, encode(digest('abc', 'sha256'), 'hex') =
 ALTER EXTENSION pgcrypto UPDATE TO '1.0';
 SELECT 'pgcrypto.downgraded' AS test, extversion = '1.0' AS passed
 FROM pg_extension WHERE extname = 'pgcrypto';
-ALTER EXTENSION pgcrypto UPDATE TO '1.2';
-SELECT 'pgcrypto.reupgraded' AS test, extversion = '1.2' AS passed
+ALTER EXTENSION pgcrypto UPDATE TO '1.3';
+SELECT 'pgcrypto.reupgraded' AS test, extversion = '1.3' AS passed
 FROM pg_extension WHERE extname = 'pgcrypto';
 DROP EXTENSION pgcrypto;
 CREATE EXTENSION pgcrypto;
-SELECT 'pgcrypto.fresh_install' AS test, extversion = '1.2' AS passed
+SELECT 'pgcrypto.fresh_install' AS test, extversion = '1.3' AS passed
 FROM pg_extension WHERE extname = 'pgcrypto';
 DROP EXTENSION pgcrypto;
 SELECT 'pgcrypto.drop' AS test,

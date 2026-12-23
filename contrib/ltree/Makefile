@@ -5,7 +5,8 @@ OBJS = 	ltree_io.o ltree_op.o lquery_op.o _ltree_op.o crc32.o \
 	ltxtquery_io.o ltxtquery_op.o ltree_gist.o _ltree_gist.o ltree_hash.o
 
 EXTENSION = ltree
-DATA = ltree--1.0.sql ltree--1.3.sql ltree--1.0--1.3.sql ltree--1.3--1.0.sql
+DATA = ltree--1.0.sql ltree--1.3.sql ltree--1.0--1.3.sql ltree--1.3--1.0.sql \
+	ltree--unpackaged--1.0.sql
 
 REGRESS = ltree
 
