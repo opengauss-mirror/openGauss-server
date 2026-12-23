@@ -1528,6 +1528,18 @@ static void fix_expr_common(PlannerInfo* root, Node* node)
     } else if (IsA(node, Const)) {
         Const* con = (Const*)node;
 
+        /*
+         * A composite Const stores a tuple using the row type layout that was
+         * current when the Const was built.  Track the row relation as a plan
+         * dependency so ALTER TYPE ... ALTER ATTRIBUTE invalidates cached
+         * plans before the stale tuple can be interpreted with a new layout.
+         */
+        if (get_typtype(con->consttype) == TYPTYPE_COMPOSITE) {
+            Oid typrelid = get_typ_typrelid(con->consttype);
+            if (OidIsValid(typrelid))
+                root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, typrelid);
+        }
+
         /* Check for regclass reference */
         if (ISREGCLASSCONST(con))
             root->glob->relationOids = lappend_oid(root->glob->relationOids, DatumGetObjectId(con->constvalue));
@@ -2897,17 +2909,17 @@ typedef struct {
     PlannerInfo *root;
     plan_tree_base_prefix base;
 } spq_extract_plan_dependencies_context;
- 
+
 static bool spq_extract_plan_dependencies_walker(Node *node, spq_extract_plan_dependencies_context *context)
 {
     if (node == NULL)
         return false;
     /* Extract function dependencies and check for regclass Consts */
     fix_expr_common(context->root, node);
- 
+
     return plan_tree_walker(node, (MethodWalker)spq_extract_plan_dependencies_walker, (void *)context);
 }
- 
+
 /*
  * spq_extract_plan_dependencies()
  *              Given a fully built Plan tree, extract their dependencies just as
@@ -2928,10 +2940,10 @@ static bool spq_extract_plan_dependencies_walker(Node *node, spq_extract_plan_de
 void spq_extract_plan_dependencies(PlannerInfo *root, Plan *plan)
 {
     spq_extract_plan_dependencies_context context;
- 
+
     context.base.node = (Node *)(root->glob);
     context.root = root;
- 
+
     (void)spq_extract_plan_dependencies_walker((Node *)plan, &context);
 }
 #endif
