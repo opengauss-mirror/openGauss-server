@@ -993,6 +993,7 @@ test: pg_compatibility
 # test: gs_basebackup
 
 # autonomous transaction Test
+test: autonomous_deadlock
 
 #test jdbc pbe for bypass
 test: bypass_pbe

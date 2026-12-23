@@ -10141,6 +10141,11 @@ static void ProcessCommandUpperY(StringInfo input_message, volatile bool& send_r
 }
 #endif
 
+/* Bits used to split a 64-bit session id into two 32-bit advisory lock tag fields. */
+static const uint32 UINT32_BITS = 32;
+/* LOCKTAG_ADVISORY field 4 variant: the tag is built from two 32-bit keys. */
+static const uint32 ADVISORY_LOCKTAG_TWO_KEYS = 2;
+
 /*
  * ProcessCommandLowerU
  *
@@ -10209,8 +10214,33 @@ static void ProcessCommandLowerU(StringInfo input_message, volatile bool& send_r
         (void)MemoryContextSwitchTo(old);
     }
 
-    /* continue deal with simple query */
-    ProcessCommandUpperQ(input_message, send_ready_for_query, query_started);
+    /*
+     * The autonomous session holds a session-level exclusive advisory lock
+     * keyed by the parent session id, which conflicts with the shared
+     * advisory lock requested by the parent in PQexecAutonm(isLockWait). The
+     * lock must survive the transactions opened after an explicit COMMIT
+     * inside the autonomous block (session scope), so that the parent's wait
+     * can serve as a parent->child wait edge for deadlock detection. Release
+     * it right after each 'u' message is processed (including the error
+     * path) to avoid needless blocking on the parent side.
+     */
+    LOCKTAG autonmLockTag;
+    uint64 parentSessionId = u_sess->autonomous_parent_sessionid;
+    SET_LOCKTAG_ADVISORY(autonmLockTag, u_sess->proc_cxt.MyDatabaseId, (uint32)(parentSessionId >> UINT32_BITS),
+        (uint32)parentSessionId, ADVISORY_LOCKTAG_TWO_KEYS);
+    (void)LockAcquire(&autonmLockTag, ExclusiveLock, true, false);
+    PG_TRY();
+    {
+        /* continue deal with simple query */
+        ProcessCommandUpperQ(input_message, send_ready_for_query, query_started);
+    }
+    PG_CATCH();
+    {
+        (void)LockRelease(&autonmLockTag, ExclusiveLock, true);
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    (void)LockRelease(&autonmLockTag, ExclusiveLock, true);
 }
 
 /*

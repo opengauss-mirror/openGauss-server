@@ -36,6 +36,11 @@
 #include "commands/user.h"
 #define MAX_LINESIZE 32767
 
+/* Bits used to split a 64-bit session id into two 32-bit advisory lock tag fields. */
+static const uint32 UINT32_BITS = 32;
+/* LOCKTAG_ADVISORY field 4 variant: the tag is built from two 32-bit keys. */
+static const uint32 ADVISORY_LOCKTAG_TWO_KEYS = 2;
+
 extern bool PQsendQueryStart(PGconn *conn);
 extern Datum RecordCstringGetDatum(TupleDesc tupdesc, char* string);
 extern void send_only_message_to_frontend(const char* message, bool is_putline);
@@ -596,10 +601,36 @@ PGresult* PQexecAutonm(PGconn* conn, const char* query, int64 automnXid, bool is
         return NULL;
     }
     if (isLockWait) {
+        /*
+         * The autonomous session keeps the first transaction (opened by the
+         * startup query 'start transaction') alive during the whole CALL, and
+         * the parent session waits here until that transaction commits or
+         * aborts. Once an explicit COMMIT is issued inside the autonomous
+         * block, the autonomous session starts a new transaction which may
+         * wait on a row lock held by the parent transaction. That yields only
+         * a one-way child->parent wait edge, so deadlock detection cannot
+         * find any cycle and the parent/child sessions hang forever.
+         *
+         * Request a shared advisory lock keyed by the parent session id. It
+         * conflicts with the exclusive advisory lock that the autonomous
+         * session takes per message in ProcessCommandLowerU. The blocking
+         * LockAcquire registers a parent->child wait edge in the lock
+         * manager, so the autonomous session can detect the cycle within its
+         * deadlock_timeout and report 40P01. Release the lock as soon as the
+         * CALL result is fetched.
+         */
+        LOCKTAG autonmLockTag;
+        uint64 parentSessionId = IS_THREAD_POOL_WORKER ? u_sess->session_id : t_thrd.proc_cxt.MyProcPid;
+        SET_LOCKTAG_ADVISORY(autonmLockTag, u_sess->proc_cxt.MyDatabaseId, (uint32)(parentSessionId >> UINT32_BITS),
+            (uint32)parentSessionId, ADVISORY_LOCKTAG_TWO_KEYS);
         u_sess->SPI_cxt.autonomous_session->SetDeadLockTimeOut();
         XactLockTableWait(automnXid);
-        u_sess->SPI_cxt.autonomous_session->ReSetDeadLockTimeOut();
         CHECK_FOR_INTERRUPTS();
+        (void)LockAcquire(&autonmLockTag, ShareLock, false, false);
+        u_sess->SPI_cxt.autonomous_session->ReSetDeadLockTimeOut();
+        PGresult* result = PQexecAutonmFinish(conn);
+        (void)LockRelease(&autonmLockTag, ShareLock, false);
+        return result;
     }
     return PQexecAutonmFinish(conn);
 }
