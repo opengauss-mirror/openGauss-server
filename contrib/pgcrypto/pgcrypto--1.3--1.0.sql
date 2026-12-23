@@ -1,4 +1,4 @@
-/* contrib/pgcrypto/pgcrypto--1.2--1.0.sql */
+/* contrib/pgcrypto/pgcrypto--1.3--1.0.sql */
 
 -- complain if script is sourced in psql, rather than via ALTER EXTENSION
 \echo Use "ALTER EXTENSION pgcrypto UPDATE TO '1.0'" to load this file. \quit
