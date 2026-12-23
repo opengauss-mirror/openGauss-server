@@ -11,6 +11,7 @@ btree_gin 为常用标量类型提供 GIN 索引类，扩展版本为 1.3。可�
 - 不提供唯一索引、有序扫描或最近邻排序。
 - 不支持 macaddr8 类型；interval 比较遵循 openGauss 原生语义。
 - 仅含 IS NULL 或 IS NOT NULL 的条件不保证使用该索引。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

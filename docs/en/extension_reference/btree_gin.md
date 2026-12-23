@@ -11,6 +11,7 @@ btree_gin provides GIN index classes for common scalar types, version 1.3. It co
 - Does not provide unique indexes, ordered scans, or nearest-neighbor ordering.
 - The macaddr8 type is unsupported. interval comparisons follow native openGauss semantics.
 - Conditions containing only IS NULL or IS NOT NULL are not guaranteed to use this index.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

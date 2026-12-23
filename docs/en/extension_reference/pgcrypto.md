@@ -2,7 +2,7 @@
 
 ## Overview
 
-pgcrypto provides hashing, message authentication, password hashing, random data, and encryption/decryption functions. The extension version is 1.2.
+pgcrypto provides hashing, message authentication, password hashing, random data, and encryption/decryption functions. The extension version is 1.3.
 
 ## Limitations
 
@@ -11,6 +11,7 @@ pgcrypto provides hashing, message authentication, password hashing, random data
 - Available algorithms depend on the build configuration. If compression support is disabled, use the encryption option `compress-algo=0`.
 - armor headers accept ASCII only. The name and value arrays must be one-dimensional, have equal lengths, and contain neither NULL nor line breaks.
 - `gen_random_uuid()` is a built-in kernel function and does not require this extension.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
@@ -98,7 +99,7 @@ SELECT convert_from(dearmor(armor('hello'::bytea)), 'UTF8');
 If version 1.0 is already installed, use ALTER EXTENSION instead of CREATE EXTENSION. Before downgrading, handle objects that depend on the new header interfaces.
 
 ```sql
-ALTER EXTENSION pgcrypto UPDATE TO '1.2';
+ALTER EXTENSION pgcrypto UPDATE TO '1.3';
 -- Downgrade:
 ALTER EXTENSION pgcrypto UPDATE TO '1.0';
 ```

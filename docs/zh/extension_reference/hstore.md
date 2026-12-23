@@ -11,6 +11,7 @@ hstore 提供文本键值对类型，本文介绍 1.8 版本的功能。可在�
 - 不支持 `attrs['key']` 下标语法，读取使用 `->`，更新使用 `||`。
 - GiST 签名固定为 16 字节，不支持设置 siglen；UStore 不支持 GIN/GiST。
 - A 模式下空字符串的处理遵循数据库兼容配置。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装与升级
 

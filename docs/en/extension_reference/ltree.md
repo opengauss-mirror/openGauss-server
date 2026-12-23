@@ -11,6 +11,7 @@ ltree provides hierarchical path types and queries, version 1.3. Paths consist o
 - GiST scalar/array signatures have fixed lengths of 8/28 bytes; siglen cannot be configured.
 - UStore supports reading and writing these types, but this extension provides no UStore index classes.
 - Invalid input raises an error directly; no soft-error input diagnostic interface is provided.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
