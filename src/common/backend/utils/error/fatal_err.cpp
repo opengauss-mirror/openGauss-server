@@ -42,6 +42,18 @@
             return false; \
         } while (0)
 
+/*
+ * Crash dump must read raw stack bytes, including ASan stack redzones.
+ * Keep this helper free of address sanitizer checks so FFIC can finish.
+ */
+#if defined(__clang__)
+#define FFIC_NO_SANITIZE_ADDRESS __attribute__((no_sanitize("address")))
+#elif defined(__GNUC__)
+#define FFIC_NO_SANITIZE_ADDRESS __attribute__((no_sanitize_address))
+#else
+#define FFIC_NO_SANITIZE_ADDRESS
+#endif
+
 #define SIG_BUFLEN 1024
 #define STACK_PRINT_LIMIT 128
 #define TIME_STR_LEN 50
@@ -301,6 +313,7 @@ static void print_registers(int fd, const ucontext_t *uc)
 /*
  * Print top of stack data
  */
+FFIC_NO_SANITIZE_ADDRESS
 static void print_top_stack(int fd, uintptr_t sp)
 {
     output(fd, "====== Top of stack ======\nsp = 0x016%lx\n", sp);
