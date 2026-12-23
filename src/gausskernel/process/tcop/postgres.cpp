@@ -362,7 +362,7 @@ void InitDBSD()
     DBSD_Callbacks cb;
     cb.memAlloc = palloc_func;
     cb.memFree = pfree;
-    
+
     char* rootDir = gs_getenv_r("GAUSSLOG");
     char logRootDir[PATH_MAX + 1] = {'\0'};
     if (rootDir == NULL) {
@@ -3049,7 +3049,7 @@ static void exec_simple_query(const char* query_string, MessageType messageType,
             ReleaseCurrentSubTransaction();
             u_sess->is_xact_abort_sub = false;
         }
-        
+
         /* D_FORMAT xact_abort off ReleaseCurrentSubTransaction */
         if (DB_IS_CMPT(D_FORMAT) && !u_sess->attr.attr_common.enable_xact_abort &&
             TransactionBlockStatusCode() == 'T' && !IsA(parsetree, TransactionStmt) &&
@@ -5067,7 +5067,7 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
     MemoryContextSwitchTo(valueCtx);
     for (paramno = 0; paramno < numParams; paramno++) {
         Oid ptype = psrc->param_types[paramno];
-#ifndef ENABLE_MULTIPLE_NODES			
+#ifndef ENABLE_MULTIPLE_NODES
         char* pmode = NULL;
         if (psrc->param_modes != NULL) {
             pmode = &(psrc->param_modes[paramno]);
@@ -5222,7 +5222,7 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
             }
 #else
             pval = OidReceiveFunctionCall(typreceive, bufptr, typioparam, -1);
-#endif               
+#endif
 
             /* Trouble if it didn't eat the whole buffer */
             if (!isNull && pbuf.cursor != pbuf.len)
@@ -5808,6 +5808,11 @@ void exec_execute_message(const char* portal_name, long max_rows, bool send_end_
     portal = GetPortalByName(portal_name);
     if (!PortalIsValid(portal))
         ereport(ERROR, (errcode(ERRCODE_UNDEFINED_CURSOR), errmsg("portal \"%s\" does not exist", portal_name)));
+
+    /* A failed portal cannot be run; its stmts may reference freed memory. */
+    if (portal->status == PORTAL_FAILED)
+        ereport(ERROR,
+            (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("portal \"%s\" cannot be run", portal_name)));
 
     /*
      * If the original query was a null string, just return
@@ -6527,7 +6532,7 @@ static void exec_describe_portal_message(const char* portal_name)
             (psrc != NULL) ? CachedPlanGetTargetList(psrc) : FetchPortalTargetList(portal),
             portal->formats,
             psrc);
-    } else if (u_sess->hook_cxt.pluginCheckSelectProcHook && 
+    } else if (u_sess->hook_cxt.pluginCheckSelectProcHook &&
                 ((bool (*)(void))u_sess->hook_cxt.pluginCheckSelectProcHook)() &&
                     portal->commandTag && strcasecmp(portal->commandTag, "call") == 0) {
         /* nothing input */
@@ -8631,7 +8636,7 @@ void deal_fronted_lost()
  }
 
 // Update ATF global task counter when Session executes a task
-void GlobalTaskCounterInc() 
+void GlobalTaskCounterInc()
 {
     if (!ENABLE_ATF_TIMEOUT) {
         return;
@@ -9718,7 +9723,7 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
             if (BEENTRY_STMEMENET_CXT.nettime_trace_is_working) {
                 send_dbtime_to_driver(BEENTRY_STMEMENET_CXT.total_db_time);
                 BEENTRY_STMEMENET_CXT.total_db_time = 0;
-            } 
+            }
 
             /*
              * If connection to client is lost, we do not need to send message to client.
@@ -9879,7 +9884,7 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
 #endif
         if (!query_started) {
             query_started = true;
-            BEENTRY_STMEMENET_CXT.nettime_trace_is_working = nettime_trace_is_working();        
+            BEENTRY_STMEMENET_CXT.nettime_trace_is_working = nettime_trace_is_working();
         }
 
         /* update our elapsed time statistics. */
@@ -10138,7 +10143,7 @@ static void ProcessCommandLowerU(StringInfo input_message, volatile bool& send_r
         /* we use session memory context to remember all node info in this cluster. */
         MemoryContext old = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_EXECUTOR));
 
-        ResourceOwner tmpOwner = 
+        ResourceOwner tmpOwner =
                 ResourceOwnerCreate(t_thrd.utils_cxt.CurrentResourceOwner, "CheckUserOid",
                     THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_SECURITY));
         t_thrd.utils_cxt.CurrentResourceOwner = tmpOwner;
@@ -13661,7 +13666,7 @@ static void ProcessCommandLowerN(StringInfo input_message, volatile bool& send_r
 {
     errno_t rc = EOK;
     uint64 csn = 0;
-    
+
     /* Get the csn passed down */
     rc = memcpy_s(&csn, sizeof(uint64), pq_getmsgbytes(input_message, sizeof(uint64)), sizeof(uint64));
     securec_check(rc, "", "");
@@ -13691,7 +13696,7 @@ static void ProcessCommandUpperN(StringInfo input_message, volatile bool& send_r
 {
     errno_t rc = EOK;
     uint64 csn = 0;
-    
+
     /* Set the commit csn passed down */
     rc = memcpy_s(&csn, sizeof(uint64), pq_getmsgbytes(input_message, sizeof(uint64)), sizeof(uint64));
     securec_check(rc, "", "");

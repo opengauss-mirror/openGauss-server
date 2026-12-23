@@ -810,9 +810,9 @@ bool PreCommit_Portals(bool isPrepare, bool STP_commit)
             if(owner && STP_commit) {
                 ResourceOwnerDecrementNsnapshots(owner, portal->queryDesc);
             }
-              
+
             /*
-             * if we are in commit within stored procedure need to keep resowner and it will be used to 
+             * if we are in commit within stored procedure need to keep resowner and it will be used to
              * connect new local resources. OTherwise it will cause leak snapshots reference warning, beasue the
              * the new snapshtos does not have owner.
              */
@@ -960,7 +960,7 @@ void AtAbort_Portals(bool STP_rollback)
          * Any resources belonging to the portal will be released in the
          * upcoming transaction-wide cleanup; they will be gone before we run
          * PortalDrop. Can not reset resonwer to NUll if
-         * we are in STP_rollback, because the Portal is still alive. If we set 
+         * we are in STP_rollback, because the Portal is still alive. If we set
          * resowner to NUll it will cause leak snapshots reference error, because
          * the new snapshots does not have owner.
          */
@@ -1060,6 +1060,16 @@ void PortalErrorCleanup(void)
     while ((hentry = (PortalHashEnt *) hash_seq_search(&status)) != NULL) {
 	Portal portal = hentry->portal;
         if (portal->autoHeld) {
+            portal->portalPinned = false;
+            PortalDrop(portal, false);
+        } else if (portal->status == PORTAL_FAILED && portal->name[0] == '\0') {
+            /*
+             * A failed unnamed portal keeps dangling stmts/sourceText pointing
+             * into msg_mem_cxt, which is reset before each new message; drop it
+             * here so a later Execute of the unnamed portal cannot dereference
+             * freed memory. Named portals are left untouched to preserve cursor
+             * semantics.
+             */
             portal->portalPinned = false;
             PortalDrop(portal, false);
         }
