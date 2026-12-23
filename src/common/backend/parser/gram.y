@@ -19520,7 +19520,7 @@ RenameStmt: ALTER AGGREGATE func_name aggr_args RENAME TO name
 			| ALTER DOMAIN_P any_name RENAME CONSTRAINT name TO name
 				{
 					RenameStmt *n = makeNode(RenameStmt);
-					n->renameType = OBJECT_CONSTRAINT;
+					n->renameType = OBJECT_DOMCONSTRAINT;
 					n->relationType = OBJECT_DOMAIN;
 					n->object = $3;
 					n->subname = $6;

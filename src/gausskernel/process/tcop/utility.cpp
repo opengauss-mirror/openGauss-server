@@ -8517,6 +8517,7 @@ static const char* AlterObjectTypeCommandTag(ObjectType obj_type)
             tag = "ALTER DATABASE";
             break;
         case OBJECT_DOMAIN:
+        case OBJECT_DOMCONSTRAINT:
             tag = "ALTER DOMAIN";
             break;
         case OBJECT_EVENT_TRIGGER:
