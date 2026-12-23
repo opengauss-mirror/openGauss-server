@@ -805,9 +805,8 @@ bool UBTreeParallelSteppage(IndexScanDesc ubt_scan, ScanDirection dir)
                               &ubt_so->currPos,
                               offsetof(BTScanPosData, items[1]) + ubt_so->currPos.lastItem * sizeof(BTScanPosItem));
         securec_check(rc, "", "");
-        if (ubt_so->markTuples) {
-            rc = memcpy_s(ubt_so->markTuples, (size_t)ubt_so->currPos.nextTupleOffset, ubt_so->currTuples,
-                          (size_t)ubt_so->currPos.nextTupleOffset);
+        if (ubt_so->markTuples && ubt_so->currPos.nextTupleOffset > 0) {
+            rc = memcpy_s(ubt_so->markTuples, BLCKSZ, ubt_so->currTuples, (size_t)ubt_so->currPos.nextTupleOffset);
             securec_check(rc, "", "");
         }
         ubt_so->markPos.itemIndex = ubt_so->markItemIndex;

@@ -652,9 +652,8 @@ Datum ubtrestrpos(PG_FUNCTION_ARGS)
                                   &so->markPos,
                                   offsetof(BTScanPosData, items[1]) + so->markPos.lastItem * sizeof(BTScanPosItem));
             securec_check(rc, "", "");
-            if (so->currTuples) {
-                rc = memcpy_s(so->currTuples, (size_t)so->markPos.nextTupleOffset, so->markTuples,
-                              (size_t)so->markPos.nextTupleOffset);
+            if (so->currTuples && so->markPos.nextTupleOffset > 0) {
+                rc = memcpy_s(so->currTuples, BLCKSZ, so->markTuples, (size_t)so->markPos.nextTupleOffset);
                 securec_check(rc, "", "");
             }
         }
