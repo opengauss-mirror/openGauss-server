@@ -307,6 +307,7 @@ typedef struct {
     uint32 DiffXidsCount;       /*number of different xids between GTM and the local*/
     LocalSysDBCache *lsc_dbcache;
     uint64 curSequence;
+    int xactIsoLevel;
 } StreamTxnContext;
 
 /*
