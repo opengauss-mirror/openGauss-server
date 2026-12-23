@@ -1322,6 +1322,25 @@ restart:
 
         *inplaceUpdated = true;
 
+        /*
+         * When a locker is still active, also check whether the inplace update xid
+         * is visible to our snapshot (same as UHEAPTUPLESTATUS_MULTI_LOCKED).
+         */
+        if ((TransactionIdIsCurrentTransactionId(locker) ||
+                TransactionIdIsInProgress(locker, NULL, false, !isLockerSubXact)) &&
+            tdinfo->td_slot != UHEAPTUP_SLOT_FROZEN && !TransactionIdOlderThanFrozenXid(tdinfo->xid) &&
+            UHeapTransactionIdDidCommit(tdinfo->xid)) {
+            if (TransactionIdIsValid(conflictXid) && isUpsert) {
+                bool isUpdatedByOthers = (conflictXid != tdinfo->xid);
+                if (isUpdatedByOthers) {
+                    return TM_Updated;
+                }
+            }
+            if (!avoidVisCheck && !CommittedXidVisibleInSnapshot(tdinfo->xid, snapshot, buffer)) {
+                return TM_Updated;
+            }
+        }
+
         if (TransactionIdIsCurrentTransactionId(locker)) {
             if (!isLockForUpdate) {
                 // let waiter handle this case, possibly already locked
