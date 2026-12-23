@@ -4,3 +4,12 @@
 [gaussdb] FATAL: The option '-p' need a parameter.
 \! @abs_bindir@/gaussdb --single_node -p @portstring@s -D @abs_srcdir@/tmp_check/datanode1/ 2>&1| grep FATAL
 --?.*FATAL:  invalid value for parameter "port": "@portstring@s"
+-- Check password constraints against the complete startup configuration.
+\! printf '%s\n' password_min_length=999 password_max_length=999 | @abs_bindir@/gaussdb --single_node -D @abs_builddir@/results -c config_file=/dev/stdin -C password_min_length 2>/dev/null
+999
+\! printf '%s\n' password_max_length=6 password_min_length=6 | @abs_bindir@/gaussdb --single_node -D @abs_builddir@/results -c config_file=/dev/stdin -C password_max_length 2>/dev/null
+6
+\! printf '%s\n' password_min_uppercase=33 password_max_length=64 | @abs_bindir@/gaussdb --single_node -D @abs_builddir@/results -c config_file=/dev/stdin -C password_min_uppercase 2>/dev/null
+33
+\! printf '%s\n' password_min_length=65 password_max_length=64 | @abs_bindir@/gaussdb --single_node -D @abs_builddir@/results -c config_file=/dev/stdin -C password_min_length 2>&1 | grep -o 'FATAL:  password_min_length.*'
+FATAL:  password_min_length (65) should be no more than password_max_length (64).

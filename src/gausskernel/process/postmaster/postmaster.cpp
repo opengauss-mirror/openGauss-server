@@ -234,8 +234,8 @@
 #include "storage/spin.h"
 #include "threadpool/threadpool.h"
 #include "utils/guc.h"
-#include "utils/guc_storage.h"
 #include "utils/guc_security.h"
+#include "utils/guc_storage.h"
 #include "utils/guc_tables.h"
 #include "utils/mmpool.h"
 #include "utils/pg_locale.h"
@@ -2312,7 +2312,10 @@ int PostmasterMain(int argc, char* argv[])
                                 (errcode(ERRCODE_SYNTAX_ERROR), errmsg("-c %s requires a value", optCtxt.optarg)));
                     }
 
+                    /* Check password settings together after command-line and file options are loaded. */
+                    t_thrd.utils_cxt.restoringGucOptions = true;
                     SetConfigOption(name, value, PGC_POSTMASTER, PGC_S_ARGV);
+                    t_thrd.utils_cxt.restoringGucOptions = false;
                 }
                 pfree(name);
 
@@ -2374,6 +2377,8 @@ int PostmasterMain(int argc, char* argv[])
     }
 #else
     if (FencedUDFMasterMode) {
+        /* This mode skips SelectConfigFiles(). */
+        (void)ValidatePasswordLenConfig(true);
 #ifdef ENABLE_BBOX
         /* disable bbox for fenced UDF process */
         SetConfigOption("enable_bbox_dump", "false", PGC_POSTMASTER, PGC_S_ARGV);
@@ -3900,11 +3905,6 @@ static void CheckShareStorageConfigConflicts(void)
     }
 }
 
-static void CheckPasswordLenConfigConflicts(void)
-{
-    (void)ValidatePasswordLenConfig(true);
-}
-
 /*
  * Check for invalid combinations of GUC settings during starting up.
  */
@@ -3960,7 +3960,6 @@ static void CheckGUCConflicts(void)
     }
     CheckExtremeRtoGUCConflicts();
     CheckShareStorageConfigConflicts();
-    CheckPasswordLenConfigConflicts();
 #if ((defined(USE_SSL)) && (defined(USE_TASSL)))
     CheckSSLConflict();
 #endif

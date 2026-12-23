@@ -1939,7 +1939,7 @@ typedef struct knl_t_utils_context {
 
     bool backend_reserved;
 
-    /* Skip transient cross-parameter checks while restoring the GUC snapshot. */
+    /* Defer cross-parameter checks during startup configuration and GUC snapshot restore. */
     bool restoringGucOptions;
 } knl_t_utils_context;
 
