@@ -1442,7 +1442,7 @@ static void UBTreeSaveItem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, 
 
     if (needRecheck) {
         if (!so->currTuples) {
-            so->currTuples = (char *)palloc(BLCKSZ * 2);
+            so->currTuples = (char *)palloc(BLCKSZ << 1);
             so->markTuples = so->currTuples + BLCKSZ;
         }
         Size itupsz = IndexTupleSize(itup);
