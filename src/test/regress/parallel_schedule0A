@@ -105,6 +105,7 @@ test: fetch_rows_with_ties
 #test: hw_pwd_encryption_sm3
 
 test: sync_standy_names
+test: alter_system_string
 
 #test event
 #test: event

@@ -658,11 +658,7 @@ static char** read_shared_guc_file(const char *path);
 static bool isMatchOptionName(char* optLine, const char* paraName,
     int paraLength, int* paraOffset, int* valueLength, int* valueOffset, bool ignore_case)
 {
-    char* p = NULL;
-    char* q = NULL;
-    char* tmp = NULL;
-
-    p = optLine;
+    char* p = optLine;
 
     /* Skip all the blanks at the begin of the optLine */
     scape_space(&p);
@@ -696,34 +692,36 @@ static bool isMatchOptionName(char* optLine, const char* paraName,
 
     /* Skip all the blanks after '=' and before the value */
     scape_space(&p);
-    q = p + 1;
-    tmp = q;
-
-    while (*q && !('\n' == *q || '#' == *q)) {
-        if (!isspace((unsigned char)*q)) {
-            /* End of string */
-            if ('\'' == *q) {
-                tmp = ++q;
-                break;
-            } else {
-                tmp = ++q;
-            }
-        } else {
-            /*
-             * If paraName is a string, the ' ' is considered to
-             * be part of the string.
-             */
-            (*p == '\'') ? (tmp = ++q) : q++;
-        }
-    }
 
     if (valueOffset != NULL) {
         *valueOffset = p - optLine;
     }
 
-    if (valueLength != NULL) {
-        *valueLength = (NULL == tmp) ? 0 : (tmp - p);
+    if (valueLength == NULL) {
+        return true;
     }
+
+    /* Match guc-file.l so that only a '#' outside the quoted value starts a comment. */
+    const char* end = p;
+    if (*p == '\'') {
+        end++;
+        while (*end != '\0' && *end != '\n') {
+            if ((*end == '\\' && end[1] != '\0' && end[1] != '\n') || (*end == '\'' && end[1] == '\'')) {
+                end += 2;
+            } else if (*end == '\'') {
+                end++;
+                break;
+            } else {
+                end++;
+            }
+        }
+    } else {
+        end += strcspn(p, "#\n");
+        while (end > p && isspace((unsigned char)end[-1])) {
+            end--;
+        }
+    }
+    *valueLength = end - p;
 
     return true;
 }
@@ -5030,9 +5028,6 @@ static void ShowGUCConfigOption(const char* name, DestReceiver* dest);
 static void ShowAllGUCConfig(const char* likename, DestReceiver* dest);
 static char* _ShowOption(struct config_generic* record, bool use_units, bool is_show);
 static bool validate_option_array_item(const char* name, const char* value, bool skipIfNoPermissions);
-#ifndef ENABLE_MULTIPLE_NODES
-static void replace_config_value(char** optlines, char* name, char* value, config_type vartype, ConfFileLock* filelock);
-#endif
 
 /*
  * Some infrastructure for checking malloc/strdup/realloc calls
@@ -9291,62 +9286,57 @@ static char* flatten_set_variable_args(const char* name, List* args)
 }
 
 #ifndef ENABLE_MULTIPLE_NODES
-/*
- * This function takes list of all configuration parameters in
- * postgresql.conf and parameter to be updated as input arguments and
- * replace the updated configuration parameter value in a list. If the
- * parameter to be updated is new then it is appended to the list of
- * parameters.
- */
-static void replace_config_value(char** optlines, char* name, char* value, config_type vartype, ConfFileLock* filelock)
+/* Serialize the validated value as one configuration assignment before taking the file locks. */
+static void format_config_value(StringInfo line, const char* name, const char* value, config_type vartype)
+{
+    initStringInfo(line);
+    appendStringInfo(line, "%s = ", name);
+    if (vartype == PGC_STRING) {
+        /* GUC_scanstr decodes backslash escapes inside single quotes. */
+        appendStringInfoChar(line, '\'');
+        for (const char* p = value; *p != '\0'; p++) {
+            if (*p == '\n') {
+                appendStringInfoString(line, "\\n");
+            } else if (*p == '\r') {
+                appendStringInfoString(line, "\\r");
+            } else {
+                if (SQL_STR_DOUBLE(*p, true)) {
+                    appendStringInfoChar(line, '\\');
+                }
+                appendStringInfoChar(line, *p);
+            }
+        }
+        appendStringInfoChar(line, '\'');
+    } else {
+        appendStringInfoString(line, value);
+    }
+}
+
+/* Leave optlines unchanged on failure so the caller can release both locks before reporting the error. */
+static bool replace_config_value(char** optlines, const char* name, StringInfo line, size_t maxLineLen)
 {
     Assert(optlines != NULL);
 
-    int index = 0;
     int optvalue_off = 0;
     int optvalue_len = 0;
-    char* newline = (char*)pg_malloc(MAX_PARAM_LEN);
-    int rc = 0;
-
-    switch (vartype) {
-        case PGC_BOOL:
-        case PGC_INT:
-        case PGC_INT64:
-        case PGC_REAL:
-        case PGC_ENUM:
-            rc = snprintf_s(newline, MAX_PARAM_LEN, MAX_PARAM_LEN - 1, "%s = %s\n", name, value);
-            break;
-        case PGC_STRING:
-            if (strlen(name) + strlen(value) + 6 >= MAX_PARAM_LEN) {
-                pfree(newline);
-                release_file_lock(filelock);
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the length of GUC string type value exceed 1024.")));
-            }
-            rc = snprintf_s(newline, MAX_PARAM_LEN, MAX_PARAM_LEN - 1, "%s = '%s'\n", name, value);
-            break;
-    }
-    securec_check_ss(rc, "\0", "\0");
-
-    index = find_guc_option(optlines, name, NULL, NULL, &optvalue_off, &optvalue_len, true);
-
-    /* add or replace */
+    int index = find_guc_option(optlines, name, NULL, NULL, &optvalue_off, &optvalue_len, true);
+    const char* suffix = "\n";
     if (index == INVALID_LINES_IDX) {
-        /* find the first NULL point reserved. */
         for (index = 0; optlines[index] != NULL; index++);
-
     } else {
-        /* copy comment to newline and pfree old line */
-        rc = strncpy_s(newline + rc - 1, MAX_PARAM_LEN - rc,
-                       optlines[index] + optvalue_off + optvalue_len, MAX_PARAM_LEN - rc - 1);
-        securec_check(rc, "\0", "\0");
-        if (optlines[index] != NULL) {
-            pfree(optlines[index]);
-            optlines[index] = NULL;
+        const char* oldSuffix = optlines[index] + optvalue_off + optvalue_len;
+        if (*oldSuffix != '\0') {
+            suffix = oldSuffix;
         }
-
     }
 
-    optlines[index] = newline;
+    if (line->len + strlen(suffix) > maxLineLen) {
+        return false;
+    }
+    appendStringInfoString(line, suffix);
+    pfree_ext(optlines[index]);
+    optlines[index] = line->data;
+    return true;
 }
 
 /*
@@ -9631,9 +9621,20 @@ void AlterSystemSetConfigFile(AlterSystemStmt * altersysstmt)
     char** opt_lines = NULL;
     struct config_generic *record = NULL;
 
+    StringInfoData line;
     ConfFileLock filelock = {NULL, 0};
 
     CheckAndGetAlterSystemSetParam(altersysstmt, &name, &value, &record);
+    format_config_value(&line, name, value, record->vartype);
+
+    /* Reserve the terminator and, for standby-local settings, the '#' added by comment_guc_lines. */
+    size_t maxLineLen = MAX_PARAM_LEN - 1;
+    for (int i = 0; i < g_reserve_param_num; i++) {
+        if (g_reserve_param[i] != NULL && guc_name_compare(name, g_reserve_param[i]) == 0) {
+            maxLineLen--;
+            break;
+        }
+    }
 
     ConfFileNameCat(ConfFileName, ConfTmpFileName, ConfTmpBakFileName, ConfLockFileName);
 
@@ -9651,7 +9652,15 @@ void AlterSystemSetConfigFile(AlterSystemStmt * altersysstmt)
      * exists OR add it as a new cofiguration parameter in the file.
      * and we should leave postgresql.conf.bak like gs_guc.
      */
-    replace_config_value(opt_lines, name, value, record->vartype, &filelock);
+    if (!replace_config_value(opt_lines, name, &line, maxLineLen)) {
+        LWLockRelease(ConfigFileLock);
+        release_file_lock(&filelock);
+        release_opt_lines(opt_lines);
+        FreeStringInfo(&line);
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg("configuration line for parameter \"%s\" would exceed %zu bytes including comments and newline",
+                name, maxLineLen)));
+    }
     WriteAlterSystemSetGucFile(ConfTmpFileName, opt_lines, &filelock);
     opt_lines = read_guc_file(ConfTmpFileName);
     WriteAlterSystemSetGucFile(ConfTmpBakFileName, opt_lines, &filelock);
