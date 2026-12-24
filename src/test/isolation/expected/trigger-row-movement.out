@@ -1,0 +1,30 @@
+Parsed test spec with 2 sessions
+
+starting permutation: disable delete1 update2 commit1
+step disable: ALTER TABLE move_test DISABLE ROW MOVEMENT;
+step delete1: DELETE FROM move_test WHERE id = 1;
+step update2: UPDATE move_test SET v = 999 WHERE id = 1; <waiting ...>
+step commit1: COMMIT;
+step update2: <... completed>
+resulting_tuple
+
+
+starting permutation: move1 update2 commit1
+step move1: UPDATE move_test SET p = 15 WHERE id = 1;
+step update2: UPDATE move_test SET v = 999 WHERE id = 1; <waiting ...>
+step commit1: COMMIT;
+step update2: <... completed>
+error in steps commit1 update2: ERROR:  partition table update conflict
+resulting_tuple
+
+id=1, p=15, v=100
+
+starting permutation: move1 delete2 commit1
+step move1: UPDATE move_test SET p = 15 WHERE id = 1;
+step delete2: DELETE FROM move_test WHERE id = 1; <waiting ...>
+step commit1: COMMIT;
+step delete2: <... completed>
+error in steps commit1 delete2: ERROR:  partition table delete conflict
+resulting_tuple
+
+id=1, p=15, v=100
