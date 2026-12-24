@@ -244,6 +244,90 @@ Archive* OpenArchive(const char* FileSpec, const ArchiveFormat fmt, CryptoModule
 }
 
 /* Public */
+/*
+ * Buffer size for coalescing writes in encrypted plain-format output: one
+ * aggregated block becomes one encrypted record (and one write() syscall).
+ * Without coalescing, every row arriving from COPY produces one encrypted
+ * record per line, which makes narrow-row tables much slower and bloats
+ * the output file with per-record headers.
+ */
+#define ENCRYPT_AGG_BUF_SIZE (64 * 1024)
+
+/*
+ * Wrap the data accumulated in AH->encAggBuf as a single encrypted record
+ * and write it out. Used by WriteEncryptedAggregated when the buffer fills
+ * up and by RestoreArchive to flush the remainder before the output is
+ * switched back to stdout.
+ */
+static void FlushEncryptedAggBuffer(ArchiveHandle* AH)
+{
+    bool encrypt_result = false;
+
+    if (AH->encAggBuf == NULL || AH->encAggBufUsed == 0) {
+        return;
+    }
+
+    encrypt_result = writeFileAfterEncryption((FILE*)AH->OF,
+        AH->encAggBuf,
+        (int)AH->encAggBufUsed,
+        MAX_DECRYPT_BUFF_LEN,
+        AH->publicArc.Key,
+        AH->publicArc.rand,
+        AH->publicArc.cryptoModuleCtx.key_ctx,
+        crypto_encrypt_decrypt_use,
+        AH->publicArc.cryptoModuleCtx.hmac_ctx,
+        crypto_hmac_use,
+        AH->publicArc.g_deriver_key,
+        AH->publicArc.g_aes_vector);
+    AH->encAggBufUsed = 0;
+    if (!encrypt_result) {
+        exit_horribly(modulename, "Encryption failed: %s\n", strerror(errno));
+    }
+}
+
+/*
+ * Coalesce small writes into block-sized encrypted records: the buffer is
+ * flushed when the next chunk would not fit, so one record normally covers
+ * many rows. A single chunk larger than the buffer goes out as its own
+ * record.
+ */
+static void WriteEncryptedAggregated(ArchiveHandle* AH, const char* ptr, size_t datalen)
+{
+    bool encrypt_result = false;
+    errno_t rc;
+
+    if (AH->encAggBuf == NULL) {
+        AH->encAggBuf = (char*)pg_malloc(ENCRYPT_AGG_BUF_SIZE);
+    }
+    if (AH->encAggBufUsed > 0 && AH->encAggBufUsed + datalen > ENCRYPT_AGG_BUF_SIZE) {
+        FlushEncryptedAggBuffer(AH);
+    }
+    if (datalen >= ENCRYPT_AGG_BUF_SIZE) {
+        encrypt_result = writeFileAfterEncryption((FILE*)AH->OF,
+            (char*)ptr,
+            (int)datalen,
+            MAX_DECRYPT_BUFF_LEN,
+            AH->publicArc.Key,
+            AH->publicArc.rand,
+            AH->publicArc.cryptoModuleCtx.key_ctx,
+            crypto_encrypt_decrypt_use,
+            AH->publicArc.cryptoModuleCtx.hmac_ctx,
+            crypto_hmac_use,
+            AH->publicArc.g_deriver_key,
+            AH->publicArc.g_aes_vector);
+        if (!encrypt_result) {
+            exit_horribly(modulename, "Encryption failed: %s\n", strerror(errno));
+        }
+    } else {
+        rc = memcpy_s(AH->encAggBuf + AH->encAggBufUsed,
+            ENCRYPT_AGG_BUF_SIZE - AH->encAggBufUsed,
+            ptr,
+            datalen);
+        securec_check_c(rc, "\0", "\0");
+        AH->encAggBufUsed += datalen;
+    }
+}
+
 void CloseArchive(Archive* AHX)
 {
     int res = 0;
@@ -595,7 +679,31 @@ void RestoreArchive(Archive* AHX)
         securec_check_c(rc, "\0", "\0");
         rc = memcpy_s(p, RANDOM_LEN, AH->publicArc.rand, RANDOM_LEN);
         securec_check_c(rc, "\0", "\0");
-        (void)ahwrite(p, 1, RANDOM_LEN, AH);
+        /*
+         * Write the salt header directly instead of through ahwrite: the
+         * record framing code writes it verbatim only when it sees the raw
+         * salt, so it must not be coalesced into the first encrypted record.
+         * The gzOut path keeps the original ahwrite behaviour.
+         */
+        if (!AH->gzOut) {
+            bool encrypt_result = writeFileAfterEncryption((FILE*)AH->OF,
+                p,
+                RANDOM_LEN,
+                MAX_DECRYPT_BUFF_LEN,
+                AH->publicArc.Key,
+                AH->publicArc.rand,
+                AH->publicArc.cryptoModuleCtx.key_ctx,
+                crypto_encrypt_decrypt_use,
+                AH->publicArc.cryptoModuleCtx.hmac_ctx,
+                crypto_hmac_use,
+                AH->publicArc.g_deriver_key,
+                AH->publicArc.g_aes_vector);
+            if (!encrypt_result) {
+                exit_horribly(modulename, "Encryption failed: %s\n", strerror(errno));
+            }
+        } else {
+            (void)ahwrite(p, 1, RANDOM_LEN, AH);
+        }
         free(p);
         p = NULL;
     }
@@ -762,6 +870,17 @@ void RestoreArchive(Archive* AHX)
      * Clean up & we're done.
      */
     AH->stage = STAGE_FINALIZING;
+
+    /*
+     * Flush the remainder of the encrypted plain-format aggregate buffer
+     * while AH->OF still refers to the dump file: RestoreOutput below
+     * switches the output back to stdout before CloseArchive runs.
+     */
+    if (AH->encAggBuf != NULL) {
+        FlushEncryptedAggBuffer(AH);
+        free(AH->encAggBuf);
+        AH->encAggBuf = NULL;
+    }
 
     if ((NULL != ropt->filename) || ropt->compression)
         RestoreOutput(AH, sav);
@@ -1777,21 +1896,10 @@ int ahwrite(const void* ptr, size_t size, size_t nmemb, ArchiveHandle* AH)
         } else {
             /* Database Security: Data importing/dumping support AES128. */
             if (true == AH->publicArc.encryptfile) {
-                res = size * nmemb;
-                encrypt_result = writeFileAfterEncryption((FILE*)AH->OF,
-                    (char*)ptr,
-                    (size * nmemb),
-                    MAX_DECRYPT_BUFF_LEN,
-                    AH->publicArc.Key,
-                    AH->publicArc.rand,
-                    AH->publicArc.cryptoModuleCtx.key_ctx,
-                    crypto_encrypt_decrypt_use,
-                    AH->publicArc.cryptoModuleCtx.hmac_ctx,
-                    crypto_hmac_use,
-                    AH->publicArc.g_deriver_key,
-                    AH->publicArc.g_aes_vector);
-                if (!encrypt_result)
-                    exit_horribly(modulename, "Encryption failed: %s\n", strerror(errno));
+                size_t datalen = size * nmemb;
+
+                res = datalen;
+                WriteEncryptedAggregated(AH, (const char*)ptr, datalen);
             } else {
                 res = fwrite(ptr, size, nmemb, (FILE*)AH->OF);
                 if (res != nmemb)

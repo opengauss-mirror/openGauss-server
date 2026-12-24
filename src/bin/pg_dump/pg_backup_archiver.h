@@ -253,6 +253,15 @@ typedef struct _archiveHandle {
 
     CustomOutPtr CustomOutptr; /* Alternative script output routine */
 
+    /*
+     * Aggregate buffer for encrypted plain-format output: coalesce small
+     * writes (one per table row) into block-sized encrypted records instead
+     * of one record per row. Allocated on first use in ahwrite, flushed and
+     * freed in CloseArchive. NULL when unused (pg_malloc_zero'ed AH).
+     */
+    char* encAggBuf;
+    size_t encAggBufUsed;
+
     /* Stuff for direct DB connection */
     char* archdbname; /* DB name *read* from archive */
     enum trivalue promptPassword;
