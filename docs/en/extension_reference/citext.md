@@ -11,6 +11,7 @@ citext provides a case-insensitive text type, version 1.6. It is useful for user
 - For case-sensitive behavior, explicitly cast to text or specify the c flag for regular-expression functions.
 - citext_pattern_ops supports explicit pattern comparison operators. LIKE is not guaranteed to generate prefix index conditions automatically.
 - Empty-string handling in A compatibility mode follows the database compatibility configuration.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

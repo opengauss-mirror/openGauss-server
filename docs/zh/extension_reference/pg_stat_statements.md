@@ -11,6 +11,7 @@ pg_stat_statements 按用户、数据库、语句指纹及是否为顶层语句�
 - 普通临时表的数据块活动计入 shared_*；temp_* 表示排序、哈希等产生的临时文件。
 - queryid 不保证在不同版本间保持一致；二进制升级后旧格式的持久化统计不保留。
 - 其他用户的 SQL 文本与 queryid 仅向具备相应管理权限的用户开放；重置函数默认不向 PUBLIC 授权。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
@@ -34,15 +35,68 @@ shared_preload_libraries = 'pg_stat_statements'
 CREATE EXTENSION pg_stat_statements;
 ```
 
-## 参数与接口
+## GUC 参数
 
-| 参数 | 默认值 | 说明 |
-|---|---|---|
-| pg_stat_statements.max | 5000 | 最多保留的语句条目数，修改后需重启 |
-| pg_stat_statements.track | top | top 记录顶层语句，all 包含嵌套语句，none 停止采集 |
-| pg_stat_statements.track_utility | on | 是否记录工具类语句 |
-| pg_stat_statements.track_planning | off | 是否采集规划次数与耗时 |
-| pg_stat_statements.save | on | 是否在正常关机时保存统计，修改后重新加载配置 |
+### pg_stat_statements.max
+
+**参数说明**：指定最多保留的语句统计条目数。达到上限后，插件会淘汰部分条目，为新语句腾出空间。
+
+该参数属于POSTMASTER类型参数。
+
+**取值范围**：整型，`100`～`1073741823`（含边界）。
+
+**默认值**：`5000`
+
+### pg_stat_statements.track
+
+**参数说明**：指定采集统计信息的语句范围。`top` 仅采集顶层语句，`all` 还采集嵌套语句，`none` 停止采集。
+
+该参数属于SUSET类型参数。
+
+**取值范围**：枚举型，`top`、`all`、`none`。
+
+**默认值**：`top`
+
+### pg_stat_statements.track_utility
+
+**参数说明**：控制是否采集工具类语句的统计信息。
+
+该参数属于SUSET类型参数。
+
+**取值范围**：布尔型
+
+- on表示采集工具类语句的统计信息。
+- off表示不采集工具类语句的统计信息。
+
+**默认值**：on
+
+### pg_stat_statements.track_planning
+
+**参数说明**：控制是否采集语句的规划次数和规划耗时。
+
+该参数属于SUSET类型参数。
+
+**取值范围**：布尔型
+
+- on表示记录规划次数和规划耗时。
+- off表示停止统计后续的规划次数和规划耗时。
+
+**默认值**：off
+
+### pg_stat_statements.save
+
+**参数说明**：控制实例正常关闭时是否保存语句统计信息，供下次启动时恢复。
+
+该参数属于SIGHUP类型参数。
+
+**取值范围**：布尔型
+
+- on表示实例正常关闭时保存统计信息，下次启动时恢复。
+- off表示实例正常关闭时不保存统计信息。
+
+**默认值**：on
+
+## 接口参考
 
 I/O 耗时还需开启内核参数 track_io_timing。
 

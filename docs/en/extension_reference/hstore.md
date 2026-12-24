@@ -11,6 +11,7 @@ hstore provides a text key/value type. This page describes version 1.8. A column
 - The `attrs['key']` subscript syntax is unsupported. Read values with `->` and update them with `||`.
 - GiST signatures have a fixed length of 16 bytes; siglen cannot be configured. UStore does not support GIN/GiST.
 - Empty-string handling in A compatibility mode follows the database compatibility configuration.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation and Upgrade
 

@@ -11,6 +11,7 @@ pg_stat_statements aggregates SQL statistics by user, database, query fingerprin
 - Block activity for ordinary temporary tables is counted in shared_*; temp_* represents temporary files created by sorting, hashing, and similar operations.
 - queryid is not guaranteed to remain consistent across versions. Persisted statistics in an older binary format are not retained after a binary upgrade.
 - Only users with the required administrative privileges can view other users' SQL text and queryid. Reset functions are not granted to PUBLIC by default.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
@@ -34,15 +35,68 @@ Run the following statements in the target database:
 CREATE EXTENSION pg_stat_statements;
 ```
 
-## Parameters and Interfaces
+## GUC Parameters
 
-| Parameter | Default | Description |
-|---|---|---|
-| pg_stat_statements.max | 5000 | Maximum number of statement entries; changes require a restart |
-| pg_stat_statements.track | top | top tracks top-level statements, all includes nested statements, and none disables collection |
-| pg_stat_statements.track_utility | on | Whether to track utility statements |
-| pg_stat_statements.track_planning | off | Whether to collect planning counts and times |
-| pg_stat_statements.save | on | Whether to save statistics on clean shutdown; changes require a configuration reload |
+### pg_stat_statements.max
+
+**Parameter description**: Sets the maximum number of statement statistics entries to retain. When this limit is reached, the extension evicts entries to make room for new statements.
+
+This parameter is a POSTMASTER parameter.
+
+**Value range**: Integer from `100` to `1073741823`, inclusive.
+
+**Default value**: `5000`
+
+### pg_stat_statements.track
+
+**Parameter description**: Selects which statements to track. `top` tracks only top-level statements, `all` includes nested statements, and `none` disables collection.
+
+This parameter is a SUSET parameter.
+
+**Value range**: Enumerated type. Valid values are `top`, `all`, `none`.
+
+**Default value**: `top`
+
+### pg_stat_statements.track_utility
+
+**Parameter description**: Controls whether the extension collects statistics for utility statements.
+
+This parameter is a SUSET parameter.
+
+**Value range**: Boolean
+
+- **on** collects statistics for utility statements.
+- **off** excludes utility statements from statistics collection.
+
+**Default value**: **on**
+
+### pg_stat_statements.track_planning
+
+**Parameter description**: Controls whether the extension records the number of times a statement is planned and the time spent planning it.
+
+This parameter is a SUSET parameter.
+
+**Value range**: Boolean
+
+- **on** records the number of planning operations and the time spent planning.
+- **off** stops collecting statistics for subsequent planning operations.
+
+**Default value**: **off**
+
+### pg_stat_statements.save
+
+**Parameter description**: Controls whether the extension saves statement statistics during a clean shutdown and restores them at the next startup.
+
+This parameter is a SIGHUP parameter.
+
+**Value range**: Boolean
+
+- **on** saves statistics at clean shutdown and restores them at the next startup.
+- **off** discards statistics at shutdown.
+
+**Default value**: **on**
+
+## Interface Reference
 
 To collect I/O timings, also enable the kernel parameter track_io_timing.
 

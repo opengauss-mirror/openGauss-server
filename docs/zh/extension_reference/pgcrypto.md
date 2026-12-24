@@ -2,7 +2,7 @@
 
 ## 概述
 
-pgcrypto 提供摘要、消息认证、口令散列、随机数据及加解密函数，扩展版本为 1.2。
+pgcrypto 提供摘要、消息认证、口令散列、随机数据及加解密函数，扩展版本为 1.3。
 
 ## 限制
 
@@ -11,6 +11,7 @@ pgcrypto 提供摘要、消息认证、口令散列、随机数据及加解密�
 - 可用算法受编译配置影响；未启用压缩支持时，加密选项应使用 `compress-algo=0`。
 - armor 头部只接受 ASCII，名称和值数组必须一维、等长且不含 NULL 或换行。
 - `gen_random_uuid()` 是内核函数，无需创建本扩展。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 
@@ -98,7 +99,7 @@ SELECT convert_from(dearmor(armor('hello'::bytea)), 'UTF8');
 已有 1.0 扩展时，使用升级语句代替 CREATE EXTENSION。降级前处理依赖新增头部接口的对象。
 
 ```sql
-ALTER EXTENSION pgcrypto UPDATE TO '1.2';
+ALTER EXTENSION pgcrypto UPDATE TO '1.3';
 -- 降级：
 ALTER EXTENSION pgcrypto UPDATE TO '1.0';
 ```

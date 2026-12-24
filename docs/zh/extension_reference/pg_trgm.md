@@ -40,7 +40,37 @@ CREATE EXTENSION pg_trgm;
 | <->、<<->、<<<-> | 对应的距离，等于 1 减去相似度 |
 | gin_trgm_ops、gist_trgm_ops | 支持相似度、等值、LIKE/ILIKE 和正则查询的索引类 |
 
-三个阈值参数 pg_trgm.similarity_threshold、pg_trgm.word_similarity_threshold、pg_trgm.strict_word_similarity_threshold 默认分别为 0.3、0.6、0.5。旧接口 set_limit/show_limit 对应第一个阈值，建议使用 SET/SHOW。
+## GUC 参数
+
+### pg_trgm.similarity_threshold
+
+**参数说明**：指定 `%` 操作符比较两个完整字符串时的相似度阈值。相似度大于或等于该值时返回 `true`。旧接口 `set_limit` 和 `show_limit` 对应此参数，建议使用 `SET` 和 `SHOW`。
+
+该参数属于USERSET类型参数。
+
+**取值范围**：浮点型，`0.0`～`1.0`（含边界）。
+
+**默认值**：`0.3`
+
+### pg_trgm.word_similarity_threshold
+
+**参数说明**：指定 `<%` 操作符和反向操作符 `%>` 的单词相似度阈值。单词相似度大于或等于该值时返回 `true`。
+
+该参数属于USERSET类型参数。
+
+**取值范围**：浮点型，`0.0`～`1.0`（含边界）。
+
+**默认值**：`0.6`
+
+### pg_trgm.strict_word_similarity_threshold
+
+**参数说明**：指定 `<<%` 操作符和反向操作符 `%>>` 的严格单词相似度阈值。匹配片段必须对齐单词边界。严格单词相似度大于或等于该值时返回 `true`。
+
+该参数属于USERSET类型参数。
+
+**取值范围**：浮点型，`0.0`～`1.0`（含边界）。
+
+**默认值**：`0.5`
 
 ## 使用示例
 

@@ -11,6 +11,7 @@ btree_gist 为常用标量类型提供 GiST 索引类，扩展版本为 1.7。�
 - 不提供唯一索引、EXCLUDE 排他约束或 GiST 仅索引扫描。
 - 不支持 macaddr8 类型；六字节 macaddr 可用。
 - 旧版含 NaN 的 float4/float8 GiST 索引需执行 REINDEX，修复原有索引边界。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

@@ -40,7 +40,37 @@ CREATE EXTENSION pg_trgm;
 | <->, <<->, <<<-> | Corresponding distances, equal to 1 minus similarity |
 | gin_trgm_ops, gist_trgm_ops | Index classes supporting similarity, equality, LIKE/ILIKE, and regular-expression searches |
 
-The thresholds pg_trgm.similarity_threshold, pg_trgm.word_similarity_threshold, and pg_trgm.strict_word_similarity_threshold default to 0.3, 0.6, and 0.5, respectively. The old set_limit/show_limit interfaces correspond to the first threshold; SET/SHOW is recommended.
+## GUC Parameters
+
+### pg_trgm.similarity_threshold
+
+**Parameter description**: Sets the similarity threshold for the `%` operator when comparing two complete strings. The operator returns `true` if the similarity meets or exceeds this value. Use `SET` and `SHOW` in place of the legacy `set_limit` and `show_limit` functions.
+
+This parameter is a USERSET parameter.
+
+**Value range**: Floating-point number from `0.0` to `1.0`, inclusive.
+
+**Default value**: `0.3`
+
+### pg_trgm.word_similarity_threshold
+
+**Parameter description**: Sets the word similarity threshold for `<%` and its commutator `%>`. The operators return `true` if the word similarity meets or exceeds this value.
+
+This parameter is a USERSET parameter.
+
+**Value range**: Floating-point number from `0.0` to `1.0`, inclusive.
+
+**Default value**: `0.6`
+
+### pg_trgm.strict_word_similarity_threshold
+
+**Parameter description**: Sets the strict word similarity threshold for `<<%` and its commutator `%>>`. The matching extent must align with word boundaries. The operators return `true` if strict word similarity meets or exceeds this value.
+
+This parameter is a USERSET parameter.
+
+**Value range**: Floating-point number from `0.0` to `1.0`, inclusive.
+
+**Default value**: `0.5`
 
 ## Examples
 

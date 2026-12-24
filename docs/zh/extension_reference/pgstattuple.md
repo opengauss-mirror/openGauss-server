@@ -11,6 +11,7 @@ pgstattuple 检查表和索引的物理存储，扩展版本为 1.5。提供活�
 - 支持 UStore/UBtree；UStore 近似统计仍扫描全部数据页，不统计 undo 历史和辅助文件。
 - 结果反映物理版本，扫描期间可能受到并发修改影响，不等同于事务一致的 count(*)。
 - 函数默认不向 PUBLIC 授予执行权限；可通过 GRANT EXECUTE 单独授权。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

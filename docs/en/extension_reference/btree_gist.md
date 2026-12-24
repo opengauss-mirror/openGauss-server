@@ -11,6 +11,7 @@ btree_gist provides GiST index classes for common scalar types, version 1.7. It 
 - Does not provide unique indexes, EXCLUDE constraints, or GiST index-only scans.
 - The macaddr8 type is unsupported; six-byte macaddr is supported.
 - Run REINDEX on old float4/float8 GiST indexes containing NaN to repair their existing index bounds.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 

@@ -11,6 +11,7 @@ citext 提供比较时忽略大小写的文本类型，扩展版本为 1.6。适
 - 需要区分大小写时，可显式转换为 text 或为正则函数指定 c 标志。
 - citext_pattern_ops 支持显式 pattern 比较操作符，不保证 LIKE 自动生成前缀索引条件。
 - A 模式下空字符串的处理遵循数据库兼容配置。
+- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

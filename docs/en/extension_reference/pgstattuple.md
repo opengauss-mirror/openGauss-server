@@ -11,6 +11,7 @@ pgstattuple inspects physical table and index storage, version 1.5. It provides 
 - Supports UStore/UBtree. UStore approximate statistics still scan all data pages and do not include undo history or auxiliary files.
 - Results describe physical tuple versions and may be affected by concurrent changes during scanning; they are not equivalent to a transaction-consistent count(*).
 - Functions are not granted to PUBLIC by default. Grant access individually with GRANT EXECUTE.
+- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
