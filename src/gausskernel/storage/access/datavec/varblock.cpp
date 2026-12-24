@@ -474,6 +474,68 @@ static void VarBlockAllocNewChunk(Relation rel, ForkNumber forkNum, int level, I
     VarBlockAllocNewChunkOnFreshPage(rel, forkNum, level, ctid, building, blob);
 }
 
+/*
+ * Reserve a posting chunk while the caller's GenericXLog record is open.
+ *
+ * The posting split path already holds the source chunk's buffer lock.  It is
+ * therefore safe to reuse that page, but looking up and locking a second FSM
+ * candidate in the same path can invert the lock order with another splitter.
+ * When a source page is supplied, use it if it fits and otherwise extend the
+ * relation.  A first chunk (no source page) may use a compatible FSM page.
+ * The returned buffer remains pinned and exclusively locked until
+ * VarBlockFinishReservation is called after the WAL record is finished.
+ */
+Buffer VarBlockReserveChunk(Relation rel, GenericXLogState *state, Buffer left, int level, ItemPointerData *ctid)
+{
+    Size need = VarBlockTargetSize(level);
+    Buffer buf = InvalidBuffer;
+
+    if (BufferIsValid(left)) {
+        if (PageGetFreeSpace(BufferGetPage(left)) >= need) {
+            buf = left;
+        }
+    } else if (need <= MaxFSMRequestSize) {
+        BlockNumber blkno = GetPageWithFreeSpace(rel, need);
+        while (BlockNumberIsValid(blkno)) {
+            Buffer candidate = ReadBufferExtended(rel, MAIN_FORKNUM, blkno, RBM_NORMAL, NULL);
+            LockBuffer(candidate, BUFFER_LOCK_EXCLUSIVE);
+            Page page = BufferGetPage(candidate);
+            Size avail = VarBlockPageCompatible(page) ? PageGetFreeSpace(page) : 0;
+            if (avail >= need) {
+                buf = candidate;
+                break;
+            }
+            blkno = RecordAndGetPageWithFreeSpace(rel, blkno, avail, need);
+            UnlockReleaseBuffer(candidate);
+        }
+    }
+
+    Page page;
+    if (BufferIsValid(buf)) {
+        page = GenericXLogRegisterBuffer(state, buf, 0);
+    } else {
+        buf = BM25NewBuffer(rel, MAIN_FORKNUM);
+        page = GenericXLogRegisterBuffer(state, buf, GENERIC_XLOG_FULL_IMAGE);
+        PageInit(page, BufferGetPageSize(buf), 0);
+    }
+
+    OffsetNumber off = VarBlockAllocOnPage(buf, page, level, state, nullptr);
+    if (!OffsetNumberIsValid(off)) {
+        elog(ERROR, "BM25 posting chunk of size %zu does not fit on page", need);
+    }
+    ItemPointerSet(ctid, BufferGetBlockNumber(buf), off);
+    return buf;
+}
+
+void VarBlockFinishReservation(Relation rel, Buffer buf)
+{
+    if (!BufferIsValid(buf)) {
+        return;
+    }
+    VarBlockFsmUpdateIfMain(rel, MAIN_FORKNUM, buf, false);
+    UnlockReleaseBuffer(buf);
+}
+
 static int VarBlockBlobLevel(Size capacity)
 {
     int level = 0;
