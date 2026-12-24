@@ -4270,11 +4270,18 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             break;
 
         case T_AlterCoordinatorStmt: {
+#ifndef ENABLE_MULTIPLE_NODES
+            DISTRIBUTED_FEATURE_NOT_SUPPORTED();
+#endif
             AlterCoordinatorStmt* stmt = (AlterCoordinatorStmt*)parse_tree;
             if (IS_PGXC_COORDINATOR && IsConnFromCoord())
                 PgxcCoordinatorAlter((AlterCoordinatorStmt*)parse_tree);
             const char* coor_name = stmt->node_name;
             Oid noid = get_pgxc_nodeoid(coor_name);
+            if (!OidIsValid(noid))
+                ereport(ERROR,
+                    (errcode(ERRCODE_UNDEFINED_OBJECT),
+                        errmsg("PGXC Node %s: object not defined", coor_name)));
             char node_type = get_pgxc_nodetype(noid);
             List* cn_list = NIL;
 
