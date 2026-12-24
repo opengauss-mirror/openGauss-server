@@ -233,7 +233,9 @@ void TDEKeyStorage::cache_watch_dog()
     TimestampTz cur_timestamp = 0;
     if (tde_cache != NULL) {
         cur_timestamp = GetCurrentTimestamp();
-        LWLockAcquire(TDEKeyCacheLock, LW_EXCLUSIVE);
+        if (!LWLockConditionalAcquire(TDEKeyCacheLock, LW_EXCLUSIVE)) {
+            return;
+        }
         HASH_SEQ_STATUS scan_state;
         hash_seq_init(&scan_state, tde_cache);
         TDECacheEntry* item = NULL;
