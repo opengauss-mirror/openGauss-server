@@ -98,8 +98,7 @@ static void VarBlockFsmUpdateIfMain(Relation rel, ForkNumber forkNum, Buffer buf
          */
         BlockNumber blkno = BufferGetBlockNumber(buf);
         Size freespace = PageGetFreeSpace(BufferGetPage(buf));
-        RecordPageWithFreeSpace(rel, blkno, freespace);
-        FreeSpaceMapVacuumRange(rel, blkno, blkno + 1);
+        UpdateFreeSpaceMap(rel, blkno, blkno, freespace, true);
     } else {
         RecordPageWithFreeSpace(rel, BufferGetBlockNumber(buf), PageGetFreeSpace(BufferGetPage(buf)));
     }
@@ -775,10 +774,10 @@ bool VarBlockSweepImmutablePage(Relation rel, ForkNumber forkNum, BlockNumber bl
         GenericXLogFinish(state);
     }
     VarBlockFsmUpdateIfMain(rel, forkNum, buffer, false);
-    UnlockReleaseBuffer(buffer);
     if (forkNum == MAIN_FORKNUM) {
-        FreeSpaceMapVacuumRange(rel, block, block + 1);
+        UpdateFreeSpaceMap(rel, block, block, PageGetFreeSpace(BufferGetPage(buffer)), true);
     }
+    UnlockReleaseBuffer(buffer);
     return true;
 }
 
@@ -863,14 +862,11 @@ bool VarBlockFreeImmutable(Relation rel, ForkNumber forkNum, const ItemPointerDa
 
     for (uint32 i = 0; i < lockedCount; ++i) {
         VarBlockFsmUpdateIfMain(rel, forkNum, buffers[i], false);
-    }
-    unlock();
-    if (forkNum == MAIN_FORKNUM) {
-        // Recompute subtree maxima; one page's free space is not the subtree maximum.
-        for (uint32 i = 0; i < lockedCount; ++i) {
-            FreeSpaceMapVacuumRange(rel, blocks[i], blocks[i] + 1);
+        if (forkNum == MAIN_FORKNUM) {
+            UpdateFreeSpaceMap(rel, blocks[i], blocks[i], PageGetFreeSpace(BufferGetPage(buffers[i])), true);
         }
     }
+    unlock();
     return true;
 }
 
