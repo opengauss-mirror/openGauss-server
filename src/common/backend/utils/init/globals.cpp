@@ -90,12 +90,13 @@ bool will_shutdown = false;
  *
  ********************************************/
 
-const uint32 GRAND_VERSION_NUM = 93175;
+const uint32 GRAND_VERSION_NUM = 93176;
 
 /********************************************
  * 2.VERSION NUM FOR EACH FEATURE
  *   Please write indescending order.
  ********************************************/
+const uint32 PG_STATS_HISTORY_ACL_VERSION_NUM = 93176;
 const uint32 PARTITION_SCAN_OPTIMIZATION_VERSION_NUM = 93174;
 const uint32 SUBSCRIPTION_PARALLEL_APPLY_VERSION_NUM = 93173;
 const uint32 BATCH_INSERT_VERSION_NUM = 93172;
