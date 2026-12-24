@@ -2211,8 +2211,16 @@ HeapTuple CreateHeapTuple4BuiltinFunc(const Builtin_func* func, TupleDesc desc)
         nulls[Anum_pg_proc_proconfig - 1] = true;
     }
     // if proconfig != NULL, it need to be handled later!
-    /* First, get default permissions and set up proacl */
-    proacl = get_user_default_acl(ACL_OBJECT_FUNCTION, func->proowner, func->pronamespace);
+    /* The positional BM25 administrator entry points never grant EXECUTE to PUBLIC. */
+    if (func->pronamespace == PG_CATALOG_NAMESPACE && func->foid >= 9798 && func->foid <= 9801) {
+        proacl = allocacl(1);
+        AclItem* item = ACL_DAT(proacl);
+        item->ai_grantee = func->proowner;
+        item->ai_grantor = func->proowner;
+        ACLITEM_SET_PRIVS_GOPTIONS(*item, ACL_ALL_RIGHTS_FUNCTION, ACL_NO_RIGHTS);
+    } else {
+        proacl = get_user_default_acl(ACL_OBJECT_FUNCTION, func->proowner, func->pronamespace);
+    }
     if (proacl != NULL) {
         values[Anum_pg_proc_proacl - 1] = PointerGetDatum(proacl);
     } else {

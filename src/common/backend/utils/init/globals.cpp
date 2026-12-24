@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /*-------------------------------------------------------------------------
  *
  * globals.c
@@ -73,18 +85,36 @@ bool will_shutdown = false;
  *       3.1.X  |    -     |     -      |     -     
  *       5.0.X  |  92656   |   92848    |   92898   
  *       6.0.X  |  92899   |   92950    |   92999
- *       NEXT   |  93000   |     ?      |     ?
+ *       7.0.X  |  93000   |   93102    |   93152
+ *       NEXT   |  93153   |     ?      |     ?
  *
  ********************************************/
 
-const uint32 GRAND_VERSION_NUM = 93104;
+const uint32 GRAND_VERSION_NUM = 93174;
 
 /********************************************
  * 2.VERSION NUM FOR EACH FEATURE
  *   Please write indescending order.
  ********************************************/
+const uint32 PARTITION_SCAN_OPTIMIZATION_VERSION_NUM = 93174;
+const uint32 SUBSCRIPTION_PARALLEL_APPLY_VERSION_NUM = 93173;
+const uint32 BATCH_INSERT_VERSION_NUM = 93172;
+const uint32 WDR_UNUSED_INDEX_ATTR_VERSION_NUM = 93171;
+const uint32 CLASS_VITAL_INFO_VERSION2_NUM = 93170;
+const uint32 BM25_POSITION_VERSION_NUM = 93168;
+const uint32 TSQUERY_PHRASE_VERSION_NUM = 93167;
+const uint32 SUBSCRIPTION_STREAMING_VERSION_NUM = 93165;
+const uint32 THREAD_IO_STATS_VERSION_NUM = 93164;
+const uint32 OS_DISK_VERSION_NUM = 93163;
+const uint32 OS_NET_DEV_VERSION_NUM = 93162;
+const uint32 WDR_KEY_ACTIVITY_VERSION_NUM = 93161;
+const uint32 LWLOCK_ACTIVITY_VERSION_NUM = 93160;
+const uint32 STREAMABLE_DECODE_VERSION_NUM = 93159;
+const uint32 UPGRADE_SHARK_5_0_VERSION_NUM = 93158;
+const uint32 WDR_ENHANCE_VERSION_NUM = 93157;
+const uint32 DISKANN_RABITQ_VERSION_NUM = 93155;
+const uint32 PREFIX_SORT_VERSION_NUM = 93154;
 const uint32 UPGRADE_SHARK_4_0_VERSION_NUM = 93104;
-const uint32 PREFIX_SORT_VERSION_NUM = 93103;
 const uint32 PG_IDENTITY_VERSION_NUM = 93101;
 const uint32 SMP_VERSION_NUM = 93098;
 const uint32 LOCKS_WAITSTART_VERSION_NUM = 93097;
@@ -129,6 +159,7 @@ const uint32 PUBLIC_SYNONYM_VERSION_NUMBER = 93013;
 const uint32 FETCH_ENHANCE_VERSION_NUM = 93012;
 const uint32 APPLY_JOIN_VERSION_NUMBER = 93011;
 const uint32 CHARBYTE_SEMANTIC_VERSION_NUMBER = 93001;
+const uint32 UPGRADE_SHARK_2_1_VERSION_NUM = 92986;
 const uint32 FLUSH_LSN_FUN_VERSION_NUM = 92951;
 const uint32 PUBLICATION_DDL_AT_VERSION_NUM = 92949;
 const uint32 MINMAXEXPR_CMPTYPE_VERSION_NUM = 92948;

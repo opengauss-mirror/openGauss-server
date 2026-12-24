@@ -25,6 +25,8 @@
 #include "access/tableam.h"
 #include "access/sysattr.h"
 #include "access/transam.h"
+#include "access/datavec/bm25.h"
+#include "access/datavec/bm25_aux_index.h"
 #include "access/datavec/hnsw.h"
 #include "access/datavec/ivfflat.h"
 #include "catalog/catalog.h"
@@ -666,6 +668,12 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
             Relation indexRelation = index_open(indexoid, lmode);
             Form_pg_index index = indexRelation->rd_index;
 
+            /* Synthetic auxiliary keys are meaningful only to the BM25 AM. */
+            if (Bm25IsAuxIndex(indexRelation)) {
+                index_close(indexRelation, lmode);
+                continue;
+            }
+
             /*
              * Ignore invalid indexes, since they can't safely be used for
              * queries.  Note that this is OK because the data structure we
@@ -772,6 +780,12 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
                 (OidIsValid(indexRelation->rd_am->amhandler) && indexRelation->rd_amroutine->amgettuple);
             info->amhasgetbitmap = OidIsValid(indexRelation->rd_am->amgetbitmap) ||
                 (OidIsValid(indexRelation->rd_am->amhandler) && indexRelation->rd_amroutine->amgetbitmap);
+            if (info->relam == BM25_AM_OID && Bm25HasPositions(indexRelation)) {
+                info->bm25Positions = true;
+                info->amcanorderbyop = false;
+                info->amhasgettuple = false;
+                info->amhasgetbitmap = false;
+            }
             info->isAnnIndex = (info->relam == HNSW_AM_OID || info->relam == IVFFLAT_AM_OID || info->relam == DISKANN_AM_OID);
 
             /*
@@ -1118,6 +1132,8 @@ static List* findMatchedIndexOid(UpsertExpr* onconflict, List* indexList,
          */
         idxRel = index_open(indexoid, RowExclusiveLock);
         idxForm = idxRel->rd_index;
+        if (Bm25IsAuxIndex(idxRel))
+            goto next;
         if (!idxForm->indisvalid)
             goto next;
 

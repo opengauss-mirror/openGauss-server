@@ -145,4 +145,29 @@ extern Buffer VarBlockReserveChunk(Relation rel, GenericXLogState *state, Buffer
 extern void VarBlockFinishReservation(Relation rel, Buffer buf);
 extern void VarBlockVacuumCleanup(Relation rel);
 
+/*
+ * Packed blobs share the VarBlock allocator but use separately marked pages.
+ * Allocate and WAL-log a complete value before publishing its head. A caller
+ * may reserve space in a single chunk for replacement; it must serialize
+ * read-modify-write operations on that blob.
+ */
+extern ItemPointerData VarBlockWriteImmutable(Relation rel, ForkNumber forkNum, const void *data, Size size,
+    Size minCapacity = 0, bool building = false);
+/* A single immutable chunk with no reserve beyond alignment. */
+extern ItemPointerData VarBlockWriteCompact(Relation rel, ForkNumber forkNum, const void *data, Size size,
+    bool building = false);
+extern bool VarBlockReadImmutable(Relation rel, ForkNumber forkNum, const ItemPointerData *head, Size offset,
+    Size size, void *out, uint64 *pageVisits = nullptr);
+/*
+ * Release a retired blob in one WAL record. The caller owns the blob's
+ * identity and must exclude old readers, including on standby. A false
+ * result leaves the blob intact; the chain must fit into one WAL record.
+ */
+extern bool VarBlockFreeImmutable(Relation rel, ForkNumber forkNum, const ItemPointerData *head, Size byteSize);
+extern bool VarBlockReplaceBlob(Relation rel, ForkNumber forkNum, const ItemPointerData *head, const void *data,
+    Size oldSize, Size size);
+/* Compare and replace under the same buffer content lock; no stale read can overwrite a writer. */
+extern bool VarBlockCompareReplaceBlob(Relation rel, ForkNumber forkNum, const ItemPointerData *head,
+    const void *expected, const void *replacement, Size size);
+
 #endif /* VARBLOCK_H */

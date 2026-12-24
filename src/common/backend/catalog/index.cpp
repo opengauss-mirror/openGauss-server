@@ -21,8 +21,10 @@
  * -------------------------------------------------------------------------
  */
 #include "postgres.h"
+#include "access/datavec/bm25_aux_index.h"
 #include "knl/knl_variable.h"
 #include "access/cstore_delta.h"
+#include "access/datavec/bm25_position_metadata_hooks.h"
 #include "access/datavec/ivfflat.h"
 #include "access/reloptions.h"
 #include "access/relscan.h"
@@ -1174,6 +1176,7 @@ Oid index_create(Relation heapRelation, const char *indexRelationName, Oid index
      * Advance the command counter so that we can see the newly-entered
      * catalog tuples for the index.
      */
+    Bm25AuxIndexCatalogCreated(heapRelation, indexRelation, reloptions);
     CommandCounterIncrement();
 
     /*
@@ -2547,6 +2550,10 @@ void index_drop(Oid indexId, bool concurrent, bool concurrent_lock_mode)
     } else {
         /* Not concurrent, so just transfer predicate locks and we're good */
         TransferPredicateLocksToHeapRelation(userIndexRelation);
+    }
+
+    if (userIndexRelation->rd_rel->relam == BM25_AM_OID) {
+        bm25_position::RemoveIndexCatalogEntry(indexId);
     }
 
     /*
@@ -5536,6 +5543,12 @@ void reindex_index(Oid indexId, Oid indexPartId, bool skip_constraint_checks,
      */
     iRel = index_open(indexId, indexLockMode);
 
+    if (Bm25IsAuxIndex(iRel)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot reindex a BM25 auxiliary index independently"),
+            errhint("Reindex its owning BM25 index instead.")));
+    }
+
     /*
      * Don't allow reindex on temp tables of other backends ... their local
      * buffer manager is not going to cope.
@@ -5829,6 +5842,20 @@ bool ReindexRelation(Oid relid, int flags, int reindexType, void *baseDesc, Adap
     } else {
         indexIds = RelationGetSpecificKindIndexList(rel, false);
     }
+
+    /* Auxiliary native btrees are rebuilt only by the owning BM25 AM. */
+    List* userIndexIds = NIL;
+    ListCell* auxiliaryCell = NULL;
+    foreach (auxiliaryCell, indexIds) {
+        const Oid candidate = lfirst_oid(auxiliaryCell);
+        Relation candidateRelation = index_open(candidate, AccessShareLock);
+        if (!Bm25IsAuxIndex(candidateRelation)) {
+            userIndexIds = lappend_oid(userIndexIds, candidate);
+        }
+        index_close(candidateRelation, AccessShareLock);
+    }
+    list_free(indexIds);
+    indexIds = userIndexIds;
 
 
     /*

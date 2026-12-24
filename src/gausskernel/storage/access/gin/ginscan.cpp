@@ -131,6 +131,15 @@ static GinScanEntry ginFillScanEntry(GinScanOpaque so, OffsetNumber attnum, Stra
     return scanEntry;
 }
 
+/* Append at most one hidden entry; ginFillScanKey reserves a spare slot. */
+static void ginScanKeyAddHiddenEntry(GinScanOpaque so, GinScanKey key, GinNullCategory queryCategory)
+{
+    uint32 i = key->nentries++;
+
+    key->scanEntry[i] = ginFillScanEntry(so, key->attnum, InvalidStrategy, key->searchMode,
+                                        (Datum)0, queryCategory, false, NULL);
+}
+
 /*
  * Initialize the next GinScanKey using the output from the extractQueryFn
  */
@@ -140,17 +149,14 @@ static void ginFillScanKey(GinScanOpaque so, OffsetNumber attnum, StrategyNumber
 {
     GinScanKey key = &(so->keys[so->nkeys++]);
     GinState *ginstate = &so->ginstate;
-    uint32 nUserQueryValues = nQueryValues;
     uint32 i;
 
-    /* Non-default search modes add one "hidden" entry to each key */
-    if (searchMode != GIN_SEARCH_MODE_DEFAULT)
-        nQueryValues++;
     key->nentries = nQueryValues;
-    key->nuserentries = nUserQueryValues;
+    key->nuserentries = nQueryValues;
 
-    key->scanEntry = (GinScanEntry *)palloc(sizeof(GinScanEntry) * nQueryValues);
-    key->entryRes = (GinTernaryValue *)palloc0(sizeof(GinTernaryValue) * nQueryValues);
+    /* Reserve room even when an ALL key can omit its hidden entry. */
+    key->scanEntry = (GinScanEntry *)palloc(sizeof(GinScanEntry) * (nQueryValues + 1));
+    key->entryRes = (GinTernaryValue *)palloc0(sizeof(GinTernaryValue) * (nQueryValues + 1));
 
     key->query = query;
     key->queryValues = queryValues;
@@ -159,6 +165,7 @@ static void ginFillScanKey(GinScanOpaque so, OffsetNumber attnum, StrategyNumber
     key->strategy = strategy;
     key->searchMode = searchMode;
     key->attnum = attnum;
+    key->excludeOnly = (searchMode == GIN_SEARCH_MODE_ALL);
 
     ItemPointerSetMin(&key->curItem);
     key->curItemMatches = false;
@@ -177,47 +184,20 @@ static void ginFillScanKey(GinScanOpaque so, OffsetNumber attnum, StrategyNumber
         bool isPartialMatch = false;
         Pointer this_extra;
 
-        if (i < nUserQueryValues) {
-            /* set up normal entry using extractQueryFn's outputs */
-            queryKey = queryValues[i];
-            queryCategory = queryCategories[i];
-            isPartialMatch = (ginstate->canPartialMatch[attnum - 1] && partial_matches) ? partial_matches[i] : false;
-            this_extra = (extra_data) ? extra_data[i] : NULL;
-        } else {
-            /* set up hidden entry */
-            queryKey = (Datum)0;
-            switch (searchMode) {
-                case GIN_SEARCH_MODE_INCLUDE_EMPTY:
-                    queryCategory = GIN_CAT_EMPTY_ITEM;
-                    break;
-                case GIN_SEARCH_MODE_ALL:
-                    queryCategory = GIN_CAT_EMPTY_QUERY;
-                    break;
-                case GIN_SEARCH_MODE_EVERYTHING:
-                    queryCategory = GIN_CAT_EMPTY_QUERY;
-                    break;
-                default:
-                    ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                                    errmsg("unexpected searchMode: %d", searchMode)));
-                    queryCategory = 0; /* keep compiler quiet */
-                    break;
-            }
-            isPartialMatch = false;
-            this_extra = NULL;
-
-            /*
-             * We set the strategy to a fixed value so that ginFillScanEntry
-             * can combine these entries for different scan keys.  This is
-             * safe because the strategy value in the entry struct is only
-             * used for partial-match cases.  It's OK to overwrite our local
-             * variable here because this is the last loop iteration.
-             */
-            strategy = InvalidStrategy;
-        }
+        queryKey = queryValues[i];
+        queryCategory = queryCategories[i];
+        isPartialMatch = (ginstate->canPartialMatch[attnum - 1] && partial_matches) ? partial_matches[i] : false;
+        this_extra = (extra_data) ? extra_data[i] : NULL;
 
         key->scanEntry[i] = ginFillScanEntry(so, attnum, strategy, searchMode, queryKey, queryCategory, isPartialMatch,
                                              this_extra);
     }
+
+    /* ALL keys receive a hidden entry later only if their column needs one. */
+    if (searchMode == GIN_SEARCH_MODE_INCLUDE_EMPTY)
+        ginScanKeyAddHiddenEntry(so, key, GIN_CAT_EMPTY_ITEM);
+    else if (searchMode == GIN_SEARCH_MODE_EVERYTHING)
+        ginScanKeyAddHiddenEntry(so, key, GIN_CAT_EMPTY_QUERY);
 }
 
 /*
@@ -261,7 +241,9 @@ void ginNewScanKey(IndexScanDesc scan)
     ScanKey scankey = scan->keyData;
     GinScanOpaque so = (GinScanOpaque)scan->opaque;
     int i;
+    int numExcludeOnly;
     bool hasNullQuery = false;
+    bool attrHasNormalScan[INDEX_MAX_KEYS] = {false};
     MemoryContext oldCtx;
 
     /*
@@ -352,6 +334,48 @@ void ginNewScanKey(IndexScanDesc scan)
         /* now we can use the nullFlags as category codes */
         ginFillScanKey(so, skey->sk_attno, skey->sk_strategy, searchMode, skey->sk_argument, nQueryValues, queryValues,
                        (GinNullCategory *)nullFlags, partial_matches, extra_data);
+
+        if (searchMode != GIN_SEARCH_MODE_ALL)
+            attrHasNormalScan[skey->sk_attno - 1] = true;
+    }
+
+    /* Each index column needs one key that can enumerate its matching rows. */
+    numExcludeOnly = 0;
+    for (i = 0; i < (int)so->nkeys; i++) {
+        GinScanKey key = &so->keys[i];
+
+        if (key->searchMode != GIN_SEARCH_MODE_ALL)
+            continue;
+        if (!attrHasNormalScan[key->attnum - 1]) {
+            key->excludeOnly = false;
+            ginScanKeyAddHiddenEntry(so, key, GIN_CAT_EMPTY_QUERY);
+            attrHasNormalScan[key->attnum - 1] = true;
+        } else
+            numExcludeOnly++;
+    }
+
+    /* Candidate-producing normal keys must precede exclusion-only keys. */
+    if (numExcludeOnly > 0) {
+        GinScanKey tmpkeys;
+        int iNormalKey = 0;
+        int iExcludeOnly = so->nkeys - numExcludeOnly;
+        errno_t rc;
+
+        Assert(numExcludeOnly < (int)so->nkeys);
+        tmpkeys = (GinScanKey)palloc(so->nkeys * sizeof(GinScanKeyData));
+        for (i = 0; i < (int)so->nkeys; i++) {
+            GinScanKey key = &so->keys[i];
+            int destination = key->excludeOnly ? iExcludeOnly++ : iNormalKey++;
+
+            rc = memcpy_s(tmpkeys + destination, sizeof(GinScanKeyData), key, sizeof(GinScanKeyData));
+            securec_check(rc, "", "");
+        }
+        Assert(iNormalKey == (int)so->nkeys - numExcludeOnly);
+        Assert(iExcludeOnly == (int)so->nkeys);
+        rc = memcpy_s(so->keys, so->nkeys * sizeof(GinScanKeyData), tmpkeys,
+                      so->nkeys * sizeof(GinScanKeyData));
+        securec_check(rc, "", "");
+        pfree(tmpkeys);
     }
 
     /*

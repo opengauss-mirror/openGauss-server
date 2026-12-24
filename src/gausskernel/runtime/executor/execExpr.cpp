@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
 #include "nodes/execnodes.h"
 #include "nodes/execExpr.h"
 #include "executor/node/nodeSubplan.h"
@@ -806,6 +807,20 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				ExecInitArrayRef(&scratch, aref, state, resv, resnull, node);
 				break;		
+			}
+		case T_Bm25PositionExpr:
+			{
+				Bm25PositionExpr *expr = (Bm25PositionExpr *) node;
+				Bm25CheckPositionExprExecute(expr->funcid);
+				/* Steps are copied into a growable array; keep arg storage separate. */
+				Bm25PositionExprInputs *inputs = (Bm25PositionExprInputs *) palloc0(sizeof(Bm25PositionExprInputs));
+				ExecInitExprRec(expr->document, state, &inputs->args[0], &inputs->nulls[0], node);
+				ExecInitExprRec(expr->query, state, &inputs->args[1], &inputs->nulls[1], node);
+				scratch.opcode = EEOP_BM25_POSITION;
+				scratch.d.bm25_position.expr = expr;
+				scratch.d.bm25_position.inputs = inputs;
+				ExprEvalPushStep(state, &scratch);
+				break;
 			}
 		case T_FuncExpr:
 			{

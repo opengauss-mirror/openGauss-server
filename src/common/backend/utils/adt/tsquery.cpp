@@ -3,7 +3,7 @@
  * tsquery.c
  *	  I/O functions for tsquery
  *
- * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1996-2025, PostgreSQL Global Development Group
  *
  *
  * IDENTIFICATION
@@ -17,6 +17,7 @@
 
 #include "libpq/pqformat.h"
 #include "miscadmin.h"
+#include "storage/proc.h"
 #include "tsearch/ts_locale.h"
 #include "tsearch/ts_utils.h"
 #include "utils/builtins.h"
@@ -24,7 +25,7 @@
 
 
 /* FTS operator priorities, see ts_type.h */
-const int tsearch_op_priority[OP_COUNT] = {3, 2, 1};
+const int tsearch_op_priority[OP_COUNT] = {4, 2, 1, 3};
 
 struct TSQueryParserStateData {
     /* State for gettoken_query */
@@ -104,6 +105,37 @@ static char* get_modifiers(const char* buf, int16* weight, bool* prefix)
  */
 typedef enum { PT_END = 0, PT_ERR = 1, PT_VAL = 2, PT_OPR = 3, PT_OPEN = 4, PT_CLOSE = 5 } ts_tokentype;
 
+/* PostgreSQL phrase syntax: <-> is <1>, and <N> permits zero distance. */
+static bool parse_phrase_operator(TSQueryParserState state, int16* distance)
+{
+    char* ptr = state->buf;
+    char* endptr = NULL;
+    long value = 1;
+
+    if (!t_iseq(ptr, '<'))
+        return false;
+    ptr++;
+    if (t_iseq(ptr, '-'))
+        ptr++;
+    else {
+        if (!isdigit((unsigned char)*ptr))
+            return false;
+        errno = 0;
+        value = strtol(ptr, &endptr, 10);
+        if (errno == ERANGE || value < 0 || value > MAXENTRYPOS)
+            ereport(ERROR,
+                (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                    errmsg("distance in phrase operator must be an integer value between zero and %d inclusive",
+                        MAXENTRYPOS)));
+        ptr = endptr;
+    }
+    if (!t_iseq(ptr, '>'))
+        return false;
+    *distance = (int16)value;
+    state->buf = ptr + 1;
+    return true;
+}
+
 /*
  * get token from query string
  *
@@ -163,6 +195,11 @@ static ts_tokentype gettoken_query(
                     *opera = OP_OR;
                     (state->buf)++;
                     return PT_OPR;
+                } else if (parse_phrase_operator(state, weight)) {
+                    /* The weight output carries distance for operator tokens. */
+                    state->state = WAITOPERAND;
+                    *opera = OP_PHRASE;
+                    return PT_OPR;
                 } else if (t_iseq(state->buf, ')')) {
                     (state->buf)++;
                     state->count--;
@@ -189,18 +226,35 @@ static ts_tokentype gettoken_query(
     return PT_END;
 }
 
+/* New operator values must not reach an older reader during an upgrade. */
+void tsquery_check_phrase_version(void)
+{
+    if (!IsBootstrapProcessingMode() && t_thrd.proc != NULL &&
+        t_thrd.proc->workingVersionNum < TSQUERY_PHRASE_VERSION_NUM)
+        ereport(ERROR,
+            (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                errmsg("phrase tsquery requires working version %u or later", TSQUERY_PHRASE_VERSION_NUM)));
+}
+
 /*
  * Push an operator to state->polstr
  */
-void pushOperator(TSQueryParserState state, int8 oper)
+void pushOperator(TSQueryParserState state, int8 oper, int16 distance)
 {
     QueryOperator* tmp = NULL;
 
-    Assert(oper == OP_NOT || oper == OP_AND || oper == OP_OR);
+    StaticAssertStmt(sizeof(QueryOperator) == 8, "QueryOperator storage layout must remain compatible");
+    StaticAssertStmt(offsetof(QueryOperator, left) == 4, "QueryOperator left offset must remain compatible");
+    StaticAssertStmt(sizeof(QueryItem) == 12, "QueryItem storage layout must remain compatible");
+    Assert(oper == OP_NOT || oper == OP_AND || oper == OP_OR || oper == OP_PHRASE);
+    if (oper == OP_PHRASE)
+        tsquery_check_phrase_version();
 
     tmp = (QueryOperator*)palloc0(sizeof(QueryOperator));
     tmp->type = QI_OPR;
     tmp->oper = oper;
+    if (oper == OP_PHRASE)
+        tmp->distance = distance;
     /* left is filled in later with findoprnd */
 
     state->polstr = lcons(tmp, state->polstr);
@@ -281,6 +335,25 @@ void pushStop(TSQueryParserState state)
 
 #define STACKDEPTH 32
 
+typedef struct {
+    int8 oper;
+    int16 distance;
+} OperatorElement;
+
+/* NOT is right associative; the binary operators are left associative. */
+static void cleanOpStack(TSQueryParserState state, OperatorElement* stack, int* lenstack, int8 oper)
+{
+    int priority = OP_PRIORITY(oper);
+
+    while (*lenstack) {
+        int topPriority = OP_PRIORITY(stack[*lenstack - 1].oper);
+        if ((oper != OP_NOT && priority > topPriority) || (oper == OP_NOT && priority >= topPriority))
+            break;
+        (*lenstack)--;
+        pushOperator(state, stack[*lenstack].oper, stack[*lenstack].distance);
+    }
+}
+
 /*
  * Make polish (prefix) notation of query.
  *
@@ -292,7 +365,7 @@ static void makepol(TSQueryParserState state, PushFunction pushval, Datum opaque
     ts_tokentype type;
     int lenval = 0;
     char* strval = NULL;
-    int8 opstack[STACKDEPTH];
+    OperatorElement opstack[STACKDEPTH];
     int lenstack = 0;
     int16 weight = 0;
     bool prefix = false;
@@ -304,34 +377,20 @@ static void makepol(TSQueryParserState state, PushFunction pushval, Datum opaque
         switch (type) {
             case PT_VAL:
                 pushval(opaque, state, strval, lenval, weight, prefix);
-                while (lenstack && (opstack[lenstack - 1] == OP_AND || opstack[lenstack - 1] == OP_NOT)) {
-                    lenstack--;
-                    pushOperator(state, opstack[lenstack]);
-                }
                 break;
             case PT_OPR:
-                if (lenstack && opera == OP_OR)
-                    pushOperator(state, OP_OR);
-                else {
-                    if (lenstack == STACKDEPTH) /* internal error */
-                        ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("tsquery stack too small")));
-                    opstack[lenstack] = opera;
-                    lenstack++;
-                }
+                cleanOpStack(state, opstack, &lenstack, opera);
+                if (lenstack == STACKDEPTH)
+                    ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("tsquery is too complex")));
+                opstack[lenstack].oper = opera;
+                opstack[lenstack].distance = weight;
+                lenstack++;
                 break;
             case PT_OPEN:
                 makepol(state, pushval, opaque);
-
-                while (lenstack && (opstack[lenstack - 1] == OP_AND || opstack[lenstack - 1] == OP_NOT)) {
-                    lenstack--;
-                    pushOperator(state, opstack[lenstack]);
-                }
                 break;
             case PT_CLOSE:
-                while (lenstack) {
-                    lenstack--;
-                    pushOperator(state, opstack[lenstack]);
-                };
+                cleanOpStack(state, opstack, &lenstack, OP_OR);
                 return;
             case PT_ERR:
             default:
@@ -339,10 +398,7 @@ static void makepol(TSQueryParserState state, PushFunction pushval, Datum opaque
                     ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("syntax error in tsquery: \"%s\"", state->buffer)));
         }
     }
-    while (lenstack) {
-        lenstack--;
-        pushOperator(state, opstack[lenstack]);
-    }
+    cleanOpStack(state, opstack, &lenstack, OP_OR);
 }
 
 static void findoprnd_recurse(QueryItem* ptr, uint32* pos, int nnodes)
@@ -368,7 +424,7 @@ static void findoprnd_recurse(QueryItem* ptr, uint32* pos, int nnodes)
             QueryOperator* curitem = &ptr[*pos].qoperator;
             int tmp = *pos;
 
-            Assert(curitem->oper == OP_AND || curitem->oper == OP_OR);
+            Assert(curitem->oper == OP_AND || curitem->oper == OP_OR || curitem->oper == OP_PHRASE);
 
             (*pos)++;
             findoprnd_recurse(ptr, pos, nnodes);
@@ -618,11 +674,12 @@ static void infix(INFIX *in, int parentPriority, bool rightPhraseOp)
     } else {
         int8  op = in->curpol->qoperator.oper;
         int priority = QO_PRIORITY(in->curpol);
+        int16 distance = in->curpol->qoperator.distance;
         INFIX nrm;
         bool needParenthesis = false;
 
         in->curpol++;
-        if (priority < parentPriority || rightPhraseOp) {
+        if (priority < parentPriority || (op == OP_PHRASE && rightPhraseOp)) {
             needParenthesis = true;
             RESIZEBUF(in, 2);
             rc = sprintf_s(in->cur, in->buflen - (in->cur - in->buf), "( ");
@@ -636,14 +693,14 @@ static void infix(INFIX *in, int parentPriority, bool rightPhraseOp)
         nrm.cur = nrm.buf = (char*)palloc(sizeof(char) * nrm.buflen);
 
         /* get right operand */
-        infix(&nrm, priority, false);
+        infix(&nrm, priority, op == OP_PHRASE);
 
         /* get & print left operand */
         in->curpol = nrm.curpol;
         infix(in, priority, false);
 
         /* print operator & right operand */
-        RESIZEBUF(in, 3 + (nrm.cur - nrm.buf));
+        RESIZEBUF(in, 3 + 12 /* distance */ + (nrm.cur - nrm.buf));
         switch (op) {
             case OP_OR:
                 rc = sprintf_s(in->cur, in->buflen - (in->cur - in->buf), " | %s", nrm.buf);
@@ -651,6 +708,13 @@ static void infix(INFIX *in, int parentPriority, bool rightPhraseOp)
                 break;
             case OP_AND:
                 rc = sprintf_s(in->cur, in->buflen - (in->cur - in->buf), " & %s", nrm.buf);
+                securec_check_ss(rc, "\0", "\0");
+                break;
+            case OP_PHRASE:
+                if (distance == 1)
+                    rc = sprintf_s(in->cur, in->buflen - (in->cur - in->buf), " <-> %s", nrm.buf);
+                else
+                    rc = sprintf_s(in->cur, in->buflen - (in->cur - in->buf), " <%d> %s", distance, nrm.buf);
                 securec_check_ss(rc, "\0", "\0");
                 break;
             default:
@@ -706,7 +770,8 @@ Datum tsqueryout(PG_FUNCTION_ARGS)
  *
  * For each operator:
  * uint8	type, QI_OPR
- * uint8	operator, one of OP_AND, OP_OR, OP_NOT.
+ * uint8	operator, one of OP_AND, OP_OR, OP_NOT, OP_PHRASE.
+ * uint16	distance (only for OP_PHRASE)
  */
 Datum tsquerysend(PG_FUNCTION_ARGS)
 {
@@ -729,6 +794,8 @@ Datum tsquerysend(PG_FUNCTION_ARGS)
                 break;
             case QI_OPR:
                 pq_sendint8(&buf, item->qoperator.oper);
+                if (item->qoperator.oper == OP_PHRASE)
+                    pq_sendint16(&buf, item->qoperator.distance);
                 break;
             default:
                 ereport(ERROR,
@@ -822,7 +889,7 @@ Datum tsqueryrecv(PG_FUNCTION_ARGS)
             int8 oper;
 
             oper = (int8)pq_getmsgint(buf, sizeof(int8));
-            if (oper != OP_NOT && oper != OP_OR && oper != OP_AND)
+            if (oper != OP_NOT && oper != OP_OR && oper != OP_AND && oper != OP_PHRASE)
                 ereport(ERROR,
                     (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                         errmsg("invalid tsquery: unrecognized operator type %d", (int)oper)));
@@ -831,6 +898,14 @@ Datum tsqueryrecv(PG_FUNCTION_ARGS)
                     ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("invalid pointer to right operand")));
 
             item->qoperator.oper = oper;
+            if (oper == OP_PHRASE) {
+                tsquery_check_phrase_version();
+                int distance = pq_getmsgint(buf, sizeof(uint16));
+                if (distance > MAXENTRYPOS)
+                    ereport(ERROR,
+                        (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid tsquery: invalid phrase distance")));
+                item->qoperator.distance = (int16)distance;
+            }
         } else
             ereport(ERROR,
                 (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), errmsg("unrecognized tsquery node type: %d", item->type)));
@@ -852,7 +927,8 @@ Datum tsqueryrecv(PG_FUNCTION_ARGS)
      * Fill in the left-pointers. Checks that the tree is well-formed as a
      * side-effect.
      */
-    findoprnd(item, size);
+    if (size > 0)
+        findoprnd(item, size);
 
     errno_t rc = 0;
     /* Copy operands to output struct */

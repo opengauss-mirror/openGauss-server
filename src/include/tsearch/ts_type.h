@@ -3,7 +3,7 @@
  * ts_type.h
  *	  Definitions for the tsvector and tsquery types
  *
- * Copyright (c) 1998-2012, PostgreSQL Global Development Group
+ * Copyright (c) 1998-2025, PostgreSQL Global Development Group
  *
  * src/include/tsearch/ts_type.h
  *
@@ -186,8 +186,10 @@ typedef struct {
 #define OP_NOT 1
 #define OP_AND 2
 #define OP_OR 3
-#define OP_COUNT 3
+#define OP_PHRASE 4
+#define OP_COUNT 4
 
+extern void tsquery_check_phrase_version(void);
 extern PGDLLIMPORT const int tsearch_op_priority[OP_COUNT];
 
 /* get operation priority by its code */
@@ -198,6 +200,7 @@ extern PGDLLIMPORT const int tsearch_op_priority[OP_COUNT];
 typedef struct {
     QueryItemType type;
     int8 oper;   /* see above */
+    int16 distance; /* phrase distance; occupies padding in the old layout */
     uint32 left; /* pointer to left operand. Right operand is
                   * item + 1, left operand is placed
                   * item+item->left */

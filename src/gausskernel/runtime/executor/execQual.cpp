@@ -35,6 +35,7 @@
 *		stack limit setting to gain speed.
 */
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
 #include "knl/knl_variable.h"
 
 #include "access/nbtree.h"
@@ -6065,6 +6066,26 @@ ExprState* ExecInitExprByRecursion(Expr* node, PlanState* parent)
     return ExecInitExprByRecursionInternal(node, parent);
 }
 
+struct Bm25PositionEvalState {
+    ExprState state;
+    ExprState* document;
+    ExprState* query;
+};
+
+static Datum ExecEvalBm25Position(ExprState* state, ExprContext* econtext, bool* isNull, ExprDoneCond* isDone)
+{
+    Bm25PositionEvalState* eval = (Bm25PositionEvalState*)state;
+    bool documentNull = false;
+    bool queryNull = false;
+    Datum document = ExecEvalExpr(eval->document, econtext, &documentNull, NULL);
+    Datum query = ExecEvalExpr(eval->query, econtext, &queryNull, NULL);
+    if (isDone != NULL) {
+        *isDone = ExprSingleResult;
+    }
+    return Bm25EvaluatePositionExpr(econtext, (const Bm25PositionExpr*)state->expr,
+        document, documentNull, query, queryNull, isNull);
+}
+
 ExprState* ExecInitExprByRecursionInternal(Expr* node, PlanState* parent)
 {
    ExprState* state = NULL;
@@ -6249,7 +6270,17 @@ ExprState* ExecInitExprByRecursionInternal(Expr* node, PlanState* parent)
                aref->refelemtype, &astate->refelemlength, &astate->refelembyval, &astate->refelemalign);
            state = (ExprState*)astate;
        } break;
-       case T_FuncExpr: {
+        case T_Bm25PositionExpr: {
+            Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+            Bm25CheckPositionExprExecute(expr->funcid);
+            Bm25PositionEvalState* eval = (Bm25PositionEvalState*)palloc0(sizeof(Bm25PositionEvalState));
+            eval->state.type = T_ExprState;
+            eval->state.evalfunc = ExecEvalBm25Position;
+            eval->document = ExecInitExprByRecursion(expr->document, parent);
+            eval->query = ExecInitExprByRecursion(expr->query, parent);
+            state = &eval->state;
+        } break;
+        case T_FuncExpr: {
            FuncExpr* funcexpr = (FuncExpr*)node;
            FuncExprState* fstate = makeNode(FuncExprState);
            fstate->xprstate.is_flt_frame = false;

@@ -1502,6 +1502,10 @@ static void fix_expr_common(PlannerInfo* root, Node* node)
         record_plan_function_dependency(root, ((WindowFunc*)node)->winfnoid);
     } else if (IsA(node, FuncExpr)) {
         record_plan_function_dependency(root, ((FuncExpr*)node)->funcid);
+    } else if (IsA(node, Bm25PositionExpr)) {
+        Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+        record_plan_function_dependency(root, expr->funcid);
+        root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, expr->relationOid);
     } else if (IsA(node, OpExpr)) {
         set_opfuncid((OpExpr*)node);
         record_plan_function_dependency(root, ((OpExpr*)node)->opfuncid);
@@ -1614,6 +1618,15 @@ static void fix_dfs_private_item(PlannerInfo* root, int rte_offset, DfsPrivateIt
     item->targetList = fix_scan_list(root, item->targetList, rte_offset);
 }
 
+static Node* fix_bm25_position_refs(Node* node, Node* (*mutator)(Node*, void*), void* context, int rtoffset)
+{
+    Node* fixed = expression_tree_mutator(node, mutator, context);
+    if (IsA(fixed, Bm25PositionExpr)) {
+        ((Bm25PositionExpr*)fixed)->rteIndex += rtoffset;
+    }
+    return fixed;
+}
+
 static Node* fix_scan_expr_mutator(Node* node, fix_scan_expr_context* context)
 {
     if (node == NULL)
@@ -1653,7 +1666,7 @@ static Node* fix_scan_expr_mutator(Node* node, fix_scan_expr_context* context)
         return fix_scan_expr_mutator((Node*)phv->phexpr, context);
     }
     fix_expr_common(context->root, node);
-    return expression_tree_mutator(node, (Node* (*)(Node*, void*)) fix_scan_expr_mutator, (void*)context);
+    return fix_bm25_position_refs(node, (Node* (*)(Node*, void*))fix_scan_expr_mutator, context, context->rtoffset);
 }
 
 static bool fix_scan_expr_walker(Node* node, fix_scan_expr_context* context)
@@ -2243,7 +2256,7 @@ static Node* fix_join_expr_mutator(Node* node, fix_join_expr_context* context)
             return (Node*)newvar;
     }
     fix_expr_common(context->root, node);
-    return expression_tree_mutator(node, (Node* (*)(Node*, void*)) fix_join_expr_mutator, (void*)context);
+    return fix_bm25_position_refs(node, (Node* (*)(Node*, void*))fix_join_expr_mutator, context, context->rtoffset);
 }
 
 /*
@@ -2321,7 +2334,7 @@ static Node* fix_upper_expr_mutator(Node* node, fix_upper_expr_context* context)
             return (Node*)newvar;
     }
     fix_expr_common(context->root, node);
-    return expression_tree_mutator(node, (Node* (*)(Node*, void*)) fix_upper_expr_mutator, (void*)context);
+    return fix_bm25_position_refs(node, (Node* (*)(Node*, void*))fix_upper_expr_mutator, context, context->rtoffset);
 }
 
 /*

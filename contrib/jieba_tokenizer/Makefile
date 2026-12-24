@@ -1,7 +1,7 @@
 # contrib/jieba_tokenizer/Makefile
 
 MODULE_big = jiebatokenizer
-OBJS = tokenizer.o
+OBJS = tokenizer.o position_tokenizer.o
 NAME = $(MODULE_big)
 top_builddir = ../..
 subdir = contrib/jieba_tokenizer

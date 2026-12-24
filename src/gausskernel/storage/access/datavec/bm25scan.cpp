@@ -1,16 +1,14 @@
 /*
-* Copyright (c) 2025 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * bm25scan.cpp
@@ -22,6 +20,13 @@
  */
 
 #include "postgres.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <new>
+#include <vector>
 #include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/hsearch.h"
@@ -32,6 +37,7 @@
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "catalog/index.h"
+#include "catalog/pg_partition_fn.h"
 #include "access/tableam.h"
 #include "db4ai/bayesnet.h"
 #include "access/datavec/bm25heap.h"
@@ -44,9 +50,19 @@
 #include "executor/exec/execdesc.h"
 #include "executor/spi.h"
 #include "utils/guc.h"
-#include "tcop/pquery.h"
-#include "utils/relcache.h"
+#include "utils/partcache.h"
+#include "access/datavec/bm25_plain_topk.h"
+#include "access/datavec/bm25_position_heap_cursor.h"
+#include "access/datavec/bm25_position_topk.h"
+#include "catalog/pg_am.h"
+#include "catalog/heap.h"
+#include "catalog/pg_type.h"
+#include "executor/executor.h"
+#include "executor/instrument.h"
+#include "portability/instr_time.h"
+#include "utils/memutils.h"
 #include "utils/snapmgr.h"
+#include "utils/sortsupport.h"
 
 const uint32 DEFAULT_EXPAND_TIME = 8;
 const float BM25_DEFAULT_OFFSET = 0.5f;
@@ -215,12 +231,20 @@ typedef struct BM25QueryToken {
     float qTokenIDFVal;
     ItemPointerData postingChainHead;
     bool useVarBlock;
+    ItemPointerData tokenMetaCtid;
 } BM25QueryToken;
 
 typedef struct BM25QueryTokensInfo {
     BM25QueryToken *queryTokens;
     uint32 size;
 } BM25QueryTokensInfo;
+
+/* Keep LOCAL expansion batches on the same scoring scale during concurrent DML. */
+struct BM25LocalScanState {
+    BM25MetaPageData meta;
+    BM25QueryTokensInfo tokens;
+    bool initialized;
+};
 
 static void FindBucketsLocation(Page page, BM25TokenizedDocData &tokenizedQuery, BlockNumber *bucketsLocation,
     uint32 maxHashBucketCount, uint32 &bucketFoundCount)
@@ -239,8 +263,9 @@ static void FindBucketsLocation(Page page, BM25TokenizedDocData &tokenizedQuery,
     return;
 }
 
-static bool FindTokenInfo(BM25MetaPageData &meta, Page page, BM25TokenizedDocData &tokenizedQuery,
-    BM25QueryToken *queryTokens, size_t tokenIdx, BM25ScanOpaque so)
+static void FindTokenInfo(BM25MetaPageData &meta, Page page, BlockNumber metaBlock,
+    BM25TokenizedDocData &tokenizedQuery, BM25QueryToken *queryTokens, size_t tokenIdx,
+    uint32 &tokenFoundCount, BM25ScanOpaque so)
 {
     OffsetNumber maxoffno = PageGetMaxOffsetNumber(page);
     for (OffsetNumber offnoTokenMeta = FirstOffsetNumber; offnoTokenMeta <= maxoffno; offnoTokenMeta++) {
@@ -252,8 +277,11 @@ static bool FindTokenInfo(BM25MetaPageData &meta, Page page, BM25TokenizedDocDat
              * (self-consistent); otherwise fall back to local N/df to avoid mixing scales.
              */
             float docN = (float)meta.documentCount;
-            /* A writer may advance df after the scan reads N. */
-            float docFreq = Min((float)tokenMeta->docCount, docN);
+            float docFreq = (float)tokenMeta->docCount;
+            if (so->localState != NULL) {
+                /* Term metadata may have advanced since the scan's metapage read. */
+                docFreq = Min(docFreq, docN);
+            }
             if (Bm25GlobalStatsEnabled(so)) {
                 uint32 globalDf = LookupGlobalDf(so->globalDfMap, tokenMeta->token);
                 if (globalDf >= 1 && globalDf <= so->globalDocumentCount) {
@@ -264,6 +292,7 @@ static bool FindTokenInfo(BM25MetaPageData &meta, Page page, BM25TokenizedDocDat
             queryTokens[tokenIdx].qTokenIDFVal = tokenizedQuery.tokenDatas[tokenIdx].tokenFreq *
                 std::log(1 + (docN - docFreq + BM25_DEFAULT_OFFSET) / (docFreq + BM25_DEFAULT_OFFSET));
             queryTokens[tokenIdx].qTokenMaxScore = tokenMeta->maxScore;
+            ItemPointerSet(&queryTokens[tokenIdx].tokenMetaCtid, metaBlock, offnoTokenMeta);
             if (meta.version >= BM25_VERSION_VARBLOCK_POSTING && ItemPointerIsValid(&tokenMeta->postingChainHead)) {
                 queryTokens[tokenIdx].postingChainHead = tokenMeta->postingChainHead;
                 queryTokens[tokenIdx].useVarBlock = true;
@@ -273,10 +302,12 @@ static bool FindTokenInfo(BM25MetaPageData &meta, Page page, BM25TokenizedDocDat
                 queryTokens[tokenIdx].useVarBlock = false;
                 ItemPointerSetInvalid(&queryTokens[tokenIdx].postingChainHead);
             }
-            return true;
+            tokenFoundCount++;
+            if (tokenFoundCount >= tokenizedQuery.tokenCount)
+                return;
         }
     }
-    return false;
+    return;
 }
 
 static BM25QueryToken *ScanIndexForTokenInfo(Relation index, const char *sentence, uint32 &tokenCount,
@@ -301,7 +332,11 @@ static BM25QueryToken *ScanIndexForTokenInfo(Relation index, const char *sentenc
    /* scan index for queryToken info */
     uint32 bucketFoundCount = 0;
     BM25MetaPageData meta;
-    BM25GetMetaPageInfo(index, &meta);
+    if (so->localState != NULL) {
+        meta = so->localState->meta;
+    } else {
+        BM25GetMetaPageInfo(index, &meta);
+    }
     BlockNumber hashBucketsBlkno = meta.entryPageList.hashBucketsPage;
     Buffer cHashBucketsbuf;
     Page cHashBucketspage;
@@ -323,18 +358,14 @@ static BM25QueryToken *ScanIndexForTokenInfo(Relation index, const char *sentenc
         Buffer cTokenMetasbuf;
         Page cTokenMetaspage;
         BlockNumber nextTokenMetasBlkno = bucketsLocation[tokenIdx];
-        while (BlockNumberIsValid(nextTokenMetasBlkno)) {
+        while (tokenFoundCount < tokenizedQuery.tokenCount && BlockNumberIsValid(nextTokenMetasBlkno)) {
             cTokenMetasbuf = ReadBuffer(index, nextTokenMetasBlkno);
             LockBuffer(cTokenMetasbuf, BUFFER_LOCK_SHARE);
             cTokenMetaspage = BufferGetPage(cTokenMetasbuf);
-            bool found = FindTokenInfo(meta, cTokenMetaspage, tokenizedQuery, queryTokens, tokenIdx, so);
+            FindTokenInfo(meta, cTokenMetaspage, nextTokenMetasBlkno, tokenizedQuery,
+                queryTokens, tokenIdx, tokenFoundCount, so);
             nextTokenMetasBlkno = BM25PageGetOpaque(cTokenMetaspage)->nextblkno;
             UnlockReleaseBuffer(cTokenMetasbuf);
-            if (found) {
-                /* Each token has one metadata slot, even when its bucket spans several pages. */
-                tokenFoundCount++;
-                break;
-            }
         }
     }
     pfree(bucketsLocation);
@@ -386,6 +417,24 @@ static BM25QueryTokensInfo GetQueryTokens(Relation index, const char* sentence, 
     return tokensInfo;
 }
 
+static void RefreshLocalPostingLocations(Relation index, BM25LocalScanState* state)
+{
+    /* VACUUM may replace posting chains between batches. Token metadata stays put. */
+    for (uint32 i = 0; i < state->tokens.size; i++) {
+        BM25QueryToken* token = &state->tokens.queryTokens[i];
+        Buffer buf = ReadBuffer(index, ItemPointerGetBlockNumber(&token->tokenMetaCtid));
+        LockBuffer(buf, BUFFER_LOCK_SHARE);
+        Page page = BufferGetPage(buf);
+        BM25TokenMetaPage meta = (BM25TokenMetaPage)PageGetItem(page,
+            PageGetItemId(page, ItemPointerGetOffsetNumber(&token->tokenMetaCtid)));
+        token->useVarBlock = state->meta.version >= BM25_VERSION_VARBLOCK_POSTING &&
+            ItemPointerIsValid(&meta->postingChainHead);
+        token->postingChainHead = meta->postingChainHead;
+        token->tokenPostingBlock = token->useVarBlock ? InvalidBlockNumber : meta->postingBlkno;
+        UnlockReleaseBuffer(buf);
+    }
+}
+
 struct BM25ScanScoreHashEntry {
     bool isOccupied;
     uint32 hash;
@@ -401,48 +450,12 @@ struct BM25ScanScoreHashEntry {
     }
 };
 
-struct BM25ScoreDirectory {
-    BM25ScanData *docs;
-    uint32 *heads;
-    size_t capacity;
-    BM25ScoreDirectory *previous;
-
-    void Build(BM25ScanData *candidates, uint32 count)
-    {
-        docs = candidates;
-        heads = (uint32 *)palloc0(mul_size(sizeof(uint32), capacity));
-        /* Reverse insertion preserves the first exact match for duplicate text. */
-        for (uint32 n = count; n > 0; --n) {
-            BM25ScanData *candidate = &docs[n - 1];
-            if (candidate->docId != BM25_INVALID_DOC_ID && candidate->hasDocHash) {
-                uint32 bucket = (uint32)(candidate->docHash % capacity);
-                candidate->nextScore = heads[bucket];
-                heads[bucket] = n;
-            }
-        }
-    }
-};
-
 struct BM25ScanDocScoreHashTable : public BaseObject {
     static constexpr uint32 INIT_TABLE_CAPACITY = 16;
     static constexpr uint32 INIT_TABLE_SHIFT = 4;
     static constexpr uint8_t MAX_TABLE_SHIFT = 63;
 public:
-    IndexScanDesc scan;
-    MemoryContext lifetime;
-    Portal portal;
-    BM25ScanDocScoreHashTable *next;
-    const bool canRecheck;
-    MemoryContext keys;
-    MemoryContext legacyKeys;
-
-    BM25ScanDocScoreHashTable(IndexScanDesc owner, MemoryContext context, const char *query, bool recheck)
-        : scan(owner), lifetime(context), portal(ActivePortal), next(NULL), canRecheck(recheck), keys(NULL),
-          legacyKeys(NULL), directory{}, lastDoc(NULL), lastScore(0), scoreArray(NULL),
-          queryString(MemoryContextStrdup(context, query))
-    {}
-
-    void InitKeys(uint32 maxDocCount, bool compact)
+    BM25ScanDocScoreHashTable(uint32 maxDocCount, const char* query)
     {
         size_t capacity = INIT_TABLE_CAPACITY;
         uint8_t shift = INIT_TABLE_SHIFT;
@@ -451,37 +464,9 @@ public:
             shift++;
         }
         capacity <<= 1;
-        directory.capacity = capacity;
-        if (compact) {
-            directory.Build(((BM25ScanOpaque)scan->opaque)->candDocs, maxDocCount);
-        } else {
-            legacyKeys = AllocSetContextCreate(keys, "BM25 full score keys", ALLOCSET_SMALL_SIZES);
-            scoreArray = (BM25ScanScoreHashEntry*)MemoryContextAllocZero(legacyKeys,
-                mul_size(sizeof(BM25ScanScoreHashEntry), capacity));
-        }
-    }
-
-    /* WindowAgg may request an earlier score after reading ahead. Only full
-     * DAAT batches can be retired, at most DEFAULT_EXPAND_TIME + 1 per scan. */
-    void RetireBatch(BM25ScanOpaque so)
-    {
-        MemoryContext old = MemoryContextSwitchTo(keys);
-        if (legacyKeys != NULL) {
-            MemoryContextDelete(legacyKeys);
-            legacyKeys = NULL;
-            scoreArray = NULL;
-            directory.Build(so->candDocs, so->candNums);
-        }
-        BM25ScoreDirectory *saved = (BM25ScoreDirectory *)palloc(sizeof(BM25ScoreDirectory));
-        *saved = directory;
-        /* Keep only fixed-size records, never pointers into the next batch's storage. */
-        Size bytes = mul_size(sizeof(BM25ScanData), so->candNums);
-        saved->docs = (BM25ScanData *)palloc(bytes);
-        errno_t rc = memcpy_s(saved->docs, bytes, so->candDocs, bytes);
-        securec_check(rc, "", "");
-        directory = {NULL, NULL, 0, saved};
-        pfree_ext(lastDoc);
-        MemoryContextSwitchTo(old);
+        scoreArray = (BM25ScanScoreHashEntry*)palloc0(sizeof(BM25ScanScoreHashEntry) * capacity);
+        scoreHashCapacity = capacity;
+        queryString = pg_strdup(query);
     }
 
     uint32 GetDocHash(const char* doc)
@@ -491,47 +476,44 @@ public:
         return crc;
     }
 
-    void AddScore(BM25ScanData *candidate, char *doc)
+    uint32 GetHashBucketIdxByHash(uint32 hash)
     {
-        uint32 hash = GetDocHash(doc);
-        /* Old index items have no persistent CRC. Reuse the one computed for the full key. */
-        candidate->docHash = hash;
-        candidate->hasDocHash = true;
-        size_t bucket = hash % directory.capacity;
-        while (scoreArray[bucket].isOccupied) {
-            bucket = (bucket + 1) % directory.capacity;
-        }
-        scoreArray[bucket].SetValues(hash, doc, candidate->score);
+        return (uint32)(hash % scoreHashCapacity);
     }
 
-    float SearchScoreForDoc(char *doc, bool *found)
+    void AddScore(float score, char *doc)
     {
-        if (lastDoc != NULL && strcmp(lastDoc, doc) == 0) {
-            *found = true;
-            return lastScore;
-        }
         uint32 hash = GetDocHash(doc);
-        const BM25ScoreDirectory *dir = directory.heads != NULL ? &directory : directory.previous;
-        if (scoreArray != NULL) {
-            size_t bucket = hash % directory.capacity;
-            while (scoreArray[bucket].isOccupied) {
-                BM25ScanScoreHashEntry *entry = &scoreArray[bucket];
+        uint32 bucketIdx = GetHashBucketIdxByHash(hash);
+        while (bucketIdx < scoreHashCapacity) {
+            BM25ScanScoreHashEntry* entry = &scoreArray[bucketIdx];
+            if (!entry->isOccupied) {
+                entry->SetValues(hash, doc, score);
+                break;
+            }
+            bucketIdx = (bucketIdx + 1) % scoreHashCapacity;
+        }
+    }
+
+    float SearchScoreForDoc(char *doc, bool *findDoc)
+    {
+        uint32 hash = GetDocHash(doc);
+        uint32 bucketIdx = GetHashBucketIdxByHash(hash);
+
+        while (bucketIdx < scoreHashCapacity) {
+            BM25ScanScoreHashEntry* entry = &scoreArray[bucketIdx];
+            if (entry->isOccupied) {
                 if (entry->hash == hash && strcmp(entry->scoreKey, doc) == 0) {
-                    *found = true;
+                    *findDoc = true;
                     return entry->score;
                 }
-                bucket = (bucket + 1) % directory.capacity;
+            } else {
+                *findDoc = false;
+                return 0.0;
             }
+            bucketIdx = (bucketIdx + 1) % scoreHashCapacity;
         }
-        /* The active batch wins. Within a scan only exact matches can populate lastDoc. */
-        for (; dir != NULL; dir = dir->previous) {
-            if (LookupCandidate(dir, hash, doc)) {
-                *found = true;
-                return lastScore;
-            }
-        }
-        *found = false;
-        return 0.0f;
+        return 0.0;
     }
 
     bool CheckQuery(const char *inputQuery)
@@ -542,62 +524,15 @@ public:
         return false;
     }
 
-private:
-    bool LookupCandidate(const BM25ScoreDirectory *dir, uint32 hash, const char *doc)
+    void Destroy()
     {
-        bool found = false;
-        IndexScanDesc reader = NULL;
-        for (uint32 n = dir->heads[hash % dir->capacity]; n != 0; n = dir->docs[n - 1].nextScore) {
-            const BM25ScanData *candidate = &dir->docs[n - 1];
-            if (candidate->docHash != hash) {
-                continue;
-            }
-            CHECK_FOR_INTERRUPTS();
-            /* Never disturb the executor's current tuple, pin or HOT cursor. */
-            if (reader == NULL) {
-                reader = RelationGetIndexScan(scan->indexRelation, 0, 0);
-                reader->heapRelation = scan->heapRelation;
-                reader->xs_snapshot = scan->xs_snapshot;
-                reader->xs_heapfetch = tableam_scan_index_fetch_begin(reader->heapRelation);
-            }
-            reader->xs_ctup.t_self = candidate->heapCtid;
-            HeapTuple tuple = (HeapTuple)IndexFetchTuple(reader);
-            if (tuple == NULL) {
-                continue;
-            }
-            bool isNull = false;
-            Datum value = heap_getattr(tuple, scan->indexRelation->rd_index->indkey.values[0],
-                RelationGetDescr(reader->heapRelation), &isNull);
-            if (isNull) {
-                continue;
-            }
-            char *actual = TextDatumGetCString(value);
-            bool match = strcmp(doc, actual) == 0;
-            pfree(actual);
-            if (match) {
-                pfree_ext(lastDoc);
-                lastDoc = MemoryContextStrdup(keys, doc);
-                lastScore = candidate->score;
-                found = true;
-                break;
-            }
-        }
-        if (reader != NULL) {
-            tableam_scan_index_fetch_end(reader->xs_heapfetch);
-            if (BufferIsValid(reader->xs_cbuf)) {
-                ReleaseBuffer(reader->xs_cbuf);
-                reader->xs_cbuf = InvalidBuffer;
-            }
-            IndexScanEnd(reader);
-        }
-        return found;
+        pfree_ext(scoreArray);
     }
 
-    BM25ScoreDirectory directory;
-    char *lastDoc;
-    float lastScore;
+private:
     BM25ScanScoreHashEntry* scoreArray;
     char* queryString;
+    size_t scoreHashCapacity;
 };
 
 static inline bool BM25IsDocFiltered(const BM25ScanCursor* cursor, uint32 docId)
@@ -607,77 +542,89 @@ static inline bool BM25IsDocFiltered(const BM25ScanCursor* cursor, uint32 docId)
             (docId % BM25_DOCID_MASK_BITS_PER_BYTE)) & 1u));
 }
 
-/* The v2 chunk header does not guarantee natural alignment for a posting. */
-static inline BM25TokenPostingItem BM25ReadPosting(const char *src)
-{
-    BM25TokenPostingItem item;
-#if SECUREC_WITH_PERFORMANCE_ADDONS
-    errno_t rc = memcpy_sp(&item, sizeof(item), src, sizeof(item));
-#else
-    errno_t rc = memcpy_s(&item, sizeof(item), src, sizeof(item));
-#endif
-    securec_check(rc, "", "");
-    return item;
-}
-
-static void BM25LoadScanChunk(BM25ScanCursor *cursor)
-{
-    cursor->buf = ReadBufferExtended(cursor->index, MAIN_FORKNUM,
-        ItemPointerGetBlockNumber(&cursor->curChunkCtid), RBM_NORMAL, NULL);
-    LockBuffer(cursor->buf, BUFFER_LOCK_SHARE);
-    Page page = BufferGetPage(cursor->buf);
-    OffsetNumber off = ItemPointerGetOffsetNumber(&cursor->curChunkCtid);
-    if (unlikely(off < FirstOffsetNumber || off > PageGetMaxOffsetNumber(page))) {
-        elog(ERROR, "invalid BM25 posting offset %u", off);
-    }
-    ItemId id = PageGetItemId(page, off);
-    if (unlikely(!ItemIdIsNormal(id) || ItemIdGetLength(id) < sizeof(VarBlockChunkHeader) ||
-        ItemIdGetOffset(id) < ((PageHeader)page)->pd_upper ||
-        ItemIdGetOffset(id) + ItemIdGetLength(id) > ((PageHeader)page)->pd_special)) {
-        elog(ERROR, "invalid BM25 posting item at offset %u", off);
-    }
-    const VarBlockChunkHeader *hdr = (const VarBlockChunkHeader *)PageGetItem(page, id);
-    if (unlikely(hdr->payload_len > ItemIdGetLength(id) - sizeof(*hdr) ||
-        hdr->payload_len % BM25_POSTING_ITEM_ALIGNED_SIZE != 0)) {
-        elog(ERROR, "invalid BM25 posting chunk length");
-    }
-    cursor->chunk = hdr;
-    if (hdr->payload_len != 0) {
-        const char *end = (const char *)hdr + sizeof(*hdr) + hdr->payload_len;
-        cursor->chunkLastDocId = BM25ReadPosting(end - BM25_POSTING_ITEM_ALIGNED_SIZE).docId;
-    }
-}
-
-template <bool seek>
-static inline bool BM25AdvanceVarBlock(BM25ScanCursor *cursor, uint32 target)
+static bool BM25NextFromVarBlock(BM25ScanCursor *cursor)
 {
     while (ItemPointerIsValid(&cursor->curChunkCtid)) {
-        if (cursor->chunk == nullptr) {
-            BM25LoadScanChunk(cursor);
+        if (!BufferIsValid(cursor->buf)) {
+            cursor->buf = ReadBufferExtended(cursor->index, MAIN_FORKNUM,
+                ItemPointerGetBlockNumber(&cursor->curChunkCtid), RBM_NORMAL, NULL);
+            LockBuffer(cursor->buf, BUFFER_LOCK_SHARE);
+            cursor->page = BufferGetPage(cursor->buf);
         }
-        const VarBlockChunkHeader *hdr = cursor->chunk;
-        const char *payload = (const char *)hdr + sizeof(*hdr);
+        ItemId id = PageGetItemId(cursor->page, ItemPointerGetOffsetNumber(&cursor->curChunkCtid));
+        VarBlockChunkHeader *hdr = (VarBlockChunkHeader *)PageGetItem(cursor->page, id);
+        char *payload = (char *)hdr + sizeof(VarBlockChunkHeader);
         uint32 len = hdr->payload_len;
-        /* Equality is a hit. Empty chunks left by VACUUM have no upper bound. */
-        if (seek && len != 0 && cursor->chunkLastDocId < target) {
-            cursor->curPayloadOffset = len;
-        }
-        while (cursor->curPayloadOffset < len) {
-            BM25TokenPostingItem item = BM25ReadPosting(payload + cursor->curPayloadOffset);
+        while (cursor->curPayloadOffset + BM25_POSTING_ITEM_ALIGNED_SIZE <= len) {
+            BM25TokenPostingItem *item = (BM25TokenPostingItem *)(payload + cursor->curPayloadOffset);
+            uint32 docId = item->docId;
             cursor->curPayloadOffset += BM25_POSTING_ITEM_ALIGNED_SIZE;
-            if ((seek && item.docId < target) || BM25IsDocFiltered(cursor, item.docId)) {
+            if (BM25IsDocFiltered(cursor, docId)) {
                 continue;
             }
-            cursor->curDocId = item.docId;
-            cursor->tokenFreqInDoc = (float)item.freq;
-            cursor->curDocLength = (float)item.docLength;
+            cursor->curDocId = item->docId;
+            cursor->tokenFreqInDoc = (float)item->freq;
+            cursor->curDocLength = (float)item->docLength;
             return true;
         }
         cursor->curChunkCtid = hdr->next_ctid;
         cursor->curPayloadOffset = 0;
-        cursor->chunk = nullptr;
         UnlockReleaseBuffer(cursor->buf);
         cursor->buf = InvalidBuffer;
+        cursor->page = NULL;
+    }
+    return false;
+}
+
+static bool BM25SeekInVarBlock(BM25ScanCursor *cursor, uint32 docId)
+{
+    /*
+     * VarBlock postings are stored in a sorted chain.
+     * In DAAT(MaxScore), Seek requests usually move forward (non-decreasing docId).
+     * Avoid resetting to head on every Seek; only reset on backward seek.
+     */
+    if (cursor->curDocId == BM25_INVALID_DOC_ID) {
+        return false;
+    }
+
+    if (docId < cursor->curDocId) {
+        cursor->curChunkCtid = cursor->postingChainHead;
+        cursor->curPayloadOffset = 0;
+        if (BufferIsValid(cursor->buf)) {
+            UnlockReleaseBuffer(cursor->buf);
+            cursor->buf = InvalidBuffer;
+            cursor->page = NULL;
+        }
+    }
+
+    while (ItemPointerIsValid(&cursor->curChunkCtid)) {
+        if (!BufferIsValid(cursor->buf)) {
+            cursor->buf = ReadBufferExtended(cursor->index, MAIN_FORKNUM,
+                ItemPointerGetBlockNumber(&cursor->curChunkCtid), RBM_NORMAL, NULL);
+            LockBuffer(cursor->buf, BUFFER_LOCK_SHARE);
+            cursor->page = BufferGetPage(cursor->buf);
+        }
+        ItemId id = PageGetItemId(cursor->page, ItemPointerGetOffsetNumber(&cursor->curChunkCtid));
+        VarBlockChunkHeader *hdr = (VarBlockChunkHeader *)PageGetItem(cursor->page, id);
+        char *payload = (char *)hdr + sizeof(VarBlockChunkHeader);
+        uint32 len = hdr->payload_len;
+        for (; cursor->curPayloadOffset + BM25_POSTING_ITEM_ALIGNED_SIZE <= len;
+            cursor->curPayloadOffset += BM25_POSTING_ITEM_ALIGNED_SIZE) {
+            BM25TokenPostingItem *item = (BM25TokenPostingItem *)(payload + cursor->curPayloadOffset);
+            if (item->docId < docId || BM25IsDocFiltered(cursor, item->docId)) {
+                continue;
+            }
+            cursor->curDocId = item->docId;
+            cursor->tokenFreqInDoc = (float)item->freq;
+            cursor->curDocLength = (float)item->docLength;
+            cursor->curPayloadOffset += BM25_POSTING_ITEM_ALIGNED_SIZE;
+            return true;
+        }
+        cursor->curChunkCtid = hdr->next_ctid;
+        cursor->curPayloadOffset = 0;
+        UnlockReleaseBuffer(cursor->buf);
+        cursor->buf = InvalidBuffer;
+        cursor->page = NULL;
     }
     return false;
 }
@@ -768,7 +715,7 @@ static void BM25NextFromPostingPages(BM25ScanCursor *cursor, bool isInit)
 void BM25ScanCursor::Next(bool isInit)
 {
     if (useVarBlock) {
-        if (!BM25AdvanceVarBlock<false>(this, 0)) {
+        if (!BM25NextFromVarBlock(this)) {
             curDocId = BM25_INVALID_DOC_ID;
         }
         return;
@@ -779,14 +726,14 @@ void BM25ScanCursor::Next(bool isInit)
 
 void BM25ScanCursor::Seek(uint32 docId)
 {
-    if (curDocId == BM25_INVALID_DOC_ID || docId <= curDocId) {
+    if (curDocId != BM25_INVALID_DOC_ID && docId <= curDocId) {
         return;
     }
 
     Assert(docId != BM25_INVALID_DOC_ID);
 
     if (useVarBlock) {
-        if (!BM25AdvanceVarBlock<true>(this, docId)) {
+        if (!BM25SeekInVarBlock(this, docId)) {
             curDocId = BM25_INVALID_DOC_ID;
         }
         return;
@@ -799,10 +746,8 @@ void BM25ScanCursor::Seek(uint32 docId)
 
 void BM25ScanCursor::Close()
 {
-    chunk = nullptr;
     if (BufferIsValid(buf)) {
         UnlockReleaseBuffer(buf);
-        buf = InvalidBuffer;
     }
     docIdfilter = nullptr;
 }
@@ -813,13 +758,25 @@ static Vector<BM25ScanCursor> MakeBM25ScanCursors(Relation index, BM25QueryToken
     Vector<BM25ScanCursor> cursors;
     float maxScoreRatio = u_sess->attr.attr_sql.max_score_ratio;
     for (uint32 i = 0; i < querySize; ++i) {
+        float maxScore = queryTokens[i].qTokenMaxScore * queryTokens[i].qTokenIDFVal * maxScoreRatio;
+        if (RelationIsPartition(index)) {
+            /*
+             * LOCAL top-K merging requires a descending stream, including
+             * across candidate expansions. Stored maxima may become stale
+             * after DML or changes to k1/b. The normalized term score cannot
+             * exceed k1 + 1; allow a rounding margin and apply the bound after
+             * max_score_ratio so ratios below one cannot invalidate it.
+             */
+            float safeMaxScore = (u_sess->attr.attr_sql.bm25_k1 + 1.0f) * 1.00001f;
+            maxScore = Max(maxScore, safeMaxScore * queryTokens[i].qTokenIDFVal);
+        }
         if (queryTokens[i].useVarBlock && ItemPointerIsValid(&queryTokens[i].postingChainHead)) {
             cursors.push_back(BM25ScanCursor(index, &queryTokens[i].postingChainHead,
-                queryTokens[i].qTokenMaxScore * queryTokens[i].qTokenIDFVal * maxScoreRatio,
+                maxScore,
                 queryTokens[i].qTokenIDFVal, docIdMask, maxDocId));
         } else {
             cursors.push_back(BM25ScanCursor(index, queryTokens[i].tokenPostingBlock,
-                queryTokens[i].qTokenMaxScore * queryTokens[i].qTokenIDFVal * maxScoreRatio,
+                maxScore,
                 queryTokens[i].qTokenIDFVal, docIdMask, maxDocId));
         }
     }
@@ -1009,10 +966,6 @@ static void DocIdsGetHeapCtids(Relation index, BM25EntryPages &entryPages, BM25S
             continue;
         }
         so->candDocs[i].heapCtid = docItem->ctid.t_tid;
-        if (indexVersion == BM25_VERSION_VARBLOCK_POSTING && (docItem->ctid.t_info & BM25_DOC_HASH_VALID)) {
-            so->candDocs[i].hasDocHash = true;
-            so->candDocs[i].docHash = docItem->docHash;
-        }
         UnlockReleaseBuffer(buf);
     }
     qsort(so->candDocs, (size_t)so->candNums, sizeof(BM25ScanData), CompareBM25ScanDataByScore);
@@ -1073,155 +1026,81 @@ static void BM25IndexScan(Relation index, BM25QueryTokensInfo &queryTokenInfo, u
         SearchDaatMaxscore(index, queryTokenInfo, heap, docNums, scorer, so->docIdMask);
     }
 
-    so->candNums = (uint32)heap.size();
-    so->candDocs = (BM25ScanData*)palloc0(mul_size(sizeof(BM25ScanData), so->candNums));
-    for (uint32 n = so->candNums; n > 0; --n) {
-        uint32 docId = heap.top().id;
-        so->candDocs[n - 1].docId = docId;
-        so->candDocs[n - 1].score = heap.top().val;
+    uint32 docId;
+    int64 size = heap.size();
+    so->candDocs = (BM25ScanData*)palloc0(sizeof(BM25ScanData) * size);
+    for (int64 i = size - 1; i >= 0; --i) {
+        docId = heap.top().id;
+        so->candDocs[i].docId = docId;
+        so->candDocs[i].score = heap.top().val;
+        so->candNums++;
         so->docIdMask[docId / BM25_DOCID_MASK_BITS_PER_BYTE] |= 1u << (docId % BM25_DOCID_MASK_BITS_PER_BYTE);
         heap.pop();
     }
 }
 
-/* The directory refers to the owner's candidates and MVCC snapshot. Unlink it
- * even on an ERROR that bypasses endscan, before the scan storage disappears. */
-static void UnlinkScoreBatch(std::shared_ptr<void> arg)
+static void AddScanTupleScore(Relation index, Relation heapRel, HeapTuple heapTuple, float score)
 {
-    BM25ScanDocScoreHashTable **link = &u_sess->bm25_ctx.scoreHashTable;
-    while (*link != NULL) {
-        if (*link == arg.get()) {
-            *link = (*link)->next;
-            return;
-        }
-        link = &(*link)->next;
-    }
-}
-
-static void DropScoreBatch(BM25ScanOpaque so)
-{
-    if (so->scores != NULL) {
-        MemoryContext lifetime = so->scores->lifetime;
-        so->scores = NULL;
-        MemoryContextDelete(lifetime);
-    }
-}
-
-static BM25ScanDocScoreHashTable *FindScoreBatch(FunctionCallInfo fcinfo)
-{
-    MemoryContext caller = fcinfo->flinfo->fn_mcxt;
-    BM25ScanDocScoreHashTable *local = NULL;
-    for (BM25ScanDocScoreHashTable *it = u_sess->bm25_ctx.scoreHashTable; it != NULL; it = it->next) {
-        if (it->portal != ActivePortal) {
-            continue;
-        }
-        MemoryContext node = ((BM25ScanOpaque)it->scan->opaque)->scanMcxt;
-        if (caller == node) {
-            return it;
-        }
-        MemoryContext executor = MemoryContextGetParent(node);
-        if (local == NULL && executor != NULL && caller != NULL &&
-            (caller == executor || MemoryContextGetParent(caller) == executor)) {
-            local = it;
-        }
-    }
-    return local;
-}
-
-static bool CanRecheckScore(IndexScanDesc scan)
-{
-    Relation heap = scan->heapRelation;
-    Relation index = scan->indexRelation;
-    if (heap == NULL || !RelationIsAstoreFormat(heap) || RowRelationIsCompressed(heap) ||
-        RelationIsPartitioned(heap) || RELATION_HAS_BUCKET(heap) || scan->xs_snapshot == NULL ||
-        !IsMVCCSnapshot(scan->xs_snapshot) || index->rd_index->indnatts != 1 ||
-        RelationGetIndexPredicate(index) != NIL || RelationGetIndexExpressions(index) != NIL) {
-        return false;
-    }
-    AttrNumber att = index->rd_index->indkey.values[0];
-    return att > 0 && att <= RelationGetDescr(heap)->natts &&
-        TupleDescAttr(RelationGetDescr(heap), att - 1)->atttypid == TEXTOID;
-}
-
-static bool HasDocHashes(BM25ScanOpaque so)
-{
-    /* Old and new writers can coexist, including after a slot is reused. */
-    for (uint32 i = 0; i < so->candNums; ++i) {
-        if (so->candDocs[i].docId != BM25_INVALID_DOC_ID && !so->candDocs[i].hasDocHash) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static void ConstructScanScoreKeys(Relation index, BM25ScanOpaque so, BM25ScanDocScoreHashTable *batch)
-{
-    IndexScanDesc scan;
-    Oid heapRelOid;
-    Relation heapRel;
-    HeapTuple heapTuple;
-    char* scoreKey = nullptr;
     Datum values[INDEX_MAX_KEYS];
     bool isnull[INDEX_MAX_KEYS];
-    TupleTableSlot* slot = NULL;
-    EState* estate = NULL;
-    ExprContext* econtext = NULL;
+    EState* estate = CreateExecutorState();
+    ExprContext* econtext = GetPerTupleExprContext(estate);
+    TupleTableSlot* slot = MakeSingleTupleTableSlot(RelationGetDescr(heapRel));
+    econtext->ecxt_scantuple = slot;
+    IndexInfo* indexInfo = BuildIndexInfo(index);
     List* predicate = NIL;
-    IndexInfo* indexInfo;
 
-    scan = RelationGetIndexScan(index, 0, 0);
-    heapRelOid = IndexGetRelation(RelationGetRelid(index), false);
-    heapRel = heap_open(heapRelOid, AccessShareLock);
+    if (estate->es_is_flt_frame) {
+        predicate = (List*)ExecPrepareQualByFlatten(indexInfo->ii_Predicate, estate);
+    } else {
+        predicate = (List*)ExecPrepareExpr((Expr *)indexInfo->ii_Predicate, estate);
+    }
+
+    (void)ExecStoreTuple(heapTuple, slot, InvalidBuffer, false);
+    if (predicate == NIL || ExecQual(predicate, econtext)) {
+        FormIndexDatum(indexInfo, slot, estate, values, isnull);
+        char* scoreKey = text_to_cstring(DatumGetVarCharPP(values[0]));
+        if (scoreKey != NULL) {
+            u_sess->bm25_ctx.scoreHashTable->AddScore(score, scoreKey);
+        }
+    }
+    ExecDropSingleTupleTableSlot(slot);
+    FreeExecutorState(estate);
+    pfree(indexInfo);
+}
+
+static void ConstructScanScoreKeys(Relation index, Relation heapRel, BM25ScanOpaque so, const char* queryString)
+{
+    /*
+     * The executor already opened the heap relation that belongs to this
+     * scan.  A local partition index is recorded in pg_partition rather than
+     * pg_index, so looking it up with IndexGetRelation(index) fails for the
+     * child index.  Reuse the relation supplied by index_beginscan instead.
+     */
+    if (!RelationIsValid(heapRel)) {
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg("BM25 scan has no heap relation")));
+    }
+
+    IndexScanDesc scan = RelationGetIndexScan(index, 0, 0);
     scan->heapRelation = heapRel;
-    scan->xs_snapshot = batch->canRecheck ? batch->scan->xs_snapshot : GetActiveSnapshot();
+    scan->xs_snapshot = GetActiveSnapshot();
     scan->xs_heapfetch = tableam_scan_index_fetch_begin(heapRel);
+    u_sess->bm25_ctx.scoreHashTable = New(CurrentMemoryContext) BM25ScanDocScoreHashTable(so->candNums, queryString);
     for (uint32 i = 0; i < so->candNums; ++i) {
-        /* Only entries admitted to this batch may be searched after retirement. */
-        so->candDocs[i].hasDocHash = false;
         if (so->candDocs[i].docId == BM25_INVALID_DOC_ID) {
             continue;
         }
 
         scan->xs_ctup.t_self = so->candDocs[i].heapCtid;
-        heapTuple = (HeapTuple)IndexFetchTuple(scan);
+        HeapTuple heapTuple = (HeapTuple)IndexFetchTuple(scan);
         if (heapTuple == NULL) {
             continue;
         }
 
-        estate = CreateExecutorState();
-        econtext = GetPerTupleExprContext(estate);
-        slot = MakeSingleTupleTableSlot(RelationGetDescr(heapRel));
-        econtext->ecxt_scantuple = slot;
-        indexInfo = BuildIndexInfo(index);
-
-        if (estate->es_is_flt_frame) {
-            predicate = (List*)ExecPrepareQualByFlatten(indexInfo->ii_Predicate, estate);
-        } else {
-            predicate = (List*)ExecPrepareExpr((Expr *)indexInfo->ii_Predicate, estate);
-        }
-
-        (void)ExecStoreTuple(heapTuple, slot, InvalidBuffer, false);
-
-        if (predicate != NIL) {
-            if (!ExecQual(predicate, econtext)) {
-                ExecDropSingleTupleTableSlot(slot);
-                FreeExecutorState(estate);
-                pfree(indexInfo);
-                continue;
-            }
-        }
-
-        FormIndexDatum(indexInfo, slot, estate, values, isnull);
-        scoreKey = text_to_cstring(DatumGetVarCharPP(values[0]));
-        if (scoreKey != NULL) {
-            batch->AddScore(&so->candDocs[i], scoreKey);
-        }
-        ExecDropSingleTupleTableSlot(slot);
-        FreeExecutorState(estate);
-        pfree(indexInfo);
+        AddScanTupleScore(index, heapRel, heapTuple, so->candDocs[i].score);
     }
 
-    heap_close(heapRel, AccessShareLock);
     if (scan->xs_heapfetch) {
         tableam_scan_index_fetch_end(scan->xs_heapfetch);
     }
@@ -1230,43 +1109,6 @@ static void ConstructScanScoreKeys(Relation index, BM25ScanOpaque so, BM25ScanDo
         scan->xs_cbuf = InvalidBuffer;
     }
     IndexScanEnd(scan);
-}
-
-static BM25ScanDocScoreHashTable *CreateScanScores(IndexScanDesc scan, BM25ScanOpaque so, const char *query)
-{
-    /* STACK_CONTEXT guarantees standard reset callbacks with cached AllocSets enabled. */
-    MemoryContext lifetime = AllocSetContextCreate(so->scanMcxt, "BM25 score batch", ALLOCSET_SMALL_SIZES,
-        STACK_CONTEXT);
-    BM25ScanDocScoreHashTable *batch = New(lifetime) BM25ScanDocScoreHashTable(scan, lifetime, query,
-        CanRecheckScore(scan));
-    MemoryContextCallback *cb =
-        new (MemoryContextAlloc(lifetime, sizeof(MemoryContextCallback))) MemoryContextCallback();
-    cb->func = UnlinkScoreBatch;
-    cb->arg = std::shared_ptr<void>(std::shared_ptr<void>(), batch);
-    MemoryContextRegisterResetCallback(lifetime, cb);
-    batch->keys = AllocSetContextCreate(lifetime, "BM25 score keys", ALLOCSET_SMALL_SIZES);
-    return batch;
-}
-
-static void StartScoreBatch(IndexScanDesc scan, BM25ScanOpaque so, const char *query)
-{
-    BM25ScanDocScoreHashTable *batch = so->scores;
-    if (batch == NULL) {
-        batch = CreateScanScores(scan, so, query);
-    }
-    bool compact = batch->canRecheck && HasDocHashes(so);
-    MemoryContext old = MemoryContextSwitchTo(batch->keys);
-    batch->InitKeys(so->candNums, compact);
-    if (!compact) {
-        MemoryContextSwitchTo(batch->legacyKeys);
-        ConstructScanScoreKeys(scan->indexRelation, so, batch);
-    }
-    MemoryContextSwitchTo(old);
-    if (so->scores == NULL) {
-        batch->next = u_sess->bm25_ctx.scoreHashTable;
-        u_sess->bm25_ctx.scoreHashTable = batch;
-        so->scores = batch;
-    }
 }
 
 IndexScanDesc bm25beginscan_internal(Relation index, int nkeys, int norderbys)
@@ -1279,22 +1121,26 @@ IndexScanDesc bm25beginscan_internal(Relation index, int nkeys, int norderbys)
     BM25GetMetaPageInfo(index, &bm25MetaData);
     if (bm25MetaData.lastBacthInsertFailed) {
         elog(ERROR, "Last batch insert document failed, scanned score maybe affected, "
-            "please reindex or recreate bm25 index [%s].", RelationGetRelationName(index));
+            "please reindex or recreate bm25 index [%s].", index->rd_rel->relname);
     }
 
-    so = (BM25ScanOpaque)palloc0(sizeof(BM25ScanOpaqueData));
+    so = (BM25ScanOpaque)palloc(sizeof(BM25ScanOpaqueData));
     so->cursor = 0;
     so->candDocs = nullptr;
     so->candNums = 0;
     so->expectedCandNums = u_sess->attr.attr_sql.enable_bm25_taat ? 0 : u_sess->attr.attr_sql.bm25_topk;
     so->expandedTimes = 0;
-    so->scanMaxDocId = bm25MetaData.nextDocId;
-    so->docIdMaskSize = so->scanMaxDocId / BM25_DOCID_MASK_BITS_PER_BYTE + 1;
+    so->docIdMaskSize = bm25MetaData.nextDocId / 8 + 1;
     so->docIdMask = (unsigned char*)palloc0(sizeof(unsigned char) * (so->docIdMaskSize));
     so->globalDfMap = NULL;
     so->scanMcxt = CurrentMemoryContext;
     so->globalDocumentCount = 0;
     so->globalTokenCount = 0;
+    so->localState = NULL;
+    if (RelationIsPartition(index)) {
+        so->localState = (BM25LocalScanState*)palloc0(sizeof(BM25LocalScanState));
+        so->localState->meta = bm25MetaData;
+    }
 
     scan->opaque = so;
     return scan;
@@ -1303,17 +1149,26 @@ IndexScanDesc bm25beginscan_internal(Relation index, int nkeys, int norderbys)
 void bm25rescan_internal(IndexScanDesc scan, ScanKey keys, int nkeys, ScanKey orderbys, int norderbys)
 {
     BM25ScanOpaque so = (BM25ScanOpaque)scan->opaque;
-    /* Expansion skips earlier candidates, but a rescan starts a new search. */
-    DropScoreBatch(so);
-    if (so->candDocs != NULL || so->expandedTimes != 0) {
-        pfree_ext(so->candDocs);
-        errno_t rc = memset_s(so->docIdMask, so->docIdMaskSize, 0, so->docIdMaskSize);
-        securec_check(rc, "", "");
-    }
     so->cursor = 0;
-    so->candNums = 0;
-    so->expectedCandNums = u_sess->attr.attr_sql.enable_bm25_taat ? 0 : u_sess->attr.attr_sql.bm25_topk;
-    so->expandedTimes = 0;
+
+    if (so->localState != NULL) {
+        pfree_ext(so->localState->tokens.queryTokens);
+        so->localState->tokens.size = 0;
+        so->localState->initialized = false;
+        BM25GetMetaPageInfo(scan->indexRelation, &so->localState->meta);
+        pfree_ext(so->candDocs);
+        so->candNums = 0;
+        so->expectedCandNums = u_sess->attr.attr_sql.enable_bm25_taat ? 0 : u_sess->attr.attr_sql.bm25_topk;
+        so->expandedTimes = 0;
+        pfree_ext(so->docIdMask);
+        so->docIdMaskSize = so->localState->meta.nextDocId / BM25_DOCID_MASK_BITS_PER_BYTE + 1;
+        MemoryContext oldContext = MemoryContextSwitchTo(so->scanMcxt);
+        so->docIdMask = (unsigned char*)palloc0(so->docIdMaskSize);
+        MemoryContextSwitchTo(oldContext);
+        if (u_sess->bm25_ctx.scoreHashTable != NULL) {
+            DELETE_EX(u_sess->bm25_ctx.scoreHashTable);
+        }
+    }
 
     if (keys && scan->numberOfKeys > 0) {
         errno_t rc = memmove_s(scan->keyData, scan->numberOfKeys * sizeof(ScanKeyData),
@@ -1345,34 +1200,44 @@ static bool CheckIfNeedExpandSearch(BM25ScanOpaque so)
         return false;
     }
 
-    if (so->cursor != so->candNums) {
-        return false;
-    }
-    if (so->scores != NULL && so->scores->canRecheck) {
-        so->scores->RetireBatch(so);
-    } else {
-        DropScoreBatch(so);
-    }
-    pfree_ext(so->candDocs);
-    so->cursor = 0;
-    so->candNums = 0;
-    if (so->expandedTimes < DEFAULT_EXPAND_TIME) {
+    if (so->cursor == so->candNums && so->expandedTimes < DEFAULT_EXPAND_TIME) {
+        so->cursor = 0;
         so->expectedCandNums *= 2;
+        so->candNums = 0;
+        pfree_ext(so->candDocs);
         so->expandedTimes++;
-    } else {
-        so->expectedCandNums = 0;
-    }
-    return true;
-}
-
-static bool BM25NextCandidateBatch(IndexScanDesc scan, BM25ScanOpaque so)
-{
-    if (so->cursor < so->candNums) {
+        DELETE_EX(u_sess->bm25_ctx.scoreHashTable);
         return true;
     }
+
+    if (so->cursor == so->candNums && so->expandedTimes >= DEFAULT_EXPAND_TIME) {
+        so->cursor = 0;
+        so->expectedCandNums = 0;
+        so->candNums = 0;
+        pfree_ext(so->candDocs);
+        DELETE_EX(u_sess->bm25_ctx.scoreHashTable);
+        return true;
+    }
+
+    return false;
+}
+
+bool bm25gettuple_internal(IndexScanDesc scan, ScanDirection dir)
+{
+    /*
+     * Index can be used to scan backward, but Postgres doesn't support
+     * backward scan on operators
+     */
+    Assert(ScanDirectionIsForward(dir));
+
+    BM25ScanOpaque so = (BM25ScanOpaque)scan->opaque;
     BM25MetaPageData meta;
-    BM25GetMetaPageInfo(scan->indexRelation, &meta);
-    if (meta.documentCount == 0 || so->scanMaxDocId == 0) {
+    if (so->localState != NULL) {
+        meta = so->localState->meta;
+    } else {
+        BM25GetMetaPageInfo(scan->indexRelation, &meta);
+    }
+    if (meta.documentCount == 0) {
         return false;
     }
 
@@ -1393,7 +1258,19 @@ static bool BM25NextCandidateBatch(IndexScanDesc scan, BM25ScanOpaque so)
             so->globalDfMap = BuildGlobalDfMap(so->scanMcxt, &so->globalDocumentCount,
                 &so->globalTokenCount);
         }
-        BM25QueryTokensInfo queryTokenInfo = GetQueryTokens(scan->indexRelation, queryString, so);
+        BM25QueryTokensInfo queryTokenInfo;
+        if (so->localState != NULL && so->localState->initialized) {
+            RefreshLocalPostingLocations(scan->indexRelation, so->localState);
+            queryTokenInfo = so->localState->tokens;
+        } else {
+            MemoryContext oldContext = MemoryContextSwitchTo(so->scanMcxt);
+            queryTokenInfo = GetQueryTokens(scan->indexRelation, queryString, so);
+            if (so->localState != NULL) {
+                so->localState->tokens = queryTokenInfo;
+                so->localState->initialized = true;
+            }
+            MemoryContextSwitchTo(oldContext);
+        }
         if (queryTokenInfo.size == 0) {
             return false;
         }
@@ -1416,51 +1293,53 @@ static bool BM25NextCandidateBatch(IndexScanDesc scan, BM25ScanOpaque so)
         }
         bool isTaat = (so->expectedCandNums == 0);
         float scanAvgdl = (useGlobalAvgdl && isTaat) ? globalAvgdl : localAvgdl;
-        /* Expansion must use the same docId bound as the scan's original bitmap. */
-        BM25IndexScan(scan->indexRelation, queryTokenInfo, so->scanMaxDocId, scanAvgdl, so);
+        BM25IndexScan(scan->indexRelation, queryTokenInfo, meta.nextDocId, scanAvgdl, so);
         if (useGlobalAvgdl && !isTaat) {
             RescoreCandidatesWithGlobalAvgdl(scan->indexRelation, queryTokenInfo, so, globalAvgdl);
         }
         DocIdsGetHeapCtids(scan->indexRelation, meta.entryPageList, so, meta.version);
-        StartScoreBatch(scan, so, queryString);
-        if (queryTokenInfo.queryTokens != nullptr) {
+        ConstructScanScoreKeys(scan->indexRelation, scan->heapRelation, so, queryString);
+        if (so->localState == NULL && queryTokenInfo.queryTokens != nullptr) {
             pfree(queryTokenInfo.queryTokens);
             queryTokenInfo.queryTokens = nullptr;
         }
     }
 
-    return so->cursor < so->candNums;
-}
-
-bool bm25gettuple_internal(IndexScanDesc scan, ScanDirection dir)
-{
-    Assert(ScanDirectionIsForward(dir));
-    BM25ScanOpaque so = (BM25ScanOpaque)scan->opaque;
-    /* A full batch can consist entirely of slots invalidated by VACUUM.
-     * Returning false here would terminate the AM scan, not just this batch. */
-    while (BM25NextCandidateBatch(scan, so)) {
-        while (so->cursor < so->candNums) {
-            BM25ScanData *candidate = &so->candDocs[so->cursor++];
-            if (candidate->docId != BM25_INVALID_DOC_ID) {
-                scan->xs_ctup.t_self = candidate->heapCtid;
-                scan->xs_recheck = false;
-                return true;
-            }
-        }
-        CHECK_FOR_INTERRUPTS();
+    bool found = false;
+    while (so->cursor < so->candNums && so->candDocs[so->cursor].docId == BM25_INVALID_DOC_ID) {
+        so->cursor++;
     }
-    return false;
+    if (so->cursor < so->candNums) {
+        scan->xs_ctup.t_self = so->candDocs[so->cursor].heapCtid;
+        scan->xs_recheck = false;
+        so->cursor++;
+        found = true;
+    }
+    return found;
 }
 
 void bm25endscan_internal(IndexScanDesc scan)
 {
     BM25ScanOpaque so = (BM25ScanOpaque)scan->opaque;
-    DropScoreBatch(so);
+    /* beginscan can reject a failed append before opaque state is installed.
+     * Executor error cleanup still ends that scan; preserve the original
+     * diagnostic instead of dereferencing an uninitialized scan state.
+     */
+    if (so == NULL) {
+        return;
+    }
+    if (so->localState != NULL) {
+        pfree_ext(so->localState->tokens.queryTokens);
+        pfree_ext(so->localState);
+    }
     pfree_ext(so->docIdMask);
     pfree_ext(so->candDocs);
     DestroyGlobalDfMap(so->globalDfMap);
     so->globalDfMap = NULL;
     pfree_ext(so);
+    if (u_sess->bm25_ctx.scoreHashTable != NULL) {
+        DELETE_EX(u_sess->bm25_ctx.scoreHashTable);
+    }
     scan->opaque = NULL;
 }
 
@@ -1631,12 +1510,144 @@ Datum bm25_shard_stat(PG_FUNCTION_ARGS)
  * bm25_table_stat(table_pattern text, query text [, column_name text
  *                 [, schema_name text]]) -> text
  *
- * Optimized collection: tokenizes the query ONCE, then iterates over all BM25 shard
- * indexes whose base table matches the given regex pattern on this DN. If column_name
- * is omitted, each matched table must have exactly one BM25 index; if it is supplied,
- * each table must have exactly one BM25 index on that column. Aggregates N / T /
- * per-term df internally and returns "N=<N>;T=<T>;<term:df,...>".
+ * Optimized collection: tokenizes the query ONCE, then iterates over all BM25
+ * physical indexes whose base table matches the given regex pattern on this DN.
+ * LOCAL partition indexes are expanded to their physical index partitions. If
+ * column_name is omitted, each matched table must have exactly one BM25 index;
+ * if it is supplied, each table must have exactly one BM25 index on that column.
+ * Aggregates N / T / per-term df internally and returns "N=<N>;T=<T>;<term:df,...>".
  */
+typedef struct BM25TableStatContext {
+    const char *query;
+    BM25TokenizedDocData tokenizedQuery;
+    bool tokenized;
+    uint64 totalN;
+    uint64 totalT;
+    uint32 *dfAccum;
+    uint32 tokenCount;
+    bool *wanted;
+} BM25TableStatContext;
+
+static void InitializeBm25TableStatQuery(Relation index, BM25TableStatContext *context)
+{
+    if (context->tokenized) {
+        return;
+    }
+    context->tokenizedQuery = BM25DocumentTokenize(context->query, Bm25GetDictPath(index), true);
+    context->tokenized = true;
+    if (context->tokenizedQuery.tokenCount == 0) {
+        return;
+    }
+
+    context->tokenCount = context->tokenizedQuery.tokenCount;
+    context->dfAccum = (uint32 *)palloc0(context->tokenCount * sizeof(uint32));
+    context->wanted = (bool *)palloc0(context->tokenCount * sizeof(bool));
+    for (uint32 i = 0; i < context->tokenCount; i++) {
+        if (!Bm25TermIsDfEncodable(context->tokenizedQuery.tokenDatas[i].tokenValue)) {
+            continue;
+        }
+        bool dup = false;
+        for (uint32 j = 0; j < i; j++) {
+            if (strncmp(context->tokenizedQuery.tokenDatas[i].tokenValue,
+                context->tokenizedQuery.tokenDatas[j].tokenValue, BM25_MAX_TOKEN_LEN - 1) == 0) {
+                dup = true;
+                break;
+            }
+        }
+        context->wanted[i] = !dup;
+    }
+}
+
+static uint32 ReadBm25TokenDocumentCount(Relation index, const BM25TokenData *token, BlockNumber block)
+{
+    uint32 df = 0;
+    while (BlockNumberIsValid(block)) {
+        Buffer tbuf = ReadBuffer(index, block);
+        LockBuffer(tbuf, BUFFER_LOCK_SHARE);
+        Page tpage = BufferGetPage(tbuf);
+        OffsetNumber maxoff = PageGetMaxOffsetNumber(tpage);
+        for (OffsetNumber off = FirstOffsetNumber; off <= maxoff; off++) {
+            BM25TokenMetaPage tm = (BM25TokenMetaPage)PageGetItem(tpage, PageGetItemId(tpage, off));
+            if (tm->hashValue == token->hashValue &&
+                strncmp(tm->token, token->tokenValue, BM25_MAX_TOKEN_LEN - 1) == 0) {
+                df = tm->docCount;
+                break;
+            }
+        }
+        block = BM25PageGetOpaque(tpage)->nextblkno;
+        UnlockReleaseBuffer(tbuf);
+        if (df > 0) {
+            break;
+        }
+    }
+    return df;
+}
+
+static void CollectBm25TableStatFromPhysicalIndex(Relation index, BM25TableStatContext *context)
+{
+    BM25MetaPageData meta;
+    BM25GetMetaPageInfo(index, &meta);
+    context->totalN += meta.documentCount;
+    context->totalT += meta.tokenCount;
+
+    InitializeBm25TableStatQuery(index, context);
+    if (context->tokenCount == 0) {
+        return;
+    }
+
+    BlockNumber *buckets = (BlockNumber *)palloc0(sizeof(BlockNumber) * context->tokenCount);
+    for (uint32 i = 0; i < context->tokenCount; i++) {
+        buckets[i] = InvalidBlockNumber;
+    }
+    uint32 bucketFound = 0;
+    BlockNumber hbBlk = meta.entryPageList.hashBucketsPage;
+    if (BlockNumberIsValid(hbBlk)) {
+        Buffer hbBuf = ReadBuffer(index, hbBlk);
+        LockBuffer(hbBuf, BUFFER_LOCK_SHARE);
+        FindBucketsLocation(BufferGetPage(hbBuf), context->tokenizedQuery, buckets,
+            meta.entryPageList.maxHashBucketCount, bucketFound);
+        UnlockReleaseBuffer(hbBuf);
+    }
+    for (uint32 i = 0; i < context->tokenCount; i++) {
+        if (!context->wanted[i]) {
+            continue;
+        }
+        context->dfAccum[i] += ReadBm25TokenDocumentCount(index, &context->tokenizedQuery.tokenDatas[i], buckets[i]);
+    }
+    pfree(buckets);
+}
+
+static void CollectBm25TableStatFromIndex(Relation index, BM25TableStatContext *context)
+{
+    if (!RelationIsPartitioned(index) || RelationIsGlobalIndex(index)) {
+        CollectBm25TableStatFromPhysicalIndex(index, context);
+        return;
+    }
+
+    List *partOids = indexGetPartitionOidList(index);
+    ListCell *cell = NULL;
+    foreach (cell, partOids) {
+        Oid partOid = lfirst_oid(cell);
+        Partition part = partitionOpen(index, partOid, AccessShareLock);
+        if (part == NULL || !part->pd_part->indisusable) {
+            if (part != NULL) {
+                partitionClose(index, part, AccessShareLock);
+            }
+            continue;
+        }
+
+        Relation partIndex = partitionGetRelation(index, part);
+        if (PartitionHasSubpartition(part)) {
+            CollectBm25TableStatFromIndex(partIndex, context);
+        } else {
+            CollectBm25TableStatFromPhysicalIndex(partIndex, context);
+        }
+        releaseDummyRelation(&partIndex);
+        partitionClose(index, part, AccessShareLock);
+    }
+    list_free_ext(partOids);
+}
+
 static Datum bm25_table_stat_internal(FunctionCallInfo fcinfo)
 {
     char *tablePattern = text_to_cstring(PG_GETARG_TEXT_PP(0));
@@ -1651,7 +1662,8 @@ static Datum bm25_table_stat_internal(FunctionCallInfo fcinfo)
     StringInfoData sql;
     initStringInfo(&sql);
     appendStringInfo(&sql,
-        "SELECT i.indexrelid, i.indrelid, t.relname FROM pg_index i "
+        "SELECT i.indexrelid, i.indrelid, t.relname "
+        "FROM pg_index i "
         "JOIN pg_class c ON i.indexrelid = c.oid "
         "JOIN pg_am a ON c.relam = a.oid "
         "JOIN pg_class t ON i.indrelid = t.oid "
@@ -1724,123 +1736,40 @@ static Datum bm25_table_stat_internal(FunctionCallInfo fcinfo)
     SPI_finish();
     pfree(sql.data);
 
-    uint64 totalN = 0;
-    uint64 totalT = 0;
-    BM25TokenizedDocData tq = {NULL, 0, 0};
-    bool tokenized = false;
-
-    /* Per-term df accumulator, summed over every shard index on this node. */
-    uint32 *dfAccum = NULL;
-    uint32 tokenCount = 0;
-    /* Which tokens to report: first occurrence only, and encodable in the df format. */
-    bool *wanted = NULL;
+    BM25TableStatContext context = {query, {NULL, 0, 0}, false, 0, 0, NULL, 0, NULL};
 
     for (int idx = 0; idx < indexCount; idx++) {
         if (!OidIsValid(indexOids[idx])) {
             continue;
         }
         Relation index = index_open(indexOids[idx], AccessShareLock);
-        BM25MetaPageData meta;
-        BM25GetMetaPageInfo(index, &meta);
-        totalN += meta.documentCount;
-        totalT += meta.tokenCount;
-
-        if (!tokenized) {
-            tq = BM25DocumentTokenize(query, Bm25GetDictPath(index), true);
-            tokenized = true;
-            if (tq.tokenCount > 0) {
-                tokenCount = tq.tokenCount;
-                dfAccum = (uint32 *)palloc0(tokenCount * sizeof(uint32));
-                wanted = (bool *)palloc0(tokenCount * sizeof(bool));
-                for (uint32 i = 0; i < tokenCount; i++) {
-                    if (!Bm25TermIsDfEncodable(tq.tokenDatas[i].tokenValue)) {
-                        continue;
-                    }
-                    bool dup = false;
-                    for (uint32 j = 0; j < i; j++) {
-                        if (strncmp(tq.tokenDatas[i].tokenValue, tq.tokenDatas[j].tokenValue,
-                            BM25_MAX_TOKEN_LEN - 1) == 0) {
-                            dup = true;
-                            break;
-                        }
-                    }
-                    wanted[i] = !dup;
-                }
-            }
-        }
-
-        if (tokenCount == 0) {
-            index_close(index, AccessShareLock);
-            continue;
-        }
-
-        BlockNumber *buckets = (BlockNumber *)palloc0(sizeof(BlockNumber) * tokenCount);
-        for (uint32 i = 0; i < tokenCount; i++) {
-            buckets[i] = InvalidBlockNumber;
-        }
-        uint32 bucketFound = 0;
-        BlockNumber hbBlk = meta.entryPageList.hashBucketsPage;
-        if (BlockNumberIsValid(hbBlk)) {
-            Buffer hbBuf = ReadBuffer(index, hbBlk);
-            LockBuffer(hbBuf, BUFFER_LOCK_SHARE);
-            FindBucketsLocation(BufferGetPage(hbBuf), tq, buckets,
-                meta.entryPageList.maxHashBucketCount, bucketFound);
-            UnlockReleaseBuffer(hbBuf);
-        }
-        for (uint32 i = 0; i < tokenCount; i++) {
-            if (!wanted[i]) {
-                continue;
-            }
-            uint32 df = 0;
-            BlockNumber nb = buckets[i];
-            while (BlockNumberIsValid(nb)) {
-                Buffer tbuf = ReadBuffer(index, nb);
-                LockBuffer(tbuf, BUFFER_LOCK_SHARE);
-                Page tpage = BufferGetPage(tbuf);
-                OffsetNumber maxoff = PageGetMaxOffsetNumber(tpage);
-                for (OffsetNumber off = FirstOffsetNumber; off <= maxoff; off++) {
-                    BM25TokenMetaPage tm = (BM25TokenMetaPage)PageGetItem(tpage, PageGetItemId(tpage, off));
-                    if (tm->hashValue == tq.tokenDatas[i].hashValue &&
-                        strncmp(tm->token, tq.tokenDatas[i].tokenValue, BM25_MAX_TOKEN_LEN - 1) == 0) {
-                        df = tm->docCount;
-                        break;
-                    }
-                }
-                nb = BM25PageGetOpaque(tpage)->nextblkno;
-                UnlockReleaseBuffer(tbuf);
-                if (df > 0) {
-                    break;
-                }
-            }
-            dfAccum[i] += df;
-        }
-        pfree(buckets);
+        CollectBm25TableStatFromIndex(index, &context);
         index_close(index, AccessShareLock);
     }
 
     StringInfoData result;
     initStringInfo(&result);
-    appendStringInfo(&result, "N=%lu;T=%lu;", (unsigned long)totalN, (unsigned long)totalT);
-    if (tokenCount > 0 && dfAccum != NULL) {
+    appendStringInfo(&result, "N=%lu;T=%lu;", (unsigned long)context.totalN, (unsigned long)context.totalT);
+    if (context.tokenCount > 0 && context.dfAccum != NULL) {
         bool first = true;
-        for (uint32 i = 0; i < tokenCount; i++) {
-            if (!wanted[i]) {
+        for (uint32 i = 0; i < context.tokenCount; i++) {
+            if (!context.wanted[i]) {
                 continue;
             }
             appendStringInfo(&result, "%s%s:%u", (first ? "" : ","),
-                             tq.tokenDatas[i].tokenValue, dfAccum[i]);
+                             context.tokenizedQuery.tokenDatas[i].tokenValue, context.dfAccum[i]);
             first = false;
         }
     }
 
-    if (tq.tokenDatas != NULL) {
-        pfree(tq.tokenDatas);
+    if (context.tokenizedQuery.tokenDatas != NULL) {
+        pfree(context.tokenizedQuery.tokenDatas);
     }
-    if (dfAccum != NULL) {
-        pfree(dfAccum);
+    if (context.dfAccum != NULL) {
+        pfree(context.dfAccum);
     }
-    if (wanted != NULL) {
-        pfree(wanted);
+    if (context.wanted != NULL) {
+        pfree(context.wanted);
     }
     pfree(indexOids);
     pfree(tablePattern);
@@ -1874,8 +1803,7 @@ Datum bm25_scores_textarr(PG_FUNCTION_ARGS)
 
 Datum bm25_scores_text(PG_FUNCTION_ARGS)
 {
-    BM25ScanDocScoreHashTable *batch = FindScoreBatch(fcinfo);
-    if (batch == NULL) {
+    if (u_sess->bm25_ctx.scoreHashTable == NULL) {
         ereport(ERROR, (errmsg("No BM25 index is used to the scan, please check the plan.")));
     }
 
@@ -1884,20 +1812,590 @@ Datum bm25_scores_text(PG_FUNCTION_ARGS)
     char* query = nullptr;
 
     GetQueryAndDoc(fcinfo, query, doc);
-    if (!batch->CheckQuery(query)) {
+    if (!u_sess->bm25_ctx.scoreHashTable->CheckQuery(query)) {
         pfree_ext(query);
         pfree_ext(doc);
+        DELETE_EX(u_sess->bm25_ctx.scoreHashTable);
         ereport(ERROR, (errmsg("Incorrect query string, please check the statement.")));
     }
 
-    float score = batch->SearchScoreForDoc(doc, &findDoc);
+    float score = u_sess->bm25_ctx.scoreHashTable->SearchScoreForDoc(doc, &findDoc);
 
     if (!findDoc) {
         pfree_ext(query);
         pfree_ext(doc);
+        DELETE_EX(u_sess->bm25_ctx.scoreHashTable);
         ereport(ERROR, (errmsg("No result not found in bm25scan hash table.")));
     }
     pfree_ext(query);
     pfree_ext(doc);
     PG_RETURN_FLOAT8(score);
+}
+
+namespace {
+using bm25_position::RankedRow;
+using bm25_position::RowKey;
+using bm25_position::ScanCounters;
+using bm25_position::SecondaryKey;
+using bm25_position::TopKOptions;
+
+struct PlainLikeTerm {
+    std::vector<BM25TokenPostingItem> postings;
+    std::size_t next = 0;
+    float idf = 0.0f;
+};
+
+// C++ allocations belong to this context callback. Native page locks, pins and
+// relation references are released explicitly before ResourceOwner cleanup.
+struct PlainLikeAttempt {
+    MemoryContextCallback callback;
+    Relation index = nullptr;
+    IndexScanDesc fetch = nullptr;
+    BM25ScanCursor nativeCursor;
+    bool nativeActive = false;
+    BM25LocalScanState local{};
+    BM25ScanOpaqueData opaque{};
+    std::vector<PlainLikeTerm> terms;
+    std::vector<double> suffixUpper;
+    std::vector<RankedRow> ranked;
+    std::array<BM25DocumentItem, BM25_DOCUMENT_MAX_COUNT_IN_PAGE> documents;
+    std::uint32_t cachedDocumentPage = UINT32_MAX;
+    BlockNumber documentBlockTable = InvalidBlockNumber;
+    std::uint64_t usedBytes = sizeof(PlainLikeAttempt);
+    std::uint64_t budgetBytes = 0;
+    SortSupportData scoreSort{};
+    SortSupportData secondarySort{};
+    Oid secondaryType = InvalidOid;
+};
+
+void PlainLikeDestroy(std::shared_ptr<void> opaque)
+{
+    static_cast<PlainLikeAttempt*>(opaque.get())->~PlainLikeAttempt();
+}
+
+void PlainLikeCloseNative(PlainLikeAttempt& attempt)
+{
+    if (!attempt.nativeActive) {
+        return;
+    }
+    // BM25ScanCursor::Close does not invalidate buf. Invalidate our ownership
+    // before releasing it so PG_CATCH and normal cleanup cannot release twice.
+    const Buffer buffer = attempt.nativeCursor.buf;
+    attempt.nativeCursor.buf = InvalidBuffer;
+    attempt.nativeCursor.page = nullptr;
+    attempt.nativeCursor.docIdfilter = nullptr;
+    attempt.nativeActive = false;
+    if (BufferIsValid(buffer)) {
+        UnlockReleaseBuffer(buffer);
+    }
+}
+
+void PlainLikeRelease(PlainLikeAttempt& attempt)
+{
+    PlainLikeCloseNative(attempt);
+    if (attempt.fetch != nullptr) {
+        Bm25PositionReleaseFetchBuffer(attempt.fetch);
+        attempt.fetch = nullptr;
+    }
+    if (attempt.index != nullptr) {
+        Relation index = attempt.index;
+        attempt.index = nullptr;
+        relation_close(index, ShareLock);
+    }
+}
+
+template<class T>
+void PlainLikeReserve(PlainLikeAttempt& attempt, std::vector<T>& values, std::size_t capacity)
+{
+    if (capacity <= values.capacity()) {
+        return;
+    }
+    const std::uint64_t available = attempt.budgetBytes > attempt.usedBytes ?
+        attempt.budgetBytes - attempt.usedBytes : 0;
+    if (capacity > values.max_size() || capacity - values.capacity() > available / sizeof(T)) {
+        ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+            errmsg("ordinary BM25 strict LIKE query exceeds work_mem while copying native postings"),
+            errhint("Increase work_mem for this experimental query; no partial TopK result was returned.")));
+    }
+    const auto previous = values.capacity();
+    values.reserve(capacity);
+    attempt.usedBytes += (values.capacity() - previous) * sizeof(T);
+    if (attempt.usedBytes > attempt.budgetBytes) {
+        ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+            errmsg("ordinary BM25 strict LIKE query exceeds work_mem")));
+    }
+}
+
+std::uint64_t PlainLikeSharedReads()
+{
+    const auto* usage = u_sess->instr_cxt.pg_buffer_usage;
+    return usage == nullptr ? 0 : usage->shared_blks_read;
+}
+
+std::uint64_t PlainLikeSharedAccesses()
+{
+    const auto* usage = u_sess->instr_cxt.pg_buffer_usage;
+    return usage == nullptr ? 0 : usage->shared_blks_read + usage->shared_blks_hit;
+}
+
+Datum PlainLikeSecondaryDatum(std::int64_t value, Oid type)
+{
+    return type == INT2OID ? Int16GetDatum(static_cast<int16>(value)) :
+        type == INT4OID ? Int32GetDatum(static_cast<int32>(value)) : Int64GetDatum(value);
+}
+
+struct PlainLikeBetter {
+    PlainLikeAttempt& attempt;
+    bool operator()(const RankedRow& lhs, const RankedRow& rhs) const
+    {
+        const int primary = ApplySortComparator(Float8GetDatum(lhs.score), lhs.scoreIsNull,
+            Float8GetDatum(rhs.score), rhs.scoreIsNull, &attempt.scoreSort);
+        return primary != 0 ? primary < 0 : ApplySortComparator(
+            PlainLikeSecondaryDatum(lhs.secondary.value, attempt.secondaryType), lhs.secondary.isNull,
+            PlainLikeSecondaryDatum(rhs.secondary.value, attempt.secondaryType), rhs.secondary.isNull,
+            &attempt.secondarySort) < 0;
+    }
+};
+
+void PlainLikeOffer(PlainLikeAttempt& attempt, const RankedRow& row, const TopKOptions& options,
+    ScanCounters& counters)
+{
+    auto& heap = attempt.ranked;
+    const PlainLikeBetter better{attempt};
+    // A valid native index has one active document per root. Preserve SQL row
+    // uniqueness even if a stale duplicate document survived older maintenance.
+    for (auto& previous : heap) {
+        if (previous.row == row.row) {
+            if (better(row, previous)) {
+                previous = row;
+                std::make_heap(heap.begin(), heap.end(), better);
+            }
+            return;
+        }
+    }
+    if (heap.size() == options.k) {
+        if (!better(row, heap.front())) {
+            return;
+        }
+        std::pop_heap(heap.begin(), heap.end(), better);
+        heap.pop_back();
+    }
+    heap.push_back(row);
+    std::push_heap(heap.begin(), heap.end(), better);
+    if (!counters.hasThreshold && heap.size() == options.k) {
+        counters.hasThreshold = true;
+        counters.firstThresholdRow = row.row;
+        counters.firstThresholdScore = heap.front().score;
+    }
+}
+
+bool PlainLikeAdmit(ExtensiblePlanState* state, PlainLikeAttempt& attempt, RowKey root,
+    SecondaryKey& secondary, ScanCounters& counters, Bm25PositionScanDiagnostic& diagnostic)
+{
+    CHECK_FOR_INTERRUPTS();
+    auto* ps = &state->ss.ps;
+    auto* econtext = ps->ps_ExprContext;
+    auto* slot = state->ss.ss_ScanTupleSlot;
+    ++counters.heapFetches;
+    const auto reads = PlainLikeSharedReads();
+    const bool visible = Bm25FetchPositionHeapTuple(state->ss.ss_currentRelation, ps->state->es_snapshot,
+        root, slot, attempt.fetch, true);
+    counters.heapPageReads += PlainLikeSharedReads() - reads;
+    if (!visible) {
+        return false;
+    }
+    econtext->ecxt_scantuple = slot;
+    ++diagnostic.qualChecks;
+    const bool qualified = ExecQual(ps->qual, econtext);
+    if (qualified) {
+        bool isNull = false;
+        const auto* plan = (const ExtensiblePlan*)ps->plan;
+        const AttrNumber attribute = intVal(list_nth(plan->extensible_private, BM25_PLAN_SECONDARY_ATTNO));
+        const Datum value = tableam_tslot_getattr(slot, attribute, &isNull);
+        secondary.isNull = isNull;
+        secondary.value = isNull ? 0 : attempt.secondaryType == INT2OID ? DatumGetInt16(value) :
+            attempt.secondaryType == INT4OID ? DatumGetInt32(value) : DatumGetInt64(value);
+    } else {
+        ++diagnostic.qualRejected;
+    }
+    ExecClearTuple(slot);
+    econtext->ecxt_scantuple = nullptr;
+    ResetExprContext(econtext);
+    return qualified;
+}
+
+bool PlainLikeDocumentRoot(PlainLikeAttempt& attempt, std::uint32_t document, RowKey& root,
+    ScanCounters& counters)
+{
+    const auto pageIndex = document / BM25_DOCUMENT_MAX_COUNT_IN_PAGE;
+    if (pageIndex != attempt.cachedDocumentPage) {
+        const auto reads = PlainLikeSharedReads();
+        const auto accesses = PlainLikeSharedAccesses();
+        const BlockNumber block = SeekBlocknoForDoc(attempt.index, document, attempt.documentBlockTable);
+        const Buffer buffer = ReadBuffer(attempt.index, block);
+        LockBuffer(buffer, BUFFER_LOCK_SHARE);
+        const char* data = (const char*)BufferGetPage(buffer) +
+            BM25PageDocumentAreaOffset(attempt.local.meta.version);
+        // Fixed-size values only: no tuple pointers or locks survive this copy.
+        for (std::size_t i = 0; i < attempt.documents.size(); ++i) {
+            attempt.documents[i] = *(const BM25DocumentItem*)(data + i * BM25_DOCUMENT_ITEM_SIZE);
+        }
+        UnlockReleaseBuffer(buffer);
+        attempt.cachedDocumentPage = pageIndex;
+        counters.directoryPageReads += PlainLikeSharedReads() - reads;
+        counters.directoryPageAccesses += PlainLikeSharedAccesses() - accesses;
+    }
+    const auto& item = attempt.documents[document % BM25_DOCUMENT_MAX_COUNT_IN_PAGE];
+    if (!item.isActived || item.docId != document) {
+        return false;
+    }
+    if (!bm25_position::EncodeHeapRootKey(ItemPointerGetBlockNumber(&item.ctid.t_tid),
+        ItemPointerGetOffsetNumber(&item.ctid.t_tid), &root)) {
+        ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
+            errmsg("ordinary BM25 document has an invalid heap root TID")));
+    }
+    return true;
+}
+
+void PlainLikeCopyPostings(PlainLikeAttempt& attempt, const BM25QueryTokensInfo& query,
+    ScanCounters& counters, Bm25PositionScanDiagnostic& diagnostic)
+{
+    PlainLikeReserve(attempt, attempt.terms, query.size);
+    PlainLikeReserve(attempt, attempt.suffixUpper, static_cast<std::size_t>(query.size) + 1);
+    for (std::uint32_t t = 0; t < query.size; ++t) {
+        CHECK_FOR_INTERRUPTS();
+        const auto& source = query.queryTokens[t];
+        if (!std::isfinite(source.qTokenIDFVal) || source.qTokenIDFVal < 0) {
+            ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("invalid ordinary BM25 term IDF")));
+        }
+        attempt.terms.emplace_back();
+        auto& term = attempt.terms.back();
+        term.idf = source.qTokenIDFVal;
+        const auto reads = PlainLikeSharedReads();
+        const auto accesses = PlainLikeSharedAccesses();
+        // Publish cleanup ownership before the constructor first reads a page.
+        attempt.nativeCursor.buf = InvalidBuffer;
+        attempt.nativeActive = true;
+        if (source.useVarBlock) {
+            new (&attempt.nativeCursor) BM25ScanCursor(attempt.index, &source.postingChainHead,
+                0.0f, source.qTokenIDFVal, nullptr, attempt.local.meta.nextDocId);
+        } else {
+            new (&attempt.nativeCursor) BM25ScanCursor(attempt.index, source.tokenPostingBlock,
+                0.0f, source.qTokenIDFVal, nullptr, attempt.local.meta.nextDocId);
+        }
+        while (attempt.nativeCursor.curDocId != BM25_INVALID_DOC_ID) {
+            CHECK_FOR_INTERRUPTS();
+            const auto& cursor = attempt.nativeCursor;
+            if (!term.postings.empty() && cursor.curDocId <= term.postings.back().docId) {
+                ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
+                    errmsg("ordinary BM25 posting document IDs are not strictly increasing")));
+            }
+            if (term.postings.size() == term.postings.capacity()) {
+                const auto previous = term.postings.capacity();
+                const auto grown = previous == 0 ? 128 : previous + Max(previous / 2, static_cast<std::size_t>(1));
+                PlainLikeReserve(attempt, term.postings, grown);
+            }
+            term.postings.push_back(BM25TokenPostingItem{cursor.curDocId,
+                static_cast<std::uint16_t>(cursor.curDocLength), static_cast<std::uint16_t>(cursor.tokenFreqInDoc)});
+            ++diagnostic.plainPostingCount;
+            ++counters.keyDecodes;
+            ++counters.tfDecodes;
+            attempt.nativeCursor.Next();
+        }
+        PlainLikeCloseNative(attempt);
+        counters.postingPageReads += PlainLikeSharedReads() - reads;
+        counters.postingPageAccesses += PlainLikeSharedAccesses() - accesses;
+    }
+    attempt.suffixUpper.assign(attempt.terms.size() + 1, 0.0);
+    const double normalizedUpper = (static_cast<float>(u_sess->attr.attr_sql.bm25_k1) + 1.0f) * 1.00001;
+    for (std::size_t i = attempt.terms.size(); i != 0; --i) {
+        // The bound does not depend on build-time avgdl, observed maxScore or
+        // max_score_ratio. Outward rounding also covers native float arithmetic.
+        attempt.suffixUpper[i - 1] = std::nextafter(attempt.suffixUpper[i] +
+            normalizedUpper * attempt.terms[i - 1].idf, std::numeric_limits<double>::infinity());
+    }
+}
+
+// Kept independent of heap access so the native float score and every pruning
+// decision can be checked against an exhaustive scorer on the same postings.
+float PlainLikeCandidateScore(const std::vector<PlainLikeTerm>& terms, const std::vector<double>& suffixUpper,
+    std::uint32_t document, BM25Scorer& scorer, bool precheck, double threshold,
+    double roundingFactor, bool& pruned)
+{
+    float score = 0.0f;
+    pruned = false;
+    for (std::size_t t = 0; t < terms.size(); ++t) {
+        const auto& term = terms[t];
+        if (term.next < term.postings.size() && term.postings[term.next].docId == document) {
+            const auto& posting = term.postings[term.next];
+            score += term.idf * scorer.GetDocBM25Score(posting.freq, posting.docLength);
+        }
+        if (precheck && t + 1 < terms.size() &&
+            (static_cast<double>(score) + suffixUpper[t + 1]) * roundingFactor < threshold) {
+            pruned = true;
+            break;
+        }
+    }
+    return score;
+}
+
+bool PlainLikeRun(ExtensiblePlanState* state, PlainLikeAttempt& attempt, MemoryContext work,
+    const TopKOptions& options, ScanCounters& counters, Bm25PositionScanDiagnostic& diagnostic,
+    const char** fallbackReason)
+{
+    const auto* plan = (const ExtensiblePlan*)state->ss.ps.plan;
+    auto* indexes = (List*)linitial(plan->extensible_private);
+    const auto* score = (const OpExpr*)lsecond(plan->extensible_exprs);
+    if (list_length(indexes) != 1 || score == nullptr || !IsA(score, OpExpr) ||
+        score->opno != 6208 || list_length(score->args) != 2 ||
+        !IsA(linitial(score->args), Var) || state->ss.ps.qual == NIL) {
+        *fallbackReason = "unsupported ordinary BM25 strict LIKE expression";
+        return false;
+    }
+    Relation heap = state->ss.ss_currentRelation;
+    Snapshot snapshot = state->ss.ps.state->es_snapshot;
+    if (heap == nullptr || snapshot == nullptr || !IsMVCCSnapshot(snapshot) || snapshot->regd_count == 0 ||
+        snapshot->takenDuringRecovery ||
+        !RelationIsRelation(heap) || !RelationIsPermanent(heap) || !RelationIsAstoreFormat(heap) ||
+        !RelationIsRowFormat(heap) || RelationIsPartitioned(heap) || RelationIsPartition(heap) ||
+        RelationIsBucket(heap) || RelationIsSegmentTable(heap) || RELATION_OWN_BUCKET(heap)) {
+        *fallbackReason = "unsupported ordinary BM25 strict LIKE heap or snapshot";
+        return false;
+    }
+    // Ordinary docId slots and posting chains have no MVCC generation. Freeze
+    // RowExclusive DML/VACUUM on this index until copying, mapping and ranking
+    // finish. This conservative experimental guard can block concurrent writes.
+    attempt.index = try_relation_open(linitial_oid(indexes), ShareLock);
+    Relation index = attempt.index;
+    if (index == nullptr || index->rd_rel->relkind != RELKIND_INDEX ||
+        index->rd_rel->relam != BM25_AM_OID || Bm25HasPositions(index) || index->rd_index == nullptr ||
+        index->rd_index->indrelid != RelationGetRelid(heap) || !IndexIsValid(index->rd_index) ||
+        !GetIndexVisibleStateByTuple(index->rd_indextuple) ||
+        !GetIndexEnableStateByTuple(index->rd_indextuple) || index->rd_index->indcheckxmin ||
+        !RelationIsPermanent(index) || RelationIsPartitioned(index) || RelationIsPartition(index) ||
+        RelationIsBucket(index) || RelationIsSegmentTable(index) || RELATION_OWN_BUCKET(index) ||
+        index->rd_index->indnatts != 1 || IndexRelationGetNumberOfKeyAttributes(index) != 1 ||
+        index->rd_index->indkey.values[0] != ((const Var*)linitial(score->args))->varattno ||
+        RelationGetIndexPredicate(index) != NIL || RelationGetIndexExpressions(index) != NIL) {
+        *fallbackReason = "ordinary non-position BM25 index unavailable";
+        return false;
+    }
+    bool queryNull = false;
+    auto* ps = &state->ss.ps;
+    ExprState* queryExpr = ExecInitExprByRecursion((Expr*)lsecond(score->args), ps);
+    const Datum queryDatum = ExecEvalExprSwitchContext(queryExpr, ps->ps_ExprContext, &queryNull);
+    if (queryNull) {
+        *fallbackReason = "NULL ordinary BM25 ordering query";
+        return false;
+    }
+    char* queryText = TextDatumGetCString(queryDatum);
+    ResetExprContext(ps->ps_ExprContext);
+    instr_time initStart;
+    INSTR_TIME_SET_CURRENT(initStart);
+    const auto reads = PlainLikeSharedReads();
+    const auto accesses = PlainLikeSharedAccesses();
+    BM25GetMetaPageInfo(index, &attempt.local.meta);
+    if (attempt.local.meta.magicNumber != BM25_MAGIC_NUMBER ||
+        (attempt.local.meta.version != BM25_VERSION &&
+            attempt.local.meta.version != BM25_VERSION_VARBLOCK_POSTING) ||
+        attempt.local.meta.documentCount > attempt.local.meta.nextDocId ||
+        attempt.local.meta.tokenCount < attempt.local.meta.documentCount) {
+        ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("invalid ordinary BM25 metadata or version")));
+    }
+    if (attempt.local.meta.lastBacthInsertFailed) {
+        ereport(ERROR, (errmsg("Last batch insert document failed, please reindex ordinary BM25 index [%s].",
+            RelationGetRelationName(index))));
+    }
+    attempt.opaque.scanMcxt = work;
+    attempt.opaque.localState = &attempt.local;
+    if (u_sess->attr.attr_sql.enable_bm25_global_idf) {
+        attempt.opaque.globalDfMap = BuildGlobalDfMap(work, &attempt.opaque.globalDocumentCount,
+            &attempt.opaque.globalTokenCount);
+    }
+    BM25QueryTokensInfo query{};
+    if (attempt.local.meta.documentCount != 0) {
+        query = GetQueryTokens(index, queryText, &attempt.opaque);
+    }
+    const std::uint64_t queryBytes = static_cast<std::uint64_t>(query.size) * sizeof(BM25QueryToken);
+    if (attempt.usedBytes > attempt.budgetBytes || queryBytes > attempt.budgetBytes - attempt.usedBytes) {
+        ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+            errmsg("ordinary BM25 strict LIKE query metadata exceeds work_mem")));
+    }
+    attempt.usedBytes += queryBytes;
+    const Buffer metaBuffer = ReadBuffer(index, attempt.local.meta.entryPageList.documentMetaPage);
+    LockBuffer(metaBuffer, BUFFER_LOCK_SHARE);
+    attempt.documentBlockTable = BM25PageGetDocMeta(BufferGetPage(metaBuffer))->docBlknoTable;
+    UnlockReleaseBuffer(metaBuffer);
+    counters.directoryPageReads += PlainLikeSharedReads() - reads;
+    counters.directoryPageAccesses += PlainLikeSharedAccesses() - accesses;
+    PlainLikeCopyPostings(attempt, query, counters, diagnostic);
+    pfree_ext(query.queryTokens);
+    pfree(queryText);
+    const auto* sort = (const Sort*)linitial(plan->extensible_plans);
+    attempt.secondaryType = intVal(list_nth(plan->extensible_private, BM25_PLAN_SECONDARY_TYPE));
+    attempt.scoreSort.ssup_cxt = attempt.secondarySort.ssup_cxt = work;
+    attempt.scoreSort.ssup_collation = sort->collations[0];
+    attempt.secondarySort.ssup_collation = sort->collations[1];
+    attempt.scoreSort.ssup_nulls_first = options.scoreNullsFirst;
+    attempt.secondarySort.ssup_nulls_first = options.secondaryNullsFirst;
+    PrepareSortSupportFromOrderingOp(sort->sortOperators[0], &attempt.scoreSort);
+    PrepareSortSupportFromOrderingOp(sort->sortOperators[1], &attempt.secondarySort);
+    PlainLikeReserve(attempt, attempt.ranked, options.k);
+    attempt.fetch = Bm25PositionCreateFetch(work);
+    diagnostic.plainIndexOid = RelationGetRelid(index);
+    instr_time initEnd;
+    INSTR_TIME_SET_CURRENT(initEnd);
+    INSTR_TIME_SUBTRACT(initEnd, initStart);
+    diagnostic.plainInitMilliseconds = INSTR_TIME_GET_MILLISEC(initEnd);
+
+    float avgdl = attempt.local.meta.documentCount == 0 ? 1.0f :
+        (attempt.local.meta.tokenCount * 1.0) / attempt.local.meta.documentCount;
+    if (Bm25GlobalStatsEnabled(&attempt.opaque) && attempt.opaque.globalTokenCount > 0) {
+        const float globalAvgdl = (double)attempt.opaque.globalTokenCount / attempt.opaque.globalDocumentCount;
+        if (fabs(globalAvgdl / avgdl - 1.0) >= BM25_GLOBAL_AVGDL_SKIP_RATIO) {
+            avgdl = globalAvgdl;
+        }
+    }
+    if (!(avgdl > 0) || !std::isfinite(avgdl)) {
+        ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("invalid ordinary BM25 average document length")));
+    }
+    const double k1 = u_sess->attr.attr_sql.bm25_k1;
+    const double b = u_sess->attr.attr_sql.bm25_b;
+    if (!std::isfinite(k1) || !std::isfinite(b) || k1 < 0 || k1 > 3 || b < 0 || b > 1) {
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid ordinary BM25 scoring parameters")));
+    }
+    BM25Scorer scorer(k1, b, avgdl);
+    const double roundingBudget = attempt.terms.size() * std::numeric_limits<float>::epsilon();
+    const double roundingFactor = roundingBudget < 0.5 ? 1.0 / (1.0 - roundingBudget) :
+        std::numeric_limits<double>::infinity();
+    for (;;) {
+        CHECK_FOR_INTERRUPTS();
+        std::uint32_t document = BM25_INVALID_DOC_ID;
+        for (const auto& term : attempt.terms) {
+            if (term.next < term.postings.size()) {
+                document = Min(document, term.postings[term.next].docId);
+            }
+        }
+        if (document == BM25_INVALID_DOC_ID) {
+            break;
+        }
+        ++counters.candidates;
+        const bool precheck = attempt.ranked.size() == options.k;
+        if (precheck) {
+            ++counters.scorePrechecks;
+        }
+        bool pruned = false;
+        const float scoreValue = PlainLikeCandidateScore(attempt.terms, attempt.suffixUpper, document,
+            scorer, precheck, precheck ? attempt.ranked.front().score : 0.0, roundingFactor, pruned);
+        for (auto& term : attempt.terms) {
+            if (term.next < term.postings.size() && term.postings[term.next].docId == document) {
+                ++term.next;
+            }
+        }
+        if (!std::isfinite(scoreValue)) {
+            ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("nonfinite ordinary BM25 document score")));
+        }
+        // Strict < preserves candidates tied on score for the SQL secondary key.
+        if (pruned || (precheck && scoreValue < attempt.ranked.front().score)) {
+            ++counters.scorePruned;
+            continue;
+        }
+        if (scoreValue <= 0.0f) {
+            continue;
+        }
+        RankedRow row{0, static_cast<double>(scoreValue), false, {0, false}};
+        if (!PlainLikeDocumentRoot(attempt, document, row.row, counters) ||
+            !PlainLikeAdmit(state, attempt, row.row, row.secondary, counters, diagnostic)) {
+            ++counters.filtered;
+            continue;
+        }
+        ++counters.scored;
+        PlainLikeOffer(attempt, row, options, counters);
+    }
+    // A positive K-row heap dominates every zero-score row. Otherwise enumerate
+    // heap roots, including documents omitted from the ordinary index entirely.
+    if (attempt.ranked.size() < options.k) {
+        diagnostic.plainZeroFill = true;
+        bm25_position::HeapRootKeyCursor roots(heap, counters, diagnostic.heapRootPages);
+        for (RowKey target = 0;;) {
+            CHECK_FOR_INTERRUPTS();
+            RowKey root = 0;
+            const auto before = PlainLikeSharedReads();
+            const auto step = roots.Seek(target, root);
+            counters.heapPageReads += PlainLikeSharedReads() - before;
+            if (step == bm25_position::ScanStep::End) {
+                break;
+            }
+            if (step != bm25_position::ScanStep::Found) {
+                ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), errmsg("invalid strict LIKE heap root cursor")));
+            }
+            ++counters.candidates;
+            const bool positive = std::any_of(attempt.ranked.begin(), attempt.ranked.end(),
+                [root](const RankedRow& row) { return row.row == root && row.score > 0.0; });
+            if (!positive) {
+                RankedRow row{root, 0.0, false, {0, false}};
+                if (PlainLikeAdmit(state, attempt, root, row.secondary, counters, diagnostic)) {
+                    PlainLikeOffer(attempt, row, options, counters);
+                } else {
+                    ++counters.filtered;
+                }
+            }
+            if (root == std::numeric_limits<RowKey>::max()) {
+                break;
+            }
+            target = root + 1;
+        }
+    }
+    std::sort_heap(attempt.ranked.begin(), attempt.ranked.end(), PlainLikeBetter{attempt});
+    return true;
+}
+} // namespace
+
+bool Bm25ReadPlainLikeTopK(ExtensiblePlanState* state, MemoryContext attemptContext,
+    const bm25_position::TopKOptions& options, std::vector<bm25_position::RankedRow>& rows,
+    bm25_position::ScanCounters& counters, Bm25PositionScanDiagnostic& diagnostic,
+    const char** fallbackReason)
+{
+    if (options.k == 0) {
+        rows.clear();
+        return true;
+    }
+    MemoryContext work = AllocSetContextCreate(attemptContext, "BM25 Ordinary Strict LIKE",
+        ALLOCSET_DEFAULT_SIZES);
+    MemoryContext previous = MemoryContextSwitchTo(work);
+    auto* attempt = new (palloc(sizeof(PlainLikeAttempt))) PlainLikeAttempt{};
+    attempt->callback.func = PlainLikeDestroy;
+    attempt->callback.arg = std::shared_ptr<void>(std::shared_ptr<void>(), attempt);
+    MemoryContextRegisterResetCallback(work, &attempt->callback);
+    attempt->budgetBytes = static_cast<std::uint64_t>(u_sess->attr.attr_memory.work_mem) * 1024;
+    bool ok = false;
+    PG_TRY();
+    {
+        try {
+            ok = PlainLikeRun(state, *attempt, work, options, counters, diagnostic, fallbackReason);
+        } catch (const std::bad_alloc&) {
+            ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
+                errmsg("out of memory copying ordinary BM25 postings for strict LIKE")));
+        }
+        PlainLikeRelease(*attempt);
+    }
+    PG_CATCH();
+    {
+        ExecClearTuple(state->ss.ss_ScanTupleSlot);
+        state->ss.ps.ps_ExprContext->ecxt_scantuple = nullptr;
+        PlainLikeRelease(*attempt);
+        MemoryContextSwitchTo(previous);
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    if (ok) {
+        rows.swap(attempt->ranked);
+        *fallbackReason = nullptr;
+    }
+    ExecClearTuple(state->ss.ss_ScanTupleSlot);
+    state->ss.ps.ps_ExprContext->ecxt_scantuple = nullptr;
+    ResetExprContext(state->ss.ps.ps_ExprContext);
+    MemoryContextSwitchTo(previous);
+    MemoryContextDelete(work);
+    return ok;
 }

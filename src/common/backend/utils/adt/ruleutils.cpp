@@ -15,6 +15,7 @@
  * -------------------------------------------------------------------------
  */
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
 #include "knl/knl_variable.h"
 
 #include <fcntl.h>
@@ -10223,6 +10224,16 @@ static void get_rule_expr(Node* node, deparse_context* context, bool showimplici
         case T_FuncExpr:
             get_func_expr((FuncExpr*)node, context, showimplicit);
             break;
+
+        case T_Bm25PositionExpr: {
+            Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+            appendStringInfoString(buf, expr->funcid == BM25_MATCH_PHRASE_PROC_OID ?
+                "pg_catalog.bm25_match_phrase(" : "pg_catalog.bm25_score(");
+            get_rule_expr((Node*)expr->document, context, showimplicit, no_alias);
+            appendStringInfoString(buf, ", ");
+            get_rule_expr((Node*)expr->query, context, showimplicit, no_alias);
+            appendStringInfoChar(buf, ')');
+        } break;
 
         case T_NamedArgExpr: {
             NamedArgExpr* na = (NamedArgExpr*)node;

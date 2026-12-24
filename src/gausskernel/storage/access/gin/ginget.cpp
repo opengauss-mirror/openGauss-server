@@ -490,7 +490,14 @@ static void startScanKey(GinState *ginstate, GinScanOpaque so, GinScanKey key)
      * entries can form a match, without any items from the required set. The
      * rest go to the additional set.
      */
-    if (key->nentries > 1) {
+    if (key->excludeOnly) {
+        MemoryContextSwitchTo(so->keyCtx);
+        key->nrequired = 0;
+        key->nadditional = key->nentries;
+        key->additionalEntries = (GinScanEntry *)palloc(key->nadditional * sizeof(GinScanEntry));
+        for (i = 0; i < key->nadditional; i++)
+            key->additionalEntries[i] = key->scanEntry[i];
+    } else if (key->nentries > 1) {
         MemoryContextSwitchTo(so->tempCtx);
 
         entryIndexes = (int *)palloc(sizeof(int) * key->nentries);
@@ -498,15 +505,15 @@ static void startScanKey(GinState *ginstate, GinScanOpaque so, GinScanKey key)
             entryIndexes[i] = i;
         qsort_arg(entryIndexes, key->nentries, sizeof(int), entryIndexByFrequencyCmp, key);
 
+        for (i = 1; i < (int)key->nentries; i++)
+            key->entryRes[entryIndexes[i]] = GIN_MAYBE;
         for (i = 0; i < (int)key->nentries - 1; i++) {
             /* Pass all entries <= i as FALSE, and the rest as MAYBE */
-            for (j = 0; j <= i; j++)
-                key->entryRes[entryIndexes[j]] = GIN_FALSE;
-            for (j = i + 1; j < (int)key->nentries; j++)
-                key->entryRes[entryIndexes[j]] = GIN_MAYBE;
+            key->entryRes[entryIndexes[i]] = GIN_FALSE;
 
             if (key->triConsistentFn(key) == GIN_FALSE)
                 break;
+            CHECK_FOR_INTERRUPTS();
         }
         /* i is now the last required entry. */
         MemoryContextSwitchTo(so->keyCtx);
@@ -928,29 +935,33 @@ static void keyGetItem(GinState *ginstate, MemoryContext tempCtx, GinScanKey key
             minItem = entry->curItem;
     }
 
-    if (allFinished) {
+    if (allFinished && !key->excludeOnly) {
         /* all entries are finished */
         key->isFinished = true;
         return;
     }
 
-    /*
-     * Ok, we now know that there are no matches < minItem.
-     *
-     * If minItem is lossy, it means that there were no exact items on the
-     * page among requiredEntries, because lossy pointers sort after exact
-     * items. However, there might be exact items for the same page among
-     * additionalEntries, so we mustn't advance past them.
-     */
-    if (ItemPointerIsLossyPage(&minItem)) {
-        if (GinItemPointerGetBlockNumber(&advancePast) < GinItemPointerGetBlockNumber(&minItem)) {
-            advancePast.ip_blkid = minItem.ip_blkid;
-            advancePast.ip_posid = 0;
+    if (!key->excludeOnly) {
+        /*
+         * A normal key has no matches < minItem. If minItem is lossy,
+         * additional entries might still have exact items on the same page,
+         * so don't advance past those.
+         */
+        if (ItemPointerIsLossyPage(&minItem)) {
+            if (GinItemPointerGetBlockNumber(&advancePast) < GinItemPointerGetBlockNumber(&minItem)) {
+                advancePast.ip_blkid = minItem.ip_blkid;
+                advancePast.ip_posid = 0;
+            }
+        } else {
+            Assert(minItem.ip_posid > 0);
+            advancePast = minItem;
+            advancePast.ip_posid--;
         }
     } else {
-        Assert(minItem.ip_posid > 0);
-        advancePast = minItem;
-        advancePast.ip_posid--;
+        /* Exclusion-only keys test the candidate supplied by normal keys. */
+        Assert(key->nrequired == 0);
+        ItemPointerSet(&minItem, GinItemPointerGetBlockNumber(&advancePast),
+                       OffsetNumberNext(GinItemPointerGetOffsetNumber(&advancePast)));
     }
 
     /*
@@ -1146,10 +1157,19 @@ static bool scanGetItem(IndexScanDesc scan, ItemPointerData advancePast, ItemPoi
      * ----------
      */
     do {
+        CHECK_FOR_INTERRUPTS();
+
         ItemPointerSetMin(item);
         match = true;
         for (i = 0; i < so->nkeys && match; i++) {
             GinScanKey key = so->keys + i;
+
+            /* An exclusion-only key cannot rule out a whole lossy page. */
+            if (ItemPointerIsLossyPage(item) && key->excludeOnly) {
+                /* ginNewScanKey puts candidate-producing keys first. */
+                Assert(i > 0);
+                continue;
+            }
 
             /* Fetch the next item for this key that is > advancePast. */
             keyGetItem(&so->ginstate, so->tempCtx, key, advancePast);
@@ -1548,10 +1568,12 @@ static bool collectMatchesForHeapRow(IndexScanDesc scan, pendingPosition *pos)
     }
 
     /*
-     * Now return "true" if all scan keys have at least one matching datum
+     * Normal keys require at least one matching datum. Exclusion-only keys
+     * have an implied EMPTY_QUERY stream, so they need no explicit match
+     * when all candidate-producing keys matched this row.
      */
     for (i = 0; i < so->nkeys; i++) {
-        if (pos->hasMatchKey[i] == false) {
+        if (pos->hasMatchKey[i] == false && !so->keys[i].excludeOnly) {
             return false;
         }
     }

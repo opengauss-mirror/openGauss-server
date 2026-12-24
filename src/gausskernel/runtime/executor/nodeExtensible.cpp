@@ -29,6 +29,7 @@
 
 #include "executor/executor.h"
 #include "executor/node/nodeExtensible.h"
+#include "access/datavec/bm25_position_topk.h"
 #include "nodes/execnodes.h"
 #include "nodes/plannodes.h"
 #include "parser/parsetree.h"
@@ -85,6 +86,7 @@ void InitExtensiblePlanMethodsHashTable()
         ctl.hash = string_hash;
         g_extensible_plan_methods = hash_create(EXTENSIBLE_PLAN_METHODS_LABEL, HASHTABLE_LENGTH,
             &ctl, HASH_ELEM | HASH_FUNCTION);
+        RegisterExtensiblePlanMethods(&Bm25PositionTopKPlanMethods);
     }
 #ifdef ENABLE_MULTIPLE_NODES
     RegisterExtensibleNodeEntry(g_extensible_plan_methods, JOIN_TS_TAG_METHOD_NAME, &join_ts_tag_plan_methods);

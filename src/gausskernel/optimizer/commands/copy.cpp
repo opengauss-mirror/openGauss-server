@@ -19,6 +19,7 @@
 #include <arpa/inet.h>
 #include <fnmatch.h>
 #include <libgen.h>
+#include "access/datavec/bm25_position_copy_stats.h"
 #include "access/tableam.h"
 #include "access/heapam.h"
 #include "access/hash.h"
@@ -1190,6 +1191,7 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
         /*
          * If some errors occurs CleanBulkloadStates() need be called before errors re-thrown.
          */
+        auto* bm25WriteStats = bm25_position::BeginCopyWriteStats();
         PG_TRY();
         {
             SyncBulkloadStates(cstate);
@@ -1206,12 +1208,14 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
         }
         PG_CATCH();
         {
+            bm25_position::EndCopyWriteStats(bm25WriteStats, false);
             PgstatProgressEndCommand();
             CleanBulkloadStates();
             PG_RE_THROW();
         }
         PG_END_TRY();
 
+        bm25_position::EndCopyWriteStats(bm25WriteStats, true);
         CleanBulkloadStates();
         EndCopyFrom(cstate);
     } else {

@@ -351,6 +351,7 @@ static Selectivity tsquery_opr_selec(QueryItem* item, char* operand, TextFreq* l
                 break;
             }
 
+            case OP_PHRASE:
             case OP_AND: {
                 s1 = tsquery_opr_selec(item + 1, operand, lookup, length, minfreq);
                 s2 = tsquery_opr_selec(item + item->qoperator.left, operand, lookup, length, minfreq);

@@ -55,6 +55,7 @@
  *-------------------------------------------------------------------------
  */
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
 
 #include "catalog/pg_type.h"
 #include "commands/sequence.h"
@@ -679,6 +680,7 @@ ExecInterpExpr(ExprState *state, ExprContext *econtext, bool *isnull, ExprDoneCo
 		&&CASE_EEOP_NANTEST_ISNOTNAN,
 		&&CASE_EEOP_INFINITETEST_ISINFINITE,
 		&&CASE_EEOP_INFINITETEST_ISNOTINFINITE,
+		&&CASE_EEOP_BM25_POSITION,
 		&&CASE_EEOP_LAST
 	};
 
@@ -2270,6 +2272,14 @@ ExecInterpExpr(ExprState *state, ExprContext *econtext, bool *isnull, ExprDoneCo
 		{
 			ExecEvalNotInfinite(state, op, econtext);
 
+			EEO_NEXT();
+		}
+
+		EEO_CASE(EEOP_BM25_POSITION)
+		{
+			const Bm25PositionExprInputs *inputs = op->d.bm25_position.inputs;
+			*op->resvalue = Bm25EvaluatePositionExpr(econtext, op->d.bm25_position.expr,
+				inputs->args[0], inputs->nulls[0], inputs->args[1], inputs->nulls[1], op->resnull);
 			EEO_NEXT();
 		}
 

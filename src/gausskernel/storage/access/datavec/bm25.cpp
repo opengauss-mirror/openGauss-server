@@ -28,6 +28,7 @@
 #include "storage/smgr/fd.h"
 #include "utils/rel.h"
 #include "access/datavec/bm25.h"
+#include "access/datavec/bm25_position_am.h"
 
 #include <ctype.h>
 #include <sys/stat.h>
@@ -279,6 +280,14 @@ Datum bm25build(PG_FUNCTION_ARGS)
     Relation heap = (Relation)PG_GETARG_POINTER(0);
     Relation index = (Relation)PG_GETARG_POINTER(1);
     IndexInfo *indexinfo = (IndexInfo *)PG_GETARG_POINTER(2);
+    if (Bm25HasPositions(index)) {
+        if (t_thrd.proc->workingVersionNum < BM25_POSITION_VERSION_NUM ||
+            u_sess->attr.attr_common.upgrade_mode != 0) {
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                errmsg("positional BM25 requires all nodes to finish the catalog upgrade")));
+        }
+        PG_RETURN_POINTER(bm25_position::BuildPositionIndex(heap, index, indexinfo));
+    }
     IndexBuildResult *result = bm25build_internal(heap, index, indexinfo);
 
     PG_RETURN_POINTER(result);
@@ -291,6 +300,10 @@ Datum bm25buildempty(PG_FUNCTION_ARGS)
         elog(ERROR, "bm25 index do not support extreme rto.");
     }
     Relation index = (Relation)PG_GETARG_POINTER(0);
+    if (Bm25HasPositions(index)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("positional BM25 does not support unlogged indexes")));
+    }
     bm25buildempty_internal(index);
 
     PG_RETURN_VOID();
@@ -300,6 +313,10 @@ PGDLLEXPORT PG_FUNCTION_INFO_V1(bm25beginscan);
 Datum bm25beginscan(PG_FUNCTION_ARGS)
 {
     Relation rel = (Relation)PG_GETARG_POINTER(0);
+    if (Bm25HasPositions(rel)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("positional BM25 indexes cannot serve legacy BM25 scans")));
+    }
     int nkeys = PG_GETARG_INT32(1);
     int norderbys = PG_GETARG_INT32(2);
     IndexScanDesc scan = bm25beginscan_internal(rel, nkeys, norderbys);
@@ -369,11 +386,13 @@ Datum bm25insert(PG_FUNCTION_ARGS)
     Datum *values = (Datum *)PG_GETARG_POINTER(1);
     bool *isnull = reinterpret_cast<bool *>(PG_GETARG_POINTER(2));
     ItemPointer ht_ctid = (ItemPointer)PG_GETARG_POINTER(3);
+    Relation heapRel = (Relation)PG_GETARG_POINTER(4);
     if (isnull[0]) {
         PG_RETURN_BOOL(false);
     }
 
-    bool result = bm25insert_internal(rel, values, ht_ctid);
+    bool result = Bm25HasPositions(rel) ? bm25_position::InsertPositionIndex(rel, heapRel, values[0], ht_ctid) :
+        bm25insert_internal(rel, values, ht_ctid);
 
     PG_RETURN_BOOL(result);
 }
@@ -386,15 +405,20 @@ Datum bm25options(PG_FUNCTION_ARGS)
 
     static const relopt_parse_elt tab[] = {
         {"dict_path", RELOPT_TYPE_STRING, offsetof(Bm25Options, dictPath)},
+        {"positions", RELOPT_TYPE_BOOL, offsetof(Bm25Options, positions)},
+        {"analyzer_version", RELOPT_TYPE_INT64, offsetof(Bm25Options, analyzerVersion)},
     };
 
     relopt_value *options;
     int numoptions;
     Bm25Options *rdopts;
+    bool customDictPath = false;
 
     options = parseRelOptions(reloptions, validate, RELOPT_KIND_BM25, &numoptions);
+    rdopts = (Bm25Options *)allocateReloptStruct(sizeof(Bm25Options), options, numoptions);
+    fillRelOptions((void *)rdopts, sizeof(Bm25Options), options, numoptions, validate, tab, lengthof(tab));
     /* Validate explicit paths during DDL, independently of tokenizer cache hits.
-     * Relcache loads (validate=false) must not perform filesystem checks.
+     * Position builds validate and copy paths only after checking administrative access.
      */
     if (validate) {
         for (int i = 0; i < numoptions; i++) {
@@ -406,15 +430,23 @@ Datum bm25options(PG_FUNCTION_ARGS)
                 pg_strcasecmp(dictPath, DEFAULT_TOKENIZER_CACHE_KEY) == 0) {
                 break;
             }
-            char* resolved = Bm25ValidateDictPath(dictPath);
-            pfree(resolved);
+            customDictPath = true;
+            if (rdopts == NULL || !rdopts->positions) {
+                char* resolved = Bm25ValidateDictPath(dictPath);
+                pfree(resolved);
+            }
             break;
         }
     }
-    rdopts = (Bm25Options *)allocateReloptStruct(sizeof(Bm25Options), options, numoptions);
-    fillRelOptions((void *)rdopts, sizeof(Bm25Options), options, numoptions, validate, tab, lengthof(tab));
-
     if (rdopts != NULL) {
+        if (validate && rdopts->analyzerVersion != 0 && !rdopts->positions) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("analyzer_version requires positions = on for a BM25 index")));
+        }
+        if (validate && rdopts->positions && rdopts->analyzerVersion != 0 && customDictPath) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("positional BM25 index cannot specify both analyzer_version and a custom dict_path")));
+        }
         PG_RETURN_BYTEA_P(rdopts);
     }
 
@@ -431,7 +463,9 @@ Datum bm25bulkdelete(PG_FUNCTION_ARGS)
     IndexBulkDeleteResult *volatile stats = (IndexBulkDeleteResult *)PG_GETARG_POINTER(1);
     IndexBulkDeleteCallback callback = (IndexBulkDeleteCallback)PG_GETARG_POINTER(2);
     void *callbackState = static_cast<void *>(PG_GETARG_POINTER(3));
-    stats = bm25bulkdelete_internal(info, stats, callback, callbackState);
+    stats = Bm25HasPositions(info->index) ?
+        bm25_position::BulkDeletePositionIndex(info, stats, callback, callbackState) :
+        bm25bulkdelete_internal(info, stats, callback, callbackState);
 
     PG_RETURN_POINTER(stats);
 }
@@ -444,6 +478,7 @@ Datum bm25vacuumcleanup(PG_FUNCTION_ARGS)
     }
     IndexVacuumInfo *info = (IndexVacuumInfo *)PG_GETARG_POINTER(0);
     IndexBulkDeleteResult *stats = (IndexBulkDeleteResult *)PG_GETARG_POINTER(1);
-    stats = bm25vacuumcleanup_internal(info, stats);
+    stats = Bm25HasPositions(info->index) ? bm25_position::VacuumPositionIndex(info, stats) :
+        bm25vacuumcleanup_internal(info, stats);
     PG_RETURN_POINTER(stats);
 }

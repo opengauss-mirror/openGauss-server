@@ -447,6 +447,7 @@ static void expand_schema_name_patterns(Archive* fout, SimpleStringList* pattern
 static void expand_table_name_patterns(Archive* fout, SimpleStringList* patterns, SimpleOidList* oids, bool isinclude);
 static void exclude_error_tables(Archive* fout, SimpleOidList* oids);
 static void ExcludeMatRelTables(Archive* fout, SimpleOidList* oids);
+static void checkPositionalBm25Dump(Archive* fout);
 
 static NamespaceInfo* findNamespace(Archive* fout, Oid nsoid, Oid objoid);
 static bool isHeapTable(const char* option);
@@ -1146,6 +1147,8 @@ int main(int argc, char** argv)
     pthread_join(progressThread, NULL);
 
     write_msg(NULL, "Finish scanning database. \n");
+
+    checkPositionalBm25Dump(fout);
 
     if (fout->remoteVersion < 80400)
         guessConstraintInheritance(tblinfo, numTables);
@@ -2711,6 +2714,51 @@ static void selectDumpableTable(Archive* fout, TableInfo* tbinfo)
         IsRbObject(fout, tbinfo->dobj.catId.tableoid, tbinfo->dobj.catId.oid, tbinfo->dobj.name)) {
         tbinfo->dobj.dump = false;
         return;
+    }
+}
+
+static void rejectPositionalBm25Tables(PGresult* res)
+{
+    for (int i = 0; i < PQntuples(res); ++i) {
+        TableInfo* table = findTableByOid(atooid(PQgetvalue(res, i, 0)));
+        if (table != NULL && table->dobj.dump) {
+            exit_horribly(NULL,
+                "cannot logically dump table %s with positional BM25 metadata; "
+                "use a physical backup to preserve its analyzer bindings, indexes, and statistics\n",
+                fmtQualifiedId(table->dobj.nmspace->dobj.name, table->dobj.name));
+        }
+    }
+    PQclear(res);
+}
+
+static void checkPositionalBm25Dump(Archive* fout)
+{
+    if (dataOnly || !(dumpSections & (DUMP_PRE_DATA | DUMP_POST_DATA)) || fout->remoteVersion < 90000)
+        return;
+
+    /* Index definitions alone cannot restore a bound analyzer or the published corpus. */
+    PGresult* res = ExecuteSqlQuery(fout,
+        "SELECT DISTINCT i.indrelid FROM pg_catalog.pg_index i "
+        "JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid "
+        "JOIN pg_catalog.pg_am a ON a.oid = c.relam "
+        "WHERE a.amname = 'bm25' AND EXISTS ("
+        "SELECT 1 FROM pg_catalog.pg_options_to_table(c.reloptions) o "
+        "WHERE CASE WHEN o.option_name = 'positions' THEN o.option_value::pg_catalog.bool ELSE false END)",
+        PGRES_TUPLES_OK);
+    rejectPositionalBm25Tables(res);
+
+    /* A column binding can survive the deletion of its last positional index. */
+    res = ExecuteSqlQuery(fout,
+        "SELECT pg_catalog.has_table_privilege(c.oid, 'SELECT') "
+        "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'pg_catalog' AND c.relname = 'pg_bm25_position_binding' AND c.relkind = 'r'",
+        PGRES_TUPLES_OK);
+    bool canReadBindings = PQntuples(res) == 1 && strcmp(PQgetvalue(res, 0, 0), "t") == 0;
+    PQclear(res);
+    if (canReadBindings) {
+        res = ExecuteSqlQuery(fout, "SELECT DISTINCT relation_oid FROM pg_catalog.pg_bm25_position_binding",
+            PGRES_TUPLES_OK);
+        rejectPositionalBm25Tables(res);
     }
 }
 
@@ -8970,6 +9018,18 @@ void getIndexes(Archive* fout, TableInfo tblinfo[], int numTables)
                 "c.contype IN ('p','u','x')) "
                 "WHERE i.indrelid = '%u'::pg_catalog.oid "
                 "AND i.indisvalid AND i.indisready "
+                /* Recreate the auxiliary through its owner, never as a SQL index. */
+                "AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d "
+                "JOIN pg_catalog.pg_index pi ON pi.indexrelid = d.refobjid "
+                "JOIN pg_catalog.pg_class pc ON pc.oid = pi.indexrelid "
+                "JOIN pg_catalog.pg_am pa ON pa.oid = pc.relam "
+                "WHERE d.classid = t.tableoid AND d.objid = t.oid AND d.objsubid = 0 "
+                "AND d.refclassid = t.tableoid AND d.refobjsubid = 0 AND d.deptype = 'i' "
+                "AND pi.indrelid = i.indrelid AND pa.amname = 'bm25' "
+                "AND EXISTS (SELECT 1 FROM pg_catalog.pg_options_to_table(t.reloptions) o "
+                "WHERE o.option_name = 'bm25_aux_owner' AND o.option_value = d.refobjid::pg_catalog.text) "
+                "AND EXISTS (SELECT 1 FROM pg_catalog.pg_options_to_table(t.reloptions) o "
+                "WHERE o.option_name = 'bm25_aux_role' AND o.option_value = '2')) "
                 "ORDER BY indexname",
                 tbinfo->dobj.catId.oid);
         } else if (fout->remoteVersion >= 80200) {

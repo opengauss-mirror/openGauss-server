@@ -24,6 +24,7 @@
 #include "access/gist_private.h"
 #include "access/hash.h"
 #include "access/nbtree.h"
+#include "access/datavec/bm25_aux_index.h"
 #include "access/reloptions.h"
 #include "access/spgist.h"
 #include "catalog/pg_ts_parser.h"
@@ -104,6 +105,7 @@ static relopt_bool boolRelOpts[] = {
       "Declare a table as an additional catalog table, e.g. for the purpose of logical replication", RELOPT_KIND_HEAP},
      false},
     {{"fastupdate", "Enables \"fast update\" feature for this GIN index", RELOPT_KIND_GIN}, true},
+    {{"positions", "Stores word positions in a BM25 index", RELOPT_KIND_BM25}, false},
     {{"security_barrier", "View acts as a row security barrier", RELOPT_KIND_VIEW}, false},
     {{"enable_rowsecurity", "Enable row level security or not", RELOPT_KIND_HEAP}, false},
     {{"force_rowsecurity", "Row security forced for owners or not", RELOPT_KIND_HEAP}, false},
@@ -153,6 +155,7 @@ static relopt_bool boolRelOpts[] = {
     {{NULL}}};
 
 static relopt_int intRelOpts[] = {
+    {{"bm25_aux_role", "Internal BM25 auxiliary btree format role", RELOPT_KIND_BTREE}, 0, 0, 2},
     {{ "fillfactor", "Packs table pages only to this percentage", RELOPT_KIND_HEAP },
      HEAP_DEFAULT_FILLFACTOR,
      HEAP_MIN_FILLFACTOR,
@@ -318,6 +321,10 @@ static relopt_int intRelOpts[] = {
 };
 
 static relopt_int64 int64RelOpts[] = {
+    {{"bm25_aux_owner", "Owning BM25 index of an internal auxiliary btree", RELOPT_KIND_BTREE},
+     INT64CONST(0), INT64CONST(0), INT64CONST(4294967295)},
+    {{"analyzer_version", "Registered analyzer version for a positional BM25 index", RELOPT_KIND_BM25},
+     INT64CONST(0), INT64CONST(0), INT64CONST(INT64_MAX)},
     {{ "autovacuum_freeze_min_age", "Minimum age at which VACUUM should freeze a table row, for autovacuum",
        RELOPT_KIND_HEAP | RELOPT_KIND_TOAST, ShareUpdateExclusiveLock },
      INT64CONST(-1),
@@ -2206,6 +2213,8 @@ bytea *default_reloptions(Datum reloptions, bool validate, relopt_kind kind)
         {"spq_build", RELOPT_TYPE_STRING, offsetof(StdRdOptions, spq_bt_build_offset)},
 #endif
         { "deduplication", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, deduplication)},
+        { "bm25_aux_owner", RELOPT_TYPE_INT64, offsetof(Bm25AuxBtreeOptions, bm25AuxOwner)},
+        { "bm25_aux_role", RELOPT_TYPE_INT, offsetof(Bm25AuxBtreeOptions, bm25AuxRole)},
         { "relrewrite", RELOPT_TYPE_INT, offsetof(StdRdOptions, relrewrite)},
         { "immediate_delete", RELOPT_TYPE_STRING, offsetof(StdRdOptions, immediate_delete)},
         { "vacuum_truncate", RELOPT_TYPE_BOOL, offsetof(StdRdOptions, vacuum_truncate),
@@ -2218,10 +2227,19 @@ bytea *default_reloptions(Datum reloptions, bool validate, relopt_kind kind)
     if (numoptions == 0)
         return NULL;
 
-    rdopts = (StdRdOptions *)allocateReloptStruct(sizeof(StdRdOptions), options, numoptions);
+    const Size optionSize = kind == RELOPT_KIND_BTREE ? sizeof(Bm25AuxBtreeOptions) : sizeof(StdRdOptions);
+    rdopts = (StdRdOptions *)allocateReloptStruct(optionSize, options, numoptions);
 
-    fillRelOptions((void *)rdopts, sizeof(StdRdOptions), options, numoptions,
+    fillRelOptions((void *)rdopts, optionSize, options, numoptions,
         validate, tab, lengthof(tab));
+
+    if (kind == RELOPT_KIND_BTREE) {
+        const Bm25AuxBtreeOptions* auxiliary = (const Bm25AuxBtreeOptions*)rdopts;
+        if ((auxiliary->bm25AuxOwner == 0) != (auxiliary->bm25AuxRole == 0)) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("BM25 auxiliary owner and role must be specified together")));
+        }
+    }
 
     for (int i = 0; i < numoptions; i++) {
         if (options[i].gen->type == RELOPT_TYPE_STRING && options[i].isset)
@@ -3018,7 +3036,8 @@ void check_collate_in_options(List *user_options)
 void ForbidOutUsersToSetInnerOptions(List *userOptions)
 {
     static const char *innnerOpts[] = {"internal_mask",        "start_ctid_internal", "end_ctid_internal",
-                                       "append_mode_internal", "wait_clean_gpi",      "relrewrite"};
+                                       "append_mode_internal", "wait_clean_gpi",      "relrewrite",
+                                       "bm25_aux_owner", "bm25_aux_role"};
 
     if (userOptions != NULL) {
         int firstInvalidOpt = -1;
@@ -3034,7 +3053,8 @@ void ForbidOutUsersToSetInnerOptions(List *userOptions)
 void ForbidUserToSetDefinedIndexOptions(Relation rel, List *options)
 {
     /* the following option must be in tab[] of default_reloptions(). */
-    static const char *unchangedOpt[] = {"crossbucket", "storage_type", "index_type"};
+    static const char *unchangedOpt[] = {"crossbucket", "storage_type", "index_type",
+        "bm25_aux_owner", "bm25_aux_role"};
 
     int firstInvalidOpt = -1;
     if (FindInvalidOption(options, unchangedOpt, lengthof(unchangedOpt), &firstInvalidOpt)) {

@@ -14,6 +14,8 @@
  * -------------------------------------------------------------------------
  */
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
+#include "access/datavec/bm25_position_topk.h"
 #include "knl/knl_variable.h"
 
 #include <limits.h>
@@ -1851,6 +1853,7 @@ Plan* subquery_planner(PlannerGlobal* glob, Query* parse, PlannerInfo* parent_ro
      * handle sort/group expressions explicitly, because they are actually
      * part of the targetlist.
      */
+    Bm25BindPositionQuery(parse);
     parse->targetList = (List*)preprocess_expression(root, (Node*)parse->targetList, EXPRKIND_TARGET);
 
     /* Constant-folding might have removed all set-returning functions */
@@ -5276,9 +5279,11 @@ static Plan* internal_grouping_planner(PlannerInfo* root, double tuple_fraction)
                 current_pathkeys = root->sort_pathkeys;
         } else
 #endif
-            result_plan =
-                (Plan*)make_limit_with_ties(root, result_plan, parse, offset_est, 
-                            count_est, /* enable_parallel */ true);
+        {
+            result_plan = Bm25PositionTopKPlan(root, result_plan, limit_tuples);
+            result_plan = (Plan*)make_limit_with_ties(root, result_plan, parse, offset_est,
+                count_est, /* enable_parallel */ true);
+        }
 #ifdef PGXC
         /* See if we can push LIMIT or OFFSET clauses to Datanodes */
         if (IS_PGXC_COORDINATOR && !IsConnFromCoord() && !IS_STREAM)
@@ -9801,6 +9806,7 @@ bool vector_engine_unsupport_expression_walker(Node* node, VectorPlanContext* pl
     /* Find the vector engine not support expression */
     switch (nodeTag(node)) {
         case T_ArrayRef:
+        case T_Bm25PositionExpr:
         case T_AlternativeSubPlan:
         case T_FieldSelect:
         case T_FieldStore:

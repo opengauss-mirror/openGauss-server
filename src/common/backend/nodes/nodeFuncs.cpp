@@ -18,6 +18,7 @@
 #include "nodes/parsenodes_common.h"
 #else
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
 #include "knl/knl_variable.h"
 
 #include "catalog/pg_collation.h"
@@ -75,6 +76,9 @@ Oid exprType(const Node* expr)
         case T_GroupingFunc:
         case T_GroupingId:
             type = INT4OID;
+            break;
+        case T_Bm25PositionExpr:
+            type = ((const Bm25PositionExpr*)expr)->funcid == BM25_MATCH_PHRASE_PROC_OID ? BOOLOID : FLOAT8OID;
             break;
         case T_Var:
             type = ((const Var*)expr)->vartype;
@@ -844,6 +848,7 @@ Oid exprCollation(const Node* expr)
             coll = ((const Aggref*)expr)->aggcollid;
             break;
         case T_GroupingFunc:
+        case T_Bm25PositionExpr:
             coll = InvalidOid;
             break;
         case T_GroupingId:
@@ -1142,6 +1147,7 @@ void exprSetCollation(Node* expr, Oid collation)
             ((Aggref*)expr)->aggcollid = collation;
             break;
         case T_GroupingFunc:
+        case T_Bm25PositionExpr:
             Assert(!OidIsValid(collation));
             break;
         case T_GroupingId:
@@ -1377,6 +1383,9 @@ int exprLocation(const Node* expr)
             break;
         case T_GroupingFunc:
             loc = ((const GroupingFunc*)expr)->location;
+            break;
+        case T_Bm25PositionExpr:
+            loc = ((const Bm25PositionExpr*)expr)->location;
             break;
         case T_WindowFunc:
             /* function name should always be the first thing */
@@ -1847,6 +1856,10 @@ bool expression_tree_walker(Node* node, bool (*walker)(), void* context)
                 return true;
             }
         } break;
+        case T_Bm25PositionExpr: {
+            Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+            return p2walker(expr->document, context) || p2walker(expr->query, context);
+        }
         case T_WindowFunc: {
             WindowFunc* expr = (WindowFunc*)node;
 
@@ -2871,6 +2884,14 @@ Node* expression_tree_mutator(Node* node, Node* (*mutator)(Node*, void*), void* 
 
             return (Node*)newnode;
         } break;
+        case T_Bm25PositionExpr: {
+            Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+            Bm25PositionExpr* newnode = NULL;
+            FLATCOPY(newnode, expr, Bm25PositionExpr, isCopy);
+            MUTATE(newnode->document, expr->document, Expr*);
+            MUTATE(newnode->query, expr->query, Expr*);
+            return (Node*)newnode;
+        }
         case T_WindowClause: {
             WindowClause* wc = (WindowClause*)node;
             WindowClause* newnode = NULL;
@@ -3289,6 +3310,10 @@ bool raw_expression_tree_walker(Node* node, bool (*walker)(), void* context)
             return p2walker(((RangeVar*)node)->alias, context);
         case T_GroupingFunc:
             return p2walker(((GroupingFunc*)node)->args, context);
+        case T_Bm25PositionExpr: {
+            Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+            return p2walker(expr->document, context) || p2walker(expr->query, context);
+        }
         case T_GroupingSet:
             return p2walker(((GroupingSet*)node)->content, context);
         case T_SubLink: {

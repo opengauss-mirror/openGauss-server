@@ -199,6 +199,7 @@ static char* info_schema_file;
 static char* features_file;
 static char* system_views_file;
 static char* performance_views_file;
+static char* bm25_position_catalog_file;
 #ifdef ENABLE_PRIVATEGAUSS
 static char* private_system_views_file;
 #endif
@@ -306,6 +307,7 @@ static void get_set_pwd(void);
 static void setup_depend(void);
 static void setup_sysviews(void);
 static void setup_perfviews(void);
+static void setup_bm25_position_catalog(void);
 #ifdef ENABLE_PRIVATEGAUSS
 static void setup_privsysviews(void);
 #endif
@@ -2764,6 +2766,29 @@ static void setup_privileges(void)
     check_ok();
 }
 
+static void setup_bm25_position_catalog(void)
+{
+    PG_CMD_DECL;
+    char** sql = readfile(bm25_position_catalog_file);
+
+    fputs(_("creating positional BM25 metadata ... "), stdout);
+    (void)fflush(stdout);
+    int rc = snprintf_s(
+        cmd, sizeof(cmd), sizeof(cmd) - 1, "\"%s\" %s -j template1 >%s 2>&1", backend_exec, backend_options, DEVNULL);
+    securec_check_ss_c(rc, "\0", "\0");
+
+    PG_CMD_OPEN;
+
+    for (char** line = sql; *line != NULL; ++line) {
+        PG_CMD_PUTS(*line);
+        FREE_AND_RESET(*line);
+    }
+
+    PG_CMD_CLOSE;
+    FREE_AND_RESET(sql);
+    check_ok();
+}
+
 /*
  * extract the strange version of version required for information schema
  * (09.08.0007abc)
@@ -4537,6 +4562,7 @@ int main(int argc, char* argv[])
     set_input(&features_file, "sql_features.txt");
     set_input(&system_views_file, "system_views.sql");
     set_input(&performance_views_file, "performance_views.sql");
+    set_input(&bm25_position_catalog_file, "bm25_position_catalog.sql");
 #ifdef ENABLE_PRIVATEGAUSS
     set_input(&private_system_views_file, "private_system_views.sql");
 #endif
@@ -4597,6 +4623,7 @@ int main(int argc, char* argv[])
     check_input(features_file);
     check_input(system_views_file);
     check_input(performance_views_file);
+    check_input(bm25_position_catalog_file);
 #ifdef ENABLE_PRIVATEGAUSS
     check_input(private_system_views_file);
 #endif
@@ -5103,6 +5130,8 @@ int main(int argc, char* argv[])
         setup_dictionary();
 
         setup_privileges();
+
+        setup_bm25_position_catalog();
 
         setup_bucketmap_len();
 

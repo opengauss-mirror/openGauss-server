@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * tablecmds.cpp
  *	  Commands for creating and altering table structures and settings
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2010-2012 Postgres-XC Development Group
@@ -21,6 +31,7 @@
 #include "access/cstore_delta.h"
 #include "access/cstore_insert.h"
 #include "access/cstore_rewrite.h"
+#include "access/datavec/bm25_aux_index.h"
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "access/reloptions.h"
@@ -46,6 +57,7 @@
 #include "catalog/namespace.h"
 #include "catalog/objectaccess.h"
 #include "catalog/pg_attrdef.h"
+#include "catalog/pg_am.h"
 #include "catalog/pg_collation.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_depend.h"
@@ -109,6 +121,7 @@
 #include "gtm/gtm_client.h"
 #include "miscadmin.h"
 #include "tde_key_management/tde_key_manager.h"
+#include "storage/ipc.h"
 #include "tde_key_management/tde_key_storage.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -512,7 +525,8 @@ static void UpdatePgPartitionFirstAfter(Relation rel, int startattnum, int endat
     bool is_modified, bool *hasPartition);
 static void UpdatePgTriggerFirstAfter(Relation rel, int startattnum, int endattnum, bool is_increase);
 static void UpdatePgRlspolicyFirstAfter(Relation rel, int startattnum, int endattnum, bool is_increase);
-static ViewInfoForAdd *GetViewInfoFirstAfter(const char *rel_name, Oid objid, bool keep_star);
+static ViewInfoForAdd *GetViewInfoFirstAfter(
+    const char *rel_name, Oid objid, bool keep_star, bool rejectNonSelectRules);
 
 static void UpdateDependRefobjsubidFirstAfter(Relation rel, Oid myrelid, int curattnum, int newattnum,
     bool *has_depend);
@@ -2265,8 +2279,10 @@ ObjectAddress DefineRelation(CreateStmt* stmt, char relkind, Oid ownerId, Object
                 ISMATMAP(relname) ? "map" : "mlog")));
     }
 
+#ifdef ENABLE_MULTIPLE_NODES
     if (stmt->relation->relpersistence == RELPERSISTENCE_UNLOGGED && STMT_RETRY_ENABLED)
         stmt->relation->relpersistence = RELPERSISTENCE_PERMANENT;
+#endif
 
     /* During grayscale upgrade, forbid creating LIST/RANGE tables if workingVersionNum is too low. */
     if (stmt->distributeby != NULL) {
@@ -3185,7 +3201,7 @@ ObjectAddress DefineRelation(CreateStmt* stmt, char relkind, Oid ownerId, Object
         InvalidOid,
         typbasetype,
         attrsExtra);
-
+    
     pfree_ext(attrsExtra);
     if (bucketinfo != NULL) {
         pfree_ext(bucketinfo->bucketcol);
@@ -4328,7 +4344,7 @@ static bool IsPartitionDeltaCudesc(Oid relOid)
 
     const char *relname = RelationGetRelationName(rel);
     if (strncmp(relname, PARTITION_DELTA_NAME, strlen(PARTITION_DELTA_NAME)) == 0) {
-        attnum = Anum_pg_partition_reltoastrelid;
+        attnum = Anum_pg_partition_deltarelid;
     } else if (strncmp(relname, PARTITION_CUDESC_NAME, strlen(PARTITION_CUDESC_NAME)) == 0) {
         attnum = Anum_pg_partition_relcudescrelid;
     } else {
@@ -5866,7 +5882,7 @@ static List* MergeAttributes(
                     def->update_default = newdef->update_default;
                 }
                 /*
-                 * Identity and default expr is never inherited.
+                 * Identity and default expr is never inherited. 
                  * The new column can have an identity definition,
                  * so we always just take that one.
                  */
@@ -7123,7 +7139,13 @@ void RenameRelationInternal(Oid myrelid, const char* newrelname, char* newschema
      */
     targetrelation = relation_open(myrelid, AccessExclusiveLock);
 
-    if (DB_IS_CMPT(A_FORMAT) && targetrelation->rd_rel->relkind == RELKIND_VIEW &&
+    if (Bm25IsAuxIndex(targetrelation)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot rename an internal BM25 auxiliary index independently"),
+            errhint("Rename its owning BM25 index instead.")));
+    }
+
+    if (DB_IS_CMPT(A_FORMAT) && targetrelation->rd_rel->relkind == RELKIND_VIEW && 
         targetrelation->rd_rules != NULL) {
         for (int i = 0; i < targetrelation->rd_rules->numLocks; i++) {
             if (targetrelation->rd_rules->rules[i]->enabled == RULE_INVALID_FORCE_VIEW) {
@@ -8226,6 +8248,12 @@ void AlterTable(Oid relid, LOCKMODE lockmode, AlterTableStmt* stmt)
     /* Caller is required to provide an adequate lock. */
     rel = relation_open(relid, lockmode);
 
+    if (Bm25IsAuxIndex(rel)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot alter an internal BM25 auxiliary index independently"),
+            errhint("Alter its owning BM25 index instead.")));
+    }
+
     if ((stmt->relkind == OBJECT_TABLE) && (rel->rd_rel->relkind == RELKIND_MATVIEW)) {
         stmt->relkind = OBJECT_MATVIEW;
     }
@@ -8655,7 +8683,7 @@ static void ATController(AlterTableStmt *parsetree, Relation rel, List* cmds, bo
             UnlockRelation(rel, AccessExclusiveLock);
         }
     }
-
+    
 #ifdef PGXC
     /* Invalidate cache for redistributed relation */
     if (doRedistribute) {
@@ -10004,15 +10032,6 @@ static void ATExecCmd(List** wqueue, AlteredTableInfo* tab, Relation rel, AlterT
      * can see the changes so far
      */
     CommandCounterIncrement();
-
-    /* A rule rebuilt during invalidation must see the updated row descriptor. */
-    if (cmd->subtype == AT_AlterColumnType && tab->dependentRuleRelids != NIL) {
-        ListCell* lc = NULL;
-        foreach (lc, tab->dependentRuleRelids) {
-            CacheInvalidateRelcacheByRelid(lfirst_oid(lc));
-        }
-        CommandCounterIncrement();
-    }
 }
 
 typedef void (*ExecRewriteFuncPtr)(AlteredTableInfo*, Oid, LOCKMODE);
@@ -11485,8 +11504,7 @@ static void ATTypedTableRecursion(List** wqueue, Relation rel, AlterTableCmd* cm
  * We assume that functions and views depending on the type are not reasons
  * to reject the ALTER.  (How safe is this really?)
  */
-static void CheckCompositeTypeDependencies(Oid typeOid, Relation origRelation, const char* origTypeName,
-    List** ruleRelids)
+void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const char* origTypeName)
 {
     Relation depRel;
     ScanKeyData key[2];
@@ -11509,14 +11527,6 @@ static void CheckCompositeTypeDependencies(Oid typeOid, Relation origRelation, c
         Form_pg_depend pg_depend = (Form_pg_depend)GETSTRUCT(depTup);
         Relation rel;
         Form_pg_attribute att;
-
-        /* Cached rule constants must be rebuilt with the new row layout. */
-        if (ruleRelids != NULL && pg_depend->classid == RewriteRelationId) {
-            Oid ruleRelid = get_rewrite_relid(pg_depend->objid, true);
-            if (OidIsValid(ruleRelid))
-                *ruleRelids = list_append_unique_oid(*ruleRelids, ruleRelid);
-            continue;
-        }
 
         /* Ignore dependees that aren't user columns of relations */
         /* (we assume system columns are never of rowtypes) */
@@ -11567,7 +11577,7 @@ static void CheckCompositeTypeDependencies(Oid typeOid, Relation origRelation, c
              * A view or composite type itself isn't a problem, but we must
              * recursively check for indirect dependencies via its rowtype.
              */
-            CheckCompositeTypeDependencies(rel->rd_rel->reltype, origRelation, origTypeName, ruleRelids);
+            find_composite_type_dependencies(rel->rd_rel->reltype, origRelation, origTypeName);
         }
 
         relation_close(rel, AccessShareLock);
@@ -11583,12 +11593,7 @@ static void CheckCompositeTypeDependencies(Oid typeOid, Relation origRelation, c
      */
     arrayOid = get_array_type(typeOid);
     if (OidIsValid(arrayOid))
-        CheckCompositeTypeDependencies(arrayOid, origRelation, origTypeName, ruleRelids);
-}
-
-void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const char* origTypeName)
-{
-    CheckCompositeTypeDependencies(typeOid, origRelation, origTypeName, NULL);
+        find_composite_type_dependencies(arrayOid, origRelation, origTypeName);
 }
 
 /*
@@ -12923,7 +12928,8 @@ static void UpdatePgPartitionFirstAfter(Relation rel, int startattnum, int endat
 }
 
 
-static ViewInfoForAdd *GetViewInfoFirstAfter(const char *rel_name, Oid objid, bool keep_star)
+static ViewInfoForAdd *GetViewInfoFirstAfter(
+    const char *rel_name, Oid objid, bool keep_star, bool rejectNonSelectRules)
 {
     ScanKeyData entry;
     ViewInfoForAdd *info = NULL;
@@ -12978,7 +12984,7 @@ static ViewInfoForAdd *GetViewInfoFirstAfter(const char *rel_name, Oid objid, bo
                 FreeStringInfo(&buf);
                 pfree_ext(ev_action_string);
             }
-        } else {
+        } else if (rejectNonSelectRules) {
             ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("Un-supported feature"),
@@ -12997,7 +13003,7 @@ static ViewInfoForAdd *GetViewInfoFirstAfter(const char *rel_name, Oid objid, bo
  * 1. add column with first or after col_name.
  * 2. modify column to first or after column.
  */
-static List *CheckPgRewriteFirstAfter(Relation rel)
+static List *CheckPgRewriteFirstAfter(Relation rel, bool rejectNonSelectRules)
 {
     ScanKeyData key[2];
     HeapTuple dep_tuple;
@@ -13028,7 +13034,8 @@ static List *CheckPgRewriteFirstAfter(Relation rel)
 
             pre_objid = dep_form->objid;
 
-            ViewInfoForAdd *info = GetViewInfoFirstAfter(NameStr(rel->rd_rel->relname), dep_form->objid, false);
+            ViewInfoForAdd *info =
+                GetViewInfoFirstAfter(NameStr(rel->rd_rel->relname), dep_form->objid, false, rejectNonSelectRules);
 
             foreach (viewinfo, query_str) {
                 ViewInfoForAdd *oldInfo = (ViewInfoForAdd *)lfirst(viewinfo);
@@ -13701,7 +13708,7 @@ static ObjectAddress ATExecAddColumn(List** wqueue, AlteredTableInfo* tab, Relat
         return InvalidObjectAddress;
     }
 
-    /*
+    /* 
      * in D-format, one table only have one identity column
      * before add new column, check it.
      */
@@ -13808,11 +13815,11 @@ static ObjectAddress ATExecAddColumn(List** wqueue, AlteredTableInfo* tab, Relat
         UpdatePgPartitionFirstAfter(rel, newattnum, currattnum, true, false, NULL);
         UpdatePgTriggerFirstAfter(rel, newattnum, currattnum, true);
         UpdatePgRlspolicyFirstAfter(rel, newattnum, currattnum, true);
-        query_str = CheckPgRewriteFirstAfter(rel);
+        query_str = CheckPgRewriteFirstAfter(rel, true);
         tab->rewrite |= AT_REWRITE_ALTER_PERSISTENCE;
         tab->is_first_after = true;
     } else if (rel->rd_rel->relkind == RELKIND_RELATION) {
-        query_str = CheckPgRewriteFirstAfter(rel);
+        query_str = CheckPgRewriteFirstAfter(rel, false);
     }
 
     InsertPgAttributeTuple(attrdesc, &attribute, &attrExtra, NULL);
@@ -14014,9 +14021,9 @@ static ObjectAddress ATExecAddColumn(List** wqueue, AlteredTableInfo* tab, Relat
                 }
             } else if (!IsA(defval, NextValueExpr) &&
                        contain_specified_function((Node*)defval, NEXTVALFUNCOID)) {
-                /* We don't support alter table add column which default with nextval expression. */
-                ereport(ERROR,
-                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                /* We don't support alter table add column which default with nextval expression. */ 
+                ereport(ERROR, 
+                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
                          errmsg("It's not supported to alter table add column default with nextval expression.")));
             } else if (RelationIsCUFormat(rel)) {
                 ATExecAppendDefValExpr(attribute.attnum, defval, tab, colDef, false, false);
@@ -15036,7 +15043,7 @@ static ObjectAddress ATExecSetIdentity(Relation rel, const char *colName, Node *
     foreach(option, castNode(List, def))
     {
         DefElem    *defel = castNode(DefElem, lfirst(option));
-
+ 
         if (strcmp(defel->defname, "generated") == 0)
         {
             if (generatedEl)
@@ -15229,7 +15236,7 @@ static bool CheckLastColumn(Relation rel, AttrNumber attrnum)
     return true;
 }
 
-/*
+/* 
  * in D format, check whether this relation
  * already has one identity column
  */
@@ -15735,6 +15742,21 @@ static ObjectAddress ATExecAddIndexConstraint(AlteredTableInfo* tab, Relation re
                 erraction("check constraints of columns")));
     }
 
+    /*
+     * B-format unique indexes may contain duplicates inserted while
+     * unique_checks was disabled.  Recheck existing data before promoting
+     * such an index to a primary key.  Do this before opening indexRel so
+     * REINDEX's check for active index users sees no extra reference.
+     */
+    if (DB_IS_CMPT(B_FORMAT) && stmt->primary) {
+        /* REINDEX needs session-local GTT storage before ALTER TABLE's final initialization. */
+        if (RELATION_IS_GLOBAL_TEMP(rel)) {
+            gtt_create_storage_files(RelationGetRelid(rel));
+        }
+        reindex_index(index_oid, InvalidOid, false, NULL, false);
+        CommandCounterIncrement();
+    }
+
     indexRel = index_open(index_oid, AccessShareLock);
 
     indexName = pstrdup(RelationGetRelationName(indexRel));
@@ -15742,9 +15764,10 @@ static ObjectAddress ATExecAddIndexConstraint(AlteredTableInfo* tab, Relation re
     indexInfo = BuildIndexInfo(indexRel);
 
     /* this should have been checked at parse time */
-    if (!indexInfo->ii_Unique)
+    if (!indexInfo->ii_Unique) {
         ereport(ERROR,
             (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("index \"%s\" is not unique", indexName)));
+    }
     /*
      * Determine name to assign to constraint.	We require a constraint to
      * have the same name as the underlying index; therefore, use the index's
@@ -15753,9 +15776,9 @@ static ObjectAddress ATExecAddIndexConstraint(AlteredTableInfo* tab, Relation re
      * to match.
      */
     constraintName = stmt->idxname;
-    if (constraintName == NULL)
+    if (constraintName == NULL) {
         constraintName = indexName;
-    else if (strcmp(constraintName, indexName) != 0) {
+    } else if (strcmp(constraintName, indexName) != 0) {
         ereport(NOTICE,
             (errmsg("ALTER TABLE / ADD CONSTRAINT USING INDEX will rename index \"%s\" to \"%s\"",
                 indexName,
@@ -15764,14 +15787,16 @@ static ObjectAddress ATExecAddIndexConstraint(AlteredTableInfo* tab, Relation re
     }
 
     /* Extra checks needed if making primary key */
-    if (stmt->primary)
+    if (stmt->primary) {
         index_check_primary_key(rel, indexInfo, true, stmt);
+    }
 
     /* Note we currently don't support EXCLUSION constraints here */
-    if (stmt->primary)
+    if (stmt->primary) {
         constraintType = CONSTRAINT_PRIMARY;
-    else
+    } else {
         constraintType = CONSTRAINT_UNIQUE;
+    }
 
     /* Create the catalog entries for the constraint */
     address = index_constraint_create(rel,
@@ -17233,7 +17258,7 @@ static void validateForeignKeyConstraint(char* conname, Relation rel, Relation p
     scan = tableam_scan_begin(rel, SnapshotNow, 0, NULL);
 
     while ((tuple = (HeapTuple) tableam_scan_getnexttuple(scan, ForwardScanDirection)) != NULL) {
-        FunctionCallInfoData fcinfo;
+        LOCAL_FCINFO(fcinfo, 2);
         TriggerData trigdata;
 
         /*
@@ -17241,7 +17266,7 @@ static void validateForeignKeyConstraint(char* conname, Relation rel, Relation p
          *
          * No parameters are passed, but we do set a context
          */
-        rc = memset_s(&fcinfo, sizeof(fcinfo), 0, sizeof(fcinfo));
+        rc = memset_s(&fcinfo, SizeForFunctionCallInfo(2), 0, SizeForFunctionCallInfo(2));
         securec_check(rc, "\0", "\0");
         rc = memset_s(&trigdata, sizeof(trigdata), 0, sizeof(trigdata));
         securec_check(rc, "\0", "\0");
@@ -17257,9 +17282,9 @@ static void validateForeignKeyConstraint(char* conname, Relation rel, Relation p
         trigdata.tg_trigtuplebuf = scan->rs_cbuf;
         trigdata.tg_newtuplebuf = InvalidBuffer;
 
-        fcinfo.context = (Node*)&trigdata;
+        fcinfo->context = (Node*)&trigdata;
 
-        RI_FKey_check_ins(&fcinfo);
+        RI_FKey_check_ins(fcinfo);
     }
 
     tableam_scan_end(scan);
@@ -18011,7 +18036,7 @@ static void ATPrepAlterColumnType(List** wqueue, AlteredTableInfo* tab, Relation
          * For composite types, do this check now.	Tables will check it later
          * when the table is being rewritten.
          */
-        CheckCompositeTypeDependencies(rel->rd_rel->reltype, rel, NULL, &tab->dependentRuleRelids);
+        find_composite_type_dependencies(rel->rd_rel->reltype, rel, NULL);
     }
 
     ReleaseSysCache(tuple);
@@ -18427,7 +18452,7 @@ static void AlterColumnToFirstAfter(AlteredTableInfo* tab, Relation rel, AlterTa
     UpdatePgConstraintFirstAfter(rel, startattnum, endattnum, is_increase);
     UpdatePgConstraintConfkeyFirstAfter(rel, startattnum, endattnum, is_increase);
     UpdatePgAttrdefFirstAfter(rel, startattnum, endattnum, is_increase);
-    query_str = CheckPgRewriteFirstAfter(rel);
+    query_str = CheckPgRewriteFirstAfter(rel, true);
     UpdatePgTriggerFirstAfter(rel, startattnum, endattnum, is_increase);
     UpdatePgRlspolicyFirstAfter(rel, startattnum, endattnum, is_increase);
     CommandCounterIncrement();
@@ -19500,6 +19525,34 @@ static void setPrimaryNotnull(Oid relid, IndexStmt *stmt, AlteredTableInfo* tab)
 }
 
 /*
+ * Index rebuilding changes its OID even when the storage can be reused.
+ * Restore CLUSTER ON after the replacement indexes have been created.
+ */
+static void ATQueueClusteredIndexRestore(Oid indexOid, Relation rel, AlteredTableInfo* tab)
+{
+    /* Ustore does not support CLUSTER; do not restore legacy markers. */
+    if (rel->rd_tam_ops == TableAmUstore) {
+        return;
+    }
+
+    HeapTuple indexTuple = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(indexOid));
+    if (!HeapTupleIsValid(indexTuple)) {
+        ereport(ERROR,
+            (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for index %u", indexOid)));
+    }
+    bool isClustered = ((Form_pg_index)GETSTRUCT(indexTuple))->indisclustered;
+    ReleaseSysCache(indexTuple);
+    if (!isClustered) {
+        return;
+    }
+
+    AlterTableCmd* cmd = makeNode(AlterTableCmd);
+    cmd->subtype = AT_ClusterOn;
+    cmd->name = get_rel_name(indexOid);
+    tab->subcmds[AT_PASS_OLD_CONSTR] = lappend(tab->subcmds[AT_PASS_OLD_CONSTR], cmd);
+}
+
+/*
  * Attach each generated command to the proper place in the work queue.
  * Note this could result in creation of entirely new work-queue entries.
  *
@@ -19529,11 +19582,15 @@ static void AttachEachCommandInQueue(
                     }
                 }
 
+                /* Preserve the comment when recreating the index. */
+                stmt->idxcomment = GetComment(oldId, RelationRelationId, 0);
+
                 tab = ATGetQueueEntry(wqueue, rel);
                 newcmd = makeNode(AlterTableCmd);
                 newcmd->subtype = AT_ReAddIndex;
                 newcmd->def = (Node*)stmt;
                 tab->subcmds[AT_PASS_OLD_INDEX] = lappend(tab->subcmds[AT_PASS_OLD_INDEX], newcmd);
+                ATQueueClusteredIndexRestore(oldId, rel, tab);
                 break;
             }
             case T_AlterTableStmt: {
@@ -19546,24 +19603,31 @@ static void AttachEachCommandInQueue(
                     Constraint* con = NULL;
 
                     switch (cmd->subtype) {
-                        case AT_AddIndex:
+                        case AT_AddIndex: {
                             Assert(IsA(cmd->def, IndexStmt));
                             SetPartionIndexType((IndexStmt*)cmd->def, rel, true);
+                            Oid oldIndexId = get_constraint_index(oldId);
                             if (!rewrite) {
                                 if (RelationIsPartitioned(rel) && !((IndexStmt*)cmd->def)->isGlobal) {
-                                    tryReusePartedIndex(get_constraint_index(oldId), (IndexStmt*)cmd->def, rel);
+                                    tryReusePartedIndex(oldIndexId, (IndexStmt*)cmd->def, rel);
                                 } else {
-                                    TryReuseIndex(get_constraint_index(oldId), (IndexStmt*)cmd->def);
+                                    TryReuseIndex(oldIndexId, (IndexStmt*)cmd->def);
                                 }
                             }
 
+                            /* Preserve the comment on the constraint backing index. */
+                            ((IndexStmt*)cmd->def)->idxcomment =
+                                GetComment(oldIndexId, RelationRelationId, 0);
+
                             cmd->subtype = AT_ReAddIndex;
                             tab->subcmds[AT_PASS_OLD_INDEX] = lappend(tab->subcmds[AT_PASS_OLD_INDEX], cmd);
+                            ATQueueClusteredIndexRestore(oldIndexId, rel, tab);
 
                             if (tab->is_first_after) {
                                 setPrimaryNotnull(rel->rd_id, (IndexStmt*)cmd->def, tab);
                             }
                             break;
+                        }
                         case AT_AddConstraint:
                             Assert(IsA(cmd->def, Constraint));
                             con = (Constraint*)cmd->def;
@@ -19960,13 +20024,11 @@ void ATExecChangeOwner(Oid relationOid, Oid newOwnerId, bool recursing, LOCKMODE
                 UserData* newUserdata = GetUserDataFromHTab(newOwnerId, false);
 
                 FunctionCallInfo fcinfo =
-                    (FunctionCallInfo)palloc0(sizeof(FunctionCallInfoData) + sizeof(bool) + sizeof(Datum));
+                    (FunctionCallInfo)palloc0(SizeForFunctionCallInfo(1));
 
                 fcinfo->nargs = 1;
-                fcinfo->argnull = (bool*)((char*)fcinfo + sizeof(FunctionCallInfoData));
-                fcinfo->argnull[0] = false;
-                fcinfo->arg = (Datum*)((char*)fcinfo->argnull + sizeof(bool));
-                fcinfo->arg[0] = UInt32GetDatum(relationOid);
+                fcinfo->args[0].isnull = false;
+                fcinfo->args[0].value = UInt32GetDatum(relationOid);
 
                 int64 tableSize = DatumGetInt64(pg_total_relation_size(fcinfo));
 
@@ -20363,6 +20425,15 @@ static ObjectAddress ATExecClusterOn(Relation rel, const char* indexName, LOCKMO
         ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 errmsg("cluster not supported in ustore")));
+    }
+
+    /*
+     * Online ALTER TYPE can release the table lock between catalog passes.
+     * mark_index_clustered() requires exclusive access to the parent table.
+     * Acquire it before the index lock to preserve the usual lock order.
+     */
+    if (!CheckLockRelationOid(RelationGetRelid(rel), AccessExclusiveLock)) {
+        LockRelationOid(RelationGetRelid(rel), AccessExclusiveLock);
     }
 
     indexOid = get_relname_relid(indexName, rel->rd_rel->relnamespace);
@@ -20796,6 +20867,58 @@ bool static transformCompressedOptions(Relation rel, bytea* relOption, List* def
 /*
  * Set, reset, or replace reloptions.
  */
+static bool GetVectorPayloadStorageReloption(List *options, bool *enabled)
+{
+    ListCell *cell = NULL;
+
+    foreach (cell, options) {
+        DefElem *def = (DefElem *)lfirst(cell);
+
+        if (pg_strcasecmp(def->defname, "enable_vector_payload_storage") == 0) {
+            *enabled = defGetBoolean(def);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ForbidVectorPayloadStorageReloptionAlter(Relation rel, List *defList,
+    AlterTableType operation, Datum oldOptions, bool oldOptionsIsNull)
+{
+    Oid relam;
+    bool newEnabled = false;
+    bool oldEnabled = false;
+    bool specified;
+
+    if (!RelationIsIndex(rel) || rel->rd_rel == NULL) {
+        return;
+    }
+    relam = rel->rd_rel->relam;
+    if (relam != HNSW_AM_OID && relam != IVFFLAT_AM_OID && relam != DISKANN_AM_OID) {
+        return;
+    }
+    specified = GetVectorPayloadStorageReloption(defList, &newEnabled);
+    if (operation != AT_ReplaceRelOptions) {
+        if (specified) {
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                errmsg("cannot alter \"enable_vector_payload_storage\" for an existing vector index"),
+                errhint("Rebuild the index with the desired vector payload storage setting.")));
+        }
+        return;
+    }
+    if (!oldOptionsIsNull) {
+        List *options = untransformRelOptions(oldOptions);
+
+        (void)GetVectorPayloadStorageReloption(options, &oldEnabled);
+        list_free_deep(options);
+    }
+    if (oldEnabled != newEnabled) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot alter \"enable_vector_payload_storage\" for an existing vector index"),
+            errhint("Rebuild the index with the desired vector payload storage setting.")));
+    }
+}
+
 static void ATExecSetRelOptions(Relation rel, List* defList, AlterTableType operation, LOCKMODE lockmode, bool innerset, AlteredTableInfo* tab)
 {
     Oid relid;
@@ -20821,6 +20944,14 @@ static void ATExecSetRelOptions(Relation rel, List* defList, AlterTableType oper
     char* merge_list = NULL;
     bool oldRelHasUids = RELATION_HAS_UIDS(rel);
     bool newRelHasUids = false;
+    foreach (cell, defList) {
+        DefElem* option = (DefElem*)lfirst(cell);
+        if (pg_strcasecmp(option->defname, "bm25_aux_owner") == 0 ||
+            pg_strcasecmp(option->defname, "bm25_aux_role") == 0) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("option \"%s\" is reserved for internal BM25 indexes", option->defname)));
+        }
+    }
     if (defList == NIL && operation != AT_ReplaceRelOptions)
         return; /* nothing to do */
 
@@ -20872,6 +21003,8 @@ static void ATExecSetRelOptions(Relation rel, List* defList, AlterTableType oper
         psortTid = DatumGetObjectId(SysCacheGetAttr(RELOID, tuple, Anum_pg_class_relcudescrelid, &isnull));
     }
 
+    datum = SysCacheGetAttr(RELOID, tuple, Anum_pg_class_reloptions, &isnull);
+    ForbidVectorPayloadStorageReloptionAlter(rel, defList, operation, datum, isnull);
     if (operation == AT_ReplaceRelOptions) {
         /*
          * If we're supposed to replace the reloptions list, we just pretend
@@ -20879,9 +21012,6 @@ static void ATExecSetRelOptions(Relation rel, List* defList, AlterTableType oper
          */
         datum = (Datum)0;
         isnull = true;
-    } else {
-        /* Get the old reloptions */
-        datum = SysCacheGetAttr(RELOID, tuple, Anum_pg_class_reloptions, &isnull);
     }
     if (rel->rd_rel->relkind == RELKIND_RELATION) {
         oldOptions = SysCacheGetAttr(RELOID, tuple, Anum_pg_class_reloptions, &isnull);
@@ -21001,6 +21131,19 @@ static void ATExecSetRelOptions(Relation rel, List* defList, AlterTableType oper
         }
         case RELKIND_INDEX:
         case RELKIND_GLOBAL_INDEX: {
+            if ((operation == AT_SetRelOptions || operation == AT_ResetRelOptions) &&
+                strcmp(NameStr(rel->rd_am->amname), "gv_graph") == 0) {
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    errmsg("ALTER INDEX SET/RESET is not supported for gv_graph indexes"),
+                    errhint("Create a new index with the desired options.")));
+            }
+            if (strcmp(rel->rd_am->amname.data, "bm25") == 0 &&
+                (CheckDefListContainsOption(defList, "positions") ||
+                 CheckDefListContainsOption(defList, "analyzer_version"))) {
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    errmsg("BM25 index positions and analyzer_version cannot be changed with ALTER INDEX"),
+                    errhint("Create a new BM25 index with the desired setting.")));
+            }
             if (strcmp(rel->rd_am->amname.data, "bm25") == 0 &&
                 CheckDefListContainsOption(defList, "dict_path")) {
                 ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -21366,7 +21509,7 @@ static void ATExecSetTableSpaceForPartitionP3(Oid tableOid, Oid partOid, Oid new
     if (RelationIsUstoreIndex(rel)) {
         isPcrIndex = UBTreeIndexIsPCRType(rel);
     }
-
+ 
     Oid index_rel_oid = rel->rd_id;
     Oid part_rel_oid = partRel->rd_partHeapOid;
 
@@ -21604,7 +21747,7 @@ static void ATExecSetTableSpace(Oid tableOid, Oid newTableSpace, LOCKMODE lockmo
     if (RelationIsUstoreIndex(rel)) {
         isPcrIndex = UBTreeIndexIsPCRType(rel);
     }
-
+ 
     Oid rel_id = rel->rd_id;
     relation_close(rel, NoLock);
 
@@ -21640,8 +21783,12 @@ static void ATExecSetTableSpace(Oid tableOid, Oid newTableSpace, LOCKMODE lockmo
   */
 static void JudgeSmgrDsync(char relpersistence, bool copying_initfork, SMgrRelation dst, ForkNumber forkNum)
 {
+#ifdef ENABLE_MULTIPLE_NODES
     if (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork ||
         ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
+#else
+    if (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork) {
+#endif
         smgrimmedsync(dst, forkNum);
     }
 }
@@ -21698,8 +21845,12 @@ static void copy_relation_data(Relation rel, SMgrRelation* dstptr, ForkNumber fo
      * We need to log the copied data in WAL iff WAL archiving/streaming is
      * enabled AND it's a permanent relation.
      */
+#ifdef ENABLE_MULTIPLE_NODES
     use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork ||
                                     ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED));
+#else
+    use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT || copying_initfork);
+#endif
 
     nblocks = smgrnblocks(src, forkNum);
 
@@ -21761,7 +21912,11 @@ static void copy_relation_data(Relation rel, SMgrRelation* dstptr, ForkNumber fo
                  * use physical block number
                  */
                 if (PageIsVerified(page, blkno)) {
-                    smgrwrite(src, forkNum, blkno, buf, false);
+                    char* write_page = PageDataEncryptForPhysicalWrite(page);
+                    if (write_page != page) {
+                        PageSetChecksumInplace(write_page, blkno);
+                    }
+                    smgrwrite(src, forkNum, blkno, write_page, false);
                     UpdateRepairTime(src->smgr_rnode.node, forkNum, blkno);
                 } else {
                     ereport(ERROR,
@@ -21908,8 +22063,12 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
      * We need to log the copied data in WAL iff WAL archiving/streaming is
      * enabled AND it's a permanent relation.
      */
+#ifdef ENABLE_MULTIPLE_NODES
     use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT ||
                                     ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED));
+#else
+    use_wal = XLogIsNeeded() && (relpersistence == RELPERSISTENCE_PERMANENT);
+#endif
 
     for (src_blkno = 0; src_blkno < srcBlocks; src_blkno++) {
         OffsetNumber tupleNum = 0;
@@ -21936,7 +22095,11 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
                 RemoteReadBlock(src->rd_smgr->smgr_rnode, forkNum, src_blkno, buf, NULL);
 
                 if (PageIsVerified(page, src_blkno)) {
-                    smgrwrite(src->rd_smgr, forkNum, src_blkno, buf, false);
+                    char* write_page = PageDataEncryptForPhysicalWrite(page);
+                    if (write_page != page) {
+                        PageSetChecksumInplace(write_page, src_blkno);
+                    }
+                    smgrwrite(src->rd_smgr, forkNum, src_blkno, write_page, false);
                     UpdateRepairTime(src->rd_node, forkNum, src_blkno);
                 } else {
                     ereport(ERROR,
@@ -22098,7 +22261,7 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
                 } else {
                     smgrextend(dest->rd_smgr, forkNum, dest_blkno, bufToWrite, false);
                 }
-
+                
             }
         }
 
@@ -22145,7 +22308,11 @@ static void mergeHeapBlock(Relation src, Relation dest, ForkNumber forkNum, char
      * wouldn't replay our earlier WAL entries. If we do not fsync those pages
      * here, they might still not be on disk when the crash occurs.
      */
+#ifdef ENABLE_MULTIPLE_NODES
     if (relpersistence == RELPERSISTENCE_PERMANENT || ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED))
+#else
+    if (relpersistence == RELPERSISTENCE_PERMANENT)
+#endif
         smgrimmedsync(dest->rd_smgr, forkNum);
 }
 
@@ -22269,29 +22436,41 @@ static void ATExecEncryptionKeyRotation(Relation rel, LOCKMODE lockmode)
 {
     List* tde_reloption = NULL;
     char* dek_cipher = NULL;
-    const TDEData* tde_data = NULL;
+    char* cmkId = NULL;
     errno_t rc = EOK;
 
     /* get new tde info */
-    TDEKeyManager *tde_key_manager= New(CurrentMemoryContext) TDEKeyManager();
-    tde_key_manager->init();
-    tde_data = tde_key_manager->create_dek();
+    TDEKeyManager* volatile tde_key_manager = NULL;
+    PG_ENSURE_ERROR_CLEANUP(TDEKeyManager::cleanup, PointerGetDatum(&tde_key_manager));
+    {
+        tde_key_manager = New(CurrentMemoryContext) TDEKeyManager();
+        tde_key_manager->init();
+        const TDEData* tde_data = tde_key_manager->create_dek();
 
-    dek_cipher = (char*)palloc0(strlen(tde_data->dek_cipher) + 1);
-    rc = memcpy_s(dek_cipher, (strlen(tde_data->dek_cipher) + 1), tde_data->dek_cipher,
-        (strlen(tde_data->dek_cipher) + 1));
-    securec_check(rc, "\0", "\0");
+        dek_cipher = (char*)palloc0(strlen(tde_data->dek_cipher) + 1);
+        rc = memcpy_s(dek_cipher, (strlen(tde_data->dek_cipher) + 1), tde_data->dek_cipher,
+            (strlen(tde_data->dek_cipher) + 1));
+        securec_check(rc, "\0", "\0");
+        cmkId = (char*)palloc0(strlen(tde_data->cmk_id) + 1);
+        rc = memcpy_s(cmkId, (strlen(tde_data->cmk_id) + 1), tde_data->cmk_id,
+            (strlen(tde_data->cmk_id) + 1));
+        securec_check(rc, "\0", "\0");
 
-    /* encryption key rotation */
-    tde_reloption = list_make1(makeDefElem("dek_cipher", (Node*)makeString(dek_cipher)));
-    ATExecSetRelOptions(rel, tde_reloption, AT_SetRelOptions, lockmode, true);
-    ereport(LOG, (errmsg("TDE key rotation success"), errdetail("check TDE table info dek_cipher is changed")));
-    /* sync TDE storage hash table */
-    if (IS_PGXC_DATANODE) {
-        tde_key_manager->save_key(tde_data);
+        /* Update both fields: the new DEK envelope is protected by this CMK_ID. */
+        tde_reloption = list_make2(makeDefElem("dek_cipher", (Node*)makeString(dek_cipher)),
+            makeDefElem("cmk_id", (Node*)makeString(cmkId)));
+        ATExecSetRelOptions(rel, tde_reloption, AT_SetRelOptions, lockmode, true);
+        ereport(LOG, (errmsg("TDE key rotation success"),
+            errdetail("check TDE table DEK envelope and CMK_ID are changed")));
+        /* sync TDE storage hash table */
+        if (IS_PGXC_DATANODE) {
+            tde_key_manager->save_key(tde_data);
+        }
     }
-    DELETE_EX2(tde_key_manager);
+    PG_END_ENSURE_ERROR_CLEANUP(TDEKeyManager::cleanup, PointerGetDatum(&tde_key_manager));
+    TDEKeyManager::cleanup(0, PointerGetDatum(&tde_key_manager));
     pfree_ext(dek_cipher);
+    pfree_ext(cmkId);
 }
 
 /*
@@ -29057,6 +29236,19 @@ static void ATExecMergePartition(Relation partTableRel, AlterTableCmd* cmd, Alte
         }
     }
 
+    /*
+     * The cloned BM25 indexes were built on an empty temporary heap. Unlike
+     * btree indexes, they cannot be merged by adjusting block offsets, so
+     * rebuild them after copying the heap and applying online DDL changes.
+     */
+    ListCell* clonedIndexCell = NULL;
+    forboth(cell, indexRel_list, clonedIndexCell, clonedIndexRelId_list) {
+        Relation currentIndex = (Relation)lfirst(cell);
+        if (currentIndex->rd_rel->relam == BM25_AM_OID) {
+            reindex_index(lfirst_oid(clonedIndexCell), InvalidOid, false, NULL, false);
+        }
+    }
+
     if (!enableOnlineDDL) {
         /* close temp relation */
         RelationCloseSmgr(tempTableRel);
@@ -31722,7 +31914,14 @@ static void freeDestPartBoundaryList(List* list1, List* list2)
     foreach (cell, list2) {
         List* partKeyList = (List*)lfirst(cell);
 
-        list_free_deep(partKeyList);
+        /*
+         * transformConstIntoTargetType() can borrow a Const from the command's
+         * boundary list, including MAXVALUE and values requiring no cast. The
+         * command is copied by EventTriggerCollectAlterTableSubcmd() after the
+         * SPLIT completes, so free only these temporary list cells here. All
+         * Const nodes remain owned by the surrounding memory context.
+         */
+        list_free_ext(partKeyList);
     }
 
     list_free_ext(list2);
@@ -35212,7 +35411,7 @@ char* GetCreateViewCommand(const char *rel_name, HeapTuple tup, Form_pg_class re
         appendStringInfo(&buf, "AS %s", origin_def);
         return buf.data;
     }
-    view_info = GetViewInfoFirstAfter(rel_name, pg_rewrite_oid, keep_star);
+    view_info = GetViewInfoFirstAfter(rel_name, pg_rewrite_oid, keep_star, true);
     if (view_info == NULL) {
         pfree_ext(buf.data);
         return NULL; /* should not happen */

@@ -275,6 +275,18 @@ static bool _equalAggref(const Aggref* a, const Aggref* b)
     return true;
 }
 
+static bool _equalBm25PositionExpr(const Bm25PositionExpr* a, const Bm25PositionExpr* b)
+{
+    COMPARE_SCALAR_FIELD(funcid);
+    COMPARE_SCALAR_FIELD(relationOid);
+    COMPARE_SCALAR_FIELD(attno);
+    COMPARE_SCALAR_FIELD(rteIndex);
+    COMPARE_SCALAR_FIELD(checkAsUser);
+    COMPARE_NODE_FIELD(document);
+    COMPARE_NODE_FIELD(query);
+    return true;
+}
+
 static bool _equalGroupingFunc(const GroupingFunc* a, const GroupingFunc* b)
 {
     COMPARE_NODE_FIELD(args);
@@ -3990,6 +4002,9 @@ bool equal(const void* a, const void* b)
             break;
         case T_GroupingFunc:
             retval = _equalGroupingFunc((GroupingFunc*)a, (GroupingFunc*)b);
+            break;
+        case T_Bm25PositionExpr:
+            retval = _equalBm25PositionExpr((Bm25PositionExpr*)a, (Bm25PositionExpr*)b);
             break;
         case T_WindowFunc:
             retval = _equalWindowFunc((WindowFunc*)a, (WindowFunc*)b);

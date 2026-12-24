@@ -25,6 +25,7 @@
 #include "knl/knl_variable.h"
 #include <math.h>
 
+#include "access/datavec/bm25_aux_index.h"
 #include "access/clog.h"
 #include "access/genam.h"
 #include "access/heapam.h"
@@ -2952,6 +2953,11 @@ void vac_open_indexes(Relation relation, LOCKMODE lockmode, int* nindexes, Relat
         Relation indrel;
 
         indrel = index_open(indexoid, lockmode);
+        /* The parent BM25 vacuum callback forwards cleanup to its auxiliary. */
+        if (Bm25IsAuxIndex(indrel)) {
+            index_close(indrel, lockmode);
+            continue;
+        }
         if (IndexIsReady(indrel->rd_index) && IndexIsUsable(indrel->rd_index)
             /* If analyze partition, then only include partitioned index */
             && (!analyzePartition || RelationIsPartitioned(indrel)))

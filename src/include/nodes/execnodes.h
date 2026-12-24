@@ -687,6 +687,7 @@ typedef struct EState {
 
     /* Other working state: */
     MemoryContext es_query_cxt;       /* per-query context in which EState lives */
+    void* es_bm25_position_cache;     /* statement-owned positional BM25 state */
     MemoryContext es_const_query_cxt; /* const per-query context used to create node context */
 
     List* es_tupleTable; /* List of TupleTableSlots */

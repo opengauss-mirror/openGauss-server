@@ -958,6 +958,7 @@ typedef struct IndexOptInfo {
 
     bool isGlobal;       /* true if index is global partition index */
     bool isAnnIndex;     /* true if index is vector index */
+    bool bm25Positions;  /* positional BM25, for multi-index Top K only */
     bool crossbucket;    /* true if index is crossbucket */
     bool predOK;         /* true if predicate matches query */
     bool unique;         /* true if a unique index */

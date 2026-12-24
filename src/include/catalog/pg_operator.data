@@ -1630,6 +1630,9 @@ DATA(insert OID = 3681 ("||"       PGNSP PGUID b f f 3615     3615     3615  0  
 DESCR("OR-concatenate");
 DATA(insert OID = 3682 ("!!"       PGNSP PGUID l f f 0         3615     3615  0    0     tsquery_not   -    -));
 DESCR("NOT tsquery");
+/* Numeric procedure OID disambiguates the two tsquery_phrase overloads. */
+DATA(insert OID = 9794 ("<->"      PGNSP PGUID b f f 3615      3615     3615  0    0     9792          -    -));
+DESCR("phrase-concatenate");
 DATA(insert OID = 3693 ("@>"       PGNSP PGUID b f f 3615     3615     16 3694    0     tsq_mcontains contsel contjoinsel));
 DESCR("contains");
 DATA(insert OID = 3694 ("<@"       PGNSP PGUID b f f 3615     3615     16 3693    0     tsq_mcontained contsel contjoinsel));

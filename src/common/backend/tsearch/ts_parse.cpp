@@ -401,7 +401,7 @@ static void hladdword(HeadlineParsedText* prs, const char* buf, int buflen, int 
     prs->curwords++;
 }
 
-static void hlfinditem(HeadlineParsedText* prs, TSQuery query, const char* buf, int buflen)
+static void hlfinditem(HeadlineParsedText* prs, TSQuery query, int32 pos, const char* buf, int buflen)
 {
     int i;
     QueryItem* item = GETQUERY(query);
@@ -414,6 +414,7 @@ static void hlfinditem(HeadlineParsedText* prs, TSQuery query, const char* buf, 
     }
 
     word = &(prs->words[prs->curwords - 1]);
+    word->pos = LIMITPOS(pos);
     for (i = 0; i < query->size; i++) {
         if (item->type == QI_VAL && tsCompareString(GETOPERAND(query) + item->qoperand.distance,item->qoperand.length,
                                                     buf, buflen, item->qoperand.prefix) == 0) {
@@ -436,6 +437,7 @@ static void addHLParsedLex(HeadlineParsedText* prs, TSQuery query, ParsedLex* le
 {
     ParsedLex* tmplexs = NULL;
     TSLexeme* ptr = NULL;
+    int32 savedpos;
 
     while (lexs != NULL) {
 
@@ -444,8 +446,11 @@ static void addHLParsedLex(HeadlineParsedText* prs, TSQuery query, ParsedLex* le
         }
 
         ptr = norms;
+        savedpos = prs->vectorpos;
         while (ptr != NULL && ptr->lexeme != NULL) {
-            hlfinditem(prs, query, ptr->lexeme, strlen(ptr->lexeme));
+            if (ptr->flags & TSL_ADDPOS)
+                savedpos++;
+            hlfinditem(prs, query, savedpos, ptr->lexeme, strlen(ptr->lexeme));
             ptr++;
         }
         tmplexs = lexs->next;
@@ -456,6 +461,8 @@ static void addHLParsedLex(HeadlineParsedText* prs, TSQuery query, ParsedLex* le
     if (norms != NULL) {
         ptr = norms;
         while (ptr->lexeme) {
+            if (ptr->flags & TSL_ADDPOS)
+                prs->vectorpos++;
             pfree_ext(ptr->lexeme);
             ptr++;
         }
@@ -465,6 +472,7 @@ static void addHLParsedLex(HeadlineParsedText* prs, TSQuery query, ParsedLex* le
 
 void hlparsetext(Oid cfgId, HeadlineParsedText* prs, TSQuery query, const char* buf, int buflen)
 {
+    prs->vectorpos = 0;
     int type, lenlemm;
     char* lemm = NULL;
     LexizeData ldata;
@@ -507,6 +515,7 @@ void hlparsetext(Oid cfgId, HeadlineParsedText* prs, TSQuery query, const char* 
 
         do {
             if ((norms = LexizeExec(&ldata, &lexs)) != NULL) {
+                prs->vectorpos++;
                 addHLParsedLex(prs, query, lexs, norms);
             } else {
                 addHLParsedLex(prs, query, lexs, NULL);

@@ -1888,6 +1888,12 @@ static void AtCCI_LocalCache(void)
 
 static void AtCommit_Memory(void)
 {
+    /* COMMIT and PREPARE both release the memory backing this session list.
+     * Clear it here, including writes made by deferred triggers after the
+     * early commit cleanup, before another transaction can reuse the state.
+     */
+    BM25BatchInsertResetRecord();
+
     /*
      * Now that we're "out" of a transaction, have the system allocate things
      * in the top memory context instead of per-transaction contexts.
@@ -2300,6 +2306,11 @@ static void AtSubAbort_childXids(void)
 static void AtCleanup_Memory(void)
 {
     Assert(StreamThreadAmI() || IsBgWorkerProcess() || CurrentTransactionState->parent == NULL);
+
+    /* Clear session pointers on every abort-memory exit, even if an error
+     * prevented the index cleanup from running to completion.
+     */
+    BM25BatchInsertResetRecord();
 
     /*
      * Now that we're "out" of a transaction, have the system allocate things
@@ -3744,12 +3755,6 @@ static void AbortTransaction(bool PerfectRollback, bool STP_rollback)
     /* abort async io, must before LWlock release */
     AbortAsyncListIO();
 
-    /* when insert data failed, set bm25 index flag if exist */
-    if (unlikely(TransactionIdIsValid(u_sess->bm25_ctx.insertXid) &&
-        TransactionIdIsCurrentTransactionId(u_sess->bm25_ctx.insertXid))) {
-        BM25BatchInsertAbort();
-    }
-
     /*
      * clean urecvec when transaction is aborted
      * no need to release locks all released
@@ -4024,6 +4029,12 @@ static void AbortTransaction(bool PerfectRollback, bool STP_rollback)
         AtEOXact_BucketCache(false);
         AtEOXact_OpfusionReuse();
         AtEOXact_Inval(false);
+        /* Resolve BM25 indexes after aborted catalog changes and cache
+         * invalidations have been undone. A partition may have been dropped
+         * after a BM25 write; its original catalog entry is visible again now.
+         * Keep transaction locks and storage until this cleanup has finished.
+         */
+        BM25BatchInsertAbort();
         smgrDoPendingDeletes(false);
         release_conn_to_compute_pool();
         release_pgfdw_conn();

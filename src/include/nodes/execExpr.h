@@ -265,9 +265,16 @@ typedef enum ExprEvalOp
 	EEOP_INFINITETEST_ISINFINITE,
 	EEOP_INFINITETEST_ISNOTINFINITE,
 
+	EEOP_BM25_POSITION,
+
 	/* non-existent operation, used e.g. to check array lengths */
 	EEOP_LAST
 } ExprEvalOp;
+
+typedef struct Bm25PositionExprInputs {
+    Datum args[2];
+    bool nulls[2];
+} Bm25PositionExprInputs;
 
 typedef struct ExprEvalStep
 {
@@ -585,6 +592,11 @@ typedef struct ExprEvalStep
             Oid seqid; /* sequence id of identity column */
             Oid seqtypid; /* sequence type id */
         } nextvalueexpr;
+
+        struct {
+            const Bm25PositionExpr* expr;
+            Bm25PositionExprInputs* inputs;
+        } bm25_position;
 
 		/* for EEOP_XMLEXPR */
 		struct

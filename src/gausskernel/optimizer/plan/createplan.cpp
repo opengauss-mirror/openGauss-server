@@ -25,6 +25,7 @@
 #include "access/transam.h"
 #include "access/sysattr.h"
 #include "bulkload/foreignroutine.h"
+#include "catalog/pg_am.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_namespace.h"
@@ -3221,6 +3222,28 @@ static bool CheckBitmapScanQualExists(PlannerInfo *root, List *indexquals, Node 
     return false;
 }
 
+/* CGIN's TID stream does not preserve the index AM's per-item recheck flag. */
+static bool bitmap_path_uses_cgin(Path* bitmapqual)
+{
+    List* bitmapquals = NIL;
+    ListCell* l = NULL;
+
+    check_stack_depth();
+
+    if (IsA(bitmapqual, IndexPath))
+        return ((IndexPath*)bitmapqual)->indexinfo->relam == CGIN_AM_OID;
+    if (IsA(bitmapqual, BitmapAndPath))
+        bitmapquals = ((BitmapAndPath*)bitmapqual)->bitmapquals;
+    else if (IsA(bitmapqual, BitmapOrPath))
+        bitmapquals = ((BitmapOrPath*)bitmapqual)->bitmapquals;
+
+    foreach (l, bitmapquals) {
+        if (bitmap_path_uses_cgin((Path*)lfirst(l)))
+            return true;
+    }
+    return false;
+}
+
 /*
  * create_bitmap_scan_plan
  *	  Returns a bitmap scan plan for the base relation scanned by 'best_path'
@@ -3238,6 +3261,8 @@ static BitmapHeapScan* create_bitmap_scan_plan(
     ListCell* l = NULL;
     BitmapHeapScan* scan_plan = NULL;
     Bitmapset* prefixkeys = NULL;
+    bool recheck_cgin_quals = best_path->path.parent->orientation == REL_COL_ORIENTED &&
+        bitmap_path_uses_cgin(best_path->bitmapqual);
 
     /* it should be a base rel... */
     Assert(baserelid > 0);
@@ -3283,6 +3308,17 @@ static BitmapHeapScan* create_bitmap_scan_plan(
         Assert(IsA(rinfo, RestrictInfo));
         if (rinfo->pseudoconstant)
             continue; /* we may drop pseudoconstants here */
+        /*
+         * CGIN returns candidate TIDs without a recheck flag. Keep the full
+         * original condition for ApplyProjectionAndFilter after ScanByTids,
+         * including the Boolean structure of mixed-index AND/OR scans.
+         * Checking only constant phrase queries here would miss parameters,
+         * prefixes and weight restrictions that also need heap rechecking.
+         */
+        if (recheck_cgin_quals) {
+            qpqual = lappend(qpqual, rinfo);
+            continue;
+        }
         if (clause_relate_to_prefixkey(rinfo, baserelid, prefixkeys)) {
             qpqual = lappend(qpqual, rinfo);
             continue;

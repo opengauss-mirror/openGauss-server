@@ -2757,6 +2757,19 @@ static void _outAggref(StringInfo str, Aggref* node)
     }
 }
 
+static void _outBm25PositionExpr(StringInfo str, const Bm25PositionExpr* node)
+{
+    WRITE_NODE_TYPE("BM25POSITIONEXPR");
+    WRITE_OID_FIELD(funcid);
+    WRITE_OID_FIELD(relationOid);
+    WRITE_INT_FIELD(attno);
+    WRITE_UINT_FIELD(rteIndex);
+    WRITE_OID_FIELD(checkAsUser);
+    WRITE_NODE_FIELD(document);
+    WRITE_NODE_FIELD(query);
+    WRITE_LOCATION_FIELD(location);
+}
+
 static void _outGroupingFunc(StringInfo str, const GroupingFunc* node)
 {
     WRITE_NODE_TYPE("GROUPINGFUNC");
@@ -7137,6 +7150,9 @@ static void _outNode(StringInfo str, const void* obj)
                 break;
             case T_GroupingFunc:
                 _outGroupingFunc(str, (GroupingFunc*)obj);
+                break;
+            case T_Bm25PositionExpr:
+                _outBm25PositionExpr(str, (Bm25PositionExpr*)obj);
                 break;
             case T_GroupingId:
                 _outGroupingId(str, (GroupingId*)obj);

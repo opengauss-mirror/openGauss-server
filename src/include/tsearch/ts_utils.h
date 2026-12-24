@@ -46,7 +46,7 @@ extern TSQuery parse_tsquery(char* buf, PushFunction pushval, Datum opaque, bool
 /* Functions for use by PushFunction implementations */
 extern void pushValue(TSQueryParserState state, const char* strval, int lenval, int2 weight, bool prefix);
 extern void pushStop(TSQueryParserState state);
-extern void pushOperator(TSQueryParserState state, int8 oper);
+extern void pushOperator(TSQueryParserState state, int8 oper, int16 distance);
 
 /*
  * parse plain text and lexize words
@@ -88,10 +88,42 @@ extern void hlparsetext(Oid cfgId, HeadlineParsedText* prs, TSQuery query, const
 extern text* generateHeadline(HeadlineParsedText* prs);
 
 /*
- * Common check function for tsvector @@ tsquery
+ * Query execution uses ternary logic when an index can prove lexeme presence
+ * but cannot verify weights or phrase positions.  In particular, NOT MAYBE
+ * must remain MAYBE so that an index scan cannot discard a possible match.
  */
-extern bool TS_execute(
-    QueryItem* curitem, void* checkval, bool calcnot, bool (*chkcond)(const void* checkval, QueryOperand* val));
+typedef enum {
+    TS_NO,
+    TS_YES,
+    TS_MAYBE
+} TSTernaryValue;
+
+/*
+ * Position lists are sorted and unique.  A callback returning TS_YES with
+ * data != NULL must fill npos/pos; otherwise it must return TS_MAYBE.
+ * allocated identifies palloc'd workspace rather than borrowed tsvector data.
+ * negate and width are maintained by the phrase executor.  Nonzero width is
+ * the match width less one; pos then identifies the ends of matches.
+ * The caller initializes every field to zero before invoking the callback.
+ */
+typedef struct ExecPhraseData {
+    int npos;
+    bool allocated;
+    bool negate;
+    WordEntryPos* pos;
+    int width;
+} ExecPhraseData;
+
+typedef TSTernaryValue (*TSExecuteCallback)(void* arg, QueryOperand* val, ExecPhraseData* data);
+
+#define TS_EXEC_EMPTY (0x00)
+/* Compatibility mode for consumers that deliberately ignore NOT. */
+#define TS_EXEC_SKIP_NOT (0x01)
+/* Allow uncertain phrase matches; the caller must arrange heap recheck. */
+#define TS_EXEC_PHRASE_NO_POS (0x02)
+
+extern bool TS_execute(QueryItem* curitem, void* arg, uint32 flags, TSExecuteCallback chkcond);
+extern TSTernaryValue TS_execute_ternary(QueryItem* curitem, void* arg, uint32 flags, TSExecuteCallback chkcond);
 extern bool tsquery_requires_match(QueryItem* curitem);
 
 /*
@@ -106,6 +138,10 @@ extern Datum to_tsquery_byid(PG_FUNCTION_ARGS);
 extern Datum to_tsquery(PG_FUNCTION_ARGS);
 extern Datum plainto_tsquery_byid(PG_FUNCTION_ARGS);
 extern Datum plainto_tsquery(PG_FUNCTION_ARGS);
+extern Datum phraseto_tsquery_byid(PG_FUNCTION_ARGS);
+extern Datum phraseto_tsquery(PG_FUNCTION_ARGS);
+extern Datum tsquery_phrase_distance(PG_FUNCTION_ARGS);
+extern Datum tsquery_phrase(PG_FUNCTION_ARGS);
 
 /*
  * GiST support function

@@ -47,12 +47,14 @@ typedef struct {
     uint32 selected : 1, in : 1, replace : 1, repeated : 1, skip : 1, unused : 3, type : 8, len : 16;
     char* word;
     QueryOperand* item;
+    WordEntryPos pos; /* lexeme position, for phrase queries */
 } HeadlineWordEntry;
 
 typedef struct {
     HeadlineWordEntry* words;
     int4 lenwords;
     int4 curwords;
+    int4 vectorpos; /* current lexeme position during headline parsing */
     char* startsel;
     char* stopsel;
     char* fragdelim;

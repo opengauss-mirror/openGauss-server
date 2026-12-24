@@ -1123,6 +1123,11 @@ static bool contain_specified_functions_walker(Node* node, check_function_contex
         if (func_meet_check_conditon(expr->funcid, context))
             return true;
         /* else fall through to check args */
+    } else if (IsA(node, Bm25PositionExpr)) {
+        if (isSimpleVar || context->checktype == CONTAIN_MUTABLE_FUNCTION ||
+            (context->checktype == CONTAIN_FUNCTION_ID && ((Bm25PositionExpr*)node)->funcid == context->funcid)) {
+            return true;
+        }
     } else if (IsA(node, OpExpr)) {
         OpExpr* expr = (OpExpr*)node;
 
@@ -1308,6 +1313,10 @@ static bool contain_nonstrict_functions_walker(Node* node, void* context)
             return true;
         /* else fall through to check args */
     }
+    if (IsA(node, Bm25PositionExpr)) {
+        /* A score call with a null document can return zero. */
+        return true;
+    }
     if (IsA(node, OpExpr)) {
         OpExpr* expr = (OpExpr*)node;
 
@@ -1419,6 +1428,8 @@ static bool contain_leaky_functions_walker(Node* node, void* context)
              */
             break;
 
+        case T_Bm25PositionExpr:
+            return true;
         case T_FuncExpr: {
             FuncExpr* expr = (FuncExpr*)node;
 

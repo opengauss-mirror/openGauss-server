@@ -20,6 +20,7 @@
  */
 #include "postgres.h"
 #include "knl/knl_variable.h"
+#include "access/datavec/bm25_position_topk.h"
 
 #include "executor/executor.h"
 #include "executor/node/nodeLimit.h"
@@ -419,8 +420,12 @@ void recompute_limits(LimitState* node)
  */
 static void pass_down_bound(LimitState* node, PlanState* child_node)
 {
-    /* Note: if this overflows, we'll return a negative value, which is OK */
-    int64 tuples_needed = node->noCount ? -1 : (node->count + node->offset); 
+    /* A missing or unrepresentable bound must not truncate the child. */
+    const int64 tuples_needed = node->noCount || node->count > PG_INT64_MAX - node->offset ?
+        -1 : (node->count + node->offset);
+    if (Bm25PositionTopKSetBound(child_node, !node->noCount && node->count == 0 ? 0 : tuples_needed)) {
+        return;
+    }
     if (IsA(child_node, SortState) || IsA(child_node, VecSortState)) {
         SortState* sortState = (SortState*)child_node;
         /* negative test checks for overflow in sum */

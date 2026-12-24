@@ -20,6 +20,7 @@
 
 #include "access/cstore_delta.h"
 #include "access/datavec/bm25.h"
+#include "access/datavec/bm25_aux_index.h"
 #include "access/nbtree.h"
 #include "access/reloptions.h"
 #include "access/tableam.h"
@@ -817,6 +818,11 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
     ListCell *cell = NULL;
     foreach (cell, stmt->options) {
         DefElem *defElem = (DefElem *)lfirst(cell);
+        if (pg_strcasecmp(defElem->defname, "bm25_aux_owner") == 0 ||
+            pg_strcasecmp(defElem->defname, "bm25_aux_role") == 0) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("option \"%s\" is reserved for internal BM25 indexes", defElem->defname)));
+        }
         SetOneOfCompressOption(defElem, &indexCreateSupport);
 
         if (pg_strcasecmp(defElem->defname, "deduplication") == 0){
@@ -3209,6 +3215,16 @@ Oid ReindexIndex(RangeVar* indexRelation, const char* partition_name, AdaptMem* 
 
     TrForbidAccessRbObject(RelationRelationId, indOid, indexRelation->relname);
 
+    Relation targetIndex = index_open(indOid, NoLock);
+    Oid bm25Owner = InvalidOid;
+    bool isBm25Auxiliary = Bm25IsAuxIndex(targetIndex, &bm25Owner);
+    index_close(targetIndex, NoLock);
+    if (isBm25Auxiliary) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot reindex an internal BM25 auxiliary index independently"),
+            errhint("Reindex the owning BM25 index (OID %u) instead.", bm25Owner)));
+    }
+
     if (partition_name != NULL)
         indPartOid = PartitionNameGetPartitionOid(indOid,
             partition_name,
@@ -3781,6 +3797,15 @@ static void checkTableForReindexConcurrently(Relation heapRelation) {
  */
 static bool checkIndexForReindexConcurrently(Relation indexRelation, bool reindexIndex)
 {
+    if (Bm25IsAuxIndex(indexRelation)) {
+        if (reindexIndex) {
+            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                errmsg("cannot reindex an internal BM25 auxiliary index independently"),
+                errhint("Reindex its owning BM25 index instead.")));
+        }
+        return false;
+    }
+
     int errorType;
     if (reindexIndex)
         errorType = ERROR;

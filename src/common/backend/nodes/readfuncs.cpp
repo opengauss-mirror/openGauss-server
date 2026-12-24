@@ -2468,6 +2468,20 @@ static Aggref* _readAggref(void)
 /*
  * _readGroupingFunc
  */
+static Bm25PositionExpr* _readBm25PositionExpr(void)
+{
+    READ_LOCALS(Bm25PositionExpr);
+    READ_OID_FIELD(funcid);
+    READ_OID_FIELD(relationOid);
+    READ_INT_FIELD(attno);
+    READ_UINT_FIELD(rteIndex);
+    READ_OID_FIELD(checkAsUser);
+    READ_NODE_FIELD(document);
+    READ_NODE_FIELD(query);
+    READ_LOCATION_FIELD(location);
+    READ_DONE();
+}
+
 static GroupingFunc* _readGroupingFunc(void)
 {
     READ_LOCALS(GroupingFunc);
@@ -7164,6 +7178,8 @@ Node* parseNodeString(void)
         return_value = _readAggref();
     } else if (MATCH("GROUPINGFUNC", 12)) {
         return_value = _readGroupingFunc();
+    } else if (MATCH("BM25POSITIONEXPR", 16)) {
+        return_value = _readBm25PositionExpr();
     } else if (MATCH("GROUPINGID", 10)) {
         return_value = _readGroupingId();
     } else if (MATCH("WINDOWFUNC", 10)) {

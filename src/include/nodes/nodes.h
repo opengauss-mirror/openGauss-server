@@ -956,7 +956,8 @@ typedef enum NodeTag {
     T_DolphinStrictTag,
     /* Tags for insert on conflict clause */
     T_InferClause,
-    T_InferenceElem
+    T_InferenceElem,
+    T_Bm25PositionExpr
 } NodeTag;
 
 /* if you add to NodeTag also need to add nodeTagToString */

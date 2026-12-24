@@ -2882,6 +2882,20 @@ static Aggref* _copyAggref(const Aggref* from)
 /*
  * _copyGroupingFunc
  */
+static Bm25PositionExpr* _copyBm25PositionExpr(const Bm25PositionExpr* from)
+{
+    Bm25PositionExpr* newnode = makeNode(Bm25PositionExpr);
+    COPY_SCALAR_FIELD(funcid);
+    COPY_SCALAR_FIELD(relationOid);
+    COPY_SCALAR_FIELD(attno);
+    COPY_SCALAR_FIELD(rteIndex);
+    COPY_SCALAR_FIELD(checkAsUser);
+    COPY_NODE_FIELD(document);
+    COPY_NODE_FIELD(query);
+    COPY_LOCATION_FIELD(location);
+    return newnode;
+}
+
 static GroupingFunc* _copyGroupingFunc(const GroupingFunc* from)
 {
     GroupingFunc* newnode = makeNode(GroupingFunc);
@@ -7850,6 +7864,7 @@ static IndexOptInfo *_copyPartialIndexOptInfo(const IndexOptInfo *from)
 
     COPY_SCALAR_FIELD(isGlobal);
     COPY_SCALAR_FIELD(isAnnIndex);
+    COPY_SCALAR_FIELD(bm25Positions);
     COPY_SCALAR_FIELD(crossbucket);
     COPY_SCALAR_FIELD(predOK);
     COPY_SCALAR_FIELD(unique);
@@ -8669,6 +8684,9 @@ void* copyObject(const void* from)
             break;
         case T_GroupingFunc:
             retval = _copyGroupingFunc((GroupingFunc*)from);
+            break;
+        case T_Bm25PositionExpr:
+            retval = _copyBm25PositionExpr((Bm25PositionExpr*)from);
             break;
         case T_WindowFunc:
             retval = _copyWindowFunc((WindowFunc*)from);
