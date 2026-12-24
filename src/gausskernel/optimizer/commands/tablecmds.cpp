@@ -9947,6 +9947,15 @@ static void ATExecCmd(List** wqueue, AlteredTableInfo* tab, Relation rel, AlterT
      * can see the changes so far
      */
     CommandCounterIncrement();
+
+    /* A rule rebuilt during invalidation must see the updated row descriptor. */
+    if (cmd->subtype == AT_AlterColumnType && tab->dependentRuleRelids != NIL) {
+        ListCell* lc = NULL;
+        foreach (lc, tab->dependentRuleRelids) {
+            CacheInvalidateRelcacheByRelid(lfirst_oid(lc));
+        }
+        CommandCounterIncrement();
+    }
 }
 
 typedef void (*ExecRewriteFuncPtr)(AlteredTableInfo*, Oid, LOCKMODE);
@@ -11391,7 +11400,8 @@ static void ATTypedTableRecursion(List** wqueue, Relation rel, AlterTableCmd* cm
  * We assume that functions and views depending on the type are not reasons
  * to reject the ALTER.  (How safe is this really?)
  */
-void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const char* origTypeName)
+static void CheckCompositeTypeDependencies(Oid typeOid, Relation origRelation, const char* origTypeName,
+    List** ruleRelids)
 {
     Relation depRel;
     ScanKeyData key[2];
@@ -11414,6 +11424,14 @@ void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const 
         Form_pg_depend pg_depend = (Form_pg_depend)GETSTRUCT(depTup);
         Relation rel;
         Form_pg_attribute att;
+
+        /* Cached rule constants must be rebuilt with the new row layout. */
+        if (ruleRelids != NULL && pg_depend->classid == RewriteRelationId) {
+            Oid ruleRelid = get_rewrite_relid(pg_depend->objid, true);
+            if (OidIsValid(ruleRelid))
+                *ruleRelids = list_append_unique_oid(*ruleRelids, ruleRelid);
+            continue;
+        }
 
         /* Ignore dependees that aren't user columns of relations */
         /* (we assume system columns are never of rowtypes) */
@@ -11464,7 +11482,7 @@ void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const 
              * A view or composite type itself isn't a problem, but we must
              * recursively check for indirect dependencies via its rowtype.
              */
-            find_composite_type_dependencies(rel->rd_rel->reltype, origRelation, origTypeName);
+            CheckCompositeTypeDependencies(rel->rd_rel->reltype, origRelation, origTypeName, ruleRelids);
         }
 
         relation_close(rel, AccessShareLock);
@@ -11480,7 +11498,12 @@ void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const 
      */
     arrayOid = get_array_type(typeOid);
     if (OidIsValid(arrayOid))
-        find_composite_type_dependencies(arrayOid, origRelation, origTypeName);
+        CheckCompositeTypeDependencies(arrayOid, origRelation, origTypeName, ruleRelids);
+}
+
+void find_composite_type_dependencies(Oid typeOid, Relation origRelation, const char* origTypeName)
+{
+    CheckCompositeTypeDependencies(typeOid, origRelation, origTypeName, NULL);
 }
 
 /*
@@ -17884,7 +17907,7 @@ static void ATPrepAlterColumnType(List** wqueue, AlteredTableInfo* tab, Relation
          * For composite types, do this check now.	Tables will check it later
          * when the table is being rewritten.
          */
-        find_composite_type_dependencies(rel->rd_rel->reltype, rel, NULL);
+        CheckCompositeTypeDependencies(rel->rd_rel->reltype, rel, NULL, &tab->dependentRuleRelids);
     }
 
     ReleaseSysCache(tuple);
