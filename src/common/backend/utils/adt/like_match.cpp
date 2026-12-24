@@ -93,15 +93,16 @@ static int MatchText(char* t, int tlen, char* p, int plen, pg_locale_t locale, b
      */
     while (tlen > 0 && plen > 0) {
         if (*p == '\\') {
-            /* Next pattern byte must match literally, whatever it is */
+            /* Compare the whole escaped character before advancing by one character. */
             NextByte(p, plen);
             /* ... and there had better be one, per SQL standard */
             if (plen <= 0)
                 ereport(ERROR,
                     (errcode(ERRCODE_INVALID_ESCAPE_SEQUENCE),
                         errmsg("LIKE pattern must not end with escape character")));
-            if (GETCHAR(*p) != GETCHAR(*t))
+            if (!CHAREQ(p, t)) {
                 return LIKE_FALSE;
+            }
         } else if (*p == '%') {
             char firstpat;
 

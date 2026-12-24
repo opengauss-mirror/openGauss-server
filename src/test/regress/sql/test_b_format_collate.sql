@@ -287,6 +287,22 @@ select f2 from column_collate where f2 like 'A_%';
 select f2 from column_collate where f2 like 'A%\'; -- error
 select f2 from column_collate where f2 like 'A_\';-- error
 
+-- Keep the escape when retrying a LIKE match after a percent wildcard.
+\pset format unaligned
+with samples(s) as (values ('aaa123'), ('aaa\123'), ('a\0\123'))
+select s,
+       s collate utf8mb4_general_ci like concat('%', '\\123', '%') as mb4_general,
+       s collate utf8mb4_unicode_ci like '%\\123%' as mb4_unicode,
+       s collate utf8_general_ci like '%\\123%' as utf8_general,
+       s collate utf8_unicode_ci like '%\\123%' as utf8_unicode
+from samples order by s collate "C";
+select 'a\' collate utf8mb4_general_ci like '%\\' as trailing_backslash,
+       '中文\123' collate utf8mb4_general_ci like '%_\\123' as after_wildcards,
+       'a%foo' collate utf8mb4_general_ci like '%\%FOO' as literal_percent,
+       'a%xxfoo' collate utf8mb4_general_ci like '%\%foo' as extra_chars,
+       'a_foo' collate utf8mb4_general_ci like '%\_foo' as literal_underscore;
+\pset format aligned
+
 -- test ilike
 select f1 from column_collate where f1 ilike 'A_%';
 select f1 from column_collate where f1 not ilike 'A_%';

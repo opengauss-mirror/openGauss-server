@@ -310,7 +310,7 @@ Datum bytealike(PG_FUNCTION_ARGS)
     p = VARDATA_ANY(pat);
     plen = VARSIZE_ANY_EXHDR(pat);
 
-    result = (GenericMatchText(s, slen, p, plen) == LIKE_TRUE);
+    result = (SB_MatchText(s, slen, p, plen, 0, true) == LIKE_TRUE);
 
     PG_RETURN_BOOL(result);
 }
@@ -330,7 +330,7 @@ Datum byteanlike(PG_FUNCTION_ARGS)
     p = VARDATA_ANY(pat);
     plen = VARSIZE_ANY_EXHDR(pat);
 
-    result = (GenericMatchText(s, slen, p, plen) != LIKE_TRUE);
+    result = (SB_MatchText(s, slen, p, plen, 0, true) != LIKE_TRUE);
 
     PG_RETURN_BOOL(result);
 }

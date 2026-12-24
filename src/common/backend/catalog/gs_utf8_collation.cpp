@@ -853,13 +853,14 @@ int matchtext_utf8mb4(unsigned char* t, int tlen, unsigned char* p, int plen)
                 return LIKE_TRUE;
             }
 
+            if (p_word == word_escape && p_word_end - p <= p_word_bytes) {
+                ereport(ERROR, (errcode(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+                        errmsg("LIKE pattern must not end with escape character")));
+            }
             if (p_word == word_escape) {
-                if (p_word_end - p < 2) {
-                    ereport(ERROR, (errcode(ERRCODE_INVALID_ESCAPE_SEQUENCE),
-                            errmsg("LIKE pattern must not end with escape character")));
-                }
-                NEXT_WORD_POS(p, p_word_bytes);
-                p_word_bytes = get_current_char_sorted_value(p, p_word_end, &p_word, uni_plane);
+                /* Peek at the literal but keep the escape for the recursive match. */
+                const unsigned char* literal = p + p_word_bytes;
+                (void)get_current_char_sorted_value(literal, p_word_end, &p_word, uni_plane);
             }
 
             while (t_word_end - t > 0) {
@@ -896,7 +897,7 @@ int matchtext_utf8mb4(unsigned char* t, int tlen, unsigned char* p, int plen)
             int p_word_bytes = get_current_char_sorted_value(p, p_word_end, &p_word, uni_plane);
             p += p_word_bytes;
             if (p_word != word_many) {
-                return LIKE_FALSE;
+                return LIKE_ABORT;
             }
         }
     }
