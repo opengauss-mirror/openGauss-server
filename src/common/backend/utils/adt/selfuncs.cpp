@@ -5959,26 +5959,29 @@ static Pattern_Prefix_Status like_fixed_prefix(
     match_pos = 0;
     pos = 0;
     while (pos < pattlen) {
-        int charlen = pg_mblen(patt + pos);
-
         /* % and _ are wildcard characters in LIKE */
         if (patt[pos] == '%' || patt[pos] == '_')
             break;
 
         /* Backslash escapes the next character */
         if (patt[pos] == '\\') {
-            pos++;
-            if (pos >= pattlen)
+            /* Leave a trailing escape unconsumed to avoid an exact-match index key. */
+            if (pos + 1 >= pattlen) {
                 break;
+            }
+            pos++;
         }
 
         /* Stop if case-varying character (it's sort of a wildcard) */
         if (case_insensitive && pattern_char_isalpha(patt[pos], is_multibyte, locale, locale_is_c))
             break;
 
-        charlen = (pos + charlen <= pattlen) ? (charlen) : (pattlen - pos);
-        for (int i = 0; i < charlen; i++)
+        /* Measure the literal after skipping the escape. A bytea pattern matches one byte at a time. */
+        int charLen = (typeId == BYTEAOID) ? 1 : pg_mblen(patt + pos);
+        charLen = Min(charLen, pattlen - pos);
+        for (int i = 0; i < charLen; i++) {
             match[match_pos++] = patt[pos++];
+        }
     }
 
     match[match_pos] = '\0';

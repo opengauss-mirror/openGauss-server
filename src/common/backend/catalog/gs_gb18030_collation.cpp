@@ -6838,13 +6838,14 @@ int matchtext_gb18030(GS_UCHAR* t, int tlen, GS_UCHAR* p, int plen)
                 return LIKE_TRUE;
             }
 
+            if (p_word == word_escape && p_word_end - p <= p_word_bytes) {
+                ereport(ERROR, (errcode(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+                        errmsg("LIKE pattern must not end with escape character")));
+            }
             if (p_word == word_escape) {
-                if (p_word_end - p < 2) {
-                    ereport(ERROR, (errcode(ERRCODE_INVALID_ESCAPE_SEQUENCE),
-                            errmsg("LIKE pattern must not end with escape character")));
-                }
-                NEXT_WORD_POS(p, p_word_bytes);
-                p_word_bytes = get_current_gb18030_weight(&p, &p_word_end, &p_word);
+                /* Peek at the literal but keep the escape for the recursive match. */
+                GS_UCHAR* literal = p + p_word_bytes;
+                (void)get_current_gb18030_weight(&literal, &p_word_end, &p_word);
             }
 
             while (t_word_end - t > 0) {
@@ -6881,7 +6882,7 @@ int matchtext_gb18030(GS_UCHAR* t, int tlen, GS_UCHAR* p, int plen)
             int p_word_bytes = get_current_gb18030_weight(&p, &p_word_end, &p_word);
             p += p_word_bytes;
             if (p_word != word_many) {
-                return LIKE_FALSE;
+                return LIKE_ABORT;
             }
         }
     }
