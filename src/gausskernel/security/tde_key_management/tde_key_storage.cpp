@@ -213,26 +213,31 @@ char* TDEKeyStorage::search_cache(const char* dek_cipher)
 
 void TDEKeyStorage::cache_watch_dog()
 {
-    TimestampTz cur_timestamp = 0;
-    if (tde_cache != NULL) {
-        cur_timestamp = GetCurrentTimestamp();
-        LWLockAcquire(TDEKeyCacheLock, LW_EXCLUSIVE);
-        HASH_SEQ_STATUS scan_state;
-        hash_seq_init(&scan_state, tde_cache);
-        TDECacheEntry* item = NULL;
-        while ((item = reinterpret_cast<TDECacheEntry*>(hash_seq_search(&scan_state))) != NULL) {
-            if ((cur_timestamp - item->timestamp) > USECS_PER_HOUR) {
-                clean_cache_entry_value(item->dek_plaintext);
-                if (hash_search(tde_cache, (const void*)&item->key_cipher, HASH_REMOVE, NULL) == NULL) {
-                    LWLockRelease(TDEKeyCacheLock);
-                    ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), 
-                        errmsg("TDE Key storage WatchDog cache: remove entry failed")));
-                }
+    if (tde_cache == NULL) {
+        return;
+    }
+    if (!LWLockConditionalAcquire(TDEKeyCacheLock, LW_EXCLUSIVE)) {
+        return; /* lock busy; retry on the next poll interval */
+    }
+    TimestampTz cur_timestamp = GetCurrentTimestamp();
+    HASH_SEQ_STATUS scan_state;
+    hash_seq_init(&scan_state, tde_cache);
+    TDECacheEntry* item = NULL;
+    while ((item = reinterpret_cast<TDECacheEntry*>(hash_seq_search(&scan_state))) != NULL) {
+        if ((cur_timestamp - item->timestamp) > USECS_PER_HOUR) {
+            char* key_cipher = item->key_cipher;
+            char* dek_plaintext = item->dek_plaintext;
+            if (hash_search(tde_cache, (const void*)&key_cipher, HASH_REMOVE, NULL) == NULL) {
+                ereport(WARNING, (errcode(ERRCODE_DATA_EXCEPTION),
+                    errmsg("TDE Key storage WatchDog cache: remove entry failed")));
+            } else {
+                clean_cache_entry_value(dek_plaintext);
+                reset_dek_plaintext(key_cipher);
+                pfree_ext(key_cipher);
             }
         }
-        LWLockRelease(TDEKeyCacheLock);
     }
-    return;
+    LWLockRelease(TDEKeyCacheLock);
 }
 
 /* TDE buffer rel file node cache management */
