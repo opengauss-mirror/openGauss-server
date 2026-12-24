@@ -99,7 +99,7 @@ inline void SetSegHeaderType(void* header, NO_VERSION_SEG_TYPE type)
         (FILE_APPEND_SEG_TYPE)((((FileAppenderSegHeader *)header)->type & SEG_HEADER_VERSION_MASK) + type);
 }
 
-#define MAX_BACKUP_THREAD 11
+#define MAX_BACKUP_THREAD 33
 typedef struct FileAppenderSegDescriptor
 {
     char* header; /* FileAppenderSegHeader or ParallelFileAppenderSegHeader  according to version */

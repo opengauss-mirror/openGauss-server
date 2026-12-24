@@ -36,7 +36,9 @@
 #include <aws/s3/model/CreateMultipartUploadRequest.h>
 #include <aws/s3/model/CompleteMultipartUploadRequest.h>
 #include <aws/s3/model/UploadPartRequest.h>
+#include <aws/s3/model/AbortMultipartUploadRequest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <sys/stat.h>
@@ -138,6 +140,12 @@ void Oss::PutObject(const char* bucket_name, const char* file_path, const char* 
     if (stat(file_path, &buffer) == -1) {
         elog(ERROR, "PutObject: File %s  does not exist", file_name);
     }
+    if ((size_t)buffer.st_size > OSS_MULTIPART_THRESHOLD) {
+        elog(INFO, "PutObject: file %s size %zu bytes exceeds multipart threshold, using multipart upload",
+             file_name, (size_t)buffer.st_size);
+        PutObjectByMultipart(bucket_name, file_path, file_name, (size_t)buffer.st_size);
+        return;
+    }
     auto s3_client = reinterpret_cast<Aws::S3::S3Client *>(s3_client_);
     Aws::S3::Model::PutObjectRequest request;
     request.SetBucket(bucket_name);
@@ -149,6 +157,73 @@ void Oss::PutObject(const char* bucket_name, const char* file_path, const char* 
     if (!outcome.IsSuccess()) {
         auto err = outcome.GetError();
         elog(ERROR, "PutObject: %s, %s", err.GetExceptionName().c_str(), err.GetMessage().c_str());
+    }
+}
+
+void Oss::PutObjectByMultipart(const char* bucket_name, const char* file_path,
+                               const char* file_name, size_t file_size)
+{
+    auto s3_client = reinterpret_cast<Aws::S3::S3Client *>(s3_client_);
+    size_t part_size = OSS_MULTIPART_PART_SIZE;
+    if (file_size / part_size >= OSS_MULTIPART_MAX_PARTS) {
+        part_size = (file_size + OSS_MULTIPART_MAX_PARTS - 1) / OSS_MULTIPART_MAX_PARTS;
+    }
+    Aws::S3::Model::CreateMultipartUploadRequest create_request;
+    create_request.SetBucket(bucket_name);
+    create_request.SetKey(file_name);
+    auto create_outcome = s3_client->CreateMultipartUpload(create_request);
+    if (!create_outcome.IsSuccess()) {
+        auto err = create_outcome.GetError();
+        elog(ERROR, "PutObject: CreateMultipartUpload %s: %s, %s", file_name,
+             err.GetExceptionName().c_str(), err.GetMessage().c_str());
+    }
+    const Aws::String upload_id = create_outcome.GetResult().GetUploadId();
+    std::ifstream fin(file_path, std::ios::in | std::ios::binary);
+    if (!fin) {
+        elog(ERROR, "PutObject: cannot open file %s", file_path);
+    }
+    char* part_buf = new char[part_size];
+    Aws::Vector<Aws::S3::Model::CompletedPart> parts;
+    size_t offset = 0;
+    int part_number = 1;
+    while (offset < file_size) {
+        size_t len = std::min(part_size, file_size - offset);
+        fin.read(part_buf, len);
+        if ((size_t)fin.gcount() != len) {
+            elog(ERROR, "PutObject: read file %s failed", file_path);
+        }
+        auto body = Aws::MakeShared<Aws::StringStream>("PutObjectPart");
+        body->write(part_buf, len);
+        Aws::S3::Model::UploadPartRequest part_request;
+        part_request.WithBucket(bucket_name).WithKey(file_name).WithUploadId(upload_id)
+            .WithPartNumber(part_number).WithContentLength((int64_t)len);
+        part_request.SetBody(body);
+        auto part_outcome = s3_client->UploadPart(part_request);
+        if (!part_outcome.IsSuccess()) {
+            auto err = part_outcome.GetError();
+            Aws::S3::Model::AbortMultipartUploadRequest abort_request;
+            abort_request.WithBucket(bucket_name).WithKey(file_name).WithUploadId(upload_id);
+            s3_client->AbortMultipartUpload(abort_request);
+            elog(ERROR, "PutObject: UploadPart %d of %s: %s, %s", part_number, file_name,
+                 err.GetExceptionName().c_str(), err.GetMessage().c_str());
+        }
+        parts.push_back(Aws::S3::Model::CompletedPart()
+                            .WithETag(part_outcome.GetResult().GetETag())
+                            .WithPartNumber(part_number));
+        ++part_number;
+        offset += len;
+    }
+    delete[] part_buf;
+    Aws::S3::Model::CompleteMultipartUploadRequest complete_request;
+    complete_request.WithBucket(bucket_name).WithKey(file_name).WithUploadId(upload_id);
+    Aws::S3::Model::CompletedMultipartUpload completed_upload;
+    completed_upload.SetParts(parts);
+    complete_request.SetMultipartUpload(completed_upload);
+    auto complete_outcome = s3_client->CompleteMultipartUpload(complete_request);
+    if (!complete_outcome.IsSuccess()) {
+        auto err = complete_outcome.GetError();
+        elog(ERROR, "PutObject: CompleteMultipartUpload %s: %s, %s", file_name,
+             err.GetExceptionName().c_str(), err.GetMessage().c_str());
     }
 }
 
@@ -164,15 +239,14 @@ void Oss::StartMultipartUpload(char* bucket_name, char* object_name)
     create_request.SetBucket(bucket_name);
     create_request.SetKey(object_name);
     Aws::S3::Model::CreateMultipartUploadOutcome outcome = s3_client->CreateMultipartUpload(create_request);
-    // obtain upload ID and part number
+    if (!outcome.IsSuccess()) {
+        auto err = outcome.GetError();
+        elog(ERROR, "StartMultipartUpload %s: %s, %s", object_name,
+             err.GetExceptionName().c_str(), err.GetMessage().c_str());
+    }
     UploadId = std::string(outcome.GetResult().GetUploadId().c_str());
     partNumber = 1;
     completeParts->clear();
-    // create part upload output
-    if (!outcome.IsSuccess()) {
-        auto err = outcome.GetError();
-        elog(ERROR, "StartMultipartUpload: %s, %s", err.GetExceptionName().c_str(), err.GetMessage().c_str());
-    }
 }
 
 void Oss::MultipartUpload(char* bucket_name, char* object_name, char* data, size_t data_size)
@@ -184,16 +258,20 @@ void Oss::MultipartUpload(char* bucket_name, char* object_name, char* data, size
     auto completeParts = (Aws::Vector<Aws::S3::Model::CompletedPart>*)completePartVector;
     const Aws::String bucket = bucket_name;
     const Aws::String key = object_name;
-    Aws::S3::Model::UploadPartRequest request1;
-    request1.SetBucket(bucket_name);
-    request1.SetKey(object_name);
-    // start uploading
     Aws::S3::Model::UploadPartRequest uploadPartRequest;
     uploadPartRequest.WithBucket(bucket).WithKey(key).WithUploadId(Aws::String(UploadId.c_str())).WithPartNumber(partNumber).WithContentLength(data_size);
     Aws::String str(data, data_size);
     auto input_data = Aws::MakeShared<Aws::StringStream>("UploadPartStream", str);
     uploadPartRequest.SetBody(input_data);
     auto uploadPartResult = s3_client->UploadPart(uploadPartRequest);
+    if (!uploadPartResult.IsSuccess()) {
+        auto err = uploadPartResult.GetError();
+        Aws::S3::Model::AbortMultipartUploadRequest abort_request;
+        abort_request.WithBucket(bucket).WithKey(key).WithUploadId(Aws::String(UploadId.c_str()));
+        s3_client->AbortMultipartUpload(abort_request);
+        elog(ERROR, "MultipartUpload: UploadPart %d of %s: %s, %s", partNumber, object_name,
+             err.GetExceptionName().c_str(), err.GetMessage().c_str());
+    }
     completeParts->push_back(Aws::S3::Model::CompletedPart().WithETag(uploadPartResult.GetResult().GetETag()).WithPartNumber(partNumber));
     ++partNumber;
 }
@@ -214,7 +292,12 @@ void Oss::CompleteMultipartUploadRequest(char* bucket_name, char* object_name)
     request.SetMultipartUpload(completed_multipart_upload);
     Aws::S3::Model::CompleteMultipartUploadOutcome outcome = s3_client->CompleteMultipartUpload(request);
     if (!outcome.IsSuccess()) {
-        elog(ERROR, "CompleteMultipartUploadRequest: %s", outcome.GetError().GetMessage().c_str());
+        auto err = outcome.GetError();
+        Aws::S3::Model::AbortMultipartUploadRequest abort_request;
+        abort_request.WithBucket(bucket).WithKey(key).WithUploadId(Aws::String(UploadId.c_str()));
+        s3_client->AbortMultipartUpload(abort_request);
+        elog(ERROR, "CompleteMultipartUploadRequest %s: %s, %s", object_name,
+             err.GetExceptionName().c_str(), err.GetMessage().c_str());
     }
 }
 
