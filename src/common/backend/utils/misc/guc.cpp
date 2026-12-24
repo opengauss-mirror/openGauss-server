@@ -5669,6 +5669,44 @@ static const char* find_reserved_guc_prefix(const char* name)
     return NULL;
 }
 
+/* Reject dotted vector options before they become unrelated custom placeholders. */
+static void CheckPlaceholderPrefix(const char* name)
+{
+    static const char* const vectorPrefixes[] = {"hnsw", "ivfflat", "ivfpq", "diskann", "rbq", "bm25", "vbp"};
+    const char* prefix = find_reserved_guc_prefix(name);
+    const char* hint = NULL;
+
+    for (size_t i = 0; i < lengthof(vectorPrefixes); i++) {
+        size_t len = strlen(vectorPrefixes[i]);
+        if (pg_strncasecmp(name, vectorPrefixes[i], len) != 0 || name[len] != GUC_QUALIFIER_SEPARATOR) {
+            continue;
+        }
+        prefix = vectorPrefixes[i];
+        /* Look up the actual setting without creating another placeholder. */
+        if (strlen(name) < NAMEDATALEN && strchr(name + len + 1, GUC_QUALIFIER_SEPARATOR) == NULL) {
+            char candidate[NAMEDATALEN];
+            errno_t rc = strcpy_s(candidate, sizeof(candidate), name);
+            if (rc != EOK) {
+                securec_check(rc, "\0", "\0");
+            }
+            candidate[len] = '_';
+            struct config_generic* option = find_option(candidate, false, ERROR);
+            if (option != NULL) {
+                hint = option->name;
+            }
+        }
+        break;
+    }
+
+    if (prefix != NULL) {
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_NAME),
+                errmsg("invalid configuration parameter name \"%s\"", name),
+                errdetail("\"%s\" is a reserved prefix.", prefix),
+                hint != NULL ? errhint("Use \"%s\" instead.", hint) : 0));
+    }
+}
+
 static void register_reserved_guc_prefix(const char* prefix)
 {
     List* reserved_prefixes = KNL_UTILS_GUC_FIELD(&u_sess->utils_cxt, reserved_guc_prefixes);
@@ -5763,13 +5801,7 @@ struct config_generic* find_option(const char* name, bool create_placeholders, i
         struct config_generic* variable = *res;
 
         if (create_placeholders && (variable->flags & GUC_CUSTOM_PLACEHOLDER) != 0) {
-            const char* prefix = find_reserved_guc_prefix(name);
-
-            if (prefix != NULL)
-                ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_NAME),
-                        errmsg("invalid configuration parameter name \"%s\"", name),
-                        errdetail("\"%s\" is a reserved prefix.", prefix)));
+            CheckPlaceholderPrefix(name);
         }
 
         return variable;
@@ -5790,13 +5822,7 @@ struct config_generic* find_option(const char* name, bool create_placeholders, i
          * Check if the name is qualified, and if so, add a placeholder.
          */
         if (strchr(name, GUC_QUALIFIER_SEPARATOR) != NULL) {
-            const char* prefix = find_reserved_guc_prefix(name);
-
-            if (prefix != NULL)
-                ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_NAME),
-                        errmsg("invalid configuration parameter name \"%s\"", name),
-                        errdetail("\"%s\" is a reserved prefix.", prefix)));
+            CheckPlaceholderPrefix(name);
 
             return add_placeholder_variable(name, elevel);
         }
