@@ -808,8 +808,7 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
      */
     lockmode = concurrent ? ShareUpdateExclusiveLock : ShareLock;
     rel = heap_open(relationId, lockmode);
-    if (RelationIsPartitioned(rel) && (strcmp(stmt->accessMethod, "bm25") == 0 ||
-        strcmp(stmt->accessMethod, "ivfflat") == 0 ||
+    if (RelationIsPartitioned(rel) && (strcmp(stmt->accessMethod, "ivfflat") == 0 ||
         strcmp(stmt->accessMethod, "diskann") == 0)) {
         elog(ERROR, "%s index is not supported for partition table.", (stmt->accessMethod));
     }
