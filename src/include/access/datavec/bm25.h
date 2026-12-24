@@ -95,6 +95,8 @@ typedef struct BM25TokenizedDocData {
     uint32 docLength;
 } BM25TokenizedDocData;
 
+struct BM25LocalScanState;
+
 typedef struct BM25ScanOpaqueData {
     uint32 cursor;
     BM25ScanData* candDocs;
@@ -109,6 +111,7 @@ typedef struct BM25ScanOpaqueData {
     uint64 globalDocumentCount;
     uint64 globalTokenCount;
     struct BM25ScanDocScoreHashTable *scores;
+    struct BM25LocalScanState *localState;
 } BM25ScanOpaqueData;
 
 typedef BM25ScanOpaqueData *BM25ScanOpaque;
@@ -402,8 +405,10 @@ public:
           buf(InvalidBuffer),
           page(NULL),
           useVarBlock(false),
+          postingChainHead(),
           curPayloadOffset(0)
     {
+        ItemPointerSetInvalid(&postingChainHead);
         ItemPointerSetInvalid(&curChunkCtid);
         Next(true);
     }
@@ -423,9 +428,11 @@ public:
           buf(InvalidBuffer),
           page(NULL),
           useVarBlock(true),
+          postingChainHead(),
           curPayloadOffset(0)
     {
         if (postingChainHeadArg != NULL && ItemPointerIsValid(postingChainHeadArg)) {
+            postingChainHead = *postingChainHeadArg;
             curChunkCtid = *postingChainHeadArg;
         } else {
             ItemPointerSetInvalid(&curChunkCtid);
@@ -456,6 +463,7 @@ public:
 
     /* VarBlock posting chain (version >= BM25_VERSION_VARBLOCK_POSTING) */
     bool useVarBlock;
+    ItemPointerData postingChainHead;
     ItemPointerData curChunkCtid;
     uint32 curPayloadOffset;
     /* The chunk and its upper bound are valid only while buf is pinned and share-locked. */

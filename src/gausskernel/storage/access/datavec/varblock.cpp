@@ -791,8 +791,7 @@ bool VarBlockFreeImmutable(Relation rel, ForkNumber forkNum, const ItemPointerDa
     }
 
     const uint32 chunkCount = 1 + (byteSize - 1) / maxChunkCapacity;
-    uint32 pinLimit = chunkCount;
-    LimitAdditionalPins(&pinLimit);
+    uint32 pinLimit = Min(chunkCount, static_cast<uint32>(MAX_GENERIC_XLOG_PAGES));
     if (pinLimit < chunkCount) {
         return false;
     }

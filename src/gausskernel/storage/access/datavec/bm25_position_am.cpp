@@ -1789,7 +1789,6 @@ static void EndPositionParallelBuild(ParallelBuildShared* shared)
 {
     if (slist_is_empty(&t_thrd.bgworker_cxt.bgwlist)) {
         // No workers registered, or all of them timed out during startup.
-        BgworkerListRecycleFinished();
         FreePositionParallelSort(shared);
         pfree(shared);
     } else {

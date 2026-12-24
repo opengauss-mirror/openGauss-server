@@ -526,20 +526,30 @@ static bool ReservePositionExtent(Relation index, uint32 pages, Buffer* buffers)
     if (pages < 2 || pages > MAX_POSITION_EXTENSION_PINS || RelationisEncryptEnable(index)) {
         return false;
     }
-    uint32 requested = pages;
-    LimitAdditionalPins(&requested);
-    if (requested != pages) {
+    if (pages > MAX_GENERIC_XLOG_PAGES) {
         return false;
     }
-    // The batch path bypasses the space checks in ReadBufferExtended(P_NEW).
+    /* The 7.0 buffer manager has no multi-page reservation API. Hold the
+     * extension lock while allocating P_NEW pages so the returned range is
+     * contiguous, then leave the pages pinned for WriteExtent to latch. */
+    LockRelationForExtension(index, ExclusiveLock);
     STORAGE_SPACE_OPERATION(index, static_cast<uint64>(BLCKSZ) * pages);
+    BlockNumber first = InvalidBlockNumber;
     uint32 reserved = 0;
-    ExtendBufferedRelBy(BMR_REL(index), MAIN_FORKNUM, nullptr, 0, pages, buffers, &reserved);
-    if (reserved != pages) {
-        // No intervening pin is acquired after checking the same limit above.
-        // Refuse to publish a partial extent if the buffer API changes.
-        elog(ERROR, "could not extend positional BM25 index by %u contiguous pages (reserved %u)", pages, reserved);
+    for (; reserved < pages; ++reserved) {
+        buffers[reserved] = ReadBufferExtended(index, MAIN_FORKNUM, P_NEW, RBM_NORMAL, nullptr);
+        const BlockNumber block = BufferGetBlockNumber(buffers[reserved]);
+        if (reserved == 0) {
+            first = block;
+        } else if (block != first + reserved) {
+            for (uint32 i = 0; i <= reserved; ++i) {
+                ReleaseBuffer(buffers[i]);
+            }
+            UnlockRelationForExtension(index, ExclusiveLock);
+            return false;
+        }
     }
+    UnlockRelationForExtension(index, ExclusiveLock);
     return true;
 }
 
