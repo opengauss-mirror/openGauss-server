@@ -1679,6 +1679,16 @@ TupleTableSlot* ExecInsertT(ModifyTableState* state, TupleTableSlot* slot, Tuple
                     if (isReplace) {
                         state->isConflict = specConflict;
                         if (specConflict) {
+                            /* Remove speculative index entries before the heap TID can be reused. */
+                            ExecIndexTuplesState exec_index_tuples_state = {};
+                            exec_index_tuples_state.estate = estate;
+                            exec_index_tuples_state.targetPartRel =
+                                RELATION_IS_PARTITIONED(result_relation_desc) ? heap_rel : NULL;
+                            exec_index_tuples_state.p =
+                                RELATION_IS_PARTITIONED(result_relation_desc) ? partition : NULL;
+                            exec_index_tuples_state.rollbackIndex = true;
+                            tableam_tops_exec_delete_index_tuples(slot, target_rel, state,
+                                pTSelf, exec_index_tuples_state, NULL);
                             tableam_tuple_abort_speculative(target_rel, tuple);
                             list_free(recheck_indexes);
                             return slot;

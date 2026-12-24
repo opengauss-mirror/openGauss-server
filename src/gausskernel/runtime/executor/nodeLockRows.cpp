@@ -108,6 +108,14 @@ lnext:
     if (TupIsNull(slot))
         return NULL;
 
+    /* EPQ tuples from a previous join match must not stand in for this match's rows. */
+    if (node->lr_epqstate.estate != NULL) {
+        foreach (lc, node->lr_arowMarks) {
+            ExecAuxRowMark* aerm = (ExecAuxRowMark*)lfirst(lc);
+            EvalPlanQualSetTuple(&node->lr_epqstate, aerm->rowmark->rti, NULL);
+        }
+    }
+
     /*
      * Attempt to lock the source tuple(s).  (Note we only have locking
      * rowmarks in lr_arowMarks.)
