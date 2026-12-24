@@ -1754,3 +1754,554 @@ static bool SelectColorTrigrams(TrgmNFA* trgmNFA)
 
     return true;
 }
+
+/*
+ * Expand selected color trigrams into regular trigrams.
+ *
+ * Returns the TRGM array to be passed to the index machinery.
+ * The array must be allocated in rcontext.
+ */
+static void ExpandColorCharacters(TrgmColorInfo* colors[TRIGRAM_CHARACTER_COUNT], trgm*& output)
+{
+    TrgmMbChar s[TRIGRAM_CHARACTER_COUNT];
+    int i1;
+    int i2;
+    int i3;
+    /* Iterate over all possible combinations of colors' characters */
+    for (i1 = 0; i1 < colors[0]->wordCharsCount; i1++) {
+        s[0] = colors[0]->wordChars[i1];
+        for (i2 = 0; i2 < colors[1]->wordCharsCount; i2++) {
+            s[1] = colors[1]->wordChars[i2];
+            for (i3 = 0; i3 < colors[LAST_TRIGRAM_CHARACTER]->wordCharsCount; i3++) {
+                s[LAST_TRIGRAM_CHARACTER] = colors[LAST_TRIGRAM_CHARACTER]->wordChars[i3];
+                FillTrgm(output, s);
+                output++;
+            }
+        }
+    }
+}
+
+static TRGM* expandColorTrigrams(TrgmNFA* trgmNFA, MemoryContext rcontext)
+{
+    TRGM* trg;
+    trgm* p;
+    int i;
+    TrgmColorInfo blankColor;
+    TrgmMbChar blankChar;
+
+    /* Set up "blank" color structure containing a single zero character */
+    TrgmSetMemory(blankChar.bytes, 0, sizeof(blankChar.bytes));
+    blankColor.wordCharsCount = 1;
+    blankColor.wordChars = &blankChar;
+
+    /* Construct the trgm array */
+    trg = (TRGM*)MemoryContextAllocZero(rcontext, TRGMHDRSIZE + trgmNFA->totalTrgmCount * sizeof(trgm));
+    trg->flag = ARRKEY;
+    SET_VARSIZE(trg, CALCGTSIZE(ARRKEY, trgmNFA->totalTrgmCount));
+    p = GETARR(trg);
+    for (i = 0; i < trgmNFA->colorTrgmsCount; i++) {
+        ColorTrgmInfo* colorTrgm = &trgmNFA->colorTrgms[i];
+        TrgmColorInfo* c[3];
+        int j;
+
+        /* Ignore any unexpanded trigrams ... */
+        if (!colorTrgm->expanded) {
+            continue;
+        }
+
+        /* Get colors, substituting the dummy struct for COLOR_BLANK */
+        for (j = 0; j < TRIGRAM_CHARACTER_COUNT; j++) {
+            if (colorTrgm->ctrgm.colors[j] != COLOR_BLANK) {
+                c[j] = &trgmNFA->colorInfo[colorTrgm->ctrgm.colors[j]];
+            } else {
+                c[j] = &blankColor;
+            }
+        }
+
+        ExpandColorCharacters(c, p);
+    }
+
+    return trg;
+}
+
+/*
+ * Convert trigram into trgm datatype.
+ */
+static void FillTrgm(trgm* ptrgm, TrgmMbChar s[3])
+{
+    char str[3 * MAX_MULTIBYTE_CHAR_LEN];
+    char* p;
+    int i;
+    int j;
+
+    /* Write multibyte string into "str" (we don't need null termination) */
+    p = str;
+
+    for (i = 0; i < TRIGRAM_CHARACTER_COUNT; i++) {
+        if (s[i].bytes[0] != 0) {
+            for (j = 0; j < MAX_MULTIBYTE_CHAR_LEN && s[i].bytes[j]; j++) {
+                *p++ = s[i].bytes[j];
+            }
+        } else {
+            /* Emit a space in place of COLOR_BLANK */
+            *p++ = ' ';
+        }
+    }
+
+    /* Convert "str" to a standard trigram (possibly hashing it) */
+    CompactTrigram(ptrgm, str, p - str);
+}
+
+/*
+ * Merge two states of graph.
+ */
+static void MergeStates(TrgmState* state1, TrgmState* state2)
+{
+    Assert(state1 != state2);
+    Assert(!state1->parent);
+    Assert(!state2->parent);
+
+    /* state1 absorbs state2's flags */
+    state1->flags |= state2->flags;
+
+    /* state2, and indirectly all its children, become children of state1 */
+    state2->parent = state1;
+}
+
+/*
+ * Compare function for sorting of color trigrams by their colors.
+ */
+static int ColorTrgmInfoCmp(const void* p1, const void* p2)
+{
+    const ColorTrgmInfo* c1 = (const ColorTrgmInfo*)p1;
+    const ColorTrgmInfo* c2 = (const ColorTrgmInfo*)p2;
+
+    return memcmp(&c1->ctrgm, &c2->ctrgm, sizeof(ColorTrgm));
+}
+
+/*
+ * Compare function for sorting color trigrams in descending order of
+ * their penalty fields.
+ */
+static int ColorTrgmInfoPenaltyCmp(const void* p1, const void* p2)
+{
+    float4 penalty1 = ((const ColorTrgmInfo*)p1)->penalty;
+    float4 penalty2 = ((const ColorTrgmInfo*)p2)->penalty;
+    if (penalty1 < penalty2) {
+        return 1;
+    } else if (penalty1 == penalty2) {
+        return 0;
+    } else {
+        return -1;
+    }
+}
+
+/*---------------------
+ * Subroutines for packing the graph into final representation (stage 4).
+ *---------------------
+ */
+
+/*
+ * Pack expanded graph into final representation.
+ *
+ * The result data must be allocated in rcontext.
+ */
+static int EnumerateTrigramStates(TrgmNFA* trgmNFA)
+{
+    int snumber = 2;
+    HASH_SEQ_STATUS scan_status;
+    TrgmState* state;
+    /* Enumerate surviving states, giving init and fin reserved numbers */
+    hash_seq_init(&scan_status, trgmNFA->states);
+    while ((state = (TrgmState*)hash_seq_search(&scan_status)) != NULL) {
+        while (state->parent) {
+            state = state->parent;
+        }
+
+        if (state->snumber < 0) {
+            if (state->flags & TSTATE_INIT) {
+                state->snumber = 0;
+            } else if (state->flags & TSTATE_FIN) {
+                state->snumber = 1;
+            } else {
+                state->snumber = snumber;
+                snumber++;
+            }
+        }
+    }
+
+    return snumber;
+}
+
+static int CollectTrigramArcs(TrgmNFA* trgmNFA, TrgmPackArcInfo*& arcs)
+{
+    int arcIndex;
+    HASH_SEQ_STATUS scan_status;
+    TrgmState* state;
+    /* Collect array of all arcs */
+    arcs = (TrgmPackArcInfo*)palloc(sizeof(TrgmPackArcInfo) * trgmNFA->arcsCount);
+    arcIndex = 0;
+    hash_seq_init(&scan_status, trgmNFA->states);
+    while ((state = (TrgmState*)hash_seq_search(&scan_status)) != NULL) {
+        TrgmState* source = state;
+        ListCell* cell;
+
+        while (source->parent) {
+            source = source->parent;
+        }
+
+        foreach (cell, state->arcs) {
+            TrgmArc* arc = (TrgmArc*)lfirst(cell);
+            TrgmState* target = arc->target;
+
+            while (target->parent) {
+                target = target->parent;
+            }
+
+            if (source->snumber != target->snumber) {
+                ColorTrgmInfo* ctrgm;
+
+                ctrgm = (ColorTrgmInfo*)bsearch(&arc->ctrgm, trgmNFA->colorTrgms, trgmNFA->colorTrgmsCount,
+                                                sizeof(ColorTrgmInfo), ColorTrgmInfoCmp);
+                Assert(ctrgm != NULL);
+                Assert(ctrgm->expanded);
+
+                arcs[arcIndex].sourceState = source->snumber;
+                arcs[arcIndex].targetState = target->snumber;
+                arcs[arcIndex].colorTrgm = ctrgm->cnumber;
+                arcIndex++;
+            }
+        }
+    }
+
+    return arcIndex;
+}
+
+static TrgmPackedGraph* packGraph(TrgmNFA* trgmNFA, MemoryContext rcontext)
+{
+    int snumber = 2;
+    int arcIndex;
+    int arcsCount;
+    TrgmPackArcInfo* arcs;
+    TrgmPackedArc* packedArcs;
+    TrgmPackedGraph* result;
+    int i;
+    int j;
+
+    snumber = EnumerateTrigramStates(trgmNFA);
+
+    arcIndex = CollectTrigramArcs(trgmNFA, arcs);
+
+    /* Sort arcs to ease duplicate detection */
+    qsort(arcs, arcIndex, sizeof(TrgmPackArcInfo), PackArcInfoCmp);
+
+    /* We could have duplicates because states were merged. Remove them. */
+    if (arcIndex > 1) {
+        /* p1 is probe point, p2 is last known non-duplicate. */
+        TrgmPackArcInfo* p1;
+        TrgmPackArcInfo* p2;
+
+        p2 = arcs;
+        for (p1 = arcs + 1; p1 < arcs + arcIndex; p1++) {
+            if (PackArcInfoCmp(p1, p2) > 0) {
+                p2++;
+                *p2 = *p1;
+            }
+        }
+        arcsCount = (p2 - arcs) + 1;
+    } else {
+        arcsCount = arcIndex;
+    }
+
+    /* Create packed representation */
+    result = (TrgmPackedGraph*)MemoryContextAlloc(rcontext, sizeof(TrgmPackedGraph));
+
+    /* Pack color trigrams information */
+    result->colorTrigramsCount = 0;
+    for (i = 0; i < trgmNFA->colorTrgmsCount; i++) {
+        if (trgmNFA->colorTrgms[i].expanded) {
+            result->colorTrigramsCount++;
+        }
+    }
+    result->colorTrigramGroups = (int*)MemoryContextAlloc(rcontext, sizeof(int) * result->colorTrigramsCount);
+    j = 0;
+    for (i = 0; i < trgmNFA->colorTrgmsCount; i++) {
+        if (trgmNFA->colorTrgms[i].expanded) {
+            result->colorTrigramGroups[j] = trgmNFA->colorTrgms[i].count;
+            j++;
+        }
+    }
+
+    /* Pack states and arcs information */
+    result->statesCount = snumber;
+    result->states = (TrgmPackedState*)MemoryContextAlloc(rcontext, snumber * sizeof(TrgmPackedState));
+    packedArcs = (TrgmPackedArc*)MemoryContextAlloc(rcontext, arcsCount * sizeof(TrgmPackedArc));
+    j = 0;
+    for (i = 0; i < snumber; i++) {
+        int cnt = 0;
+
+        result->states[i].arcs = &packedArcs[j];
+        while (j < arcsCount && arcs[j].sourceState == i) {
+            packedArcs[j].targetState = arcs[j].targetState;
+            packedArcs[j].colorTrgm = arcs[j].colorTrgm;
+            cnt++;
+            j++;
+        }
+        result->states[i].arcsCount = cnt;
+    }
+
+    /* Allocate working memory for trigramsMatchGraph() */
+    result->colorTrigramsActive = (bool*)MemoryContextAlloc(rcontext, sizeof(bool) * result->colorTrigramsCount);
+    result->statesActive = (bool*)MemoryContextAlloc(rcontext, sizeof(bool) * result->statesCount);
+    result->statesQueue = (int*)MemoryContextAlloc(rcontext, sizeof(int) * result->statesCount);
+
+    return result;
+}
+
+/*
+ * Comparison function for sorting TrgmPackArcInfos.
+ *
+ * Compares arcs in following order: sourceState, colorTrgm, targetState.
+ */
+static int PackArcInfoCmp(const void* a1, const void* a2)
+{
+    const TrgmPackArcInfo* p1 = (const TrgmPackArcInfo*)a1;
+    const TrgmPackArcInfo* p2 = (const TrgmPackArcInfo*)a2;
+    if (p1->sourceState < p2->sourceState) {
+        return -1;
+    }
+    if (p1->sourceState > p2->sourceState) {
+        return 1;
+    }
+    if (p1->colorTrgm < p2->colorTrgm) {
+        return -1;
+    }
+    if (p1->colorTrgm > p2->colorTrgm) {
+        return 1;
+    }
+    if (p1->targetState < p2->targetState) {
+        return -1;
+    }
+    if (p1->targetState > p2->targetState) {
+        return 1;
+    }
+    return 0;
+}
+
+/*---------------------
+ * Debugging functions
+ *
+ * These are designed to emit GraphViz files.
+ *---------------------
+ */
+
+#ifdef TRGM_REGEXP_DEBUG
+
+/*
+ * Print initial NFA, in regexp library's representation
+ */
+static void printSourceNFA(regex_t* regex, TrgmColorInfo* colors, int ncolors)
+{
+    StringInfoData buf;
+    int nstates = trgm_reg_getnumstates(regex);
+    int state;
+    int i;
+
+    initStringInfo(&buf);
+
+    appendStringInfoString(&buf, "\ndigraph sourceNFA {\n");
+
+    for (state = 0; state < nstates; state++) {
+        RegexArcT* arcs;
+        int i;
+        int arcsCount;
+
+        appendStringInfo(&buf, "s%d", state);
+        if (trgm_reg_getfinalstate(regex) == state)
+            appendStringInfoString(&buf, " [shape = doublecircle]");
+        appendStringInfoString(&buf, ";\n");
+
+        arcsCount = trgm_reg_getnumoutarcs(regex, state);
+        arcs = (RegexArcT*)palloc(sizeof(RegexArcT) * arcsCount);
+        trgm_reg_getoutarcs(regex, state, arcs, arcsCount);
+
+        for (i = 0; i < arcsCount; i++) {
+            appendStringInfo(&buf, "  s%d -> s%d [label = \"%d\"];\n", state, arcs[i].to, arcs[i].co);
+        }
+
+        pfree(arcs);
+    }
+
+    appendStringInfoString(&buf, " node [shape = point ]; initial;\n");
+    appendStringInfo(&buf, " initial -> s%d;\n", trgm_reg_getinitialstate(regex));
+
+    /* Print colors */
+    appendStringInfoString(&buf, " { rank = sink;\n");
+    appendStringInfoString(&buf, "  Colors [shape = none, margin=0, label=<\n");
+
+    for (i = 0; i < ncolors; i++) {
+        TrgmColorInfo* color = &colors[i];
+        int j;
+
+        appendStringInfo(&buf, "<br/>Color %d: ", i);
+        if (color->expandable) {
+            for (j = 0; j < color->wordCharsCount; j++) {
+                char s[MAX_MULTIBYTE_CHAR_LEN + 1];
+
+                TrgmCopyMemory(s, color->wordChars[j].bytes, MAX_MULTIBYTE_CHAR_LEN);
+                s[MAX_MULTIBYTE_CHAR_LEN] = '\0';
+                appendStringInfoString(&buf, s);
+            }
+        } else
+            appendStringInfoString(&buf, "not expandable");
+        appendStringInfoChar(&buf, '\n');
+    }
+
+    appendStringInfoString(&buf, "  >];\n");
+    appendStringInfoString(&buf, " }\n");
+    appendStringInfoString(&buf, "}\n");
+
+    {
+        /* dot -Tpng -o /tmp/source.png < /tmp/source.gv */
+        WriteDebugGraph("/tmp/source.gv", &buf);
+    }
+
+    pfree(buf.data);
+}
+
+/*
+ * Print expanded graph.
+ */
+static void printTrgmNFA(TrgmNFA* trgmNFA)
+{
+    StringInfoData buf;
+    HASH_SEQ_STATUS scan_status;
+    TrgmState* state;
+    TrgmState* initstate = NULL;
+
+    initStringInfo(&buf);
+
+    appendStringInfoString(&buf, "\ndigraph transformedNFA {\n");
+
+    hash_seq_init(&scan_status, trgmNFA->states);
+    while ((state = (TrgmState*)hash_seq_search(&scan_status)) != NULL) {
+        ListCell* cell;
+
+        appendStringInfo(&buf, "s%d", -state->snumber);
+        if (state->flags & TSTATE_FIN)
+            appendStringInfoString(&buf, " [shape = doublecircle]");
+        if (state->flags & TSTATE_INIT)
+            initstate = state;
+        appendStringInfo(&buf, " [label = \"%d\"]", state->stateKey.nstate);
+        appendStringInfoString(&buf, ";\n");
+
+        foreach (cell, state->arcs) {
+            TrgmArc* arc = (TrgmArc*)lfirst(cell);
+
+            appendStringInfo(&buf, "  s%d -> s%d [label = \"", -state->snumber, -arc->target->snumber);
+            printTrgmColor(&buf, arc->ctrgm.colors[0]);
+            appendStringInfoChar(&buf, ' ');
+            printTrgmColor(&buf, arc->ctrgm.colors[1]);
+            appendStringInfoChar(&buf, ' ');
+            printTrgmColor(&buf, arc->ctrgm.colors[LAST_TRIGRAM_CHARACTER]);
+            appendStringInfoString(&buf, "\"];\n");
+        }
+    }
+
+    if (initstate) {
+        appendStringInfoString(&buf, " node [shape = point ]; initial;\n");
+        appendStringInfo(&buf, " initial -> s%d;\n", -initstate->snumber);
+    }
+
+    appendStringInfoString(&buf, "}\n");
+
+    {
+        /* dot -Tpng -o /tmp/transformed.png < /tmp/transformed.gv */
+        WriteDebugGraph("/tmp/transformed.gv", &buf);
+    }
+
+    pfree(buf.data);
+}
+
+/*
+ * Print a int readably.
+ */
+static void printTrgmColor(StringInfo buf, int co)
+{
+    if (co == COLOR_UNKNOWN)
+        appendStringInfoChar(buf, 'u');
+    else if (co == COLOR_BLANK)
+        appendStringInfoChar(buf, 'b');
+    else
+        appendStringInfo(buf, "%d", (int)co);
+}
+
+/*
+ * Print final packed representation of trigram-based expanded graph.
+ */
+static void printTrgmPackedGraph(TrgmPackedGraph* packedGraph, TRGM* trigrams)
+{
+    StringInfoData buf;
+    trgm* p;
+    int i;
+
+    initStringInfo(&buf);
+
+    appendStringInfoString(&buf, "\ndigraph packedGraph {\n");
+
+    for (i = 0; i < packedGraph->statesCount; i++) {
+        TrgmPackedState* state = &packedGraph->states[i];
+        int j;
+
+        appendStringInfo(&buf, " s%d", i);
+        if (i == 1)
+            appendStringInfoString(&buf, " [shape = doublecircle]");
+
+        appendStringInfo(&buf, " [label = <s%d>];\n", i);
+
+        for (j = 0; j < state->arcsCount; j++) {
+            TrgmPackedArc* arc = &state->arcs[j];
+
+            appendStringInfo(&buf, "  s%d -> s%d [label = \"trigram %d\"];\n", i, arc->targetState, arc->colorTrgm);
+        }
+    }
+
+    appendStringInfoString(&buf, " node [shape = point ]; initial;\n");
+    appendStringInfo(&buf, " initial -> s%d;\n", 0);
+
+    /* Print trigrams */
+    appendStringInfoString(&buf, " { rank = sink;\n");
+    appendStringInfoString(&buf, "  Trigrams [shape = none, margin=0, label=<\n");
+
+    p = GETARR(trigrams);
+    for (i = 0; i < packedGraph->colorTrigramsCount; i++) {
+        int count = packedGraph->colorTrigramGroups[i];
+        int j;
+
+        appendStringInfo(&buf, "<br/>Trigram %d: ", i);
+
+        for (j = 0; j < count; j++) {
+            if (j > 0)
+                appendStringInfoString(&buf, ", ");
+
+            /*
+             * XXX This representation is nice only for all-ASCII trigrams.
+             */
+            appendStringInfo(&buf, "\"%c%c%c\"", (*p)[0], (*p)[1], (*p)[LAST_TRIGRAM_CHARACTER]);
+            p++;
+        }
+    }
+
+    appendStringInfoString(&buf, "  >];\n");
+    appendStringInfoString(&buf, " }\n");
+    appendStringInfoString(&buf, "}\n");
+
+    {
+        /* dot -Tpng -o /tmp/packed.png < /tmp/packed.gv */
+        WriteDebugGraph("/tmp/packed.gv", &buf);
+    }
+
+    pfree(buf.data);
+}
+
+#endif /* TRGM_REGEXP_DEBUG */
