@@ -390,22 +390,19 @@ uint32 BM25AllocateDocId(Relation index, bool building, uint32 docTokenCount, bo
     return docId;
 }
 
-uint32 BM25AllocateTokenId(Relation index)
+uint32 BM25AllocateTokenId(Relation index, bool building)
 {
-    Buffer buf;
-    Page page;
-    BM25MetaPage metapBuf;
-    uint32 tokenId;
-
-    buf = ReadBuffer(index, BM25_METAPAGE_BLKNO);
+    Buffer buf = ReadBuffer(index, BM25_METAPAGE_BLKNO);
     LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
-    page = BufferGetPage(buf);
-    metapBuf = BM25PageGetMeta(page);
+    GenericXLogState *state = building ? nullptr : GenericXLogStart(index);
+    Page page = building ? BufferGetPage(buf) : GenericXLogRegisterBuffer(state, buf, 0);
+    BM25MetaPage metapBuf = BM25PageGetMeta(page);
     BM25CheckMetaPage(metapBuf);
-    tokenId = metapBuf->nextTokenId;
-    metapBuf->nextTokenId++;
-    MarkBufferDirty(buf);
-    UnlockReleaseBuffer(buf);
+    if (metapBuf->nextTokenId == PG_UINT32_MAX) {
+        elog(ERROR, "invalid or exhausted BM25 token ID space; reindex required");
+    }
+    uint32 tokenId = metapBuf->nextTokenId++;
+    BM25CommitBuf(buf, &state, building);
     return tokenId;
 }
 
