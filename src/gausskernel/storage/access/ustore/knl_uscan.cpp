@@ -1115,7 +1115,7 @@ bool UHeapScanBitmapNextBlock(TableScanDesc sscan, const TBMIterateResult *tbmre
             ItemPointerData tid;
 
             RowPtr *lpp = UPageGetRowPtr(dp, offnum);
-            if (!RowPtrIsNormal(lpp)) {
+            if (!(RowPtrIsNormal(lpp) || RowPtrIsDeleted(lpp))) {
                 continue;
             }
 
