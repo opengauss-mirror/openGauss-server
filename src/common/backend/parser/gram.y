@@ -3358,14 +3358,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show warnings feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_warnings";
-						n->offset = 0;
-						n->count = $4;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_warnings";
+					n->offset = 0;
+					n->count = $4;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW WARNINGS LIMIT Iconst ',' Iconst
@@ -3376,14 +3374,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show warnings feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_warnings";
-						n->offset = $4;
-						n->count = $6;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_warnings";
+					n->offset = $4;
+					n->count = $6;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW IDENT '(' '*' ')' WARNINGS
@@ -3394,18 +3390,16 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show count(*) warnings feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						if (strcmp($2, "count") != 0) {
-							const char* message = "Un-support feature";
-							InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc);
-							ereport(errstate, (errcode(ERRCODE_SYNTAX_ERROR),
-								errmsg("Un-support function \"%s\" for show warnings", $2)));
-						}
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_warnings_count";
-						$$ = (Node *) n;
+					BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					if (strcmp($2, "count") != 0) {
+						const char* message = "Un-support feature";
+						InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc);
+						ereport(errstate, (errcode(ERRCODE_SYNTAX_ERROR),
+							errmsg("Un-support function \"%s\" for show warnings", $2)));
 					}
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_warnings_count";
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW_ERRORS
@@ -3416,14 +3410,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show errors feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_errors";
-						n->offset = 0;
-						n->count = MAX_ERROR_COUNT;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_errors";
+					n->offset = 0;
+					n->count = MAX_ERROR_COUNT;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW_ERRORS LIMIT Iconst
@@ -3434,14 +3426,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show errors feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_errors";
-						n->offset = 0;
-						n->count = $3;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_errors";
+					n->offset = 0;
+					n->count = $3;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW_ERRORS LIMIT Iconst ',' Iconst
@@ -3452,14 +3442,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show errors feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_errors";
-						n->offset = $3;
-						n->count = $5;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_errors";
+					n->offset = $3;
+					n->count = $5;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW IDENT '(' '*' ')' ERRORS
@@ -3470,18 +3458,16 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show count(*) errors feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						if (strcmp($2, "count") != 0) {
-							const char* message = "Un-support feature";
-							InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc);
-							ereport(errstate, (errcode(ERRCODE_SYNTAX_ERROR),
+					BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					if (strcmp($2, "count") != 0) {
+						const char* message = "Un-support feature";
+						InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc);
+						ereport(errstate, (errcode(ERRCODE_SYNTAX_ERROR),
 							errmsg("Un-support function \"%s\" for show errors", $2)));
-						}
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_errors_count";
-						$$ = (Node *) n;
 					}
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_errors_count";
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW var_name
@@ -3515,16 +3501,20 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show warnings feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_warnings";
-						n->offset = 0;
-						n->count = MAX_ERROR_COUNT;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_warnings";
+					n->offset = 0;
+					n->count = MAX_ERROR_COUNT;
+					$$ = (Node *) n;
 #endif
 				} else {
+					/* ProcessUtility dispatches these names as diagnostics, even for SHOW var_name. */
+					if (pg_strcasecmp($2, "show_warnings") == 0 || pg_strcasecmp($2, "show_warnings_count") == 0) {
+						BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					} else if (pg_strcasecmp($2, "show_errors") == 0 || pg_strcasecmp($2, "show_errors_count") == 0) {
+						BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					}
 					VariableShowStmt *n = makeNode(VariableShowStmt);
 					n->name = $2;
 					$$ = (Node *) n;
