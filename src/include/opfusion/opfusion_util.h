@@ -271,6 +271,16 @@ const Oid function_id[] = {
     5534  /* convert bool to int1 */
 };
 
+/* Unwrap only the outer RelabelType, leaving the expression tree intact. */
+static inline Expr* StripFusionRelabelType(Expr* expr)
+{
+    if (expr != NULL && IsA(expr, RelabelType)) {
+        return ((RelabelType*)expr)->arg;
+    }
+    return expr;
+}
+
+AttrNumber GetFusionIndexAttr(Expr* qual);
 extern int namestrcmp(Name name, const char *str);
 extern void report_qps_type(CmdType commandType, CmdType queryType);
 
