@@ -182,6 +182,9 @@ static TransactionId UHeapTupleGetModifiedXid(UHeapTuple tup)
  *
  * Notes: Assumes uheap tuple is valid, and buffer at least share locked.
  *
+ * A caller passing tdXmin wants the transaction that really modified the tuple to be checked, even
+ * if the tuple is locked by the current transaction: upsert locks the latest version of the tuple
+ * regardless of the snapshot, so its lock does not imply visibility.
  */
 bool UHeapTupleSatisfiesVisibility(UHeapTuple uhtup, Snapshot snapshot, Buffer buffer, TransactionId *tdXmin)
 {
@@ -267,7 +270,7 @@ bool UHeapTupleSatisfiesVisibility(UHeapTuple uhtup, Snapshot snapshot, Buffer b
         if (TransactionIdIsValid(tdinfo.xid) && TransactionIdPrecedes(tdinfo.xid, globalFrozenXid)) {
             /* The slot is old enough that we can treat it as frozen. */
             tdinfo.td_slot = UHEAPTUP_SLOT_FROZEN;
-        } else if (tupleIsExclusivelyLocked && TransactionIdEquals(fxid, lockerXid)) {
+        } else if (tdXmin == NULL && tupleIsExclusivelyLocked && TransactionIdEquals(fxid, lockerXid)) {
             /* If we're able to do a SELECT FOR UPDATE on this tuple then it should be visible */
             tdinfo.td_slot = UHEAPTUP_SLOT_FROZEN;
         } else if (isInvalidSlot) {
