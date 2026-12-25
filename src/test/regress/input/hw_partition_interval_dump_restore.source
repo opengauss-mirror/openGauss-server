@@ -38,7 +38,7 @@ end;
 select count(1) from t_part_auto;
 
 -- dump data
-\! @abs_bindir@/gs_dump interval_db -p @portstring@ -t t_part_auto -f @abs_bindir@/backup.sql
+\! @abs_bindir@/gs_dump --disable-progress interval_db -p @portstring@ -t t_part_auto -f @abs_bindir@/backup.sql
 
 drop table t_part_auto;
 
@@ -92,7 +92,7 @@ end;
 /
 
 -- dump data
-\! @abs_bindir@/gs_dump interval_db -p @portstring@ -t t_part_auto -f @abs_bindir@/backup.sql
+\! @abs_bindir@/gs_dump --disable-progress interval_db -p @portstring@ -t t_part_auto -f @abs_bindir@/backup.sql
 
 drop table t_part_auto;
 
@@ -145,10 +145,10 @@ INSERT INTO sales VALUES(1, 12, '2019-02-03 00:00:00', 'a', 1, 1, 1);
 select pg_get_tabledef('sales');
 
 -- dump data
-\! @abs_bindir@/gs_dump interval_db -p @portstring@ -t sales -f @abs_bindir@/backup_data.sql
+\! @abs_bindir@/gs_dump --disable-progress interval_db -p @portstring@ -t sales -f @abs_bindir@/backup_data.sql
 
 -- only dump schema data
-\! @abs_bindir@/gs_dump interval_db -p @portstring@ -s -t sales -f @abs_bindir@/backup.sql
+\! @abs_bindir@/gs_dump --disable-progress interval_db -p @portstring@ -s -t sales -f @abs_bindir@/backup.sql
 
 drop table sales;
 

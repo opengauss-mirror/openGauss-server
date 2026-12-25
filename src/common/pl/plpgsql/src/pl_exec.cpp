@@ -17249,14 +17249,16 @@ static void CheckAssignTarget(PLpgSQL_execstate* estate, int dno) {
 static bool plsql_convert_value_charset_internal(PLpgSQL_execstate* estate, Datum *val, bool isnull, Oid val_type,
     Oid val_collation, Oid target_collation)
 {
-    check_type_supports_multi_charset(val_type, false);
-    if (val_type != UNKNOWNOID && !OidIsValid(get_typcollation(val_type))) {
-        return false;
-    }
-
     int val_charset = get_valid_charset_by_collation(val_collation);
     int target_charset = get_valid_charset_by_collation(target_collation);
-    if (target_charset == val_charset) {
+    bool same_charset = (target_charset == val_charset);
+
+    /* Arrays can be assigned without transcoding. Other type restrictions still apply. */
+    check_type_supports_multi_charset(val_type, same_charset);
+    if (same_charset) {
+        return false;
+    }
+    if (val_type != UNKNOWNOID && !OidIsValid(get_typcollation(val_type))) {
         return false;
     }
 

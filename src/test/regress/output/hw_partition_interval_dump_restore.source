@@ -49,11 +49,13 @@ select count(1) from t_part_auto;
 (1 row)
 
 -- dump data
-\! @abs_bindir@/gs_dump interval_db -p @portstring@ -t t_part_auto -f @abs_bindir@/backup.sql
---?.*
---?.*
---?.*
---?.*
+\! @abs_bindir@/gs_dump --disable-progress interval_db -p @portstring@ -t t_part_auto -f @abs_bindir@/backup.sql
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Begin scanning database\x2e[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Finish scanning database\x2e[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Start dumping objects[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Finish dumping objects[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: dump database interval_db successfully[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: total time: [0-9]+  ms[ ]{0,1}$
 drop table t_part_auto;
 -- restore data
 \! @abs_bindir@/gsql -p @portstring@ -d interval_db -f @abs_bindir@/backup.sql
@@ -67,10 +69,14 @@ SET
 SET
 SET
 SET
+SET
+SET
+SET
+SET
 CREATE TABLE
 ALTER TABLE
 CREATE INDEX
---?total time: .*  ms
+--?^total time: [0-9]+  ms$
 \d t_part_auto
              Table "public.t_part_auto"
   Column  |            Type             | Modifiers 
@@ -126,11 +132,13 @@ begin
 end;
 /
 -- dump data
-\! @abs_bindir@/gs_dump interval_db -p @portstring@ -t t_part_auto -f @abs_bindir@/backup.sql
---?.*
---?.*
---?.*
---?.*
+\! @abs_bindir@/gs_dump --disable-progress interval_db -p @portstring@ -t t_part_auto -f @abs_bindir@/backup.sql
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Begin scanning database\x2e[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Finish scanning database\x2e[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Start dumping objects[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Finish dumping objects[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: dump database interval_db successfully[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: total time: [0-9]+  ms[ ]{0,1}$
 drop table t_part_auto;
 -- restore data
 \! @abs_bindir@/gsql -p @portstring@ -d interval_db -f @abs_bindir@/backup.sql
@@ -144,10 +152,14 @@ SET
 SET
 SET
 SET
+SET
+SET
+SET
+SET
 CREATE TABLE
 ALTER TABLE
 CREATE INDEX
---?total time: .*  ms
+--?^total time: [0-9]+  ms$
 \d t_part_auto
              Table "public.t_part_auto"
   Column  |            Type             | Modifiers 
@@ -246,20 +258,28 @@ select pg_get_tabledef('sales');
 (1 row)
 
 -- dump data
-\! @abs_bindir@/gs_dump interval_db -p @portstring@ -t sales -f @abs_bindir@/backup_data.sql
---?.*
---?.*
---?.*
---?.*
+\! @abs_bindir@/gs_dump --disable-progress interval_db -p @portstring@ -t sales -f @abs_bindir@/backup_data.sql
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Begin scanning database\x2e[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Finish scanning database\x2e[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Start dumping objects[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Finish dumping objects[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: dump database interval_db successfully[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: total time: [0-9]+  ms[ ]{0,1}$
 -- only dump schema data
-\! @abs_bindir@/gs_dump interval_db -p @portstring@ -s -t sales -f @abs_bindir@/backup.sql
---?.*
---?.*
---?.*
---?.*
+\! @abs_bindir@/gs_dump --disable-progress interval_db -p @portstring@ -s -t sales -f @abs_bindir@/backup.sql
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Begin scanning database\x2e[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Finish scanning database\x2e[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Start dumping objects[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: Finish dumping objects[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: dump database interval_db successfully[ ]{0,1}$
+--?^gs_dump\[port='@portstring@'\]\[interval_db\]\[[0-9: -]+\]: total time: [0-9]+  ms[ ]{0,1}$
 drop table sales;
--- restore data
+-- restore data with backup_data
 \! @abs_bindir@/gsql -p @portstring@ -d interval_db -f @abs_bindir@/backup_data.sql
+SET
+SET
+SET
+SET
 SET
 SET
 SET
@@ -273,7 +293,7 @@ SET
 CREATE TABLE
 ALTER TABLE
 CREATE INDEX
---?total time: .*  ms
+--?^total time: [0-9]+  ms$
 \d sales
                     Table "public.sales"
      Column     |              Type              | Modifiers 
@@ -303,10 +323,14 @@ SET
 SET
 SET
 SET
+SET
+SET
+SET
+SET
 CREATE TABLE
 ALTER TABLE
 CREATE INDEX
---?total time: .*  ms
+--?^total time: [0-9]+  ms$
 \d sales
                     Table "public.sales"
      Column     |              Type              | Modifiers 

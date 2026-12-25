@@ -21,6 +21,7 @@
  */
 #include "utils/plpgsql_domain.h"
 #include "commands/copy.h"
+#include "catalog/catalog.h"
 #include "catalog/pg_authid.h"
 #include "utils/builtins.h"
 #include "funcapi.h"
@@ -1453,8 +1454,7 @@ bool CheckPlpgsqlFunc(Oid funcoid, bool report_error)
     }
     pfree(langname);
     Oid nspoid = get_func_namespace(funcoid);
-    if ((nspoid <= FirstNormalObjectId && nspoid != PG_PUBLIC_NAMESPACE) ||
-        funcoid <= FirstNormalObjectId) {
+    if (IsSysSchema(nspoid) || funcoid < FirstNormalObjectId) {
         if (report_error) {
             ereport(ERROR,
                 (errmodule(MOD_PLDEBUGGER), errcode(ERRCODE_WRONG_OBJECT_TYPE),

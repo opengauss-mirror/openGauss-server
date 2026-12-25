@@ -164,11 +164,10 @@ drop foreign table test2;
 ERROR:  foreign table "test2" does not exist
 drop foreign table bmsql_oorder;
 ERROR:  foreign table "bmsql_oorder" does not exist
-\dt
-                                 List of relations
-      Schema      |    Name    | Type  |  Owner  |             Storage              
-------------------+------------+-------+---------+----------------------------------
---?.*
+select tablename from pg_tables where schemaname = 'disable_mot_test' order by tablename;
+ tablename  
+------------
+ test_table
 (1 row)
 
 create table test1(id int);
@@ -290,12 +289,11 @@ select * from test_view1;
   6
 (6 rows)
 
-\dt
-                                 List of relations
-      Schema      |    Name    | Type  |  Owner  |             Storage              
-------------------+------------+-------+---------+----------------------------------
---?.*
---?.*
+select tablename from pg_tables where schemaname = 'disable_mot_test' order by tablename;
+ tablename  
+------------
+ test1
+ test_table
 (2 rows)
 
 CREATE foreign TABLE grade
@@ -337,21 +335,17 @@ select * from pg_foreign_table;
 ---------+----------+-------------+-----------
 (0 rows)
 
-select * from pg_foreign_server;
-        srvname         | srvowner | srvfdw | srvtype | srvversion | srvacl | srvoptions 
-------------------------+----------+--------+---------+------------+--------+------------
---?.*
---?.*
---?.*
-(3 rows)
+select s.srvname, w.fdwname from pg_foreign_server s
+join pg_foreign_data_wrapper w on w.oid = s.srvfdw
+where s.srvname in ('mot_server', 'my_server', 'my_server1') order by s.srvname;
+ srvname | fdwname 
+---------+---------
+(0 rows)
 
-select * from pg_foreign_data_wrapper;
- fdwname  | fdwowner | fdwhandler | fdwvalidator | fdwacl | fdwoptions 
-----------+----------+------------+--------------+--------+------------
---?.*
---?.*
---?.*
-(3 rows)
+select fdwname from pg_foreign_data_wrapper where fdwname = 'mot_fdw';
+ fdwname 
+---------
+(0 rows)
 
 -- system functions
 select * from mot_global_memory_detail() limit 1;

@@ -240,6 +240,7 @@ static char* GetPkgName(char* pkgName);
 static Expr *makeNodeDecodeCondtion(Expr* firstCond,Expr* secondCond);
 static List *make_action_func(List *arguments);
 static List *get_func_args(char *sid);
+static int process_integer_literal(const char *token, core_YYSTYPE *lval);
 static char *pg_strsep(char **stringp, const char *delim);
 static long long get_pid(const char *strsid);
 static Node *MakeAnonyBlockFuncStmt(int flag, const char * str);
@@ -10249,6 +10250,32 @@ SnapshotVersion:
 					$$ = $2;
 				}
 			| '@' VCONST			{ $$ = $2; }
+			| SET_USER_IDENT
+				{
+					/* In B mode the scanner returns @1.2.3 as a single user variable.
+					 * Only accept the numeric snapshot version syntax in this form. */
+					char *part = $1;
+					for (;;) {
+						size_t len = strspn(part, "0123456789");
+						if (len == 0 || (part[len] != '\0' && part[len] != '.')) {
+							parser_yyerror("invalid snapshot version");
+							YYERROR;
+						}
+						if (part[len] == '\0') {
+							break;
+						}
+						part[len] = DB4AI_SNAPSHOT_VERSION_SEPARATOR;
+						part += len + 1;
+					}
+					/* Match the separate '@' Iconst/FCONST rules for a single component. */
+					if (part == $1) {
+						core_YYSTYPE value;
+						int token = process_integer_literal($1, &value);
+						$$ = token == ICONST ? psprintf("%d", value.ival) : value.str;
+					} else {
+						$$ = $1;
+					}
+				}
 			| '@' ColId_or_Sconst	{ $$ = $2; }
 		;
 
