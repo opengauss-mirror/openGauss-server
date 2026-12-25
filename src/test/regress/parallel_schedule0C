@@ -98,6 +98,9 @@ test: skiplocked_test1_1 skiplocked_test1_2
 test: skiplocked_test1_1 skiplocked_test1_3
 test: skiplocked_post
 
+# SELECT FOR UPDATE must lock rows skipped by OFFSET
+test: opfusion_for_update_offset
+
 # store and restore comment on ora function and procedure
 #test: comment_proc
 #test: hw_package
