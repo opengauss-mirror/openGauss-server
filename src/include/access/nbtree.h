@@ -985,6 +985,9 @@ typedef struct BTScanOpaqueData {
      */
     char* lastSelfModifiedItup;
     uint16 lastSelfModifiedItupBufferSize;
+    /* value of lastSelfModifiedItup that belongs to markPos */
+    char* markSelfModifiedItup;
+    uint16 markSelfModifiedItupBufferSize;
     IndexInfo* indexInfo;
     EState* fakeEstate;
 

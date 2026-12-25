@@ -391,6 +391,8 @@ Datum ubtbeginscan(PG_FUNCTION_ARGS)
 
     so->lastSelfModifiedItup = NULL;
     so->lastSelfModifiedItupBufferSize = 0;
+    so->markSelfModifiedItup = NULL;
+    so->markSelfModifiedItupBufferSize = 0;
     so->indexInfo = NULL;
     so->fakeEstate = NULL;
 
@@ -514,6 +516,7 @@ Datum ubtendscan(PG_FUNCTION_ARGS)
     FREE_POINTER(so->currTuples);
 
     FREE_POINTER(so->lastSelfModifiedItup);
+    FREE_POINTER(so->markSelfModifiedItup);
     if (so->fakeEstate != NULL) {
         /* this will delete memory context es_query_cxt also */
         FreeExecutorState(so->fakeEstate);
@@ -597,11 +600,14 @@ Datum ubtrestrpos(PG_FUNCTION_ARGS)
                                   &so->markPos,
                                   offsetof(BTScanPosData, items[1]) + so->markPos.lastItem * sizeof(BTScanPosItem));
             securec_check(rc, "", "");
-            if (so->currTuples) {
-                rc = memcpy_s(so->currTuples, (size_t)so->markPos.nextTupleOffset, so->markTuples,
-                              (size_t)so->markPos.nextTupleOffset);
+            if (so->currTuples && so->markPos.nextTupleOffset > 0) {
+                rc = memcpy_s(so->currTuples, BLCKSZ, so->markTuples, (size_t)so->markPos.nextTupleOffset);
                 securec_check(rc, "", "");
             }
+            UBTreeRestoreSelfModifiedItup(so);
+        } else if (so->lastSelfModifiedItup) {
+            /* no marked position, the scan will start over */
+            IndexTupleSetSize(((IndexTuple)(so->lastSelfModifiedItup)), 0);
         }
     }
 

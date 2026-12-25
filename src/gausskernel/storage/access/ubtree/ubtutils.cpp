@@ -763,6 +763,33 @@ bool UBTreeIncludeItupEquals(Relation rel, IndexTuple itup1, IndexTuple itup2)
     return true;
 }
 
+static void UBTreeCopySelfModifiedItup(char **dst, uint16 *dstSize, const char *src)
+{
+    FREE_POINTER(*dst);
+    *dstSize = 0;
+    if (src != NULL && IndexTupleSize((IndexTuple)src) != 0) {
+        *dst = (char *)CopyIndexTuple((IndexTuple)src);
+        *dstSize = (uint16)IndexTupleSize((IndexTuple)src);
+    }
+}
+
+/*
+ * lastSelfModifiedItup describes the scan up to the end of currPos. It has to go along with
+ * currPos when the position is marked and restored: a value left by the pages read after the
+ * mark would make the scan skip those index tuples when it reaches them again.
+ */
+void UBTreeMarkSelfModifiedItup(BTScanOpaque so)
+{
+    UBTreeCopySelfModifiedItup(&so->markSelfModifiedItup, &so->markSelfModifiedItupBufferSize,
+        so->lastSelfModifiedItup);
+}
+
+void UBTreeRestoreSelfModifiedItup(BTScanOpaque so)
+{
+    UBTreeCopySelfModifiedItup(&so->lastSelfModifiedItup, &so->lastSelfModifiedItupBufferSize,
+        so->markSelfModifiedItup);
+}
+
 static bool UBTreeVisibilityCheckCid(IndexScanDesc scan, IndexTuple itup, bool *needRecheck)
 {
     BTScanOpaque so = (BTScanOpaque)scan->opaque;

@@ -557,6 +557,8 @@ extern void BtCheckThirdPage(Relation rel, Relation heap, bool needheaptidspace,
 extern bool UBTreeItupGetXminXmax(Page page, OffsetNumber offnum, TransactionId oldest_xmin, TransactionId *xmin,
     TransactionId *xmax, bool *xminCommitted, bool *xmaxCommitted, bool isToast);
 extern TransactionIdStatus UBTreeCheckXid(TransactionId xid);
+extern void UBTreeMarkSelfModifiedItup(BTScanOpaque so);
+extern void UBTreeRestoreSelfModifiedItup(BTScanOpaque so);
 
 /*
  * prototypes for functions in ubtpage.cpp
