@@ -585,6 +585,15 @@ static void PrecheckBackupChainEncryption(void)
     }
 
     tli = get_current_timeline_from_control(true);
+
+    /*
+     * In remote mode reading the control file starts an agent, and an agent
+     * learns the node name only from its command line. The node name is not
+     * known before the database connection is set up, so do not leave this
+     * agent to the later steps, which need one started with the node name.
+     */
+    fio_disconnect();
+
     if (tli == 0) {
         return;
     }
