@@ -454,7 +454,7 @@ int64 btgetbitmap_internal(IndexScanDesc scan, TIDBitmap *tbm)
         }
         /* Now see if we have more array keys to deal with */
     } while (so->numArrayKeys && _bt_advance_array_keys(scan, ForwardScanDirection));
-    
+
     return ntids;
 }
 
@@ -571,6 +571,8 @@ IndexScanDesc btbeginscan_internal(Relation rel, int nkeys, int norderbys)
     /* used only in ubtree */
     so->lastSelfModifiedItup = NULL;
     so->lastSelfModifiedItupBufferSize = 0;
+    so->markSelfModifiedItup = NULL;
+    so->markSelfModifiedItupBufferSize = 0;
     so->indexInfo = NULL;
     so->fakeEstate = NULL;
 
@@ -692,7 +694,7 @@ void btendscan_internal(IndexScanDesc scan)
     FREE_POINTER(so->currTuples);
 
     /* so->markTuples should not be pfree'd, see btrescan */
-    pfree(so);    
+    pfree(so);
 }
 
 /*
@@ -730,7 +732,7 @@ void btmarkpos_internal(IndexScanDesc scan)
     /* Also record the current positions of any array keys */
     if (so->numArrayKeys) {
         _bt_mark_array_keys(scan);
-    }    
+    }
 }
 /*
  *	btrestrpos() -- restore scan to last saved position
@@ -854,7 +856,7 @@ bool _bt_parallel_seize(IndexScanDesc scan, BlockNumber *pageno)
     *pageno = P_NONE;
 
     btscan = (BTParallelScanDesc) (parallel_scan->psBtpscan);
-    
+
     while (1) {
         LWLockAcquire(ParallelIndexScanLock, LW_EXCLUSIVE);
         pageStatus = btscan->btpsPageStatus;
@@ -1022,7 +1024,7 @@ Datum btvacuumcleanup(PG_FUNCTION_ARGS)
 }
 
 IndexBulkDeleteResult *btvacuumcleanup_internal(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
-{   
+{
   /* No-op in ANALYZE ONLY mode */
     if (info->analyze_only) {
         return stats;
