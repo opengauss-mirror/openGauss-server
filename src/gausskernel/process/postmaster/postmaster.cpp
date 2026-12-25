@@ -3155,6 +3155,32 @@ int PostmasterMain(int argc, char* argv[])
         InitDBSD();
     }
 
+    /* A TDE startup failure can detach shared memory while an auditor holds AuditIndexFileLock. */
+    if (g_instance.attr.attr_security.enable_tde) {
+        if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_KMS) {
+            /* init cloud KMS message instance */
+            TDE::CKMSMessage::get_instance().init();
+            TDE::CKMSMessage::get_instance().load_user_info();
+        }
+        /* KMS uses the shared plaintext-DEK cache; both providers use the relation metadata cache. */
+        if (IS_PGXC_DATANODE) {
+            if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_KMS) {
+                TDE::TDEKeyStorage::get_instance().init();
+            }
+            TDE::TDEBufferCache::get_instance().init();
+        }
+        if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_SDF) {
+            char error[512] = {0};
+            if (!SdfTdeInitialize(error, sizeof(error))) {
+                ereport(FATAL, (errmsg("could not initialize SDF TDE provider"), errdetail("%s", error),
+                    errhint("Check tde_config/sdf_info.json under the data directory. Required fields: "
+                        "kek_index (1-1000), library_path, password_file. "
+                        "Example: {\"kek_index\":106,\"library_path\":\"/usr/lib64/libsdf.so\","
+                        "\"password_file\":\"/data/ss_env/tde_sdf.password\"}.")));
+            }
+        }
+    }
+
     /* Database Security: Support database audit */
     /*  start auditor process */
     /* start the audit collector as needed. */
@@ -3188,36 +3214,6 @@ int PostmasterMain(int argc, char* argv[])
 #if defined(ENABLE_HTAP) && defined(USE_SPQ)
         g_instance.imcstore_cxt.loadedSPQPlugin = true;
 #endif
-    }
-    if (g_instance.attr.attr_security.enable_tde) {
-        if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_KMS) {
-            /* init cloud KMS message instance */
-            TDE::CKMSMessage::get_instance().init();
-            TDE::CKMSMessage::get_instance().load_user_info();
-        }
-        /* KMS uses the shared plaintext-DEK cache; both providers use the relation metadata cache. */
-        if (IS_PGXC_DATANODE) {
-            if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_KMS) {
-                TDE::TDEKeyStorage::get_instance().init();
-            }
-            TDE::TDEBufferCache::get_instance().init();
-        }
-        if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_SDF) {
-            if (!ENABLE_DMS || !ENABLE_DSS) {
-                ereport(FATAL, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("SDF TDE requires resource pooling with DMS and DSS enabled"),
-                    errdetail("ss_enable_dms and ss_enable_dss must both be enabled."),
-                    errhint("Use tde_key_provider = kms for deployments without resource pooling.")));
-            }
-            char error[512] = {0};
-            if (!SdfTdeInitialize(error, sizeof(error))) {
-                ereport(FATAL, (errmsg("could not initialize SDF TDE provider"), errdetail("%s", error),
-                    errhint("Check tde_config/sdf_info.json under the data directory. Required fields: "
-                        "kek_index (1-1000), library_path, password_file. "
-                        "Example: {\"kek_index\":106,\"library_path\":\"/usr/lib64/libsdf.so\","
-                        "\"password_file\":\"/data/ss_env/tde_sdf.password\"}.")));
-            }
-        }
     }
 
 #ifndef ENABLE_LITE_MODE
@@ -3902,6 +3898,14 @@ static void CheckShareStorageConfigConflicts(void)
         ereport(ERROR,
             (errcode(ERRCODE_SYSTEM_ERROR),
                 errmsg("ss_enable_dms and ss_enable_dss must be turned on or off simultaneously.")));
+    }
+
+    if (g_instance.attr.attr_security.enable_tde &&
+        g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_SDF && (!ENABLE_DMS || !ENABLE_DSS)) {
+        ereport(FATAL, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("SDF TDE requires resource pooling with DMS and DSS enabled"),
+            errdetail("ss_enable_dms and ss_enable_dss must both be enabled."),
+            errhint("Use tde_key_provider = kms for deployments without resource pooling.")));
     }
 }
 
