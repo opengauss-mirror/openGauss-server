@@ -164,6 +164,10 @@ HeapTuple IndexScanFusion::getTuple()
         return NULL;
     }
 
+    if (RelationIsUstoreFormat(m_rel)) {
+        return (HeapTuple)getUTuple();
+    }
+
     return scan_handler_idx_getnext(m_scandesc, *m_direction);
 }
 
