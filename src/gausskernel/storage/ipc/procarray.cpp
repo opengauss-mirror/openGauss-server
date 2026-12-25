@@ -211,6 +211,13 @@ int ProcArraySubxidsBinarySearch(TransactionId targetId, volatile PGPROC *proc, 
     g_instance.attr.attr_storage.max_prepared_xacts * NUM_TWOPHASE_PARTITIONS)
 
 /*
+ * For small max_connections settings, scan ProcArray for top-level XIDs
+ * to avoid maintaining the hash table at XID assignment and transaction end.
+ * Choose once at startup so lookups and updates always use the same policy.
+ */
+#define PROCXACT_HASH_MIN_CONNECTIONS 100
+
+/*
  * Report shared-memory space needed by CreateProcXactHashTable
  */
 Size ProcXactHashTableShmemSize(void)
@@ -221,6 +228,12 @@ Size ProcXactHashTableShmemSize(void)
 void CreateProcXactHashTable(void)
 {
     HASHCTL         info;
+
+    /* A NULL table selects the ProcArray scan and skips hash maintenance. */
+    if (g_instance.attr.attr_network.MaxConnections <= PROCXACT_HASH_MIN_CONNECTIONS) {
+        g_instance.ProcXactTable = NULL;
+        return;
+    }
 
     info.keysize = sizeof(TransactionId);
     info.entrysize = sizeof(ProcXactLookupEntry);
@@ -247,7 +260,32 @@ static LWLock *LockProcXactHashTablePartition(TransactionId xid, LWLockMode mode
 int
 ProcXactHashTableLookup(TransactionId xid)
 {
-        /* Caller should make sure ProcArrayLock is held by it in share mode */
+        if (g_instance.ProcXactTable == NULL) {
+            /* The caller holds ProcArrayLock in shared mode, keeping pgprocnos stable during the scan. */
+            Assert(LWLockHeldByMe(ProcArrayLock));
+
+            /* An invalid XID would match idle backends that have no assigned XID. */
+            if (!TransactionIdIsValid(xid)) {
+                return InvalidProcessId;
+            }
+
+            /*
+             * During PREPARE the same XID can occupy two slots. ProcArray is
+             * sorted by pgprocno, so scan backwards to prefer the prepared
+             * transaction's higher slot and its needToSyncXid, as the hash does.
+             */
+            const ProcArrayStruct *arrayP = g_instance.proc_array_idx;
+            for (int i = arrayP->numProcs - 1; i >= 0; --i) {
+                int pgprocno = arrayP->pgprocnos[i];
+                volatile PGXACT *pgxact = &g_instance.proc_base_all_xacts[pgprocno];
+                /* XID assignment does not take ProcArrayLock, so read the slot's XID only once. */
+                if (TransactionIdEquals(pgxact->xid, xid)) {
+                    return pgprocno;
+                }
+            }
+            return InvalidProcessId;
+        }
+
         ProcXactLookupEntry *result = NULL;
         bool found = false;
 
@@ -263,8 +301,12 @@ ProcXactHashTableLookup(TransactionId xid)
 void
 ProcXactHashTableAdd(TransactionId xid, int procId)
 {
-        /* Caller should make sure ProcArrayLock is held by it in exclusive mode */
         bool found = true;
+
+        /* In scan mode the PGXACT slot already supplies the top-level XID. */
+        if (g_instance.ProcXactTable == NULL) {
+            return;
+        }
 
         LWLock* lock = LockProcXactHashTablePartition(xid, LW_EXCLUSIVE);
 
@@ -279,6 +321,11 @@ ProcXactHashTableAdd(TransactionId xid, int procId)
 void
 ProcXactHashTableRemove(TransactionId xid)
 {
+        /* Scan mode skipped insertion, so there is no hash entry to remove. */
+        if (g_instance.ProcXactTable == NULL) {
+            return;
+        }
+
         bool found = false;
 
         LWLock *lock = LockProcXactHashTablePartition(xid, LW_EXCLUSIVE);
@@ -1423,12 +1470,13 @@ bool TransactionIdIsInProgress(TransactionId xid, uint32* needSync,
             return true;
         }
 
+        /* Only the full scan below checks next_xid and cached subtransaction IDs. */
         if (isTopXact && !bCareNextxid) {
+            /* Check for a miss before using procId as a PGXACT array index. */
             int procId = ProcXactHashTableLookup(xid);
-
-            volatile PGXACT *pgxact = &g_instance.proc_base_all_xacts[procId];
-
             if (procId != InvalidProcessId) {
+                volatile PGXACT *pgxact = &g_instance.proc_base_all_xacts[procId];
+
                 if (needSync != NULL) {
                     *needSync = pgxact->needToSyncXid;
                 }
