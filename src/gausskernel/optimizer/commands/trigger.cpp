@@ -2629,8 +2629,15 @@ bool ExecBRDeleteTriggers(EState* estate, EPQState* epqstate, ResultRelInfo* rel
     } else {
         /* On datanode, do the usual way */
 #endif
+        TM_Result lockResult = TM_Ok;
+        bool checkMovement = relinfo->ri_RelationDesc->rd_rel->relrowmovement && estate->es_plannedstmt != NULL;
         trigtuple = GetTupleForTrigger(estate, epqstate, relinfo, deletePartitionOid,
-            tupleid, LockTupleExclusive, &newSlot);
+            tupleid, LockTupleExclusive, &newSlot, checkMovement ? &lockResult : NULL);
+        if (lockResult == TM_Deleted) {
+            ereport(ERROR, (errcode(ERRCODE_TRANSACTION_ROLLBACK),
+                errmsg("partition table delete conflict"),
+                errdetail("disable row movement of table can avoid this conflict")));
+        }
 #ifdef PGXC
     }
 #endif
@@ -2898,8 +2905,17 @@ TupleTableSlot* ExecBRUpdateTriggers(EState* estate, EPQState* epqstate, ResultR
         /* On datanode, do the usual way */
 #endif
         /* get a copy of the on-disk tuple we are planning to update */
+        TM_Result lockResult = TM_Ok;
+        /* MERGE supplies its own result and handles conflicts in ExecMergeMatched. */
+        bool checkMovement = result == NULL && relinfo->ri_RelationDesc->rd_rel->relrowmovement &&
+            estate->es_plannedstmt != NULL;
         trigtuple = GetTupleForTrigger(estate, epqstate, relinfo, oldPartitionOid,
-            tupleid, lockmode, &newSlot, result, tmfd);
+            tupleid, lockmode, &newSlot, checkMovement ? &lockResult : result, tmfd);
+        if (lockResult == TM_Deleted) {
+            ereport(ERROR, (errcode(ERRCODE_TRANSACTION_ROLLBACK),
+                errmsg("partition table update conflict"),
+                errdetail("disable row movement of table can avoid this conflict")));
+        }
         if (trigtuple == NULL)
             return NULL; /* cancel the update action */
 
@@ -3286,11 +3302,12 @@ ultrmark:
                 }
 
                 case TM_Deleted:
+                    ReleaseBuffer(buffer);
                     if (IsolationUsesXactSnapshot())
                         ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
                             errmsg("could not serialize access due to concurrent delete")));
-                    /* tuple was deleted */
-                    return NULL;
+                    /* Release the partition and slot before returning NULL. */
+                    break;
 
                 case TM_Invisible:
                     elog(ERROR, "attempted to lock invisible tuple");

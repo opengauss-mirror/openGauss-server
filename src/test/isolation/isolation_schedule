@@ -15,6 +15,7 @@ test: fk-contention
 # test: fk-deadlock2
 test: eval-plan-qual
 test: ustore-lock-epq
+test: trigger-row-movement
 test: drop-index-concurrently-1
 
 # pgstat optimization tests
