@@ -712,6 +712,16 @@ TupleTableSlot* ExecCopySlot(TupleTableSlot* dst_slot, TupleTableSlot* src_slot)
      */
     old_context = MemoryContextSwitchTo(dst_slot->tts_mcxt);
     new_tuple = ExecCopySlotTuple(src_slot);
+    if (TTS_TABLEAM_IS_USTORE(dst_slot)) {
+        /*
+         * The copy is always a heap tuple. Convert it here, because the slot would only
+         * free the tuple converted by ExecStoreTuple() and leave the copy behind.
+         */
+        UHeapTuple utuple = HeapToUHeap(dst_slot->tts_tupleDescriptor, new_tuple);
+        heap_freetuple(new_tuple);
+        MemoryContextSwitchTo(old_context);
+        return ExecStoreTuple(utuple, dst_slot, InvalidBuffer, true);
+    }
     MemoryContextSwitchTo(old_context);
 
     return ExecStoreTuple(new_tuple, dst_slot, InvalidBuffer, true);
