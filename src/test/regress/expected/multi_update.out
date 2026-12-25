@@ -1589,5 +1589,53 @@ select * from t_t_mutil_t2;
 
 drop table if exists t_t_mutil_t1;
 drop table if exists t_t_mutil_t2;
+-- Force EPQ by committing a new row version while the join evaluates SET.
+create table epq_a(id int primary key, v int);
+NOTICE:  CREATE TABLE / PRIMARY KEY will create implicit index "epq_a_pkey" for table "epq_a"
+create table epq_b(id int primary key, aid int, bv int) partition by range (id)
+    (partition p1 values less than (200), partition p2 values less than (400));
+NOTICE:  CREATE TABLE / PRIMARY KEY will create implicit index "epq_b_pkey" for table "epq_b"
+insert into epq_a values (1, 10), (2, 20);
+insert into epq_b values (100, 1, 1000);
+create function epq_change(row_id int) return int as
+declare
+    pragma autonomous_transaction;
+begin
+    update epq_a set v = v + 5 where id = row_id;
+    return 1;
+end;
+/
+-- The unmatched row has no b.ctid or b.tableoid. On recheck, a.v is already 25.
+\pset format unaligned
+update epq_a a left join epq_b b on a.id = b.aid
+    set a.v = a.v + case when a.v = 20 then epq_change(a.id) else 1 end, b.bv = b.bv + 1;
+select * from epq_a order by id;
+id|v
+1|11
+2|26
+(2 rows)
+select * from epq_b order by id;
+id|aid|bv
+100|1|1001
+(1 row)
+-- Consecutive rechecks must fetch different matching rows from b.
+truncate epq_a, epq_b;
+insert into epq_a values (1, 10), (2, 20);
+insert into epq_b values (100, 1, 1000), (201, 2, 2000);
+update epq_a a left join epq_b b on a.id = b.aid
+    set a.v = a.v + case when a.v in (10, 20) then epq_change(a.id) else 1 end, b.bv = b.bv + 1;
+select * from epq_a order by id;
+id|v
+1|16
+2|26
+(2 rows)
+select * from epq_b order by id;
+id|aid|bv
+100|1|1001
+201|2|2001
+(2 rows)
+\pset format aligned
+drop function epq_change(int);
+drop table epq_a, epq_b;
 \c regression
 drop database multiupdate;

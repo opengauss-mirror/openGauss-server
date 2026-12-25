@@ -141,6 +141,11 @@ lnext:
 
         target_part = NULL;
 
+        /* A null-extended target of a multi-table join has no tuple to lock. */
+        if (multi_modify) {
+            ItemPointerSetInvalid(&(erm->curCtid));
+        }
+
         /* if child rel, must check whether it produced this row */
         if (erm->rti != erm->prti) {
             Oid table_oid;
@@ -304,6 +309,18 @@ lnext:
                  */
                 if (!epq_started) {
                     EvalPlanQualBegin(&node->lr_epqstate, estate);
+                    /*
+                     * A reused EPQ state can still contain tuples from the previous join row.
+                     * Start each locking target empty so that an unmatched target stays empty
+                     * and the second pass only skips tuples fetched for this row.
+                     */
+                    if (multi_modify) {
+                        ListCell* lc_epq = NULL;
+                        foreach (lc_epq, node->lr_arowMarks) {
+                            ExecAuxRowMark* epq_aerm = (ExecAuxRowMark*)lfirst(lc_epq);
+                            EvalPlanQualSetTuple(&node->lr_epqstate, epq_aerm->rowmark->rti, NULL);
+                        }
+                    }
                     epq_started = true;
                 }
 
@@ -366,9 +383,9 @@ lnext:
 
             target_part = NULL;
 
-            /* ignore non-active child tables */
+            /* Ignore inactive children and null-extended targets of multi-table joins. */
             if (!ItemPointerIsValid(&(erm->curCtid))) {
-                Assert(erm->rti != erm->prti); /* check it's child table */
+                Assert(erm->rti != erm->prti || multi_modify);
                 continue;
             }
 
