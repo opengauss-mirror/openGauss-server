@@ -22,7 +22,7 @@
 #include "postgres.h"
 #include "knl/knl_variable.h"
 
-#include <string.h> 
+#include <string.h>
 #include <float.h>
 #include <math.h>
 #include <limits.h>
@@ -5612,6 +5612,44 @@ static bool add_guc_variable(struct config_generic* var, int elevel)
     return true;
 }
 
+/* Reject dotted vector options before they become unrelated custom placeholders. */
+static void CheckPlaceholderPrefix(const char* name)
+{
+    static const char* const vectorPrefixes[] = {"hnsw", "ivfflat", "ivfpq", "diskann", "rbq", "bm25"};
+    const char* prefix = NULL;
+    const char* hint = NULL;
+
+    for (size_t i = 0; i < lengthof(vectorPrefixes); i++) {
+        size_t len = strlen(vectorPrefixes[i]);
+        if (pg_strncasecmp(name, vectorPrefixes[i], len) != 0 || name[len] != GUC_QUALIFIER_SEPARATOR) {
+            continue;
+        }
+        prefix = vectorPrefixes[i];
+        /* Look up the actual setting without creating another placeholder. */
+        if (strlen(name) < NAMEDATALEN && strchr(name + len + 1, GUC_QUALIFIER_SEPARATOR) == NULL) {
+            char candidate[NAMEDATALEN];
+            errno_t rc = strcpy_s(candidate, sizeof(candidate), name);
+            if (rc != EOK) {
+                securec_check(rc, "\0", "\0");
+            }
+            candidate[len] = '_';
+            struct config_generic* option = find_option(candidate, false, ERROR);
+            if (option != NULL) {
+                hint = option->name;
+            }
+        }
+        break;
+    }
+
+    if (prefix != NULL) {
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_NAME),
+                errmsg("invalid configuration parameter name \"%s\"", name),
+                errdetail("\"%s\" is a reserved prefix.", prefix),
+                hint != NULL ? errhint("Use \"%s\" instead.", hint) : 0));
+    }
+}
+
 /*
  * Create and add a placeholder variable for a custom variable name.
  */
@@ -5683,8 +5721,15 @@ struct config_generic* find_option(const char* name, bool create_placeholders, i
         sizeof(struct config_generic*),
         guc_var_compare);
 
-    if (res != NULL)
-        return *res;
+    if (res != NULL) {
+        struct config_generic* variable = *res;
+
+        if (create_placeholders && (variable->flags & GUC_CUSTOM_PLACEHOLDER) != 0) {
+            CheckPlaceholderPrefix(name);
+        }
+
+        return variable;
+    }
 
     /*
      * See if the name is an obsolete name for a variable.	We assume that the
@@ -5700,8 +5745,11 @@ struct config_generic* find_option(const char* name, bool create_placeholders, i
         /*
          * Check if the name is qualified, and if so, add a placeholder.
          */
-        if (strchr(name, GUC_QUALIFIER_SEPARATOR) != NULL)
+        if (strchr(name, GUC_QUALIFIER_SEPARATOR) != NULL) {
+            CheckPlaceholderPrefix(name);
+
             return add_placeholder_variable(name, elevel);
+        }
     }
 
     /* Unknown name */
@@ -11162,7 +11210,7 @@ static char* _ShowOption(struct config_generic* record, bool use_units, bool is_
                 val = *conf->variable;
             } else {
                 val = "";
-            }  
+            }
         } break;
 
         case PGC_ENUM: {
@@ -12139,7 +12187,7 @@ static bool check_client_min_messages(int* newval, void** extra, GucSource sourc
 }
 
 static bool check_enable_atf(bool *newval, void **extra, GucSource source)
-{   
+{
     if (source == PGC_S_FILE && *newval) {
         ereport(ERROR, (errmsg("enable_atf cannot be set in postgresql.conf")));
         return false;
@@ -12164,7 +12212,7 @@ static bool check_atf_recovery(bool *newval, void **extra, GucSource source)
             "please configure this parameter in postgresql.conf first")));
         return false;
     }
-    
+
     return true;
 }
 
@@ -13434,7 +13482,7 @@ static int copy_file_dss(char *scpath, char *despath)
         fclose(srcFile);
         return -1;
     }
-    
+
     struct stat statbuf;
     if (stat(scpath, &statbuf) == 0) {
         need_write_size = statbuf.st_size;
@@ -13451,7 +13499,7 @@ static int copy_file_dss(char *scpath, char *despath)
         fclose(destFile);
         return -1;
     }
-    
+
     /* not use read size because of the read size of file in dss is not the same as the file size */
     if (fwrite(buffer, 1, need_write_size, destFile) <= 0 ) {
         ereport(WARNING, (errmsg("write error to destination file: %s:%s", despath, TRANSLATE_ERRNO)));
@@ -13515,7 +13563,7 @@ static int update_hba_file(char *scpath, char *despath)
     return 0;
 }
 
-static char** read_shared_guc_file(const char *path) 
+static char** read_shared_guc_file(const char *path)
 {
     int infileFd = 0;
     int maxlength = 1, linelen = 0;
@@ -13629,7 +13677,7 @@ static int write_shared_guc_file(char *path, char *buffer, int size)
     off_t offset = 0;
     struct stat statbuf;
     int res = 0;
- 
+
     if (lstat(path, &statbuf) == 0) {
         if (remove(path) != 0) {
             ereport(LOG, (errmsg("could not remove file: %s", path)));
@@ -13815,9 +13863,9 @@ void sync_config_file()
             ereport(LOG, (errmsg("new primary node synchronize configuration files failed")));
         }
     } else if (SS_PRIMARY_MODE && ENABLE_DSS && ENABLE_DMS) {
-        /* 
+        /*
          * primary node updates the shared configuration file
-         * with the contents of the local configuration file 
+         * with the contents of the local configuration file
          */
         if (update_shared_guc_file(POSTGRESQL_CONF_SHARED) == 0 &&
             update_hba_file(HBA_CONF_LOCAL, HBA_CONF_SHARED) == 0) {
@@ -13826,9 +13874,9 @@ void sync_config_file()
             ereport(LOG, (errmsg("primary node synchronize configuration files failed")));
         }
     } else if (SS_STANDBY_MODE && ENABLE_DSS && ENABLE_DMS) {
-        /* 
+        /*
          * standby node updates the local configuration file
-         * with the contents of the shared configuration file 
+         * with the contents of the shared configuration file
          */
         if (update_local_guc_file(POSTGRESQL_CONF_LOCAL) == 0 &&
             update_hba_file(HBA_CONF_SHARED, HBA_CONF_LOCAL) == 0) {
