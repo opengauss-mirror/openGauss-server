@@ -30,6 +30,9 @@
 #define OSS_MAX_UPLOAD_ID_LEN 256
 #define OSS_MAX_FILE_PATH 1024
 #define OSS_MAX_ETAG_LEN 256
+#define OSS_MULTIPART_THRESHOLD (100 * 1024 * 1024) /* 100MB */
+#define OSS_MULTIPART_PART_SIZE (16 * 1024 * 1024)  /* 16MB */
+#define OSS_MULTIPART_MAX_PARTS 10000
 
 /* API Function */
 
@@ -45,6 +48,8 @@ public:
     void GetObject(const char* bucket_name, const char* object_name, const char* file_name, bool errorOk = false);
     void GetObject(const char* from_bucket, const char* object_key, void* file);
     void PutObject(const char* bucket_name, const char* file_path, const char* file_name);
+    void PutObjectByMultipart(const char* bucket_name, const char* file_path,
+                              const char* file_name, size_t file_size);
     void RemoveObject(const char* bucket_name, const char* objcet_key);
     void ListObjects(char* bucket_name, parray* objects);
     void ListObjectsWithPrefix(char* bucket_name, char* prefix, parray* objects);
