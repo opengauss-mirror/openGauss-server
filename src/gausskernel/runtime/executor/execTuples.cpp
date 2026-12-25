@@ -446,7 +446,7 @@ TupleTableSlot* ExecClearTuple(TupleTableSlot* slot) /* return: slot passed slot
     	tableam_tslot_clear(slot);
     }
 
-    /* 
+    /*
      * tts_tuple may still be valid if tts_shouldFree is false, Original caller doesn't want this slot to free the tuple.
      */
     slot->tts_tuple = NULL;
@@ -454,7 +454,7 @@ TupleTableSlot* ExecClearTuple(TupleTableSlot* slot) /* return: slot passed slot
     slot->tts_flags &= ~TTS_FLAG_SHOULDFREE;
     slot->tts_flags &= ~TTS_FLAG_SHOULDFREEMIN;
 
-#if defined(ENABLE_MULTIPLE_NODES) || defined(USE_SPQ) 
+#if defined(ENABLE_MULTIPLE_NODES) || defined(USE_SPQ)
     if (TTS_SHOULDFREE_ROW(slot)) {
         pfree_ext(slot->tts_dataRow);
     }
@@ -706,6 +706,16 @@ TupleTableSlot* ExecCopySlot(TupleTableSlot* dst_slot, TupleTableSlot* src_slot)
      */
     old_context = MemoryContextSwitchTo(dst_slot->tts_mcxt);
     new_tuple = ExecCopySlotTuple(src_slot);
+    if (TTS_TABLEAM_IS_USTORE(dst_slot)) {
+        /*
+         * The copy is always a heap tuple. Convert it here, because the slot would only
+         * free the tuple converted by ExecStoreTuple() and leave the copy behind.
+         */
+        UHeapTuple utuple = HeapToUHeap(dst_slot->tts_tupleDescriptor, new_tuple);
+        heap_freetuple(new_tuple);
+        MemoryContextSwitchTo(old_context);
+        return ExecStoreTuple(utuple, dst_slot, InvalidBuffer, true);
+    }
     MemoryContextSwitchTo(old_context);
 
     return ExecStoreTuple(new_tuple, dst_slot, InvalidBuffer, true);
