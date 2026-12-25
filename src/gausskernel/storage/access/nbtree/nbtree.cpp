@@ -578,6 +578,8 @@ IndexScanDesc btbeginscan_internal(Relation rel, int nkeys, int norderbys)
     /* used only in ubtree */
     so->lastSelfModifiedItup = NULL;
     so->lastSelfModifiedItupBufferSize = 0;
+    so->markSelfModifiedItup = NULL;
+    so->markSelfModifiedItupBufferSize = 0;
     so->indexInfo = NULL;
     so->fakeEstate = NULL;
 

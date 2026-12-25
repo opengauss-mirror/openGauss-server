@@ -1440,7 +1440,8 @@ static void UBTreeSaveItem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, 
     currItem->tupleOffset = INVALID_TUPLE_OFFSET;
     currItem->needRecheck = needRecheck;
 
-    if (needRecheck) {
+    /* with wantItup the index tuple is saved below, saving it twice could overrun currTuples */
+    if (needRecheck && !wantItup) {
         if (!so->currTuples) {
             so->currTuples = (char *)palloc(BLCKSZ << 1);
             so->markTuples = so->currTuples + BLCKSZ;
@@ -1525,6 +1526,7 @@ static bool UBTreeStepPage(IndexScanDesc scan, ScanDirection dir)
             rc = memcpy_s(so->markTuples, BLCKSZ, so->currTuples, (size_t)so->currPos.nextTupleOffset);
             securec_check(rc, "", "");
         }
+        UBTreeMarkSelfModifiedItup(so);
         so->markPos.itemIndex = so->markItemIndex;
         so->markItemIndex = -1;
     }
