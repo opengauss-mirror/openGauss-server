@@ -1700,6 +1700,42 @@ SELECT count(*) FROM testjsonb WHERE j @> '{}';
 
 RESET enable_seqscan;
 DROP INDEX jidx;
+-- jsonb_path_ops is an alias for the built-in default JSONB GIN class.
+BEGIN;
+INSERT INTO testjsonb VALUES ('[true,[false]]');
+CREATE INDEX jidx ON testjsonb USING gin (j jsonb_path_ops);
+COPY (SELECT c.opcname FROM pg_index i JOIN pg_opclass c ON c.oid = i.indclass[0]
+      WHERE i.indexrelid = 'jidx'::regclass) TO STDOUT;
+jsonb_ops
+SET LOCAL enable_seqscan = off;
+COPY (SELECT count(*) FROM testjsonb WHERE j @> '[[false]]') TO STDOUT;
+1
+COPY (SELECT count(*) FROM testjsonb WHERE j ? 'public') TO STDOUT;
+194
+ROLLBACK;
+-- A visible class takes precedence, but cannot shadow the explicit pg_catalog alias.
+BEGIN;
+CREATE OPERATOR CLASS public.jsonb_path_ops FOR TYPE jsonb USING gin
+    FAMILY pg_catalog.jsonb_ops AS STORAGE text;
+CREATE INDEX jidx ON testjsonb USING gin (j jsonb_path_ops);
+CREATE INDEX jidx_builtin ON testjsonb USING gin (j pg_catalog.jsonb_path_ops);
+CREATE INDEX jidx_local ON testjsonb USING gin ((j->'array') :"DBNAME".pg_catalog.jsonb_path_ops);
+COPY (SELECT i.indexrelid::regclass, c.opcname FROM pg_index i JOIN pg_opclass c ON c.oid = i.indclass[0]
+      WHERE i.indexrelid IN ('jidx'::regclass, 'jidx_builtin'::regclass, 'jidx_local'::regclass)
+      ORDER BY c.opcname, i.indexrelid::regclass::text) TO STDOUT;
+jidx_builtin	jsonb_ops
+jidx_local	jsonb_ops
+jidx	jsonb_path_ops
+ROLLBACK;
+-- Do not accept the alias for other schemas, databases, methods or types.
+CREATE INDEX jidx ON testjsonb USING gin (j public.jsonb_path_ops);
+ERROR:  operator class "public.jsonb_path_ops" does not exist for access method "gin"
+CREATE INDEX jidx ON testjsonb USING gin (j bogusdb.pg_catalog.jsonb_path_ops);
+ERROR:  operator class "bogusdb.pg_catalog.jsonb_path_ops" does not exist for access method "gin"
+CREATE INDEX jidx ON testjsonb USING btree (j jsonb_path_ops);
+ERROR:  operator class "jsonb_path_ops" does not exist for access method "btree"
+CREATE INDEX jidx ON testjsonb USING gin ((j->>'wait') jsonb_path_ops);
+ERROR:  operator class "jsonb_path_ops" does not exist for access method "gin"
 -- nested tests
 SELECT '{"ff":{"a":12,"b":16}}'::jsonb;
            jsonb            

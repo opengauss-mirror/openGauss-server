@@ -115,6 +115,14 @@
 ./share/postgresql/extension/openGauss_expr_dolphin.ir
 ./share/postgresql/extension/age--1.0.0.sql
 ./share/postgresql/extension/age.control
+./share/postgresql/extension/pg_trgm.control
+./share/postgresql/extension/pg_trgm--1.0.sql
+./share/postgresql/extension/pg_trgm--unpackaged--1.0.sql
+./share/postgresql/extension/pg_trgm--1.6.sql
+./share/postgresql/extension/pg_trgm--1.0--1.6.sql
+./share/postgresql/extension/pg_trgm--1.6--1.0.sql
+./share/postgresql/extension/uuid-ossp.control
+./share/postgresql/extension/uuid-ossp--1.1.sql
 ./share/postgresql/extension/datavec--1.0.sql
 ./share/postgresql/extension/datavec.control
 ./share/postgresql/extension/chparser--1.0.sql
@@ -885,6 +893,8 @@
 ./lib/postgresql/timescaledb-tsl-1.7.4.so
 ./lib/postgresql/dolphin.so
 ./lib/postgresql/age.so
+./lib/postgresql/pg_trgm.so
+./lib/postgresql/uuid-ossp.so
 ./lib/postgresql/libog_query.so
 ./lib/postgresql/datavec.so
 ./lib/postgresql/chparser.so
