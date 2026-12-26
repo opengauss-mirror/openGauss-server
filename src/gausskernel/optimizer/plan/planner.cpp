@@ -550,7 +550,8 @@ static void checkTsstoreQuery(Query* query)
     }
 }
 
-PlannedStmt* standard_planner(Query* parse, int cursorOptions, ParamListInfo boundParams)
+static PlannedStmt* standard_planner_internal(Query* parse, int cursorOptions, ParamListInfo boundParams,
+    PlannerGlobal** plannerGlobal)
 {
     PlannedStmt* result = NULL;
     PlannerGlobal* glob = NULL;
@@ -660,18 +661,6 @@ PlannedStmt* standard_planner(Query* parse, int cursorOptions, ParamListInfo bou
      * then fetch 1st RTE entry to build default ExecNodes and put the reference to
      * the top-most PlannerInfo->glob
      */
-    bool ngbk_is_multiple_nodegroup_scenario = false;
-    int ngbk_different_nodegroup_count = 1;
-    Distribution* ngbk_in_redistribution_group_distribution = NULL;
-    Distribution* ngbk_compute_permission_group_distribution = NULL;
-    Distribution* ngbk_query_union_set_group_distribution = NULL;
-    Distribution* ngbk_single_node_distribution = NULL;
-    ng_backup_nodegroup_options(&ngbk_is_multiple_nodegroup_scenario,
-        &ngbk_different_nodegroup_count,
-        &ngbk_in_redistribution_group_distribution,
-        &ngbk_compute_permission_group_distribution,
-        &ngbk_query_union_set_group_distribution,
-        &ngbk_single_node_distribution);
     ng_init_nodegroup_optimizer(parse);
 
     /* Must assign value after call ng_init_nodegroup_optimizer(). */
@@ -1051,6 +1040,47 @@ PlannedStmt* standard_planner(Query* parse, int cursorOptions, ParamListInfo bou
         result->has_obsrel = true;
     }
     result->plan_hint_warning = glob->hint_warning;
+    *plannerGlobal = glob;
+    return result;
+}
+
+PlannedStmt* standard_planner(Query* parse, int cursorOptions, ParamListInfo boundParams)
+{
+    PlannedStmt* result = NULL;
+    PlannerGlobal* glob = NULL;
+    const bool savedNodegroupExplain = u_sess->opt_cxt.enable_nodegroup_explain;
+    const bool savedDngatherSupport = u_sess->opt_cxt.is_dngather_support;
+
+    bool ngbk_is_multiple_nodegroup_scenario = false;
+    int ngbk_different_nodegroup_count = 1;
+    Distribution* ngbk_in_redistribution_group_distribution = NULL;
+    Distribution* ngbk_compute_permission_group_distribution = NULL;
+    Distribution* ngbk_query_union_set_group_distribution = NULL;
+    Distribution* ngbk_single_node_distribution = NULL;
+    ng_backup_nodegroup_options(&ngbk_is_multiple_nodegroup_scenario,
+        &ngbk_different_nodegroup_count,
+        &ngbk_in_redistribution_group_distribution,
+        &ngbk_compute_permission_group_distribution,
+        &ngbk_query_union_set_group_distribution,
+        &ngbk_single_node_distribution);
+
+    PG_TRY();
+    {
+        result = standard_planner_internal(parse, cursorOptions, boundParams, &glob);
+    }
+    PG_CATCH();
+    {
+        ng_restore_nodegroup_options(ngbk_is_multiple_nodegroup_scenario,
+            ngbk_different_nodegroup_count,
+            ngbk_in_redistribution_group_distribution,
+            ngbk_compute_permission_group_distribution,
+            ngbk_query_union_set_group_distribution,
+            ngbk_single_node_distribution);
+        u_sess->opt_cxt.enable_nodegroup_explain = savedNodegroupExplain;
+        u_sess->opt_cxt.is_dngather_support = savedDngatherSupport;
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
 
     ng_restore_nodegroup_options(ngbk_is_multiple_nodegroup_scenario,
         ngbk_different_nodegroup_count,
