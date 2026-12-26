@@ -2104,9 +2104,9 @@ bool PositionPageReuseEnabled(Relation index)
 #else
     // Generic WAL has no standby conflict for an old positional graph. Keep
     // both maintenance reuse and its allocator disabled in HA/recovery modes.
-    return IS_SINGLE_NODE && !ENABLE_DMS && !g_instance.smb_cxt.use_smb &&
-        !RecoveryInProgress() && !XLogStandbyInfoActive() && RelationIsPermanent(index) && !RelationUsesLocalBuffers(index) &&
-        !RelationIsPartitioned(index) && !RelationIsPartition(index) &&
+    return g_instance.role == VSINGLENODE && !ENABLE_DMS && !g_instance.smb_cxt.use_smb &&
+        !RecoveryInProgress() && !XLogStandbyInfoActive() && RelationIsPermanent(index) &&
+        !RelationUsesLocalBuffers(index) && !RelationIsPartitioned(index) && !RelationIsPartition(index) &&
         !RELATION_HAS_BUCKET(index) && !RelationIsBucket(index) && !RelationIsSegmentTable(index);
 #endif
 }
@@ -2118,7 +2118,7 @@ bool PositionOnlineReclaimEnabled(Relation index)
     return false;
 #else
     // Generic WAL does not conflict with standby readers holding an old slot.
-    return IS_SINGLE_NODE && !ENABLE_DMS && !g_instance.smb_cxt.use_smb &&
+    return g_instance.role == VSINGLENODE && !ENABLE_DMS && !g_instance.smb_cxt.use_smb &&
         !RecoveryInProgress() && !XLogStandbyInfoActive() && RelationIsPermanent(index) &&
         !RelationUsesLocalBuffers(index) && !RelationIsPartitioned(index) && !RelationIsPartition(index) &&
         !RELATION_HAS_BUCKET(index) && !RelationIsBucket(index) && !RelationIsSegmentTable(index);
