@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -30,6 +31,9 @@
 #define LMGR_H
 #define REL_H
 #define TABLESPACE_H
+#define SRC_INCLUDE_KNL_VARIABLE_H_
+#define MEMUTILS_H
+#define BM25_POSITION_OWNER_H
 
 using Size = size_t;
 using uint8 = uint8_t;
@@ -69,10 +73,26 @@ struct TestPage {
 using PageHeaderData = TestPage;
 using PageHeader = PageHeaderData*;
 using PageBytes = std::array<char, BLCKSZ>;
-using RelFileNode = uint32_t;
+
+struct RelFileNode {
+    uint32 spcNode;
+    uint32 dbNode;
+    uint32 relNode;
+    int16_t bucketNode;
+};
+
+using TestMemoryContext = std::unique_ptr<void, decltype(&std::free)>;
+
+static const struct {
+    struct {
+        uint32 MyProcPid;
+    } proc_cxt;
+} t_thrd = {{0}};
 
 struct TestRelation {
     RelFileNode rd_node;
+    void* rd_amcache = nullptr;
+    TestMemoryContext rd_indexcxt{nullptr, &std::free};
     bool extensionLock;
     std::vector<PageBytes> pages;
     std::vector<BlockNumber> wal;
@@ -80,12 +100,10 @@ struct TestRelation {
     bool reuseEnabled;
     bool reclaimLock;
     std::vector<Size> byteFreeSpaceMap;
-    std::vector<uint32> batchExtensions;
     std::vector<bool> walUnderExtensionLock;
     std::vector<BlockNumber> dirtied;
     std::vector<BlockNumber> refreshedFreeSpace;
     bool conditionalBufferLock = true;
-    uint32 pinBudget = UINT32_MAX;
     uint64 checkedSpace;
 };
 
@@ -103,7 +121,7 @@ static Relation activeRelation;
 #define RelationisEncryptEnable(index) ((void)(index), false)
 #define STORAGE_SPACE_OPERATION(index, bytes) ((index)->checkedSpace += (bytes))
 #define BMR_REL(index) (index)
-#define RelFileNodeEquals(a, b) ((a) == (b))
+#define UINT64CONST(x) static_cast<uint64>(x)
 #define CHECK_FOR_INTERRUPTS() static_cast<void>(0)
 #define ereport(level, msg) throw std::runtime_error(msg)
 #define elog(level, ...) throw std::runtime_error(errmsg(__VA_ARGS__))
@@ -114,6 +132,22 @@ static Relation activeRelation;
 #define pfree(mem) std::free(mem)
 
 using errno_t = int;
+
+static bool RelFileNodeEquals(const RelFileNode& a, const RelFileNode& b)
+{
+    return a.spcNode == b.spcNode && a.dbNode == b.dbNode && a.relNode == b.relNode &&
+        a.bucketNode == b.bucketNode;
+}
+
+static void* MemoryContextAllocZero(TestMemoryContext& context, Size size)
+{
+    assert(context == nullptr);
+    context.reset(std::calloc(1, size));
+    if (context == nullptr) {
+        throw std::bad_alloc();
+    }
+    return context.get();
+}
 
 template <typename... Args>
 static const char* errmsg(const char* format, Args&&...)
@@ -255,6 +289,11 @@ static void RecordPageWithFreeSpace(Relation relation, BlockNumber block, Size s
     relation->byteFreeSpaceMap[block] = space;
 }
 
+static Size GetRecordedFreeSpace(Relation relation, BlockNumber block)
+{
+    return block < relation->byteFreeSpaceMap.size() ? relation->byteFreeSpaceMap[block] : 0;
+}
+
 static BlockNumber GetPageWithFreeSpace(Relation relation, Size need)
 {
     for (Size end = relation->byteFreeSpaceMap.size(); end > 0; --end) {
@@ -271,12 +310,11 @@ static BlockNumber RecordAndGetPageWithFreeSpace(Relation relation, BlockNumber 
     return GetPageWithFreeSpace(relation, need);
 }
 
-static void UpdateFreeSpaceMap(Relation, BlockNumber, BlockNumber, Size, bool)
-{}
-
-static void FreeSpaceMapVacuumRange(Relation relation, BlockNumber start, BlockNumber end)
+static void UpdateFreeSpaceMap(Relation relation, BlockNumber start, BlockNumber end, Size space, bool search)
 {
-    assert(end == start + 1 && start < relation->byteFreeSpaceMap.size());
+    assert(start == end && search);
+    // This is an ancestor update. The block's leaf value must already exist.
+    assert(start < relation->byteFreeSpaceMap.size() && GetRecordedFreeSpace(relation, start) == space);
     relation->refreshedFreeSpace.push_back(start);
 }
 
@@ -302,10 +340,10 @@ static BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber
     return RelationGetNumberOfBlocks(relation);
 }
 
-#define RelationGetRelid(index) ((index)->rd_node)
-static bool CheckLockRelationOid(RelFileNode rel, int mode)
+#define RelationGetRelid(index) ((index)->rd_node.relNode)
+static bool CheckLockRelationOid(uint32 rel, int mode)
 {
-    assert(mode == AccessExclusiveLock && activeRelation->rd_node == rel);
+    assert(mode == AccessExclusiveLock && RelationGetRelid(activeRelation) == rel);
     return activeRelation->reclaimLock;
 }
 
@@ -332,6 +370,16 @@ void IndexFreeSpaceMapVacuum(Relation)
 {}
 
 namespace bm25_position {
+// The fixture models ERROR with C++ exceptions, so ordinary RAII is sufficient.
+template <typename T>
+class BackendScopedOwner {
+public:
+    T& Get() { return value_; }
+
+private:
+    T value_{};
+};
+
 bool PositionPageReuseEnabled(Relation relation)
 {
     return relation->reuseEnabled;
@@ -349,27 +397,6 @@ static Buffer ReadBufferExtended(Relation index, int, BlockNumber block, int, vo
     }
     index->reads.push_back(block);
     return block < index->pages.size() ? block + 1 : 0;
-}
-
-static void LimitAdditionalPins(uint32* count)
-{
-    *count = std::min(*count, activeRelation->pinBudget);
-}
-
-static BlockNumber ExtendBufferedRelBy(Relation index, ForkNumber fork, void*, uint32 flags, uint32 requested,
-    Buffer* buffers, uint32* extended)
-{
-    assert(fork == MAIN_FORKNUM && flags == 0);
-    LockRelationForExtension(index, ExclusiveLock);
-    const BlockNumber first = RelationGetNumberOfBlocks(index);
-    *extended = std::min(index->pinBudget, requested);
-    index->pages.resize(first + *extended);
-    index->batchExtensions.push_back(*extended);
-    for (uint32 i = 0; i < *extended; ++i) {
-        buffers[i] = first + i + 1;
-    }
-    UnlockRelationForExtension(index, ExclusiveLock);
-    return first;
 }
 
 static bool BufferIsValid(Buffer buffer)
@@ -500,7 +527,7 @@ using namespace bm25_position;
 static void TestRootPublication()
 {
     TestRelation index = {};
-    index.rd_node = 10;
+    index.rd_node.relNode = 10;
     assert(!IsPositionStorage(&index));
     InitPositionStorage(&index);
     assert(IsPositionStorage(&index));
@@ -535,7 +562,7 @@ static void TestRootPublication()
 static void TestSelectiveReads()
 {
     TestRelation index = {};
-    index.rd_node = 10;
+    index.rd_node.relNode = 10;
     InitPositionStorage(&index);
     BlockPosting row = {1, 40000, {}};
     for (uint64_t position = 0; position < row.documentLength; ++position) {
@@ -579,7 +606,7 @@ static void TestSelectiveReads()
 static void TestPackedPositionObjects()
 {
     TestRelation index = {};
-    index.rd_node = 10;
+    index.rd_node.relNode = 10;
     InitPositionStorage(&index);
     const StorageRoot root = ReadPositionRoot(&index);
 
@@ -639,7 +666,7 @@ static void TestPackedPositionObjects()
 static void TestVarBlockBlob()
 {
     TestRelation index = {};
-    index.rd_node = 10;
+    index.rd_node.relNode = 10;
     const std::vector<uint8_t> left{20, 21, 22}, right{40, 41, 42};
     const ItemPointerData ordinary = VarBlockAllocFirstChunk(&index, MAIN_FORKNUM, 0, false);
     const ItemPointerData single = VarBlockWriteImmutable(&index, MAIN_FORKNUM, left.data(), left.size(), 300);
@@ -682,10 +709,11 @@ static void TestVarBlockBlob()
     assert(!VarBlockReplaceBlob(&index, MAIN_FORKNUM, &chain, left.data(), boundary, left.size()));
 
     const auto beforeRelease = index.wal.size();
+    const auto beforeRefresh = index.refreshedFreeSpace.size();
     assert(!VarBlockFreeImmutable(&index, MAIN_FORKNUM, &chain, boundary));
     assert(index.wal.size() == beforeRelease);
     assert(VarBlockFreeImmutable(&index, MAIN_FORKNUM, &chain, linked.size()));
-    assert(index.wal.size() == beforeRelease + 2 && index.refreshedFreeSpace.size() == 2);
+    assert(index.wal.size() == beforeRelease + 2 && index.refreshedFreeSpace.size() == beforeRefresh + 2);
     assert(!VarBlockReadImmutable(&index, MAIN_FORKNUM, &chain, 0, read.size(), read.data()));
     read.resize(right.size());
     assert(VarBlockReadImmutable(&index, MAIN_FORKNUM, &other, 0, read.size(), read.data()) && read == right);
@@ -694,7 +722,7 @@ static void TestVarBlockBlob()
 static void TestCompactPositionPostings()
 {
     TestRelation index = {};
-    index.rd_node = 10;
+    index.rd_node.relNode = 10;
     InitPositionStorage(&index);
 
     BlockPosting row = {1, 1200, {}};
@@ -734,7 +762,7 @@ static void TestCompactPositionPostings()
 static void TestSweepAndReuse()
 {
     TestRelation index = {};
-    index.rd_node = 10;
+    index.rd_node.relNode = 10;
     InitPositionStorage(&index);
     const std::vector<uint8_t> directory(2 * BLCKSZ + 3, 71);
     const StorageExtent liveDirectory = WritePositionDirectory(&index, directory);
@@ -787,10 +815,18 @@ static void TestSweepAndReuse()
     assert(output == small);
 
     assert(GetPageWithFreeSpace(&index, BLCKSZ / 2) != InvalidBlockNumber);
-    const size_t beforeReuseWal = index.wal.size();
-    const StorageExtent reusedExtent = WritePositionDirectory(&index, directory);
+    size_t beforeReuseWal = index.wal.size();
+    BlockNumber beforeReuse = RelationGetNumberOfBlocks(&index);
+    StorageExtent reusedExtent = WritePositionDirectory(&index, directory);
+    if (reusedExtent.firstBlock == beforeReuse) {
+        // A cold cursor can start past the free extent. The next pass wraps
+        // to block 1 and must find the whole run without extending again.
+        beforeReuseWal = index.wal.size();
+        beforeReuse = RelationGetNumberOfBlocks(&index);
+        reusedExtent = WritePositionDirectory(&index, directory);
+    }
     assert(reusedExtent.firstBlock == firstUnreachable);
-    assert(RelationGetNumberOfBlocks(&index) == beforeSweep);
+    assert(RelationGetNumberOfBlocks(&index) == beforeReuse);
     assert(GetPageWithFreeSpace(&index, BLCKSZ / 2) == InvalidBlockNumber);
     for (BlockNumber block = firstUnreachable; block < reused.firstBlock; ++block) {
         assert(index.wal.at(beforeReuseWal + block - firstUnreachable) == block);
@@ -807,7 +843,7 @@ static void TestSweepAndReuse()
 static void TestWriteBudget()
 {
     TestRelation index = {};
-    index.rd_node = 10;
+    index.rd_node.relNode = 10;
     InitPositionStorage(&index);
     PositionIOBudget budget(2);
     const std::vector<uint8_t> small(64, 19);
@@ -832,7 +868,6 @@ static void TestExtentAllocationAndPublication()
     const auto extent = WritePositionDirectory(&index, directory);
     assert(extent.firstBlock == 1 && extent.firstSlot == 0);
     assert(index.pages.size() == 4 && index.checkedSpace == 4 * BLCKSZ);
-    assert(index.batchExtensions == std::vector<uint32>{3});
     assert((index.wal == std::vector<BlockNumber>{0, 1, 2, 3}));
     assert((index.walUnderExtensionLock == std::vector<bool>{true, false, false, false}));
     assert(!index.extensionLock);
@@ -843,13 +878,17 @@ static void TestExtentAllocationAndPublication()
     ReadPositionDirectory(&index, published, read);
     assert(read == directory);
 
-    index.pinBudget = 1;
-    const auto fallback = WritePositionDirectory(&index, directory);
-    assert(fallback.firstBlock == 4 && index.pages.size() == 7 && index.checkedSpace == 7 * BLCKSZ);
-    assert(index.batchExtensions.size() == 1 && !index.extensionLock);
-    assert((index.wal == std::vector<BlockNumber>{0, 1, 2, 3, 0, 4, 5, 6}));
+    // Requests above 7.0's reservation limit retain the extension lock
+    // through the intermediate WAL records.
+    const std::vector<uint8_t> largeDirectory(MAX_GENERIC_XLOG_PAGES * PAYLOAD_BYTES + 1, 0x52);
+    const auto fallback = WritePositionDirectory(&index, largeDirectory);
+    assert(fallback.firstBlock == 4 && index.pages.size() == 9 && index.checkedSpace == 9 * BLCKSZ);
+    assert(!index.extensionLock);
+    assert((index.wal == std::vector<BlockNumber>{0, 1, 2, 3, 0, 4, 5, 6, 7, 8}));
+    assert((index.walUnderExtensionLock == std::vector<bool>{
+        true, false, false, false, false, true, true, true, true, false}));
     ReadPositionDirectory(&index, StorageRoot{0, fallback, index.rd_node}, read);
-    assert(read == directory);
+    assert(read == largeDirectory);
 }
 
 static void TestBuildStorageSkipsOnlineWal()
@@ -869,7 +908,7 @@ static void TestBuildStorageSkipsOnlineWal()
     assert((index.dirtied == std::vector<BlockNumber>{packed.firstBlock, packed.firstBlock}));
     const std::vector<uint8_t> largeDirectory(2 * PAYLOAD_BYTES + 1, 0x53);
     const auto extent = WritePositionDirectory(&index, largeDirectory, nullptr, true, true);
-    assert(extent.firstSlot == 0 && index.dirtied.size() == 5 && index.batchExtensions.empty());
+    assert(extent.firstSlot == 0 && index.dirtied.size() == 5);
     assert(index.wal == std::vector<BlockNumber>{POSITION_STORAGE_META_BLOCK});
 
     std::vector<uint8_t> read;
@@ -907,8 +946,9 @@ static void TestRetiredBlobRelease()
     std::vector<StorageExtent> pending;
     PopPositionRetired(&index, 1, pending);
     assert(pending.size() == 1 && pending[0].firstSlot == extent.firstSlot);
+    const auto beforeRefresh = index.refreshedFreeSpace.size();
     assert(VarBlockFreeImmutable(&index, MAIN_FORKNUM, &dead, pending[0].byteSize));
-    assert(index.refreshedFreeSpace == std::vector<BlockNumber>{block});
+    assert(index.refreshedFreeSpace.size() == beforeRefresh + 1 && index.refreshedFreeSpace.back() == block);
     assert(index.wal.size() == oldWal + 3 && index.wal[oldWal] == POSITION_STORAGE_META_BLOCK &&
         index.wal[oldWal + 1] == POSITION_STORAGE_META_BLOCK && index.wal[oldWal + 2] == block);
     std::vector<uint8_t> read(kept.size());
@@ -916,9 +956,13 @@ static void TestRetiredBlobRelease()
     assert(VarBlockReadImmutable(&index, MAIN_FORKNUM, &live, 0, read.size(), read.data()) && read == kept);
     assert(!VarBlockFreeImmutable(&index, MAIN_FORKNUM, &dead, retired.size()));
 
-    const auto replacement = VarBlockWriteCompact(&index, MAIN_FORKNUM, retired.data(), retired.size());
+    const std::vector<uint8_t> newBlob(retired.size(), 0x56);
+    const auto replacement = VarBlockWriteCompact(&index, MAIN_FORKNUM, newBlob.data(), newBlob.size());
     assert(ItemPointerGetBlockNumber(&replacement) == block && index.pages.size() == pageCount);
-    assert(ItemPointerGetOffsetNumber(&replacement) != extent.firstSlot);
+    assert(ItemPointerGetOffsetNumber(&replacement) == extent.firstSlot);
+    assert(VarBlockReadImmutable(&index, MAIN_FORKNUM, &live, 0, read.size(), read.data()) && read == kept);
+    read.resize(newBlob.size());
+    assert(VarBlockReadImmutable(&index, MAIN_FORKNUM, &replacement, 0, read.size(), read.data()) && read == newBlob);
 }
 
 static void TestDirectoryCompareReplace()

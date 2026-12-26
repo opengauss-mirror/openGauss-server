@@ -531,9 +531,9 @@ static bool ReservePositionExtent(Relation index, uint32 pages, Buffer* buffers)
     }
     /* The 7.0 buffer manager has no multi-page reservation API. Hold the
      * extension lock while allocating P_NEW pages so the returned range is
-     * contiguous, then leave the pages pinned for WriteExtent to latch. */
+     * contiguous, then leave the pages pinned for WriteExtent to latch.
+     * ReadBufferExtended accounts for the space allocated by each P_NEW. */
     LockRelationForExtension(index, ExclusiveLock);
-    STORAGE_SPACE_OPERATION(index, static_cast<uint64>(BLCKSZ) * pages);
     BlockNumber first = InvalidBlockNumber;
     uint32 reserved = 0;
     for (; reserved < pages; ++reserved) {

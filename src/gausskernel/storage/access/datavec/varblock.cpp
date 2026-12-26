@@ -85,22 +85,13 @@ static void VarBlockFsmUpdateIfMain(Relation rel, ForkNumber forkNum, Buffer buf
     if (forkNum != MAIN_FORKNUM) {
         return;
     }
+    const BlockNumber blkno = BufferGetBlockNumber(buf);
+    const Size freespace = PageGetFreeSpace(BufferGetPage(buf));
+    RecordPageWithFreeSpace(rel, blkno, freespace);
     if (building) {
-        /*
-         * Builds and fresh blob pages need FSM updates to be immediately
-         * visible to subsequent GetPageWithFreeSpace calls.
-         *
-         * Record this block's leaf category, then propagate the actual maximum
-         * of each FSM subtree. UpdateFreeSpaceMap would copy this one page's
-         * category to every ancestor, hiding other reusable pages whenever
-         * this page has less space than its siblings. The range is half-open
-         * and visits only this block's FSM path, not the relation's data pages.
-         */
-        BlockNumber blkno = BufferGetBlockNumber(buf);
-        Size freespace = PageGetFreeSpace(BufferGetPage(buf));
+        /* 7.0's UpdateFreeSpaceMap updates ancestors, so the leaf must be
+         * set first for GetPageWithFreeSpace to find this page. */
         UpdateFreeSpaceMap(rel, blkno, blkno, freespace, true);
-    } else {
-        RecordPageWithFreeSpace(rel, BufferGetBlockNumber(buf), PageGetFreeSpace(BufferGetPage(buf)));
     }
 }
 
