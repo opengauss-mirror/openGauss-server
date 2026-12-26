@@ -5589,7 +5589,7 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
     int i = 0;
 
     ExecStoreTuple(bufferedTuple, myslot, InvalidBuffer, false);
-    if (!ExecCheckIndexConstraints(myslot, estate, 
+    if (!ExecCheckIndexConstraints(myslot, estate,
         actualHeap,
         partition,
         &isgpi, bucketId, &conflictInfo, &conflictPartOid, &conflictBucketid)) {
@@ -5600,7 +5600,7 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
     }
 
     (void)tableam_tuple_insert(rel, bufferedTuple, mycid, hiOptions, bistate);
-        
+
     oldcontext = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
 
 #ifdef ENABLE_HTAP
@@ -5664,7 +5664,7 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
     Oid partitionOid = InvalidOid;
     bool ignore = DB_IS_CMPT(B_FORMAT) && estate->es_plannedstmt != NULL && estate->es_plannedstmt->hasIgnore;
     bool tryInSingleMode = false;
- 
+
 
     if (bufferedTuples == NULL)
         return;
@@ -9313,7 +9313,7 @@ char* TrimStrQuote(const char* str, bool isQuote)
     return cpyStr;
 }
 
-char* TrimStr(const char* str) 
+char* TrimStr(const char* str)
 {
     return TrimStrQuote(str, false);
 }

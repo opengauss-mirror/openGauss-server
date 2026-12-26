@@ -1171,7 +1171,7 @@ static Datum ExecEvalRownum(RownumState* exprstate, ExprContext* econtext, bool*
 }
 
 /*----------------------------------------------------------------
-* find_uservar_in_expr: A recursive function 
+* find_uservar_in_expr: A recursive function
 * For UserSetElemnt like @var := sin(@var), already remember root
 * as Sin's exprState, and this function is used to find wheter @var
 * is used in here.
@@ -1281,7 +1281,7 @@ static void find_uservar_in_expr(ExprState *root, char *return_name, bool *if_us
             InfiniteTestState* parent = (InfiniteTestState*)root;
             find_uservar_in_expr(parent->arg,return_name, if_use);
         } break;
-        case T_SubPlanState: 
+        case T_SubPlanState:
             break;
         default: {
             ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmodule(MOD_DFS),
@@ -1291,7 +1291,7 @@ static void find_uservar_in_expr(ExprState *root, char *return_name, bool *if_us
 }
 
 
-static char* CStringFromDatum(Oid typeoid, Datum d) 
+static char* CStringFromDatum(Oid typeoid, Datum d)
 {
     bool isVarlena;
     Oid outOid = InvalidOid;
@@ -1383,7 +1383,7 @@ static Datum ExecEvalParamExec(ExprState* exprstate, ExprContext* econtext, bool
 
    if (isDone != NULL)
        *isDone = ExprSingleResult;
-    
+
     if (u_sess->parser_cxt.in_userset) {
         u_sess->parser_cxt.has_set_uservar = true;
     }
@@ -3084,7 +3084,7 @@ extern bool func_has_refcursor_args(Oid Funcid, FunctionCallInfoData* fcinfo)
     if (func_has_out_param && (return_refcursor || procStruct->prorettype == REFCURSOROID)) {
         fcinfo->refcursor_data.return_number = out_count + 1;
     }
-    
+
    ReleaseSysCache(proctup);
    return use_cursor;
 }
@@ -5231,15 +5231,15 @@ static Datum ExecEvalNanTest(NanTestState* nstate, ExprContext* econtext, bool* 
     if (isDone && *isDone == ExprEndResult)
         return result; /* nothing to check */
 
-    /* 
-     * Evaluate value IS [NOT] NAN. 
+    /*
+     * Evaluate value IS [NOT] NAN.
      * if number value is NAN and without NOT, return true, else false; if with NOT, the result is reversed;
      * if charater string is 'NAN'、'INF'(ignore case) or others which can't cast to float8, throw errors;
      * Especially for NULL, no matter IS_NAN or IS_NOT_NAN all return NULL.
      */
 
     if (*isNull) {
-        return (Datum)0; 
+        return (Datum)0;
     }
 
     val = DatumGetFloat8(result);
@@ -5286,15 +5286,15 @@ static Datum ExecEvalInfiniteTest(InfiniteTestState* nstate, ExprContext* econte
     if (isDone && *isDone == ExprEndResult)
         return result; /* nothing to check */
 
-    /* 
-     * Evaluate value IS [NOT] INFINITE. 
+    /*
+     * Evaluate value IS [NOT] INFINITE.
      * if number value is INFINITE and without NOT, return true, else false; if with NOT, the result is reversed;
      * if charater string is 'INF'、'NAN' (ignore case) or others which can't cast to float8, thrown errors;
      * Especially for NULL, no matter IS_INFINITE or IS_NOT_INFINITE all return NULL.
      */
 
     if (*isNull) {
-        return (Datum)0; 
+        return (Datum)0;
     }
 
     val = DatumGetFloat8(result);
@@ -5776,7 +5776,7 @@ static Datum ExecEvalCoerceViaIO(CoerceViaIOState* iostate, ExprContext* econtex
         u_sess->parser_cxt.fmt_str = iostate->fmtstr;
         u_sess->parser_cxt.nls_fmt_str = iostate->nlsfmtstr;
     }
-   
+
     result = InputFunctionCall(&iostate->infunc, string, iostate->intypioparam, -1);
 
     /* The input function cannot change the null/not-null status */
@@ -5965,7 +5965,7 @@ static Datum ExecEvalCursorExpression(CursorExpressionState* state, ExprContext*
     const char* portal_name;
     MemoryContext oldContext;
     CursorExpression* cursor_expression = state->cursor_expression;
-    PlannedStmt* portal_plan_stmt = NULL; 
+    PlannedStmt* portal_plan_stmt = NULL;
     if (isDone != NULL) {
         *isDone = ExprSingleResult;
     }
@@ -5991,7 +5991,7 @@ static Datum ExecEvalCursorExpression(CursorExpressionState* state, ExprContext*
         "SELECT", /* cursor's query is always a SELECT */
         list_make1(portal_plan_stmt),
         NULL);
-             
+
     PortalStart(portal, econtext->ecxt_param_list_info, 0, GetActiveSnapshot());
 
     int state_param_number = list_length(state->param);
@@ -6845,7 +6845,7 @@ ExprState* ExecInitExprByRecursionInternal(Expr* node, PlanState* parent)
                 pstate->encoding = get_valid_charset_by_collation(argcollation);
             }
             pstate->arg = ExecInitExpr(pkey->arg, parent);
-            
+
             state = (ExprState*)pstate;
         } break;
         case T_UserSetElem: {
@@ -7783,25 +7783,25 @@ bool IsJoinExprNull(List *joinExpr, ExprContext *econtext)
 {
     ListCell *lc;
     bool joinkeys_null = true;
- 
+
     Assert(joinExpr != nullptr);
- 
+
     foreach(lc, joinExpr) {
         ExprState *keyexpr = (ExprState *) lfirst(lc);
         bool isNull = false;
- 
+
         /*
          * Evaluate the current join attribute value of the tuple
          */
         ExecEvalExpr(keyexpr, econtext, &isNull, NULL);
- 
+
         if (!isNull) {
             /* Found at least one non-null join expression, we're done */
             joinkeys_null = false;
             break;
         }
     }
- 
+
     return joinkeys_null;
 }
 
@@ -7951,7 +7951,7 @@ static Datum GetPriorValue(TupleTableSlot *slot, ExprState *exprstate, ExprConte
 
     /*
      * When the number of '/' characters is less than SPLIT_COUNT,
-     * it means that there is only the current node on the path 
+     * it means that there is only the current node on the path
      * from the root to the current node, that is, the current node
      * does not have a parent node, so it should be null at this time.
      */

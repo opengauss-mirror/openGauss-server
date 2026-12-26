@@ -2599,4 +2599,3 @@ IndexBulkDeleteResult* VacuumPositionIndex(IndexVacuumInfo* info, IndexBulkDelet
 }
 
 } // namespace bm25_position
-

@@ -289,7 +289,7 @@ static void acquireSamplesForPartitionedRelation(
     }
 
     if (RelationIsPartitioned(relation)) {
-        if (relation->rd_rel->relkind == RELKIND_RELATION) {  
+        if (relation->rd_rel->relkind == RELKIND_RELATION) {
             int totalRangePartitionNumber = GetTotalPartitionNumber(relation);
             int totalPartitionNumber = totalRangePartitionNumber;
             int nonzeroPartitionNumber = 0;
@@ -388,7 +388,7 @@ static RelPageType EstimatePartitionIndexPages(Relation relation, Relation index
     }
 
     /* normal partitioned index, including crossbucket index */
-    if (sampledPartitionIds == NIL) {   
+    if (sampledPartitionIds == NIL) {
         return indexRelation->rd_rel->relpages;
     }
 
@@ -470,7 +470,7 @@ static void TryUseSubpartitionStatistic(Relation relation, Oid partOid, Oid subp
         partitionClose(relation, partition, AccessShareLock);
         return;
     }
-    
+
     rel->statisticFlag = SUBPARTITION_LEVEL_STATISTIC;
     Partition subpartition = partitionOpen(fakeRel1, subpartOid, NoLock);
     Relation fakeRel2 = partitionGetRelation(fakeRel1, subpartition);
@@ -897,7 +897,7 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
 #endif
                     if (!RelationIsPartitioned(indexRelation)) { /* non-partitioned index */
                         if (RELATION_CREATE_BUCKET(indexRelation)) {
-                            info->pages = RelationGetNumberOfBlocksInFork(indexRelation, MAIN_FORKNUM, true); 
+                            info->pages = RelationGetNumberOfBlocksInFork(indexRelation, MAIN_FORKNUM, true);
                         } else {
                             info->pages = RelationGetNumberOfBlocks(indexRelation);
                         }
@@ -965,7 +965,7 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
         relation->rd_tam_ops->scan_set_tidrange != NULL &&
         relation->rd_tam_ops->scan_getnextslot_tidrange != NULL)
         rel->amflags |= AMFLAG_HAS_TID_RANGE;
-        
+
     heap_close(relation, NoLock);
 
     /*
@@ -1550,7 +1550,7 @@ void estimate_rel_size(Relation rel, int32* attr_widths, RelPageType* pages, dou
                 rel->rd_rel->relkind != RELKIND_INDEX && !is_table_vacuumed_or_analyzed(rel->rd_id)) {
                 curpages = 10;
             }
-                
+
             /* report estimated # pages */
             *pages = curpages;
             /* quick exit if rel is clearly empty */
@@ -1884,7 +1884,7 @@ static List* get_relation_constraints(PlannerInfo* root, Oid relationObjectId, R
 
                     ntest->arg = (Expr*)makeVar(varno, i, att->atttypid, att->atttypmod, att->attcollation, 0);
                     ntest->nulltesttype = IS_NOT_NULL;
-                    
+
                     /*
                      * argisrow=false is correct even for a composite column,
                      * because attnotnull does not represent a SQL-spec IS NOT
@@ -2190,7 +2190,7 @@ List* build_index_tlist(PlannerInfo* root, IndexOptInfo* index, Relation heapRel
             Form_pg_attribute att_tup;
 
             if (indexkey < 0) {
-                att_tup = SystemAttributeDefinition(indexkey, heapRelation->rd_rel->relhasoids, 
+                att_tup = SystemAttributeDefinition(indexkey, heapRelation->rd_rel->relhasoids,
                     RELATION_HAS_BUCKET(heapRelation), RELATION_HAS_UIDS(heapRelation));
             } else {
                 att_tup = &heapRelation->rd_att->attrs[indexkey - 1];
@@ -2730,34 +2730,34 @@ double spq_estimate_partitioned_numtuples(Relation rel)
     List *inheritors;
     ListCell *lc;
     double totaltuples;
- 
+
     if (rel->rd_rel->reltuples > 0)
         return rel->rd_rel->reltuples;
- 
+
     inheritors = find_all_inheritors(RelationGetRelid(rel), AccessShareLock, NULL);
     totaltuples = 0;
     foreach (lc, inheritors) {
         Oid childid = lfirst_oid(lc);
         Relation childrel;
         double childtuples;
- 
+
         if (childid != RelationGetRelid(rel))
             childrel = try_table_open(childid, NoLock);
         else
             childrel = rel;
- 
+
         childtuples = childrel->rd_rel->reltuples;
- 
+
         if (childtuples == 0 && rel_is_external_table(RelationGetRelid(childrel))) {
 #define DEFAULT_EXTERNAL_TABLE_TUPLES 1000000
             childtuples = DEFAULT_EXTERNAL_TABLE_TUPLES;
         }
         totaltuples += childtuples;
- 
+
         if (childrel != rel)
             heap_close(childrel, NoLock);
     }
     return totaltuples;
 }
- 
+
 #endif

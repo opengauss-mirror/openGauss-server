@@ -108,7 +108,7 @@ ExecInitExprByFlatten(Expr *node, PlanState *parent)
     if (nodeTag(node) != T_TargetEntry) {
         state->resultType = exprType((Node*)node);
 	}
-		
+
 	/* Insert EEOP_*_FETCHSOME steps as needed */
 	ExecInitExprSlots(state, (Node *) node);
 
@@ -611,14 +611,14 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				scratch.d.constval.isnull = con->constisnull;
 				scratch.d.constval.con = (Const *) node;
 
-				if (parent_node && IsA(parent_node, FuncExpr) && 
+				if (parent_node && IsA(parent_node, FuncExpr) &&
 					expr_func_has_refcursor_args(((FuncExpr*)parent_node)->funcid))
 					scratch.d.constval.is_cursor = true;
 				else
 					scratch.d.constval.is_cursor = false;
 
 				ExprEvalPushStep(state, &scratch);
-				break;			
+				break;
 			}
 		case T_UserVar:
 		case T_SetVariableExpr:
@@ -656,13 +656,13 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					SetVariableExpr* setvar = (SetVariableExpr*)transformSetVariableExpr((SetVariableExpr*)node);
 					con = (Const*)setvar->value;
 				}
-				
+
 				scratch.d.uservar.con = con;
 				ExprEvalPushStep(state, &scratch);
 
 				break;
 			}
-		case T_UserSetElem: 
+		case T_UserSetElem:
 			{
             	UserSetElem* useexpr = (UserSetElem*)node;
             	// UserSetElemState* usestate = (UserSetElemState*)makeNode(UserSetElemState);
@@ -676,7 +676,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 			}
 		case T_Param:
 			{
-				Param *param = (Param *) node;			
+				Param *param = (Param *) node;
 
 				switch (param->paramkind)
 				{
@@ -691,7 +691,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 						scratch.d.param.paramid = param->paramid;
 						scratch.d.param.paramtype = param->paramtype;
 
-						if (parent_node && IsA(parent_node, FuncExpr) && 
+						if (parent_node && IsA(parent_node, FuncExpr) &&
 							expr_func_has_refcursor_args(((FuncExpr*)parent_node)->funcid))
 							scratch.d.param.is_cursor = true;
 						else
@@ -746,8 +746,8 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				GroupingFunc *grp_node = (GroupingFunc *) node;
 				Agg		   *agg;
 
-				if (!state->parent 
-					|| (!IsA(state->parent, AggState) && !IsA(state->parent, VecAggState)) 
+				if (!state->parent
+					|| (!IsA(state->parent, AggState) && !IsA(state->parent, VecAggState))
 					|| (!IsA(state->parent->plan, Agg) && !IsA(state->parent->plan, VecAgg)))
 					elog(ERROR, "GroupingFunc found in non-Agg plan node");
 
@@ -761,7 +761,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					scratch.d.grouping_func.clauses = NIL;
 
 				ExprEvalPushStep(state, &scratch);
-				break;				
+				break;
 			}
 		case T_WindowFunc:
 			{
@@ -769,7 +769,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				WindowFuncExprState* wfstate = makeNode(WindowFuncExprState);
 				wfstate->wfunc = wfunc;
 				wfstate->xprstate.expr = node;
-				
+
 				if (state->parent && (IsA(state->parent, WindowAggState) || IsA(state->parent, VecWindowAggState))) {
 					WindowAggState* winstate = (WindowAggState*)state->parent;
 					int nfuncs;
@@ -806,7 +806,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				ArrayRef *aref = (ArrayRef *) node;
 
 				ExecInitArrayRef(&scratch, aref, state, resv, resnull, node);
-				break;		
+				break;
 			}
 		case T_Bm25PositionExpr:
 			{
@@ -842,7 +842,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 							 state);
 				ExprEvalPushStep(state, &scratch);
 				break;
-			}		
+			}
 		case T_DistinctExpr:
 			{
 				DistinctExpr *op = (DistinctExpr *) node;
@@ -865,7 +865,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				break;
 			}
 		case T_NullIfExpr:
-			{	
+			{
 				NullIfExpr *op = (NullIfExpr *) node;
 
 				ExecInitFunc(&scratch, node,
@@ -883,7 +883,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				 */
 				scratch.opcode = EEOP_NULLIF;
 				ExprEvalPushStep(state, &scratch);
-				break;	
+				break;
 			}
 		case T_ScalarArrayOpExpr:
 			{
@@ -1134,7 +1134,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				ExprEvalPushStep(state, &scratch);
 				break;
-			}	
+			}
 		case T_FieldStore:
 			{
 				FieldStore *fstore = (FieldStore *) node;
@@ -1359,7 +1359,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				break;
 			}
 
-			/* note that CaseWhen expressions are handled within this block */	
+			/* note that CaseWhen expressions are handled within this block */
 		case T_CaseExpr:
 			{
 				CaseExpr   *caseExpr = (CaseExpr *) node;
@@ -1556,7 +1556,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 
 				/* and then collect all into an array */
 				ExprEvalPushStep(state, &scratch);
-				break;			
+				break;
 			}
 		case T_RowExpr:
 			{
@@ -2038,7 +2038,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 									   resv, resnull, node);
 				break;
 			}
-		case T_CoerceToDomainValue:	
+		case T_CoerceToDomainValue:
 			{
 				/*
 				 * Read from location identified by innermost_domainval.  Note
@@ -2114,7 +2114,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 					scratch.d.hash_filter.argvalue = NULL;
 					scratch.d.hash_filter.argnull = NULL;
 				}
-				
+
 				foreach (l, htest->arg) {
 					Expr *e = (Expr *) lfirst(l);
 
@@ -2123,7 +2123,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 									&scratch.d.hash_filter.argnull[idx], node);
 					idx++;
             	}
-				
+
 				scratch.d.hash_filter.arg = outlist;
             	scratch.d.hash_filter.bucketMap = get_bucketmap_by_execnode(state->parent->plan->exec_nodes,
                                                           state->parent->state->es_plannedstmt,
@@ -2141,7 +2141,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 			{
 				NanTest *ntest = (NanTest *) node;
 
-				if (ntest ->nantesttype == IS_NAN) 
+				if (ntest ->nantesttype == IS_NAN)
 				{
 					scratch.opcode = EEOP_NANTEST_ISNAN;
 				}
@@ -2158,8 +2158,8 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				scratch.d.decspecexpr.value = (Datum *) palloc(sizeof(Datum));
 				scratch.d.decspecexpr.isnull = (bool *) palloc(sizeof(bool));
 				/* first evaluate argument into result variable */
-				ExecInitExprRec(ntest->arg, state, 
-							    scratch.d.decspecexpr.value, scratch.d.decspecexpr.isnull, 
+				ExecInitExprRec(ntest->arg, state,
+							    scratch.d.decspecexpr.value, scratch.d.decspecexpr.isnull,
 								node);
 				scratch.d.decspecexpr.expr = node;
 
@@ -2179,7 +2179,7 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				{
 					scratch.opcode = EEOP_INFINITETEST_ISNOTINFINITE;
 				}
-				else 
+				else
 				{
 					elog(ERROR, "unrecognized infinitetesttype: %d",
 							(int) itest->infinitetesttype);
@@ -2189,17 +2189,17 @@ ExecInitExprRec(Expr *node, ExprState *state,
 				scratch.d.decspecexpr.isnull = (bool *) palloc(sizeof(bool));
 				/* first evaluate argument into result variable */
 				ExecInitExprRec(itest->arg, state,
-								scratch.d.decspecexpr.value, scratch.d.decspecexpr.isnull, 
+								scratch.d.decspecexpr.value, scratch.d.decspecexpr.isnull,
 								node);
 				scratch.d.decspecexpr.expr = node;
-								
+
 				/* then push the test of that argument */
 				ExprEvalPushStep(state, &scratch);
 				break;
 			}
 		default:
 			elog(ERROR, "unrecognized node type: %d, line=%d, func:%s",
-				 (int) nodeTag(node), __LINE__, __func__);	
+				 (int) nodeTag(node), __LINE__, __func__);
 			break;
 	}
 }
@@ -2273,7 +2273,7 @@ ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args, Oid funcid,
 							   "cannot pass more than %d arguments to a function",
 							   FUNC_MAX_ARGS,
 							   FUNC_MAX_ARGS)));
-	
+
 #ifdef ENABLE_MULTIPLE_NODES
     if (IS_PGXC_COORDINATOR && (t_thrd.proc->workingVersionNum  >= STP_SUPPORT_COMMIT_ROLLBACK)) {
         supportTranaction = true;
@@ -2355,7 +2355,7 @@ ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args, Oid funcid,
 	scratch->d.func.fn_addr = flinfo->fn_addr;
 	scratch->d.func.nargs = nargs;
 	scratch->d.func.args = args;
-	
+
 	/* We only support non-set functions here */
 	if (flinfo->fn_retset)
 		ereport(ERROR,
@@ -2409,7 +2409,7 @@ ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args, Oid funcid,
 
         if (IsA(arg, Param)) {
             Param* param = (Param*) arg;
-            if (param->paramkind == PARAM_EXTERN 
+            if (param->paramkind == PARAM_EXTERN
                 && (OidIsValid(param->tableOfIndexType) || OidIsValid(param->recordVarTypOid))) {
                 func_flags |= FUNC_EXPR_FLAG_ORACLE_COMPATIBILITY;
             }
@@ -2448,7 +2448,7 @@ ExecInitFunc(ExprEvalStep *scratch, Expr *node, List *args, Oid funcid,
  */
 static void
 ExecInitExprSlots(ExprState *state, Node *node)
-{	
+{
     LastAttnumInfo info = {0, 0, 0};
 
 	/*
@@ -2644,7 +2644,7 @@ ExecInitArrayRef(ExprEvalStep *scratch, ArrayRef *aref,
 	arefstate->refupperindexpr_count = list_length(aref->refupperindexpr);
 	arefstate->plpgsql_index = 0;
 	arefstate->typOid = exprType((Node*)aref);
-	
+
 	/*
 	 * If refexpr yields NULL, and it's a fetch, then result is NULL.  We can
 	 * implement this with just JUMP_IF_NULL, since we evaluated the array
@@ -3214,7 +3214,7 @@ static ExprEvalOp ExecBuildAggCollectOpcodeInit(AggStatePerTrans pertrans, Funct
     }
 }
 
-static void ExecBuildAggTransCall(ExprState *state, AggState *aggstate, ExprEvalStep *scratch, FunctionCallInfo fcinfo, 
+static void ExecBuildAggTransCall(ExprState *state, AggState *aggstate, ExprEvalStep *scratch, FunctionCallInfo fcinfo,
     AggStatePerTrans pertrans, int transno, int setno, int setoff, bool ishash, bool iscollect)
 {
     MemoryContext aggcontext;

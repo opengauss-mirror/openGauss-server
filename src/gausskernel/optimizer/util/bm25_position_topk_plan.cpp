@@ -376,4 +376,3 @@ Plan* Bm25PositionTopKPlan(PlannerInfo* root, Plan* fallback, double estimatedBo
     topk->methods = &Bm25PositionTopKPlanMethods;
     return &topk->scan.plan;
 }
-

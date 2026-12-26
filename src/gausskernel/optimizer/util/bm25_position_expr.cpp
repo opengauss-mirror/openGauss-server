@@ -199,4 +199,3 @@ Datum bm25_score(PG_FUNCTION_ARGS)
         errmsg("bm25_score requires a column bound to a positional BM25 query")));
     PG_RETURN_NULL();
 }
-

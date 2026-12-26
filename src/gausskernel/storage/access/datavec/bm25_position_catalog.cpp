@@ -1374,4 +1374,3 @@ Datum bm25_position_refresh_stats_for_analyzer(PG_FUNCTION_ARGS)
     PG_RETURN_INT64(bm25_position::RefreshColumnCorpus(
         PG_GETARG_OID(0), PG_GETARG_INT16(1), true, PG_GETARG_INT64(2)));
 }
-
