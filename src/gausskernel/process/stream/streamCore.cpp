@@ -383,7 +383,8 @@ StreamNodeGroup::StreamNodeGroup()
     parallel_indexscan_map = NULL;
     parallel_indexscan_size = 0;
 
-    if (!IsInitdb) {
+    /* A NULL array tells StartupStreamThread to skip undo copyback from producers. */
+    if (!IsInitdb && g_instance.attr.attr_storage.enable_ustore) {
         group_undozone_array = (StreamUndoZoneData **)palloc0(sizeof(StreamUndoZoneData *) * MAX_QUERY_DOP);
         for (int i = 0; i < MAX_QUERY_DOP; i++) {
             group_undozone_array[i] = (StreamUndoZoneData *)palloc0(sizeof(StreamUndoZoneData));

@@ -308,17 +308,20 @@ void StreamProducer::init(TupleDesc desc, StreamTxnContext txnCxt, ParamListInfo
     m_nodeGroup = u_sess->stream_cxt.global_obj;
     registerGroup();
     m_sync_guc_variables = KNL_UTILS_GUC_FIELD(&u_sess->utils_cxt, sync_guc_variables);
-    m_producer_undozone = (StreamUndoZoneData *)palloc0(sizeof(StreamUndoZoneData));
+    /* The producer needs this state only to exchange undo information with the main worker. */
+    if (g_instance.attr.attr_storage.enable_ustore) {
+        m_producer_undozone = (StreamUndoZoneData *)palloc0(sizeof(StreamUndoZoneData));
 
-    for (auto i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-        UndoPersistence upersistence = static_cast<UndoPersistence>(i);
-        m_producer_undozone->undo_cxt.zids[upersistence] = INVALID_ZONE_ID;
-        m_producer_undozone->undo_cxt.prevXid[upersistence] = InvalidTransactionId;
-        m_producer_undozone->undo_cxt.slots[upersistence] = NULL;
-        m_producer_undozone->undo_cxt.slotPtr[upersistence] = INVALID_UNDO_REC_PTR;
+        for (auto i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+            UndoPersistence upersistence = static_cast<UndoPersistence>(i);
+            m_producer_undozone->undo_cxt.zids[upersistence] = INVALID_ZONE_ID;
+            m_producer_undozone->undo_cxt.prevXid[upersistence] = InvalidTransactionId;
+            m_producer_undozone->undo_cxt.slots[upersistence] = NULL;
+            m_producer_undozone->undo_cxt.slotPtr[upersistence] = INVALID_UNDO_REC_PTR;
+        }
+        m_producer_undozone->undo_cxt.transUndoSize = 0;
+        m_producer_undozone->undo_cxt.fetchRecord = false;
     }
-    m_producer_undozone->undo_cxt.transUndoSize = 0;
-    m_producer_undozone->undo_cxt.fetchRecord = false;
 
     /* flag this stream object as already init. */
     m_init = true;

@@ -593,6 +593,12 @@ int PrepareUndoRecord(_in_ URecVector *urecvec, _in_ UndoPersistence upersistenc
         return UNDO_RET_FAIL;
     }
 
+    /* Check for disabled Ustore before a stream worker looks up an unallocated undo zone. */
+    if (!g_instance.attr.attr_storage.enable_ustore && !t_thrd.xlog_cxt.InRecovery) {
+        ereport(ERROR, (errmsg(UNDOFORMAT("Ustore is disabled, "
+            "please set GUC enable_ustore=on and restart database."))));
+    }
+
     bool need_alloc_zone_for_stream =
         IsUnderPostmaster && !RecoveryInProgress() && !t_thrd.xlog_cxt.InRecovery && StreamThreadAmI();
     undo::UndoZone *uzone = nullptr;
@@ -622,10 +628,6 @@ int PrepareUndoRecord(_in_ URecVector *urecvec, _in_ UndoPersistence upersistenc
             urec->SetUinfo(UNDO_UREC_INFO_TRANSAC);
         }
     } else {
-        if (!g_instance.attr.attr_storage.enable_ustore) {
-            ereport(ERROR, (errmsg(UNDOFORMAT("Ustore is disabled, "
-                "please set GUC enable_ustore=on and restart database."))));
-        }
         needSwitch = undo::CheckNeedSwitch(upersistence);
         if (needSwitch) {
             ereport(ERROR, (errmsg("Need switch zone when PrepareUndoRecord!"

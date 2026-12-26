@@ -328,10 +328,14 @@ static void ResourceOwnerReleaseInternal(
     t_thrd.utils_cxt.CurrentResourceOwner = owner;
 
     if (phase == RESOURCE_RELEASE_BEFORE_LOCKS) {
-        if (owner == t_thrd.utils_cxt.TopTransactionResourceOwner) {
+        /* Failed operations may have prepared undo records before detecting that Ustore is disabled. */
+        if (owner == t_thrd.utils_cxt.TopTransactionResourceOwner &&
+            (g_instance.attr.attr_storage.enable_ustore || !isCommit || t_thrd.xlog_cxt.InRecovery)) {
             if (t_thrd.ustore_cxt.urecvec) {
+                /* The thread reuses this record vector across transactions. */
                 t_thrd.ustore_cxt.urecvec->Reset(false);
             }
+            /* The top-level resource owner holds undo buffer pins across subtransactions. */
             ReleaseUndoBuffers();
             undo::ReleaseSlotBuffer();
         }

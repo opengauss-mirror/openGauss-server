@@ -661,7 +661,8 @@ void BaseInit(void)
     InitSync();
     smgrinit();
     InitBufferPoolAccess();
-    if (!ENABLE_DSS) {
+    /* Avoid reserving an exit callback slot when there are no undo zones to release. */
+    if (!ENABLE_DSS && g_instance.attr.attr_storage.enable_ustore) {
         undo::UndoLogInit();
     }
 }
