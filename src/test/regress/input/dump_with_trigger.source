@@ -72,7 +72,11 @@ SELECT tgname AS trigger_name,
        tgfoid::regproc AS function_name,
        tgattr AS trigger_columns,
        tgqual AS qualifier
-FROM pg_trigger order by 1;
+FROM pg_trigger
+WHERE tgrelid IN ('test_trigger_src_tbl'::regclass,
+                  'test_trigger_src_tbl2'::regclass,
+                  'test_trigger_src_tbl3'::regclass)
+ORDER BY 1;
 
 
 \! @abs_bindir@/gs_dump -p @portstring@ -v -f @abs_bindir@/dump_with_trigger2.csv -b dump_with_trigger -c  -t "test_trigger_src_tbl*" >/dev/null 2>&1; echo $?
