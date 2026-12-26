@@ -22,6 +22,7 @@ install:install-data
 .PHONY: install-data
 install-data:
 	cp -r $(addprefix $(srcdir)/, $(DICT)) '$(DESTDIR)$(libdir)/'
+	$(INSTALL_DATA) $(srcdir)/unicode/LICENSE '$(DESTDIR)$(libdir)/$(DICT)/LICENSE.unicode'
 
 uninstall:uninstall-data
 .PHONY: uninstall-data
