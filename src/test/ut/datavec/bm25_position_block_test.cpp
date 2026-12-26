@@ -27,16 +27,16 @@ static void TestWireFormatAndIndependentRead()
     const uint64_t row1 = RootKey(0, 3);
     const uint64_t row2 = RootKey(1, 2);
     PostingBlockData block;
-    assert(EncodePostingBlock({{row1, 5, {0, 3}}, {row2, 1, {130}}}, &block));
+    assert(EncodePostingBlock({{row1, 5, {0, 3}}, {row2, 1, {130}, true}}, &block));
     const std::array<uint8_t, BM25_POSITION_BLOCK_HEADER_SIZE> expected = {
-        'P', '5', 'B', 'K', 1, 0, 0, 0,  // magic and version
+        'P', '5', 'B', 'K', 2, 0, 0, 0,  // magic and version
         2, 0, 0, 0, 4, 0, 0, 0, 6, 0, 0, 0, 4, 0, 0, 0,
         3, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0,
         2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
     };
     assert(block.header == expected);
     assert(block.keys == std::vector<uint8_t>({3, 0xff, 0xff, 0x03}));
-    assert(block.stats == std::vector<uint8_t>({2, 5, 2, 1, 1, 2}));
+    assert(block.stats == std::vector<uint8_t>({4, 5, 2, 3, 1, 2}));
     assert(block.positions == std::vector<uint8_t>({0, 3, 0x82, 1}));
 
     PostingBlockHeader h = {};
@@ -47,9 +47,10 @@ static void TestWireFormatAndIndependentRead()
     assert(keys == std::vector<uint64_t>({row1, row2}));
     assert(DecodePostingBlockStats(h, PostingBlockBytes(block.stats), &stats));
     assert(stats.size() == 2 && stats[0].tf == 2 && stats[0].documentLength == 5);
-    assert(stats[1].positionOffset == 2 && stats[1].positionBytes == 2);
+    assert(!HasAccountingOwner(stats[0]) && HasAccountingOwner(stats[1]));
+    assert(PostingPositionOffset(stats[1]) == 2 && stats[1].positionBytes == 2);
     std::vector<uint64_t> positions;
-    assert(DecodePostingPositionSlice(PostingBlockBytes(block.positions.data() + stats[1].positionOffset,
+    assert(DecodePostingPositionSlice(PostingBlockBytes(block.positions.data() + PostingPositionOffset(stats[1]),
         stats[1].positionBytes), stats[1].tf, &positions));
     assert(positions == std::vector<uint64_t>({130}));
     assert(ValidatePostingBlock(block));
@@ -96,7 +97,10 @@ static void TestCorruption()
     assert(EncodePostingBlock({{RootKey(0, 1), 4, {0, 1}}, {RootKey(0, 2), 4, {128}}}, &original));
 
     PostingBlockData bad = original;
-    bad.header[4] = 2;
+    bad.header[4] = 3;  // Unknown version.
+    assert(!ValidatePostingBlock(bad));
+    bad = original;
+    bad.stats[0] = 1;  // An owner bit without a frequency is invalid.
     assert(!ValidatePostingBlock(bad));
     bad = original;
     bad.header[40] = 1;  // Understates maxTf, which would make pruning unsound.
@@ -127,37 +131,27 @@ static void TestCorruption()
     assert(out == std::vector<uint64_t>({999}));
 }
 
-static void TestExternalPositionFormat()
+static void TestLegacyPositionFormat()
 {
-    const auto first = RootKey(0, 1);
-    const auto last = RootKey(9, 3);
-    PostingBlockData block;
-    assert(EncodePostingBlock({{first, 200000, {}, 120000}, {last, 7, {}, 3}}, &block));
-    assert(block.header[4] == 2 && block.positions.empty());
-    assert(ValidatePostingBlock(block));
+    // V1 stored TF directly. Even an odd TF must not set the accounting owner bit.
+    PostingBlockData legacy = {
+        {'P', '5', 'B', 'K', 1, 0, 0, 0,
+            2, 0, 0, 0, 2, 0, 0, 0, 6, 0, 0, 0, 4, 0, 0, 0,
+            1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0,
+            3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0},
+        {1, 1}, {3, 7, 3, 1, 1, 1}, {1, 2, 3, 0}};
+    assert(ValidatePostingBlock(legacy));
     PostingBlockHeader header{};
+    assert(DecodePostingBlockHeader(HeaderBytes(legacy), &header) && !header.accountingEncoding);
     std::vector<PostingBlockRowStats> stats;
-    assert(DecodePostingBlockHeader(HeaderBytes(block), &header) && header.externalPositions);
-    assert(header.positionBytes == 0 && header.maxTf == 120000 && header.minDocumentLength == 7);
-    assert(DecodePostingBlockStats(header, PostingBlockBytes(block.stats), &stats));
-    assert(stats[0].tf == 120000 && stats[1].tf == 3);
-    assert(stats[0].positionBytes == 0 && stats[1].positionOffset == 0 && stats[1].positionBytes == 0);
-
-    auto bad = block;
-    bad.header[4] = 1; // Inline V1 cannot claim a missing position stream.
-    assert(!ValidatePostingBlock(bad));
-    bad = block;
-    bad.header[20] = 1; // External V2 cannot contain position payloads.
-    bad.positions.push_back(0);
-    assert(!ValidatePostingBlock(bad));
-    bad = block;
-    bad.stats.back() = 1; // Every external row must have a zero-length slice.
-    assert(!ValidatePostingBlock(bad));
-    assert(!EncodePostingBlock({{first, 2, {}, 3}}, &block));
-    assert(!EncodePostingBlock({{first, 3, {1}, 2}}, &block));
-    assert(!EncodePostingBlock({{first, 3, {}, 2}, {last, 3, {1}}}, &block));
-    assert(!EncodePostingBlock({{first, 3, {1}}, {last, 3, {}, 2}}, &block));
-    assert(ValidatePostingBlock(block)); // Failed builds preserve the valid previous output.
+    assert(DecodePostingBlockStats(header, PostingBlockBytes(legacy.stats), &stats));
+    assert(stats.size() == 2 && stats[0].tf == 3 && stats[1].tf == 1);
+    assert(!HasAccountingOwner(stats[0]) && !HasAccountingOwner(stats[1]));
+    std::vector<uint64_t> positions;
+    assert(DecodePostingPositions(PostingBlockBytes(legacy.positions), stats[0], &positions));
+    assert(positions == std::vector<uint64_t>({1, 3, 6}));
+    assert(DecodePostingPositions(PostingBlockBytes(legacy.positions), stats[1], &positions));
+    assert(positions == std::vector<uint64_t>({0}));
 }
 
 int main()
@@ -165,6 +159,6 @@ int main()
     TestWireFormatAndIndependentRead();
     TestLongValuesAndInvalidBuild();
     TestCorruption();
-    TestExternalPositionFormat();
+    TestLegacyPositionFormat();
     return 0;
 }

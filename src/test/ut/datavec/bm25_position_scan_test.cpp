@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <vector>
 
 namespace {
@@ -173,45 +174,44 @@ void TestNestedSeek()
     assert(root.Seek(102, found) == ScanStep::End);
 }
 
-void TestStoredExternalFrequency()
+void TestLazyPositionReads()
 {
-    MemoryBlocks external;
-    external.Add({{1, 150000, {}, 120000}, {2, 30, {}, 3}, {3, 20, {}, 1}});
-    external.directory.front().impacts = BuildBlockImpacts(
-        std::vector<BlockPosting>{{1, 150000, {}, 120000}, {2, 30, {}, 3}, {3, 20, {}, 1}});
+    std::vector<std::uint64_t> frequent(120000);
+    std::iota(frequent.begin(), frequent.end(), 0);
+    const std::vector<BlockPosting> postings{
+        {1, 150000, std::move(frequent), true}, {2, 30, {0, 4, 15}}, {3, 20, {7}}};
+    MemoryBlocks source;
+    source.Add(postings);
+    source.directory.front().impacts = BuildBlockImpacts(postings);
     ScanCounters counters{};
-    BlockCursor cursor(external, external.directory, &counters);
-    std::vector<BlockPosting> rewrite;
-    for (RowKey target = 0, key = 0; cursor.Seek(target, key) == ScanStep::Found; target = key + 1) {
-        BlockPosting row{};
-        assert(cursor.ReadStoredPosting(key, row) == ScanStep::Found);
-        assert(row.positions.empty() && row.frequency != 0);
-        rewrite.push_back(std::move(row));
-    }
-    assert(rewrite.size() == 3 && rewrite[0].frequency == 120000 && rewrite[1].frequency == 3);
-    TermFrequency actual{};
-    assert(cursor.Read(1, actual) == ScanStep::Found && actual.tf == 120000 && actual.documentLength == 150000);
-    std::vector<uint64_t> untouched{999};
-    assert(cursor.ReadPositions(1, untouched) == ScanStep::Error && untouched == std::vector<uint64_t>{999});
-    assert(external.positionReads == 0 && counters.positionDecodes == 0);
+    BlockCursor cursor(source, source.directory, &counters);
     double upper = 0;
     RowKey last = 0;
     const ScoringParameters parameters{1.2, 0.75, 100};
-    assert(cursor.ScoreUpper(1, parameters, 2.0, 1, last, upper));
-    for (const auto& row : rewrite) {
-        assert(upper >= TermScore(parameters, PostingFrequency(row), row.documentLength, 2.0, 1));
+    assert(cursor.ScoreUpper(1, parameters, 2.0, 1, last, upper) && last == 3);
+    std::vector<BlockPosting> rewrite;
+    for (const auto& row : postings) {
+        TermFrequency actual{};
+        bool owner = !row.accountingOwner;
+        assert(cursor.Read(row.key, actual) == ScanStep::Found);
+        assert(actual.tf == row.positions.size() && actual.documentLength == row.documentLength);
+        assert(cursor.ReadAccountingOwner(row.key, owner) == ScanStep::Found && owner == row.accountingOwner);
+        assert(upper >= TermScore(parameters, actual.tf, actual.documentLength, 2.0, 1));
+        rewrite.emplace_back(row.key, actual.documentLength, std::vector<std::uint64_t>{}, owner);
     }
+    assert(source.positionReads == 0 && counters.positionDecodes == 0);
+
+    // A short posting after a long one must only decode its own position slice.
+    assert(cursor.ReadPositions(2, rewrite[1].positions) == ScanStep::Found);
+    assert(rewrite[1].positions == postings[1].positions && counters.positionDecodes == 3);
+    assert(cursor.ReadPositions(1, rewrite[0].positions) == ScanStep::Found);
+    assert(cursor.ReadPositions(3, rewrite[2].positions) == ScanStep::Found);
+    assert(source.positionReads == 3 && counters.positionDecodes == 120004);
     PostingBlockData repacked;
     assert(EncodePostingBlock(rewrite, &repacked) && ValidatePostingBlock(repacked));
-    assert(repacked.positions.empty());
-
-    MemoryBlocks inlinePositions;
-    inlinePositions.Add({{1, 5, {0, 2}}});
-    BlockCursor inlineCursor(inlinePositions, inlinePositions.directory);
-    BlockPosting row{};
-    assert(inlineCursor.ReadStoredPosting(1, row) == ScanStep::Found);
-    assert(PostingFrequency(row) == 2 && !PostingHasExternalPositions(row));
-    assert(row.positions == std::vector<uint64_t>({0, 2}) && inlinePositions.positionReads == 1);
+    const auto& original = source.blocks.front();
+    assert(repacked.header == original.header && repacked.keys == original.keys &&
+        repacked.stats == original.stats && repacked.positions == original.positions);
 }
 
 void TestUnionDoesNotReseekAheadOrExhaustedChildren()
@@ -312,13 +312,19 @@ void TestImpactMemoAcrossOverlappingRanges()
     MergedPostingCursor budgeted({&delta, &base});
     ScanMemoryBudget budget(1);
     counters.memoryBudget = &budget;
+    // The backend reserves the per-segment memo before constructing the cursor.
+    // Neither the first bound nor its reuse should charge the budget again.
+    ChargeScanMemory(&counters, budget.Limit());
+    assert(budgeted.ScoreUpper(4, parameters, 1, 1, last, upper, &counters));
+    assert(budgeted.ScoreUpper(4, parameters, 1, 1, last, upper, &counters));
+    assert(upper == TermScore(parameters, 4, 4, 1, 1) && counters.pairedImpactMemoHits == 3);
     bool rejected = false;
     try {
-        budgeted.ScoreUpper(4, parameters, 1, 1, last, upper, &counters);
+        ChargeScanMemory(&counters, 1);
     } catch (const ScanMemoryBudgetExceeded&) {
         rejected = true;
     }
-    assert(rejected && budget.Used() == 0);
+    assert(rejected && budget.Used() == budget.Limit());
 }
 
 void TestFragmentedRanges()
@@ -547,7 +553,7 @@ void TestTiesAndNull()
 int main()
 {
     TestNestedSeek();
-    TestStoredExternalFrequency();
+    TestLazyPositionReads();
     TestUnionDoesNotReseekAheadOrExhaustedChildren();
     TestOverlappingSegments();
     TestInterleavedPostingLookups();

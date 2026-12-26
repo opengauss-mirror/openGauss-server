@@ -276,37 +276,36 @@ void LongPositionsAndCorruption()
     assert(!EncodePostingTreeNode(parent, POSTING_TREE_SMALL_BYTES, original));
 }
 
-void ExternalDeltaAndDirectory()
+void AccountingOwnerAndPositions()
 {
     PostingTreeNode node;
-    const BlockPosting a{Key(1), 90000, {}, 12000};
-    const BlockPosting b{Key(9), 50, {}, 4};
+    const BlockPosting a{Key(1), 90, {0, 1, 4, 8, 31}, true};
+    const BlockPosting b{Key(9), 50, {2, 3, 7, 9}};
     assert(AppendPostingTreeDelta(node, b, POSTING_TREE_SMALL_BYTES) == PostingTreeDeltaResult::Added);
     assert(AppendPostingTreeDelta(node, a, POSTING_TREE_SMALL_BYTES) == PostingTreeDeltaResult::Added);
     node = RoundTrip(node, POSTING_TREE_SMALL_BYTES);
-    assert(node.delta[0].frequency == 12000 && node.delta[0].positions.empty());
+    SameRows(node.delta, {a, b});
     assert(AppendPostingTreeDelta(node, a, POSTING_TREE_SMALL_BYTES) == PostingTreeDeltaResult::Duplicate);
     auto conflict = a;
-    --conflict.frequency;
+    conflict.accountingOwner = false;
     assert(AppendPostingTreeDelta(node, conflict, POSTING_TREE_SMALL_BYTES) == PostingTreeDeltaResult::Invalid);
-    assert(AppendPostingTreeDelta(node, Row(7), POSTING_TREE_SMALL_BYTES) == PostingTreeDeltaResult::Invalid);
-    node.blocks = {Entry(7, {a, b})};
-    node = RoundTrip(node, POSTING_TREE_LARGE_BYTES);
-    assert(node.blocks[0].header.externalPositions && node.blocks[0].header.positionBytes == 0);
-    assert(node.blocks[0].impacts.size() == 2);
-    assert(node.blocks[0].impacts.front().tf == 4 && node.blocks[0].impacts.back().tf == 12000);
-    node.delta = {Row(6)};
-    std::vector<uint8_t> bytes;
-    assert(!EncodePostingTreeNode(node, POSTING_TREE_LARGE_BYTES, bytes));
+    conflict = a;
+    ++conflict.positions.back();
+    assert(AppendPostingTreeDelta(node, conflict, POSTING_TREE_SMALL_BYTES) == PostingTreeDeltaResult::Invalid);
 
-    // Tile conversion and directory repacks retain explicit TF without fetching positions.
-    assert(EncodePositionTile({a, b}, bytes));
+    // Packing a delta into a tile must retain both the owner and the position stream.
+    std::vector<uint8_t> bytes;
+    assert(EncodePositionTile(node.delta, bytes));
     std::vector<BlockPosting> tile;
     assert(DecodePositionTile(PostingBlockBytes(bytes), tile));
     SameRows(tile, {a, b});
-    PostingBlockData compacted;
-    assert(EncodePostingBlock(tile, &compacted) && compacted.positions.empty());
-    assert(ValidatePostingBlock(compacted));
+    node.blocks = {Entry(7, tile)};
+    node.delta.clear();
+    node = RoundTrip(node, POSTING_TREE_LARGE_BYTES);
+    const auto& entry = node.blocks.front();
+    assert(entry.header.accountingEncoding && entry.header.positionBytes == 9);
+    assert(entry.impacts.size() == 2);
+    assert(entry.impacts.front().tf == 4 && entry.impacts.back().tf == 5);
 }
 } // namespace
 
@@ -315,5 +314,5 @@ int main()
     DeltaAndBounds();
     RandomLateWritesAndSplit();
     LongPositionsAndCorruption();
-    ExternalDeltaAndDirectory();
+    AccountingOwnerAndPositions();
 }
