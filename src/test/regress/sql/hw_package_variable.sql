@@ -75,6 +75,34 @@ call pck2.p1();
 DROP PACKAGE pck2;
 DROP PACKAGE pck1;
 
+-- The same three identifiers can denote a package field, a column or a function call.
+begin;
+set local behavior_compat_options = 'plpgsql_dependency';
+create function pkg_val_1.qn_f() returns int language sql as 'select 99';
+create table pkg_val_2.pkg_val_1 (qn_f int);
+insert into pkg_val_2.pkg_val_1 values (46);
+create sequence pkg_val_2.qn_seq start with 17;
+create package qn_pkg is
+    type rec is record (qn_f int);
+    pkg_val_1 rec;
+end qn_pkg;
+/
+create function qn_read() return int as
+begin
+    qn_pkg.pkg_val_1.qn_f := 5;
+    raise info 'field %, sequence %', qn_pkg.pkg_val_1.qn_f, pkg_val_2.qn_seq.nextval;
+    return (select pkg_val_2.pkg_val_1.qn_f from pkg_val_2.pkg_val_1);
+end;
+/
+do $$begin raise info 'column %', qn_read(); end;$$;
+savepoint before_call;
+select qn_pkg.pkg_val_1.qn_f();
+rollback to savepoint before_call;
+select pkg_val_2.pkg_val_1.qn_f();
+rollback to savepoint before_call;
+select pg_catalog.pkg_val_1.qn_f();
+rollback;
+
 --test 跨schema.pkg.val 
 create or replace package pkg_val_1.pck1 is
 type r1 is record (a int, b int);

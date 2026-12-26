@@ -147,11 +147,14 @@ Datum create_sql_patch_by_id_hint(PG_FUNCTION_ARGS)
         StringInfoData str;
         initStringInfo(&str);
         uint64 sqlId = DatumGetUInt64(PG_GETARG_DATUM(1));
-        char* hintstr = text_to_cstring(PG_GETARG_TEXT_PP(2));
+        char* quotedPatchName = quote_literal_cstr(patchName->data);
+        char* quotedHint = quote_literal_cstr(hintStr);
         const char* enable = PG_GETARG_BOOL(4) ? "true" : "false";
-        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.create_sql_patch('%s', '%lu', '%s', '****', '%s')",
-            patchName->data, sqlId, hintstr, enable);
+        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.create_sql_patch(%s, '%lu', %s, '****', '%s')",
+            quotedPatchName, sqlId, quotedHint, enable);
         pgaudit_ddl_sql_patch(patchName->data, str.data);
+        pfree_ext(quotedPatchName);
+        pfree_ext(quotedHint);
         pfree_ext(str.data);
     } else {
         pgaudit_ddl_sql_patch(patchName->data, t_thrd.postgres_cxt.debug_query_string);
@@ -246,10 +249,12 @@ Datum create_abort_patch_by_id(PG_FUNCTION_ARGS)
         StringInfoData str;
         initStringInfo(&str);
         uint64 sqlId = DatumGetUInt64(PG_GETARG_DATUM(1));
+        char* quotedPatchName = quote_literal_cstr(patchName->data);
         const char* enable = PG_GETARG_BOOL(3) ? "true" : "false";
-        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.create_abort_patch('%s', '%lu', '****', '%s')",
-            patchName->data, sqlId, enable);
+        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.create_abort_patch(%s, '%lu', '****', '%s')",
+            quotedPatchName, sqlId, enable);
         pgaudit_ddl_sql_patch(patchName->data, str.data);
+        pfree_ext(quotedPatchName);
         pfree_ext(str.data);
     }
 
@@ -274,8 +279,10 @@ Datum enable_sql_patch(PG_FUNCTION_ARGS)
         /* construct command */
         StringInfoData str;
         initStringInfo(&str);
-        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.enable_sql_patch('%s')", patchName->data);
+        char* quotedPatchName = quote_literal_cstr(patchName->data);
+        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.enable_sql_patch(%s)", quotedPatchName);
         pgaudit_ddl_sql_patch(patchName->data, str.data);
+        pfree_ext(quotedPatchName);
         pfree_ext(str.data);
     }
 
@@ -300,8 +307,10 @@ Datum disable_sql_patch(PG_FUNCTION_ARGS)
         /* construct command */
         StringInfoData str;
         initStringInfo(&str);
-        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.disable_sql_patch('%s')", patchName->data);
+        char* quotedPatchName = quote_literal_cstr(patchName->data);
+        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.disable_sql_patch(%s)", quotedPatchName);
         pgaudit_ddl_sql_patch(patchName->data, str.data);
+        pfree_ext(quotedPatchName);
         pfree_ext(str.data);
     }
 
@@ -341,8 +350,10 @@ Datum drop_sql_patch(PG_FUNCTION_ARGS)
         /* construct command */
         StringInfoData str;
         initStringInfo(&str);
-        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.drop_sql_patch('%s')", patchName->data);
+        char* quotedPatchName = quote_literal_cstr(patchName->data);
+        appendStringInfo(&str, "SELECT * FROM dbe_sql_util.drop_sql_patch(%s)", quotedPatchName);
         pgaudit_ddl_sql_patch(patchName->data, str.data);
+        pfree_ext(quotedPatchName);
         pfree_ext(str.data);
     }
 
