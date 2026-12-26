@@ -2688,6 +2688,31 @@ void ComputeIndexAttrs(IndexInfo* indexInfo, Oid* typeOidP, Oid* collationOidP, 
     indexInfo->ii_ExpressionUsers = get_user_from_index_expressions(indexInfo->ii_Expressions);
 }
 
+/* Only unqualified or local pg_catalog names can denote the built-in alias. */
+static bool CanUseBuiltinOpClassAlias(const List* opclass, Oid namespaceId)
+{
+    /* A name with 1 part is unqualified. */
+    int nameParts = list_length(opclass);
+    if (nameParts == 1) {
+        return true;
+    }
+    if (namespaceId != PG_CATALOG_NAMESPACE) {
+        return false;
+    }
+
+    /* For 2 parts (schema.opclass), the namespace check is sufficient. */
+    if (nameParts == 2) {
+        return true;
+    }
+
+    /*
+     * DeconstructQualifiedName also accepts package names and can discard the database name.
+     * For 3 parts (database.schema.opclass), verify the original database and schema names.
+     */
+    return nameParts == 3 && strcmp(strVal(lsecond(opclass)), SCHEMA_CATALOG_NAME) == 0 &&
+        strcmp(strVal(linitial(opclass)), get_and_check_db_name(u_sess->proc_cxt.MyDatabaseId, true)) == 0;
+}
+
 /*
  * Resolve possibly-defaulted operator class specification
  */
@@ -2742,22 +2767,23 @@ Oid GetIndexOpClass(List* opclass, Oid attrType, const char* accessMethodName, O
      */
     DeconstructQualifiedName(opclass, &schemaname, &opcname);
 
+    Oid namespaceId = InvalidOid;
     if (schemaname != NULL) {
         /* Look in specific schema only */
-        Oid namespaceId;
-
         namespaceId = LookupExplicitNamespace(schemaname);
         tuple = SearchSysCache3(
             CLAAMNAMENSP, ObjectIdGetDatum(accessMethodId), PointerGetDatum(opcname), ObjectIdGetDatum(namespaceId));
     } else {
         /* Unqualified opclass name, so search the search path */
         opClassId = OpclassnameGetOpcid(accessMethodId, opcname);
-        if (!OidIsValid(opClassId))
-            ereport(ERROR,
-                (errcode(ERRCODE_UNDEFINED_OBJECT),
-                    errmsg(
-                        "operator class \"%s\" does not exist for access method \"%s\"", opcname, accessMethodName)));
-        tuple = SearchSysCache1(CLAOID, ObjectIdGetDatum(opClassId));
+        tuple = OidIsValid(opClassId) ? SearchSysCache1(CLAOID, ObjectIdGetDatum(opClassId)) : NULL;
+    }
+
+    /* Prefer an existing class before falling back to the built-in JSONB GIN class. */
+    if (!HeapTupleIsValid(tuple) && accessMethodId == GIN_AM_OID && strcmp(opcname, "jsonb_path_ops") == 0 &&
+        CanUseBuiltinOpClassAlias(opclass, namespaceId) && getBaseType(attrType) == JSONBOID) {
+        tuple = SearchSysCache3(CLAAMNAMENSP, ObjectIdGetDatum(accessMethodId), CStringGetDatum("jsonb_ops"),
+            ObjectIdGetDatum(PG_CATALOG_NAMESPACE));
     }
 
     if (!HeapTupleIsValid(tuple))
