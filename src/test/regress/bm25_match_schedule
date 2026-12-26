@@ -1,0 +1,3 @@
+# Standalone single-node UTF-8 suite; requires positional BM25 catalogs.
+# Run as superuser against a disposable database, without gsql -1.
+test: bm25_match

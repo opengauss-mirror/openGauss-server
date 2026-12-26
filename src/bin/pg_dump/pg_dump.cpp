@@ -447,6 +447,7 @@ static void expand_schema_name_patterns(Archive* fout, SimpleStringList* pattern
 static void expand_table_name_patterns(Archive* fout, SimpleStringList* patterns, SimpleOidList* oids, bool isinclude);
 static void exclude_error_tables(Archive* fout, SimpleOidList* oids);
 static void ExcludeMatRelTables(Archive* fout, SimpleOidList* oids);
+static void checkPositionalBm25Dump(Archive* fout);
 
 static NamespaceInfo* findNamespace(Archive* fout, Oid nsoid, Oid objoid);
 static bool isHeapTable(const char* option);
@@ -833,7 +834,7 @@ int main(int argc, char** argv)
     } else if (archiveFormat == archNull) {
         exit_horribly(NULL, "Compress mode is not supported for plain text.\n");
     }
-    
+
     /*
 	 * If emitting an archive format, we always want to emit a DATABASE item,
 	 * in case --create is specified at pg_restore time.
@@ -841,7 +842,7 @@ int main(int argc, char** argv)
     if (!plainText) {
         outputCreateDB = 1;
     }
-    
+
     // Overwrite  the file if file already exists and overwrite option is specified
     if ((NULL != filename) && (archDirectory != archiveFormat) && (true == dont_overwritefile) &&
         (true == fileExists(filename))) {
@@ -873,7 +874,7 @@ int main(int argc, char** argv)
     if (workerNum <= 1 && enableSplitTable) {
         exit_horribly(NULL, "can not split table without parallel");
     }
-		
+
     /* Open the output file */
     fout = CreateArchive(filename, archiveFormat, compressLevel, archiveMode, workerNum, setupDumpWorker);
     fout->workerNum = workerNum;
@@ -952,7 +953,7 @@ int main(int argc, char** argv)
                     securec_check_c(errorno, "", "");
                     (void)exit_horribly(NULL, _("generate the derived key failed, errcode:%u\n"), rc);
                 }
-                
+
                 if (init_aes_vector_random(fout->g_aes_vector, RANDOM_LEN) == false) {
                     errorno = memset_s(fout->g_deriver_key, RANDOM_LEN, 0, RANDOM_LEN);
                     securec_check_c(errorno, "", "");
@@ -1009,7 +1010,7 @@ int main(int argc, char** argv)
         (void)remove(filename);
         exit_horribly(NULL, "%s is not supported on standby or cascade standby\n", progname);
     }
-    
+
     if (schemaOnly) {
         ExecuteSqlStatement(fout, "set enable_hashjoin=off");
         ExecuteSqlStatement(fout, "set enable_mergejoin=off");
@@ -1147,6 +1148,8 @@ int main(int argc, char** argv)
 
     write_msg(NULL, "Finish scanning database. \n");
 
+    checkPositionalBm25Dump(fout);
+
     if (fout->remoteVersion < 80400)
         guessConstraintInheritance(tblinfo, numTables);
 
@@ -1232,7 +1235,7 @@ int main(int argc, char** argv)
         if (g_totalPageNum > 0) {
             g_splitPageNum = g_totalPageNum / workerNum;
         }
-    } 
+    }
     /* Now the rearrangeable objects. */
     for (i = 0; i < numObjs; i++) {
         g_dumpObjNums++;
@@ -1584,7 +1587,7 @@ void getopt_dump(int argc, char** argv, struct option options[], int* result)
                 fprintf(stderr, _("%s: The option '-%c' requires a parameter.\n"), progname, optstr[1]);
                 exit(1);
             }
-            
+
             char *next_optstr = argv[i + 1];
             char *next_oli = strchr(optstring, next_optstr[1]);
             int is_arg_optionform = next_optstr[0] == '-' && next_oli != NULL;
@@ -1637,7 +1640,7 @@ void getopt_dump(int argc, char** argv, struct option options[], int* result)
                 pghost = gs_strdup(optarg);
                 break;
 
-            case 'j': 
+            case 'j':
                 workerNum = atoi(optarg);
 				break;
 
@@ -1664,7 +1667,7 @@ void getopt_dump(int argc, char** argv, struct option options[], int* result)
                 GS_FREE(pgport);
                 pgport = gs_strdup(optarg);
                 break;
-				
+
             case 'q':
                 targetV1 = TARGET_V1;
                 targetV5 = TARGET_V5;
@@ -1879,7 +1882,7 @@ void getopt_dump(int argc, char** argv, struct option options[], int* result)
         }
         optind++;
     }
-        
+
     /* Complain if any arguments remain */
     if (optind < argc) {
         write_stderr(_("%s: too many command-line arguments (first is \"%s\")\n"), progname, argv[optind]);
@@ -2072,7 +2075,7 @@ void help(const char* pchProgname)
     printf(_("  --use-set-session-authorization\n"
              "                                              use SET SESSION AUTHORIZATION commands instead of\n"
              "                                              ALTER OWNER commands to set ownership\n"));
-    printf(_("  --exclude-function                          do not dump function and procedure\n"));    
+    printf(_("  --exclude-function                          do not dump function and procedure\n"));
     /* Database Security: Data importing/dumping support AES128. */
     printf(_("  --with-encryption=AES128                    dump data is encrypted,soft only AES128 is available"
             "common cipher support AES128_CBC,AES128_CTR,AES128_GCM,AES256_CBC,AES256_CTR,AES256_GCM,SM4_CBC,SM4_CTR\n"
@@ -2612,7 +2615,7 @@ static void selectDumpableNamespace(NamespaceInfo* nsinfo)
         nsinfo->dobj.dump = false;
     else if (schema_include_oids.head != NULL)
         nsinfo->dobj.dump = simple_oid_list_member(&schema_include_oids, nsinfo->dobj.catId.oid);
-    else if (strncmp(nsinfo->dobj.name, "pg_", 3) == 0 || strncmp(nsinfo->dobj.name, "dbe_", 4) == 0 || 
+    else if (strncmp(nsinfo->dobj.name, "pg_", 3) == 0 || strncmp(nsinfo->dobj.name, "dbe_", 4) == 0 ||
              strcmp(nsinfo->dobj.name, "pkg_util") == 0 || strcmp(nsinfo->dobj.name, "sys") == 0 ||
              strcmp(nsinfo->dobj.name, "cstore") == 0 || strcmp(nsinfo->dobj.name, "snapshot") == 0 ||
              strcmp(nsinfo->dobj.name, "information_schema") == 0 || strcmp(nsinfo->dobj.name, "pkg_service") == 0 ||
@@ -2703,7 +2706,7 @@ static void selectDumpableTable(Archive* fout, TableInfo* tbinfo)
     if (isExecUserNotObjectOwner(fout, tbinfo->rolname)) {
         tbinfo->dobj.dump = false;
     }
-    
+
     /*
      * skipping recycle bin object
      */
@@ -2711,6 +2714,51 @@ static void selectDumpableTable(Archive* fout, TableInfo* tbinfo)
         IsRbObject(fout, tbinfo->dobj.catId.tableoid, tbinfo->dobj.catId.oid, tbinfo->dobj.name)) {
         tbinfo->dobj.dump = false;
         return;
+    }
+}
+
+static void rejectPositionalBm25Tables(PGresult* res)
+{
+    for (int i = 0; i < PQntuples(res); ++i) {
+        TableInfo* table = findTableByOid(atooid(PQgetvalue(res, i, 0)));
+        if (table != NULL && table->dobj.dump) {
+            exit_horribly(NULL,
+                "cannot logically dump table %s with positional BM25 metadata; "
+                "use a physical backup to preserve its analyzer bindings, indexes, and statistics\n",
+                fmtQualifiedId(table->dobj.nmspace->dobj.name, table->dobj.name));
+        }
+    }
+    PQclear(res);
+}
+
+static void checkPositionalBm25Dump(Archive* fout)
+{
+    if (dataOnly || !(dumpSections & (DUMP_PRE_DATA | DUMP_POST_DATA)) || fout->remoteVersion < 90000)
+        return;
+
+    /* Index definitions alone cannot restore a bound analyzer or the published corpus. */
+    PGresult* res = ExecuteSqlQuery(fout,
+        "SELECT DISTINCT i.indrelid FROM pg_catalog.pg_index i "
+        "JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid "
+        "JOIN pg_catalog.pg_am a ON a.oid = c.relam "
+        "WHERE a.amname = 'bm25' AND EXISTS ("
+        "SELECT 1 FROM pg_catalog.pg_options_to_table(c.reloptions) o "
+        "WHERE CASE WHEN o.option_name = 'positions' THEN o.option_value::pg_catalog.bool ELSE false END)",
+        PGRES_TUPLES_OK);
+    rejectPositionalBm25Tables(res);
+
+    /* A column binding can survive the deletion of its last positional index. */
+    res = ExecuteSqlQuery(fout,
+        "SELECT pg_catalog.has_table_privilege(c.oid, 'SELECT') "
+        "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'pg_catalog' AND c.relname = 'pg_bm25_position_binding' AND c.relkind = 'r'",
+        PGRES_TUPLES_OK);
+    bool canReadBindings = PQntuples(res) == 1 && strcmp(PQgetvalue(res, 0, 0), "t") == 0;
+    PQclear(res);
+    if (canReadBindings) {
+        res = ExecuteSqlQuery(fout, "SELECT DISTINCT relation_oid FROM pg_catalog.pg_bm25_position_binding",
+            PGRES_TUPLES_OK);
+        rejectPositionalBm25Tables(res);
     }
 }
 
@@ -2960,7 +3008,7 @@ static int dumpTableDataSplit_copy(Archive* fout, void* dcontext) {
                 appendPQExpBuffer(q,
                     "FROM %s %s AND %s) TO stdout;",
                     fmtQualifiedId(tbinfo->dobj.nmspace->dobj.name, classname),
-                    splitcond, 
+                    splitcond,
                     tdinfo->filtercond);
             }
 
@@ -3338,7 +3386,7 @@ static int dumpTableData_insert(Archive* fout, void* dcontext)
             if (tbinfo->needsOverride) {
                 appendPQExpBufferStr(q, "OVERRIDING SYSTEM VALUE ");
             }
- 
+
             archprintf(fout, "VALUES (");
             for (field = 0; field < nfields; field++) {
                 if (field > 0)
@@ -3499,7 +3547,7 @@ static void dumpTableData(Archive* fout, TableDataInfo* tdinfo)
                     dumpFnSplit,
                     tdsinfo);
             }
-            
+
             destroyPQExpBuffer(copyBuf);
             return;
         } else if (workerNum > 1 && enableSplitTable && IS_PARTITIONED_RELATION(tbinfo->parttype)) {
@@ -3741,7 +3789,7 @@ static void guessConstraintInheritance(TableInfo* tblinfo, int numTables)
         TableInfo* parent = NULL;
 
         /* Sequences and views never have parents */
-        if (RELKIND_IS_SEQUENCE(tbinfo->relkind) || tbinfo->relkind == RELKIND_VIEW || 
+        if (RELKIND_IS_SEQUENCE(tbinfo->relkind) || tbinfo->relkind == RELKIND_VIEW ||
             tbinfo->relkind == RELKIND_CONTQUERY)
             continue;
 
@@ -4405,7 +4453,7 @@ static void dumpAnyPrivilege(Archive *fout)
 }
 
 #ifdef HAVE_CE
-static void dumpClientGlobalKeys(Archive *fout, const Oid nspoid, const char *nspname) 
+static void dumpClientGlobalKeys(Archive *fout, const Oid nspoid, const char *nspname)
 {
     int j = 0;
     PGresult *cmk_res = NULL;
@@ -4470,10 +4518,10 @@ static void dumpClientGlobalKeys(Archive *fout, const Oid nspoid, const char *ns
                 securec_check_c(rc, "", "");
             }
             PQfreemem(unescaped_data);
-        } 
+        }
         appendPQExpBuffer(createClientGlobalKeysQry,
             "CREATE CLIENT MASTER KEY %s.%s ", nspname, fmtId(global_key_name));
-        appendPQExpBuffer(createClientGlobalKeysQry, 
+        appendPQExpBuffer(createClientGlobalKeysQry,
             "WITH ( KEY_STORE = %s , KEY_PATH = \"%s\", ALGORITHM = %s );", key_store, key_path, algorithm);
         appendPQExpBuffer(delQry, "DROP CLIENT MASTER KEY IF EXISTS %s.%s;\n", nspname, fmtId(global_key_name));
 
@@ -4555,7 +4603,7 @@ static void dumpColumnEncryptionKeys(Archive *fout, const Oid nspoid, const char
     i_column_key_name = PQfnumber(cek_res, "column_key_name");
     i_cek_global_key_name = PQfnumber(cek_res, "global_key_name");
     i_cek_global_key_id =  PQfnumber(cek_res, "global_key_id");
-    
+
     for (cek_index = 0; cek_index < cek_ntups; cek_index++) {
         char *key = NULL;
         char *value = NULL;
@@ -4610,7 +4658,7 @@ static void dumpColumnEncryptionKeys(Archive *fout, const Oid nspoid, const char
             }
             securec_check_c(rc, "", "");
             PQfreemem(unescaped_data);
-        } 
+        }
 
         unsigned char *deprocessed_cek = NULL;
         size_t deprocessed_cek_len = 0;
@@ -4626,7 +4674,7 @@ static void dumpColumnEncryptionKeys(Archive *fout, const Oid nspoid, const char
                 securec_check_c(rc, "", "");
 
                 if (!HooksManager::GlobalSettings::deprocess_column_setting(
-                    (const unsigned char *)encrypted_value, 
+                    (const unsigned char *)encrypted_value,
                     unescapedDataSize,
                     key_store_str,
                     key_path_str,
@@ -4637,7 +4685,7 @@ static void dumpColumnEncryptionKeys(Archive *fout, const Oid nspoid, const char
                 }
                 deprocessed_cek = (unsigned char *)pg_realloc(deprocessed_cek, MAX_CLIENT_ENCRYPTION_KEYS_SIZE);
                 char ch = '\'';
-                for (size_t decrypted_key_index = 0; deprocessed_cek[decrypted_key_index] != '\0'; 
+                for (size_t decrypted_key_index = 0; deprocessed_cek[decrypted_key_index] != '\0';
                     decrypted_key_index++) {
                     if (deprocessed_cek[decrypted_key_index] == ch) {
                         rc = memmove_s(deprocessed_cek +  decrypted_key_index + 1,
@@ -4656,7 +4704,7 @@ static void dumpColumnEncryptionKeys(Archive *fout, const Oid nspoid, const char
         }
         appendPQExpBuffer(createColumnEncryptionKeysQry,
             "CREATE COLUMN ENCRYPTION KEY %s.%s ", nspname, column_key_name);
-        appendPQExpBuffer(createColumnEncryptionKeysQry, 
+        appendPQExpBuffer(createColumnEncryptionKeysQry,
             "WITH VALUES (CLIENT_MASTER_KEY = %s.%s, encrypted_value='%s', ALGORITHM = %s );\n",
             nspname, cek_global_key_name, deprocessed_cek, algorithm);
         appendPQExpBuffer(delQry, "DROP COLUMN ENCRYPTION KEY IF EXISTS %s.%s;\n", nspname, fmtId(column_key_name));
@@ -6690,7 +6738,7 @@ bool IsRbObject(Archive* fout, Oid classid, Oid objid, const char* objname)
     } else {
         return false;
     }
-    
+
 }
 
 uint32 GetVersionNum(Archive *fout)
@@ -7113,7 +7161,7 @@ Oid* getTriggerFuncOid(Archive* fout, int* triggerFuncOidNum, SimpleOidList tabl
 
     /* Make sure we are in proper schema */
     selectSourceSchema(fout, "pg_catalog");
-        
+
     PGresult* res = NULL;
     appendPQExpBuffer(query, "select tgfoid FROM pg_catalog.pg_trigger");
 
@@ -7130,12 +7178,12 @@ Oid* getTriggerFuncOid(Archive* fout, int* triggerFuncOidNum, SimpleOidList tabl
     }
 
     appendPQExpBuffer(query, " order by tgfoid");
-    
+
     res = ExecuteSqlQuery(fout, query->data, PGRES_TUPLES_OK);
     int ntups = 0;
     int j = 0;
     int i_oid = 0;
-    
+
     ntups = PQntuples(res);
     *triggerFuncOidNum = ntups;
     if (0 == ntups) {
@@ -8392,7 +8440,7 @@ TableInfo* getTables(Archive* fout, int* numTables)
     i_reltablespace = PQfnumber(res, "reltablespace");
     i_reloptions = PQfnumber(res, "reloptions");
     i_checkoption = PQfnumber(res, "checkoption");
-    i_viewsecurity = PQfnumber(res, "viewsecurity"); 
+    i_viewsecurity = PQfnumber(res, "viewsecurity");
     i_toastreloptions = PQfnumber(res, "toast_reloptions");
     i_reloftype = PQfnumber(res, "reloftype");
     i_is_identity_sequence = PQfnumber(res, "is_identity_sequence");
@@ -8528,7 +8576,7 @@ TableInfo* getTables(Archive* fout, int* numTables)
                         appendPQExpBufferStr(reloptions, q);
                         k++;
                     }
-                    appendPQExpBuffer(reloptions, "='%s ",savaptr2);                    
+                    appendPQExpBuffer(reloptions, "='%s ",savaptr2);
                     q = NULL;
                     q = strtok_r(NULL, ",", &saveptr1);
                     appendPQExpBuffer(reloptions, "%s'", q);
@@ -8970,6 +9018,18 @@ void getIndexes(Archive* fout, TableInfo tblinfo[], int numTables)
                 "c.contype IN ('p','u','x')) "
                 "WHERE i.indrelid = '%u'::pg_catalog.oid "
                 "AND i.indisvalid AND i.indisready "
+                /* Recreate the auxiliary through its owner, never as a SQL index. */
+                "AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d "
+                "JOIN pg_catalog.pg_index pi ON pi.indexrelid = d.refobjid "
+                "JOIN pg_catalog.pg_class pc ON pc.oid = pi.indexrelid "
+                "JOIN pg_catalog.pg_am pa ON pa.oid = pc.relam "
+                "WHERE d.classid = t.tableoid AND d.objid = t.oid AND d.objsubid = 0 "
+                "AND d.refclassid = t.tableoid AND d.refobjsubid = 0 AND d.deptype = 'i' "
+                "AND pi.indrelid = i.indrelid AND pa.amname = 'bm25' "
+                "AND EXISTS (SELECT 1 FROM pg_catalog.pg_options_to_table(t.reloptions) o "
+                "WHERE o.option_name = 'bm25_aux_owner' AND o.option_value = d.refobjid::pg_catalog.text) "
+                "AND EXISTS (SELECT 1 FROM pg_catalog.pg_options_to_table(t.reloptions) o "
+                "WHERE o.option_name = 'bm25_aux_role' AND o.option_value = '2')) "
                 "ORDER BY indexname",
                 tbinfo->dobj.catId.oid);
         } else if (fout->remoteVersion >= 80200) {
@@ -9187,7 +9247,7 @@ void getIndexes(Archive* fout, TableInfo tblinfo[], int numTables)
                 constrinfo[j].contype = contype;
                 if (contype == 'u' && fout->workingVersionNum < 93026) {
                     /* unique cannot be used with not valid */
-                    constrinfo[j].condef = TrimEndWithsStr(gs_strdup(PQgetvalue(res, j, i_condef)), " NOT VALID"); 
+                    constrinfo[j].condef = TrimEndWithsStr(gs_strdup(PQgetvalue(res, j, i_condef)), " NOT VALID");
                 } else {
                     constrinfo[j].condef = gs_strdup(PQgetvalue(res, j, i_condef));
                 }
@@ -10146,7 +10206,7 @@ EventInfo* getEvents(Archive *fout, int *numEvents)
             intervalStr, database_name);
 
         res = ExecuteSqlQuery(fout, query->data, PGRES_TUPLES_OK);
-        
+
         ntups = PQntuples(res);
         if (ntups == 0) {
             PQclear(res);
@@ -10213,7 +10273,7 @@ EventInfo* getEvents(Archive *fout, int *numEvents)
             selectDumpableObject(&(evinfo[i].dobj), fout);
         }
     }
-    
+
     PQclear(res);
 
     destroyPQExpBuffer(query);
@@ -10604,7 +10664,7 @@ void getTableAttrs(Archive* fout, TableInfo* tblinfo, int numTables)
                 "AND a.attnum > 0::pg_catalog.int2 "
                 "ORDER BY a.attrelid, a.attnum",
                 tbinfo->dobj.catId.oid);
-            
+
             appendPQExpBuffer(ce_sql,
                 "SELECT b.column_name, a.column_key_name, b.encryption_type, "
                 "pg_catalog.format_type(c.atttypmod, b.data_type_original_mod) AS client_encryption_original_type, "
@@ -12735,7 +12795,7 @@ static void dumpTableofType(Archive* fout, TypeInfo* tyinfo)
                       "WHERE oid = '%u') t "
                       "on oid = t.typelem",
                       tyinfo->typelem);
-    
+
     res = ExecuteSqlQuery(fout, query->data, PGRES_TUPLES_OK);
     num = PQntuples(res);
 
@@ -13924,7 +13984,7 @@ static void dumpObjectTypeSpec(Archive* fout, TypeInfo* tyinfo)
         "FROM pg_catalog.pg_object_type "
         "WHERE typoid = '%u'::pg_catalog.oid",
         tyinfo->dobj.catId.oid);
-    
+
     res = ExecuteSqlQueryForSingleRow(fout, query->data);
     typeSpec = PQgetvalue(res, 0, PQfnumber(res, "typespecsrc"));
     supertype = atooid(PQgetvalue(res, 0, PQfnumber(res, "supertypeoid")));
@@ -13941,10 +14001,10 @@ static void dumpObjectTypeSpec(Archive* fout, TypeInfo* tyinfo)
         destroyPQExpBuffer(qsql);
     } else {
         appendPQExpBuffer(q, "CREATE OR REPLACE TYPE %s AS OBJECT %s", qtypname, typeSpec);
-    
+
     if (isfinal != NULL && pg_strcasecmp(isfinal, "f") == 0) {
         appendPQExpBuffer(q, "not final;\n");
-    } else 
+    } else
         appendPQExpBuffer(q, ";\n");
     }
     appendPQExpBuffer(labelq,"TYPE %s",qtypname);
@@ -14002,7 +14062,7 @@ static void dumpObjectTypeSpec(Archive* fout, TypeInfo* tyinfo)
     GS_FREE(qtypname);
 
     /* dump any per-column comments*/
-    dumpCompositeTypeColComments(fout, tyinfo);      
+    dumpCompositeTypeColComments(fout, tyinfo);
 }
 
 static void dumpObjectTypeBody(Archive* fout, TypeInfo* tyinfo)
@@ -14066,7 +14126,7 @@ static void dumpObjectTypeBody(Archive* fout, TypeInfo* tyinfo)
         destroyPQExpBuffer(q);
         destroyPQExpBuffer(dropped);
         GS_FREE(qtypname);
-        
+
 }
 
 /*
@@ -14998,8 +15058,8 @@ static void dumpFunc(Archive* fout, FuncInfo* finfo)
         else
             appendPQExpBuffer(headWithDefault, "CREATE OR REPLACE %s %s ", funcKind, funcfullsig);
     }
-    
-    
+
+
     if (isProcedure) {
         /* For procedure, no return type, do nothing */
     } else if (funcresult != NULL) {
@@ -15069,7 +15129,7 @@ static void dumpFunc(Archive* fout, FuncInfo* finfo)
     if (proleakproof[0] == 't')
         appendPQExpBuffer(q, " LEAKPROOF");
 
-    
+
     if (PROC_IS_PIPELINED(*proKind)) {
         appendPQExpBuffer(q, " PIPELINED");
     }
@@ -15115,7 +15175,7 @@ static void dumpFunc(Archive* fout, FuncInfo* finfo)
     }
 
     /* add slash at the end for a procedure */
-    if (!fout->encryptfile && (pg_strcasecmp(format, "plain") == 0 || 
+    if (!fout->encryptfile && (pg_strcasecmp(format, "plain") == 0 ||
         pg_strcasecmp(format, "p") == 0 || pg_strcasecmp(format, "a") == 0
         || pg_strcasecmp(format, "append") == 0)) {
         if (addDelimiter && IsPlainFormat()) {
@@ -15260,14 +15320,14 @@ static void DumpPkgSpec(Archive* fout, PkgInfo* pinfo)
     /*
      * DROP must be fully qualified in case same name appears in pg_catalog
      */
-    appendPQExpBuffer(delQuery, "DROP PACKAGE IF EXISTS %s.%s;\n", 
-        fmtId(pinfo->dobj.nmspace->dobj.name), 
+    appendPQExpBuffer(delQuery, "DROP PACKAGE IF EXISTS %s.%s;\n",
+        fmtId(pinfo->dobj.nmspace->dobj.name),
         pinfo->dobj.name);
 
     appendPQExpBuffer(q, "CREATE PACKAGE %s.%s IS", fmtId(pinfo->dobj.nmspace->dobj.name), pinfo->dobj.name);
 
     /* add slash at the end for a procedure */
-    if (!fout->encryptfile && (pg_strcasecmp(format, "plain") == 0 || 
+    if (!fout->encryptfile && (pg_strcasecmp(format, "plain") == 0 ||
         pg_strcasecmp(format, "p") == 0 || pg_strcasecmp(format, "a") == 0
         || pg_strcasecmp(format, "append") == 0))
         appendPQExpBuffer(q, "\n %s %s;\n/", pkgSpecSrc, pinfo->dobj.name);
@@ -15349,7 +15409,7 @@ static void DumpPkgBody(Archive* fout, PkgInfo* pinfo)
         "SELECT pkgbodydeclsrc "
         "FROM pg_catalog.gs_package "
         "WHERE oid = '%u'::pg_catalog.oid",
-        pinfo->dobj.catId.oid);  
+        pinfo->dobj.catId.oid);
 
     res = ExecuteSqlQueryForSingleRow(fout, query->data);
     pkgBodySrc = PQgetvalue(res, 0, PQfnumber(res, "pkgbodydeclsrc"));
@@ -15365,13 +15425,13 @@ static void DumpPkgBody(Archive* fout, PkgInfo* pinfo)
     /*
      * DROP must be fully qualified in case same name appears in pg_catalog
      */
-    appendPQExpBuffer(delQuery, "DROP PACKAGE BODY IF EXISTS %s.%s;\n", 
+    appendPQExpBuffer(delQuery, "DROP PACKAGE BODY IF EXISTS %s.%s;\n",
         fmtId(pinfo->dobj.nmspace->dobj.name), pinfo->dobj.name);
-        
+
     appendPQExpBuffer(q, "CREATE PACKAGE BODY %s.%s IS", fmtId(pinfo->dobj.nmspace->dobj.name), pinfo->dobj.name);
 
     /* add slash at the end for a procedure */
-    if (!fout->encryptfile && (pg_strcasecmp(format, "plain") == 0 || 
+    if (!fout->encryptfile && (pg_strcasecmp(format, "plain") == 0 ||
         pg_strcasecmp(format, "p") == 0 || pg_strcasecmp(format, "a") == 0
         || pg_strcasecmp(format, "append") == 0)) {
         appendPQExpBuffer(q, "\n %s %s;\n/", pkgBodySrc, pinfo->dobj.name);
@@ -15381,7 +15441,7 @@ static void DumpPkgBody(Archive* fout, PkgInfo* pinfo)
     }
 
     appendPQExpBuffer(labelQuery, "PACKAGE BODY %s\n", pinfo->dobj.name);
-    
+
 
 
     ArchiveEntry(fout,
@@ -20071,19 +20131,19 @@ static PQExpBuffer createTablePartition(Archive* fout, TableInfo* tbinfo)
                 PART_OBJ_TYPE_TABLE_PARTITION,
                 newStrategy, schemaOnly ? newStrategy : partStrategy);
             for (i = 1; i <= partkeynum; i++) {
-                
+
                 if (!partkeyexprIsNull) {
-                    if (i == partkeynum) 
+                    if (i == partkeynum)
                         appendPQExpBuffer(partitionq, "p.boundaries[%d] ASC NULLS LAST", i);
                     else
                         appendPQExpBuffer(partitionq, "p.boundaries[%d] NULLS LAST,", i);
                 } else if (partStrategy == PART_STRATEGY_HASH) {
-                    if (i == partkeynum) 
+                    if (i == partkeynum)
                         appendPQExpBuffer(partitionq, "p.boundaries[%d]::int ASC NULLS LAST", i);
                     else
                         appendPQExpBuffer(partitionq, "p.boundaries[%d]::int NULLS LAST", i);
                 } else {
-                    if (i == partkeynum) 
+                    if (i == partkeynum)
                         appendPQExpBuffer(
                             partitionq, "p.boundaries[%d]::%s ASC NULLS LAST", i, tbinfo->atttypnames[partkeycols[i - 1] - 1]);
                     else
@@ -20239,7 +20299,7 @@ static PQExpBuffer createTablePartition(Archive* fout, TableInfo* tbinfo)
                 parttblspc = NULL;
             }
             /* If the tablespace is null, the table uses the default tablespace of the database or schema. */
-            
+
             free(pname);
             pname = NULL;
 
@@ -20316,14 +20376,14 @@ static void dumpViewSchema(
     PGresult* schemares = NULL;
     bool isInvalidForceView = false;
 
-    /* 
+    /*
      * Beginning in 7.3, viewname is not unique; rely on OID.
-     * Query the view definition and check pg_rewrite to see if it is 
-     * an invalid force view with 'F' status. 
+     * Query the view definition and check pg_rewrite to see if it is
+     * an invalid force view with 'F' status.
      */
     appendPQExpBuffer(
         query, "SELECT pg_catalog.pg_get_viewdef('%u'::pg_catalog.oid) AS viewdef, "
-        "(SELECT ev_enabled FROM pg_catalog.pg_rewrite WHERE ev_class = '%u' AND rulename = '_RETURN') AS ev_enabled", 
+        "(SELECT ev_enabled FROM pg_catalog.pg_rewrite WHERE ev_class = '%u' AND rulename = '_RETURN') AS ev_enabled",
         tbinfo->dobj.catId.oid, tbinfo->dobj.catId.oid);
 
     defres = ExecuteSqlQuery(fout, query->data, PGRES_TUPLES_OK);
@@ -20367,7 +20427,7 @@ static void dumpViewSchema(
             schemainfo = PQgetvalue(schemares, 0, 0);
             if (strlen(schemainfo) == 0) {
                 exit_horribly(NULL, "schema info of view %s appears to be empty (length zero)\n", fmtId(tbinfo->dobj.name));
-            }    
+            }
         }
     }
 
@@ -20401,7 +20461,7 @@ static void dumpViewSchema(
         appendPQExpBuffer(q, "CREATE ");
         if (tbinfo->viewsecurity != NULL)
             appendPQExpBuffer(q, "\n  SQL SECURITY %s \n   ", tbinfo->viewsecurity);
-            
+
         appendPQExpBuffer(q, "VIEW %s(%s)", fmtId(tbinfo->dobj.name), schemainfo);
         if ((tbinfo->reloptions != NULL) && strlen(tbinfo->reloptions) > 0)
             appendPQExpBuffer(q, " WITH (%s)", tbinfo->reloptions);
@@ -20432,7 +20492,7 @@ bool isColumnStoreTable(const TableInfo *tbinfo)
     }
 }
 
-bool isTsStoreTable(const TableInfo *tbinfo) 
+bool isTsStoreTable(const TableInfo *tbinfo)
 {
     if ((tbinfo->reloptions != NULL) && (strstr(tbinfo->reloptions, "orientation=timeseries") != NULL)) {
         return true;
@@ -20529,7 +20589,7 @@ static int GetDistributeKeyNum(Archive* fout, Oid tableoid)
 
     appendPQExpBuffer(bufq,
         "SELECT pg_catalog.ARRAY_LENGTH(p.BOUNDARIES, 1) AS distkeynum FROM PGXC_SLICE p "
-        "WHERE p.relid = '%u' AND p.type = 's' LIMIT 1", 
+        "WHERE p.relid = '%u' AND p.type = 's' LIMIT 1",
         tableoid);
 
     res = ExecuteSqlQuery(fout, bufq->data, PGRES_TUPLES_OK);
@@ -20744,7 +20804,7 @@ static PGresult* QueryListSliceDefs(Archive* fout, const TableInfo* tbinfo, int 
     PQExpBuffer tmpBuf = createPQExpBuffer();
 
     tableoid = tbinfo->dobj.catId.oid;
-    
+
     /* Get List Slice Definition */
     appendPQExpBuffer(tmpBuf, "select ");
     for (i = 1; i <= distKeyNum; i++) {
@@ -20800,7 +20860,7 @@ static PQExpBuffer DumpListDistribution(Archive* fout, const TableInfo* tbinfo)
     distKeyNum = GetDistributeKeyNum(fout, tableoid);
     keyAttrs = (int*)pg_malloc(distKeyNum * sizeof(int));
     GetDistributeAttrNum(tbinfo->pgxcattnum, keyAttrs, distKeyNum);
-    
+
     /* distribute columns */
     appendPQExpBuffer(resultBuf, "DISTRIBUTE BY LIST ");
     DumpDistKeys(resultBuf, tbinfo);
@@ -21002,7 +21062,7 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
     bool isGCtbl = false;    /* gc_fdw foreign table */
     bool isColumnStoreTbl = false;
     bool isChangeCreateSQL = false;
-    bool enableHashbucket = false;	
+    bool enableHashbucket = false;
     int firstInitdefInd = 0;
     int attrNums = 0;
     bool to_node_dumped_foreign_tbl = false;
@@ -21352,7 +21412,7 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
                         } else if (tbinfo->attkvtype[j] == 3) {
                             appendPQExpBuffer(q, " %s", "TSTime");
                         }
-                    }             
+                    }
 
                     /* Add collation if not default for the type */
                     if (OidIsValid(tbinfo->attcollation[j])) {
@@ -21874,7 +21934,7 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
                 if (shouldPrintColumn(tbinfo, j)) {
                     bool has_default = (tbinfo->attrdefs[j] != NULL && !tbinfo->attrdefs[j]->separate);
                     bool has_notnull = (tbinfo->notnull[j] && (!tbinfo->inhNotNull[j] || binary_upgrade));
-                    bool has_encrypted_column = (tbinfo->column_key_names[j] != NULL && 
+                    bool has_encrypted_column = (tbinfo->column_key_names[j] != NULL &&
                         tbinfo->column_key_namespaces[j] != NULL &&
                         tbinfo->encryption_type[j] != 0);
                     bool has_nextval = false;
@@ -21912,9 +21972,9 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
                         appendPQExpBuffer(q, "%s", tbinfo->atttypnames[j]);
                         if (has_encrypted_column) {
                             char *encryption_type = NULL;
-                            appendPQExpBuffer(q, " encrypted with (column_encryption_key = %s.", 
+                            appendPQExpBuffer(q, " encrypted with (column_encryption_key = %s.",
                                 fmtId(tbinfo->column_key_namespaces[j]));
-                            appendPQExpBuffer(q, "%s, ", 
+                            appendPQExpBuffer(q, "%s, ",
                                 fmtId(tbinfo->column_key_names[j]));
                             if (tbinfo->encryption_type[j] == 2) {
                                 encryption_type = "DETERMINISTIC";
@@ -22001,7 +22061,7 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
         }
 
         if (include_alter_table &&
-            ((tbinfo->relkind == RELKIND_RELATION) || (tbinfo->relkind == RELKIND_FOREIGN_TABLE) 
+            ((tbinfo->relkind == RELKIND_RELATION) || (tbinfo->relkind == RELKIND_FOREIGN_TABLE)
             || (tbinfo->relkind == RELKIND_STREAM))) {
             for (j = 0; j < tbinfo->numatts; j++) {
                 if (tbinfo->attisdropped[j]) {
@@ -22050,7 +22110,7 @@ static void dumpTableSchema(Archive* fout, TableInfo* tbinfo)
          * attislocal correctly, plus fix up any inherited CHECK constraints.
          * Analogously, we set up typed tables using ALTER TABLE / OF here.
          */
-        if (binary_upgrade && 
+        if (binary_upgrade &&
             ((tbinfo->relkind == RELKIND_RELATION) || (tbinfo->relkind == RELKIND_FOREIGN_TABLE) ||
             (tbinfo->relkind == RELKIND_STREAM)) &&
             tbinfo->relpersistence != RELPERSISTENCE_GLOBAL_TEMP) {
@@ -22876,7 +22936,7 @@ static void dumpConstraint(Archive* fout, ConstraintInfo* coninfo)
             if (!indxinfo->indisusable) {
                 appendPQExpBuffer(q, "\nALTER INDEX %s UNUSABLE;\n", fmtId(indxinfo->dobj.name));
             }
-            
+
             /*
             * DROP must be fully qualified in case same name appears in
             * pg_catalog
@@ -23879,9 +23939,9 @@ static void dumpRule(Archive* fout, RuleInfo* rinfo)
         printfPQExpBuffer(cmd, "SET enable_cluster_resize = on;\n");
     }
 
-    rule = PQgetvalue(res, 0, 0);    
+    rule = PQgetvalue(res, 0, 0);
     isaddreplace = (targetV1 || targetV5) && rule;
-    if (isaddreplace) {        
+    if (isaddreplace) {
         char *p = NULL;
         int ret = 0;
         errno_t tnRet = 0;
@@ -24010,7 +24070,7 @@ static void dumpEvent(Archive *fout, EventInfo *einfo)
         char interval_num[pos_offset + 1] = {0};
         errno_t rc = memcpy_s(interval_num, pos_offset + 1, begin_pos, pos_offset);
         securec_check_c(rc, "\0", "\0");
-        
+
         bool is_exist_to_unite = (strstr(einfo->intervaltime, " to ") != NULL);
         if (is_exist_to_unite) {
             appendPQExpBuffer(query, "EVERY \'%s\' ", interval_num);
@@ -24418,7 +24478,7 @@ void getExtensionMembership(Archive* fout, ExtensionInfo extinfo[], int numExten
         if (NULL != extconfigarray) {
             free(extconfigarray);
             extconfigarray = NULL;
-        }   
+        }
         if (NULL != extconditionarray) {
             free(extconditionarray);
             extconditionarray = NULL;
@@ -24625,7 +24685,7 @@ static void addBoundaryDependencies(DumpableObject** dobjs, int numObjs, Dumpabl
                 break;
             case DO_INDEX:
             case DO_TRIGGER:
-            case DO_EVENT_TRIGGER:                
+            case DO_EVENT_TRIGGER:
             case DO_DEFAULT_ACL:
             case DO_RLSPOLICY:
             case DO_PUBLICATION:
@@ -25201,10 +25261,10 @@ getEventTriggers(Archive *fout, int *numEventTriggers)
     int i_evtfname;
     int i_evtenabled;
     int ntups;
- 
+
     /* Make sure we are in proper schema */
     selectSourceSchema(fout, "pg_catalog");
- 
+
     appendPQExpBuffer(query,
                       "SELECT e.tableoid, e.oid, evtname, evtenabled, "
                       "evtevent, (%s evtowner) AS evtowner, "
@@ -25215,7 +25275,7 @@ getEventTriggers(Archive *fout, int *numEventTriggers)
                       "FROM pg_event_trigger e "
                       "ORDER BY e.oid",
                       username_subquery);
- 
+
     res = ExecuteSqlQuery(fout, query->data, PGRES_TUPLES_OK);
     ntups = PQntuples(res);
     *numEventTriggers = ntups;
@@ -25227,7 +25287,7 @@ getEventTriggers(Archive *fout, int *numEventTriggers)
     }
 
     evtinfo = (EventTriggerInfo *) pg_malloc(ntups * sizeof(EventTriggerInfo));
- 
+
     i_tableoid = PQfnumber(res, "tableoid");
     i_oid = PQfnumber(res, "oid");
     i_evtname = PQfnumber(res, "evtname");
@@ -25236,7 +25296,7 @@ getEventTriggers(Archive *fout, int *numEventTriggers)
     i_evttags = PQfnumber(res, "evttags");
     i_evtfname = PQfnumber(res, "evtfname");
     i_evtenabled = PQfnumber(res, "evtenabled");
- 
+
     for (i = 0; i < ntups; i++) {
         evtinfo[i].dobj.objType = DO_EVENT_TRIGGER;
         evtinfo[i].dobj.catId.tableoid = atooid(PQgetvalue(res, i, i_tableoid));
@@ -25250,7 +25310,7 @@ getEventTriggers(Archive *fout, int *numEventTriggers)
         evtinfo[i].evtfname = gs_strdup(PQgetvalue(res, i, i_evtfname));
         evtinfo[i].evtenabled = *(PQgetvalue(res, i, i_evtenabled));
     }
- 
+
     PQclear(res);
     destroyPQExpBuffer(query);
     return evtinfo;
@@ -25275,7 +25335,7 @@ static void dumpEventTrigger(Archive *fout, EventTriggerInfo *evtinfo)
 {
     PQExpBuffer query;
     PQExpBuffer labelq;
- 
+
     /* Skip if not to be dumped */
     if (!evtinfo->dobj.dump || dataOnly)
         return;
@@ -25285,23 +25345,23 @@ static void dumpEventTrigger(Archive *fout, EventTriggerInfo *evtinfo)
 
     query = createPQExpBuffer();
     labelq = createPQExpBuffer();
- 
+
     appendPQExpBuffer(query, "CREATE EVENT TRIGGER ");
     appendPQExpBufferStr(query, fmtId(evtinfo->dobj.name));
     appendPQExpBuffer(query, " ON ");
     appendPQExpBufferStr(query, fmtId(evtinfo->evtevent));
     appendPQExpBufferStr(query, " ");
- 
+
     if (strcmp("", evtinfo->evttags) != 0) {
         appendPQExpBufferStr(query, "\n         WHEN TAG IN (");
         appendPQExpBufferStr(query, evtinfo->evttags);
         appendPQExpBufferStr(query, ") ");
     }
- 
+
     appendPQExpBuffer(query, "\n   EXECUTE PROCEDURE ");
     appendPQExpBufferStr(query, evtinfo->evtfname);
     appendPQExpBuffer(query, "();\n");
- 
+
     if (evtinfo->evtenabled != 'O') {
         appendPQExpBuffer(query, "\nALTER EVENT TRIGGER %s ",
                           fmtId(evtinfo->dobj.name));
@@ -25323,14 +25383,14 @@ static void dumpEventTrigger(Archive *fout, EventTriggerInfo *evtinfo)
     }
     appendPQExpBuffer(labelq, "EVENT TRIGGER %s ",
                       fmtId(evtinfo->dobj.name));
- 
+
     ArchiveEntry(fout, evtinfo->dobj.catId, evtinfo->dobj.dumpId,
                  evtinfo->dobj.name, NULL, NULL, evtinfo->evtowner, false,
                  "EVENT TRIGGER", SECTION_POST_DATA,
                  query->data, "", NULL, NULL, 0, NULL, NULL);
- 
+
     dumpComment(fout, labelq->data, NULL, NULL,evtinfo->dobj.catId, 0, evtinfo->dobj.dumpId);
- 
+
     destroyPQExpBuffer(query);
     destroyPQExpBuffer(labelq);
 }
@@ -25542,7 +25602,7 @@ bool FuncExists(Archive* fout, const char* funcNamespace, const char* funcName)
     bool exist = false;
     ArchiveHandle* AH = (ArchiveHandle*)fout;
     sprintf(query, "SELECT * FROM pg_proc a LEFT JOIN pg_namespace b on a.pronamespace=b.oid WHERE a.proname='%s' and b.nspname='%s'", funcName, funcNamespace);
-    
+
     exist = isExistsSQLResult(AH->connection, query);
     return exist;
 }
@@ -25554,7 +25614,7 @@ bool TabExists(Archive* fout, const char* schemaName, const char* tabName)
     ArchiveHandle* AH = (ArchiveHandle*)fout;
 
     sprintf(query, "SELECT * FROM pg_tables  WHERE schemaname='%s' and tablename='%s'", schemaName, tabName);
-    
+
     exist = isExistsSQLResult(AH->connection, query);
     return exist;
 }

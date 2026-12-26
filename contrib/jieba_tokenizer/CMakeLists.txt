@@ -17,3 +17,5 @@ add_static_objtarget(contrib_jiebatokenizer TGT_jiebatokenizer_SRC TGT_jiebatoke
 
 install(DIRECTORY ${PROJECT_OPENGS_DIR}/contrib/jieba_tokenizer/jieba_dict
         DESTINATION lib)
+install(FILES ${PROJECT_OPENGS_DIR}/contrib/jieba_tokenizer/unicode/LICENSE
+        DESTINATION lib/jieba_dict RENAME LICENSE.unicode)

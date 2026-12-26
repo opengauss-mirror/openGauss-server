@@ -33,6 +33,8 @@
 #include "knl/knl_variable.h"
 
 #include "access/cstore_delta.h"
+#include "access/datavec/bm25_aux_index.h"
+#include "access/datavec/bm25_position_metadata_hooks.h"
 #include "access/reloptions.h"
 #include "access/sysattr.h"
 #include "access/tableam.h"
@@ -3460,6 +3462,11 @@ void RemoveAttributeById(Oid relid, AttrNumber attnum)
      */
     rel = relation_open(relid, AccessExclusiveLock);
 
+    if (attnum > 0 && rel->rd_rel->relkind == RELKIND_RELATION &&
+        rel->rd_rel->relpersistence == RELPERSISTENCE_PERMANENT) {
+        bm25_position::RemoveColumnCatalogEntries(relid, attnum);
+    }
+
     attr_rel = heap_open(AttributeRelationId, RowExclusiveLock);
 
     ScanKeyInit(&key[0], Anum_pg_attribute_attrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(relid));
@@ -3777,6 +3784,10 @@ void heap_drop_with_catalog(Oid relid)
      * our own session.
      */
     CheckTableNotInUse(rel, "DROP TABLE");
+
+    if (rel->rd_rel->relkind == RELKIND_RELATION && rel->rd_rel->relpersistence == RELPERSISTENCE_PERMANENT) {
+        bm25_position::RemoveColumnCatalogEntries(relid, InvalidAttrNumber);
+    }
 
     /*
      * This effectively deletes all rows in the table, and may be done in a
@@ -5132,6 +5143,12 @@ static void RelationTruncateIndexes(Relation heapRelation, LOCKMODE lockmode)
 
         /* Open the index relation; use exclusive lock, just to be sure */
         currentIndex = index_open(indexId, lockmode);
+
+        /* Its owning BM25 build resets and rebuilds this storage exactly once. */
+        if (Bm25IsAuxIndex(currentIndex)) {
+            index_close(currentIndex, NoLock);
+            continue;
+        }
 
         /* Fetch info needed for index_build */
         indexInfo = BuildIndexInfo(currentIndex);

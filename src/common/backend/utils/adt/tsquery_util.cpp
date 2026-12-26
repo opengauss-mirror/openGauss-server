@@ -3,7 +3,7 @@
  * tsquery_util.c
  *	  Utilities for tsquery datatype
  *
- * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1996-2025, PostgreSQL Global Development Group
  *
  *
  * IDENTIFICATION
@@ -99,6 +99,8 @@ int QTNodeCompare(QTNode* an, QTNode* bn)
                 if ((res = QTNodeCompare(an->child[i], bn->child[i])) != 0)
                     return res;
         }
+        if (ao->oper == OP_PHRASE && ao->distance != bo->distance)
+            return (ao->distance > bo->distance) ? -1 : 1;
         return 0;
     } else if (an->valnode->type == QI_VAL) {
         QueryOperand* ao = &an->valnode->qoperand;
@@ -133,7 +135,7 @@ void QTNSort(QTNode* in)
 
     for (i = 0; i < in->nchild; i++)
         QTNSort(in->child[i]);
-    if (in->nchild > 1)
+    if (in->nchild > 1 && in->valnode->qoperator.oper != OP_PHRASE)
         qsort((void*)in->child, in->nchild, sizeof(QTNode*), cmpQTN);
 }
 
@@ -166,6 +168,10 @@ void QTNTernary(QTNode* in)
 
     for (i = 0; i < in->nchild; i++)
         QTNTernary(in->child[i]);
+
+    /* Phrase is ordered and cannot be flattened, even at equal distances. */
+    if (in->valnode->qoperator.oper != OP_AND && in->valnode->qoperator.oper != OP_OR)
+        return;
 
     for (i = 0; i < in->nchild; i++) {
         QTNode* cc = in->child[i];

@@ -29,7 +29,7 @@ CREATE TRIGGER animals_trigger2 AFTER INSERT ON animals
 FOR EACH ROW
 EXECUTE PROCEDURE insert_food_fun2();
 
-select tgname from pg_trigger order by tgname;
+select tgname from pg_trigger where tgrelid = 'test_d_ddl.animals'::regclass order by tgname;
 select count(*) from food;
 insert into animals(id, name) values (1, 'panda');
 select * from animals;
@@ -39,7 +39,7 @@ delete from animals;
 delete from food;
 drop trigger animals_trigger1;
 drop trigger if exists animals_trigger2;
-select tgname from pg_trigger;
+select tgname from pg_trigger where tgrelid = 'test_d_ddl.animals'::regclass;
 
 -- test <>
 create table test1(id int, name varchar(10));

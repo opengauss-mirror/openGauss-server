@@ -3,7 +3,7 @@
  * tsvector_parser.c
  *	  Parser for tsvector
  *
- * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1996-2025, PostgreSQL Global Development Group
  *
  *
  * IDENTIFICATION
@@ -83,7 +83,8 @@ void close_tsvector_parser(TSVectorParseState state)
         }                                                           \
     } while (0)
 
-#define ISOPERATOR(x) (pg_mblen(x) == 1 && (*(x) == '!' || *(x) == '&' || *(x) == '|' || *(x) == '(' || *(x) == ')'))
+#define ISOPERATOR(x) \
+    (pg_mblen(x) == 1 && (*(x) == '!' || *(x) == '&' || *(x) == '|' || *(x) == '(' || *(x) == ')' || *(x) == '<'))
 
 /* Fills gettoken_tsvector's output parameters, and returns true */
 #define RETURN_TOKEN                        \

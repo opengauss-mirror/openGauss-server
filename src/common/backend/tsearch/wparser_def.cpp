@@ -523,7 +523,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
         const pg_locale_t mylocale = 0;
 
         if (unlikely(prs->lenstr < 0)) {
-            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter  'len' should not be negative.")));
         }
         prs->usewide = true;
@@ -534,7 +534,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
              */
 
             if (unlikely(prs->lenstr > (int)(UINT_MAX / sizeof(pg_wchar)) - 1)) {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter 'len' is out of limit.")));
             } else {
                 prs->pgwstr = (pg_wchar*)palloc(sizeof(pg_wchar) * (prs->lenstr + 1));
@@ -542,7 +542,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
             }
         } else {
             if (unlikely(prs->lenstr > (int)(UINT_MAX / sizeof(wchar_t)) - 1)) {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter 'len' is out of limit.")));
             } else {
                 prs->wstr = (wchar_t*)palloc(sizeof(wchar_t) * (prs->lenstr + 1));
@@ -663,7 +663,7 @@ static void TParserCopyClose(TParser* prs)
  *	- if locale is C the we use pgwstr instead of wstr
  */
 #ifdef USE_WIDE_UPPER_LOWER
-        
+
 #define p_iswhat(type)                                                        \
     static int p_is##type(TParser* prs)                                       \
     {                                                                         \
@@ -1823,79 +1823,140 @@ typedef struct {
     int len;
 } hlCheck;
 
-static bool checkcondition_HL(const void* checkval, QueryOperand* val)
+/*
+ * TS_execute callback for matching a tsquery operand to headline words
+ *
+ * Note: it's tempting to report words[] indexes as pos values to save
+ * searching in hlCover; but that would screw up phrase matching, which
+ * expects to measure distances in lexemes not tokens.
+ */
+static TSTernaryValue
+checkcondition_HL(void *opaque, QueryOperand *val, ExecPhraseData *data)
 {
-    int i;
+	hlCheck    *checkval = (hlCheck *) opaque;
+	int			i;
 
-    for (i = 0; i < ((hlCheck*)checkval)->len; i++) {
-        if (((hlCheck*)checkval)->words[i].item == val) {
-            return true;
-        }
-    }
-    return false;
+	/* scan words array for matching items */
+	for (i = 0; i < checkval->len; i++)
+	{
+		if (checkval->words[i].item == val)
+		{
+			/* if data == NULL, don't need to report positions */
+			if (!data)
+				return TS_YES;
+
+			if (!data->pos)
+			{
+				data->pos = (WordEntryPos*)palloc(sizeof(WordEntryPos) * checkval->len);
+				data->allocated = true;
+				data->npos = 1;
+				data->pos[0] = checkval->words[i].pos;
+			}
+			else if (data->pos[data->npos - 1] < checkval->words[i].pos)
+			{
+				data->pos[data->npos++] = checkval->words[i].pos;
+			}
+		}
+	}
+
+	if (data && data->npos > 0)
+		return TS_YES;
+
+	return TS_NO;
 }
 
-static bool hlCover(HeadlineParsedText* prs, TSQuery query, int* p, int* q)
+/*
+ * hlFirstIndex: find first index >= pos containing any word used in query
+ *
+ * Returns -1 if no such index
+ */
+static int
+hlFirstIndex(HeadlineParsedText *prs, int pos)
 {
-    int i, j;
-    QueryItem* item = GETQUERY(query);
-    int pos = *p;
+	int			i;
 
-    *q = -1;
-    *p = 0x7fffffff;
-
-    for (j = 0; j < query->size; j++) {
-        if (item->type != QI_VAL) {
-            item++;
-            continue;
-        }
-        for (i = pos; i < prs->curwords; i++) {
-            if (prs->words[i].item == &item->qoperand) {
-                if (i > *q) {
-                    *q = i;
-                }
-                break;
-            }
-        }
-        item++;
-    }
-
-    if (*q < 0) {
-        return false;
-    }
-
-    item = GETQUERY(query);
-    for (j = 0; j < query->size; j++) {
-        if (item->type != QI_VAL) {
-            item++;
-            continue;
-        }
-        for (i = *q; i >= pos; i--) {
-            if (prs->words[i].item == &item->qoperand) {
-                if (i < *p) {
-                    *p = i;
-                }
-                break;
-            }
-        }
-        item++;
-    }
-
-    if (*p <= *q) {
-        hlCheck ch;
-
-        ch.words = &(prs->words[*p]);
-        ch.len = *q - *p + 1;
-        if (TS_execute(GETQUERY(query), &ch, false, checkcondition_HL)) {
-            return true;
-        } else {
-            (*p)++;
-            return hlCover(prs, query, p, q);
-        }
-    }
-
-    return false;
+	for (i = pos; i < prs->curwords; i++)
+	{
+		if (prs->words[i].item != NULL)
+			return i;
+	}
+	return -1;
 }
+
+/*
+ * hlCover: try to find a substring of prs' word list that satisfies query
+ *
+ * At entry, *p must be the first word index to consider (initialize this
+ * to zero, or to the next index after a previous successful search).
+ * We will consider all substrings starting at or after that word, and
+ * containing no more than max_cover words.  (We need a length limit to
+ * keep this from taking O(N^2) time for a long document with many query
+ * words but few complete matches.  Actually, since checkcondition_HL is
+ * roughly O(N) in the length of the substring being checked, it's even
+ * worse than that.)
+ *
+ * On success, sets *p to first word index and *q to last word index of the
+ * cover substring, and returns true.
+ *
+ * The result is a minimal cover, in the sense that both *p and *q will be
+ * words used in the query.
+ */
+static bool
+hlCover(HeadlineParsedText *prs, TSQuery query, int max_cover,
+		int *p, int *q)
+{
+	int			pmin,
+				pmax,
+				nextpmin,
+				nextpmax;
+	hlCheck		ch;
+
+	/*
+	 * We look for the earliest, shortest substring of prs->words that
+	 * satisfies the query.  Both the pmin and pmax indices must be words
+	 * appearing in the query; there's no point in trying endpoints in between
+	 * such points.
+	 */
+	pmin = hlFirstIndex(prs, *p);
+	while (pmin >= 0)
+	{
+		CHECK_FOR_INTERRUPTS();
+		/* This useless assignment just keeps stupider compilers quiet */
+		nextpmin = -1;
+		/* Consider substrings starting at pmin */
+		ch.words = &(prs->words[pmin]);
+		/* Consider the length-one substring first, then longer substrings */
+		pmax = pmin;
+		do
+		{
+			/* Try to match query against pmin .. pmax substring */
+			ch.len = pmax - pmin + 1;
+			if (TS_execute(GETQUERY(query), &ch,
+						   TS_EXEC_EMPTY, checkcondition_HL))
+			{
+				*p = pmin;
+				*q = pmax;
+				return true;
+			}
+			/* Nope, so advance pmax to next feasible endpoint */
+			nextpmax = hlFirstIndex(prs, pmax + 1);
+
+			/*
+			 * If this is our first advance past pmin, then the result is also
+			 * the next feasible value of pmin; remember it to save a
+			 * redundant search.
+			 */
+			if (pmax == pmin)
+				nextpmin = nextpmax;
+			pmax = nextpmax;
+		}
+		while (pmax >= 0 && pmax - pmin < max_cover);
+		/* No luck here, so try next feasible startpoint */
+		pmin = nextpmin;
+	}
+	return false;
+}
+
 
 static void mark_fragment(HeadlineParsedText* prs, int highlight, int startpos, int endpos)
 {
@@ -1996,7 +2057,8 @@ static void mark_hl_fragments(HeadlineParsedText* prs, TSQuery query, int highli
     covers = (CoverPos*)palloc(maxcovers * sizeof(CoverPos));
 
     /* get all covers */
-    while (hlCover(prs, query, &p, &q)) {
+    while (hlCover(prs, query,
+            max_words > INT_MAX / 10 ? INT_MAX : Max(max_words * 10, 100), &p, &q)) {
         startpos = p;
         endpos = q;
 
@@ -2141,7 +2203,8 @@ static void mark_hl_words(
     int i;
 
     if (highlight == 0) {
-        while (hlCover(prs, query, &p, &q)) {
+        while (hlCover(prs, query,
+            max_words > INT_MAX / 10 ? INT_MAX : Max(max_words * 10, 100), &p, &q)) {
             /* find cover len in words */
             curlen = 0;
             poslen = 0;

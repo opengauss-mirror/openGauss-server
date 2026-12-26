@@ -21,6 +21,7 @@
 #include "access/cstore_delta.h"
 #include "access/cstore_insert.h"
 #include "access/cstore_rewrite.h"
+#include "access/datavec/bm25_aux_index.h"
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "access/reloptions.h"
@@ -46,6 +47,7 @@
 #include "catalog/namespace.h"
 #include "catalog/objectaccess.h"
 #include "catalog/pg_attrdef.h"
+#include "catalog/pg_am.h"
 #include "catalog/pg_collation.h"
 #include "catalog/pg_constraint.h"
 #include "catalog/pg_depend.h"
@@ -6207,6 +6209,12 @@ static AttrNumber  renameatt_internal(Oid myrelid, const char* oldattname, const
      * until end of transaction.
      */
     targetrelation = relation_open(myrelid, AccessExclusiveLock);
+
+    if (Bm25IsAuxIndex(targetrelation)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot rename an internal BM25 auxiliary index independently"),
+            errhint("Rename its owning BM25 index instead.")));
+    }
     renameatt_check(myrelid, RelationGetForm(targetrelation), recursing);
 
     /*
@@ -8225,6 +8233,12 @@ void AlterTable(Oid relid, LOCKMODE lockmode, AlterTableStmt* stmt)
 
     /* Caller is required to provide an adequate lock. */
     rel = relation_open(relid, lockmode);
+
+    if (Bm25IsAuxIndex(rel)) {
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("cannot alter an internal BM25 auxiliary index independently"),
+            errhint("Alter its owning BM25 index instead.")));
+    }
 
     if ((stmt->relkind == OBJECT_TABLE) && (rel->rd_rel->relkind == RELKIND_MATVIEW)) {
         stmt->relkind = OBJECT_MATVIEW;
@@ -20821,6 +20835,14 @@ static void ATExecSetRelOptions(Relation rel, List* defList, AlterTableType oper
     char* merge_list = NULL;
     bool oldRelHasUids = RELATION_HAS_UIDS(rel);
     bool newRelHasUids = false;
+    foreach (cell, defList) {
+        DefElem* option = (DefElem*)lfirst(cell);
+        if (pg_strcasecmp(option->defname, "bm25_aux_owner") == 0 ||
+            pg_strcasecmp(option->defname, "bm25_aux_role") == 0) {
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("option \"%s\" is reserved for internal BM25 indexes", option->defname)));
+        }
+    }
     if (defList == NIL && operation != AT_ReplaceRelOptions)
         return; /* nothing to do */
 
@@ -21001,6 +21023,13 @@ static void ATExecSetRelOptions(Relation rel, List* defList, AlterTableType oper
         }
         case RELKIND_INDEX:
         case RELKIND_GLOBAL_INDEX: {
+            if (strcmp(rel->rd_am->amname.data, "bm25") == 0 &&
+                (CheckDefListContainsOption(defList, "positions") ||
+                 CheckDefListContainsOption(defList, "analyzer_version"))) {
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    errmsg("BM25 index positions and analyzer_version cannot be changed with ALTER INDEX"),
+                    errhint("Create a new BM25 index with the desired setting.")));
+            }
             if (strcmp(rel->rd_am->amname.data, "bm25") == 0 &&
                 CheckDefListContainsOption(defList, "dict_path")) {
                 ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -29069,6 +29098,15 @@ static void ATExecMergePartition(Relation partTableRel, AlterTableCmd* cmd, Alte
     /* swap the heap relfilenode */
     mergePartitionHeapSwap(partTableRel, destPartOid, tempTableOid, FreezeXid, FreezeMultiXid);
     CommandCounterIncrement();
+
+    /* Positional BM25 indexes are tied to the copied heap and must be rebuilt. */
+    ListCell* clonedIndexCell = NULL;
+    forboth(cell, indexRel_list, clonedIndexCell, clonedIndexRelId_list) {
+        Relation currentIndex = (Relation)lfirst(cell);
+        if (currentIndex->rd_rel->relam == BM25_AM_OID) {
+            reindex_index(lfirst_oid(clonedIndexCell), InvalidOid, false, NULL, false);
+        }
+    }
 
     /*free index list*/
     list_free_ext(index_list);

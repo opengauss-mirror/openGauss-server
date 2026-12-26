@@ -80,6 +80,17 @@ static BlockNumber CreateBM25CommonPage(Relation index, ForkNumber forkNum, bool
     return blkno;
 }
 
+struct BM25TokenMetaLookup {
+    BM25TokenData &token;
+    BM25PageLocationInfo &location;
+};
+
+static bool VisitTokenMetaPage(Buffer buffer, Page page, void *arg)
+{
+    auto *lookup = static_cast<BM25TokenMetaLookup *>(arg);
+    return FindTokenMeta(lookup->token, lookup->location, buffer, page);
+}
+
 static void InsertItemToTokenMetaList(Relation index, BM25EntryPages &bm25EntryPages, uint32 bucketIdx,
     BM25TokenData &tokenData, BM25PageLocationInfo &tokenMetaLocation, ForkNumber forkNum, bool building)
 {
@@ -110,42 +121,17 @@ static void InsertItemToTokenMetaList(Relation index, BM25EntryPages &bm25EntryP
         UnlockReleaseBuffer(cbufBucket);
     }
 
-    /* find tokenMeta */
-    BlockNumber nextblkno = firstTokenMetasBlkno;
-    BlockNumber curblkno = firstTokenMetasBlkno;
-    Buffer cbuf;
-    Page cpage;
-    GenericXLogState *state = nullptr;
-    while (BlockNumberIsValid(nextblkno)) {
-        cbuf = ReadBuffer(index, nextblkno);
-        LockBuffer(cbuf, BUFFER_LOCK_EXCLUSIVE);
-        BM25GetPage(index, &cpage, cbuf, &state, building);
-        if (FindTokenMeta(tokenData, tokenMetaLocation, cbuf, cpage)) {
-            if (!building) {
-                GenericXLogAbort(state);
-            }
-            UnlockReleaseBuffer(cbuf);
-            return;
-        }
-        curblkno = nextblkno;
-        nextblkno = BM25PageGetOpaque(cpage)->nextblkno;
-        if (!BlockNumberIsValid(nextblkno)) {
-            break;
-        }
-        if (!building) {
-            GenericXLogAbort(state);
-        }
-        UnlockReleaseBuffer(cbuf);
+    BM25TokenMetaLookup lookup = {tokenData, tokenMetaLocation};
+    bool found = false;
+    Buffer tail = BM25FindTokenPage(index, forkNum, firstTokenMetasBlkno, BUFFER_LOCK_EXCLUSIVE,
+        VisitTokenMetaPage, &lookup, &found);
+    if (found) {
+        UnlockReleaseBuffer(tail);
+        return;
     }
+    Assert(BufferIsValid(tail));
 
-    /* tokenMetaItem is not found, add new one */
-    uint32 itemSize = MAXALIGN(sizeof(BM25TokenMetaItem));
-    /* Ensure free space */
-    if (PageGetFreeSpace(cpage) < itemSize) {
-        BM25AppendPage(index, &cbuf, &cpage, forkNum, &state, building);
-        curblkno = BufferGetBlockNumber(cbuf);
-    }
-
+    const Size itemSize = MAXALIGN(sizeof(BM25TokenMetaItem));
     BM25TokenMetaPage tokenMeta = (BM25TokenMetaPage)palloc0(itemSize);
     errno_t rc = strncpy_s(tokenMeta->token, BM25_MAX_TOKEN_LEN, tokenData.tokenValue, BM25_MAX_TOKEN_LEN - 1);
     securec_check_c(rc, "\0", "\0");
@@ -157,19 +143,10 @@ static void InsertItemToTokenMetaList(Relation index, BM25EntryPages &bm25EntryP
     tokenMeta->lastInsertBlkno = InvalidBlockNumber;
     ItemPointerSetInvalid(&tokenMeta->postingChainHead);
     ItemPointerSetInvalid(&tokenMeta->postingChainTail);
-    OffsetNumber offno = PageAddItem(cpage, (Item)tokenMeta, itemSize, InvalidOffsetNumber, false, false);
-    if (offno == InvalidOffsetNumber) {
-        pfree(tokenMeta);
-        if (!building)
-            GenericXLogAbort(state);
-        UnlockReleaseBuffer(cbuf);
-        elog(ERROR, "failed to add index item [BM25TokenMeta] to \"%s\"", RelationGetRelationName(index));
-    }
-    tokenMetaLocation.blkno = BufferGetBlockNumber(cbuf);
-    tokenMetaLocation.offno = offno;
-    BM25CommitBuf(cbuf, &state, building);
+    ItemPointerData location = BM25AppendTokenItem(index, forkNum, tail, (Item)tokenMeta, itemSize, building);
+    tokenMetaLocation.blkno = ItemPointerGetBlockNumber(&location);
+    tokenMetaLocation.offno = ItemPointerGetOffsetNumber(&location);
     pfree(tokenMeta);
-    return;
 }
 
 static FORCE_INLINE int ComparePostingFunc(const void *left, const void *right)

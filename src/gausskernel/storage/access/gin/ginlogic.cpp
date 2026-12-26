@@ -122,10 +122,11 @@ static bool shimBoolConsistentFn(GinScanKey key)
  * Our strategy is to call consistentFn with MAYBE inputs replaced with every
  * combination of TRUE/FALSE. If consistentFn returns the same value for every
  * combination, that's the overall result. Otherwise, return MAYBE. Testing
- * every combination is O(n^2), so this is only feasible for a small number of
+ * every combination is O(2^n), so this is only feasible for a small number of
  * MAYBE inputs.
  *
- * NB: This function modifies the key->entryRes array!
+ * Restore the original MAYBE inputs before returning: callers can perform
+ * successive consistent checks using the same array.
  */
 static GinTernaryValue shimTriConsistentFn(GinScanKey key)
 {
@@ -164,6 +165,7 @@ static GinTernaryValue shimTriConsistentFn(GinScanKey key)
         key->entryRes[maybeEntries[i]] = GIN_FALSE;
     }
     curResult = (GinTernaryValue)(directBoolConsistentFn(key));
+    recheck = key->recheckCurItem;
 
     for (;;) {
         /* Twiddle the entries for next combination. */
@@ -183,13 +185,18 @@ static GinTernaryValue shimTriConsistentFn(GinScanKey key)
         recheck |= key->recheckCurItem;
 
         if (curResult != boolResult) {
-            return GIN_MAYBE;
+            curResult = GIN_MAYBE;
+            break;
         }
     }
 
     /* TRUE with recheck is taken to mean MAYBE */
     if (curResult == GIN_TRUE && recheck) {
         curResult = GIN_MAYBE;
+    }
+
+    for (i = 0; i < nmaybe; i++) {
+        key->entryRes[maybeEntries[i]] = GIN_MAYBE;
     }
 
     return curResult;

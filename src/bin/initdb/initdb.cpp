@@ -199,6 +199,7 @@ static char* info_schema_file;
 static char* features_file;
 static char* system_views_file;
 static char* performance_views_file;
+static char* bm25_position_catalog_file;
 #ifdef ENABLE_PRIVATEGAUSS
 static char* private_system_views_file;
 #endif
@@ -306,6 +307,7 @@ static void get_set_pwd(void);
 static void setup_depend(void);
 static void setup_sysviews(void);
 static void setup_perfviews(void);
+static void setup_bm25_position_catalog(void);
 #ifdef ENABLE_PRIVATEGAUSS
 static void setup_privsysviews(void);
 #endif
@@ -664,7 +666,7 @@ static char** readfile(const char* path)
     if (linelen) {
         nlines++;
     }
-        
+
     if (linelen > maxlength) {
         maxlength = linelen;
     }
@@ -760,21 +762,21 @@ walkdir(char *path, void (*action) (char *fname, bool isdir))
 
     while (errno = 0, (direntry = readdir(dir)) != NULL) {
         struct stat fst;
-    
+
         if (strcmp(direntry->d_name, ".") == 0 ||
             strcmp(direntry->d_name, "..") == 0)
             continue;
-    
+
         nRet = snprintf_s(subpath, MAXPGPATH, MAXPGPATH - 1, "%s/%s", path, direntry->d_name);
         securec_check_ss_c(nRet, "\0", "\0");
-    
+
         if (lstat(subpath, &fst) < 0)
         {
             fprintf(stderr, _("%s: could not stat file \"%s\": %s\n"),
             progname, subpath, strerror(errno));
             exit_nicely();
         }
-    
+
         if (S_ISDIR(fst.st_mode))
             walkdir(subpath, action);
         else if (S_ISREG(fst.st_mode))
@@ -815,7 +817,7 @@ pre_sync_fname(char *fname, bool isdir)
 {
 #if defined(HAVE_SYNC_FILE_RANGE) || (defined(USE_POSIX_FADVISE) && defined(POSIX_FADV_DONTNEED))
     int fd;
-    
+
     fd = open(fname, O_RDONLY | PG_BINARY, 0);
 
     /*
@@ -1873,7 +1875,7 @@ static void bootstrap_template1(void)
     securec_check_ss_c(nRet, "\0", "\0");
 
     PG_CMD_OPEN;
-    
+
     for (line = bki_lines; *line != NULL; line++) {
         PG_CMD_PUTS(*line);
         FREE_AND_RESET(*line);
@@ -2012,7 +2014,7 @@ static void get_set_pwd(void)
                 FREE_AND_RESET(pwd1);
             }
         }
-        
+
         if (i == 3) {
             exit_nicely();
         }
@@ -2362,9 +2364,9 @@ static bool is_valid_nodename(const char* nodename)
     /*
      * The node name must contain lowercase letters (a-z), underscores (_),
      * special characters #, digits (0-9), or dollar ($).
-     * 
+     *
      * The node name must start with a lowercase letter (a-z), or an underscore (_).
-     * 
+     *
      * The max length of nodename is 64.
      */
     int len = strlen(nodename);
@@ -2764,6 +2766,29 @@ static void setup_privileges(void)
     check_ok();
 }
 
+static void setup_bm25_position_catalog(void)
+{
+    PG_CMD_DECL;
+    char** sql = readfile(bm25_position_catalog_file);
+
+    fputs(_("creating positional BM25 metadata ... "), stdout);
+    (void)fflush(stdout);
+    int rc = snprintf_s(
+        cmd, sizeof(cmd), sizeof(cmd) - 1, "\"%s\" %s -j template1 >%s 2>&1", backend_exec, backend_options, DEVNULL);
+    securec_check_ss_c(rc, "\0", "\0");
+
+    PG_CMD_OPEN;
+
+    for (char** line = sql; *line != NULL; ++line) {
+        PG_CMD_PUTS(*line);
+        FREE_AND_RESET(*line);
+    }
+
+    PG_CMD_CLOSE;
+    FREE_AND_RESET(sql);
+    check_ok();
+}
+
 /*
  * extract the strange version of version required for information schema
  * (09.08.0007abc)
@@ -3012,15 +3037,15 @@ static void load_packages_extension(void)
 
     PG_CMD_CLOSE;
 
-    check_ok();   
+    check_ok();
 }
 #endif
 
 #ifdef ENABLE_MULTIPLE_NODES
 /*
  * the gsredistribute extenstion used in OM command gs_expand, it will revoke kernel command gs_redis,
- * some function used in gs_redis, some functions for tsdb used in gs_expand, you can use 
- * drop extension gsredistribute cascade;create extension if not exists gsredistribute; 
+ * some function used in gs_redis, some functions for tsdb used in gs_expand, you can use
+ * drop extension gsredistribute cascade;create extension if not exists gsredistribute;
  * in upgrade sql file to upgrade it, add by upgrade version 20205
  */
 static void load_gsredistribute_extension(void)
@@ -3041,7 +3066,7 @@ static void load_gsredistribute_extension(void)
 
     PG_CMD_CLOSE;
 
-    check_ok();   
+    check_ok();
 }
 
 /*
@@ -3199,7 +3224,7 @@ static void load_supported_extension(void)
     load_gc_fdw();
 #endif
 
-#if ((defined(ENABLE_MULTIPLE_NODES)) || (defined(ENABLE_PRIVATEGAUSS)))    
+#if ((defined(ENABLE_MULTIPLE_NODES)) || (defined(ENABLE_PRIVATEGAUSS)))
     /* loading packages extension */
     load_packages_extension();
 #endif
@@ -4165,7 +4190,7 @@ int main(int argc, char* argv[])
                 securec_check_ss_c(ret, "\0", "\0");
                 if (!is_file_exist(cipher_key_file) || !is_file_exist(rand_file)) {
                     pwpasswd = NULL;
-                    printf(_("Read cipher or random parameter file failed." 
+                    printf(_("Read cipher or random parameter file failed."
                              "The password of the initial user is not set.\n"));
                     break;
                 }
@@ -4341,10 +4366,10 @@ int main(int argc, char* argv[])
         }
 #undef FREE_NOT_STATIC_ZERO_STRING
     }
-    
+
     /* check nodedata.cfg and node_id */
     ss_issharedstorage = ss_check_nodedatainfo(enable_dss);
-    
+
     if (default_text_search_config_tmp != NULL)
         default_text_search_config = default_text_search_config_tmp;
     if (authmethodhost_tmp != NULL)
@@ -4537,6 +4562,7 @@ int main(int argc, char* argv[])
     set_input(&features_file, "sql_features.txt");
     set_input(&system_views_file, "system_views.sql");
     set_input(&performance_views_file, "performance_views.sql");
+    set_input(&bm25_position_catalog_file, "bm25_position_catalog.sql");
 #ifdef ENABLE_PRIVATEGAUSS
     set_input(&private_system_views_file, "private_system_views.sql");
 #endif
@@ -4597,6 +4623,7 @@ int main(int argc, char* argv[])
     check_input(features_file);
     check_input(system_views_file);
     check_input(performance_views_file);
+    check_input(bm25_position_catalog_file);
 #ifdef ENABLE_PRIVATEGAUSS
     check_input(private_system_views_file);
 #endif
@@ -4872,7 +4899,7 @@ int main(int argc, char* argv[])
                          "location in shared storage mode\n"), progname);
             exit_nicely();
         }
-        
+
         /* clean up xlog directory name, check it's absolute */
         canonicalize_path(xlog_dir);
         if (!is_absolute_path(xlog_dir)) {
@@ -4956,7 +4983,7 @@ int main(int argc, char* argv[])
         exit_nicely();
 #endif
     }
-    
+
     if (enable_dss && ss_issharedstorage) {
         ss_mkdirdir(pg_data, vgdata, vglog, need_create_data);
     } else {
@@ -5028,7 +5055,7 @@ int main(int argc, char* argv[])
                 write_log("create file:%s", new_xlog_file_path);
             } else {
                 char errBuffer[ERROR_LIMIT_LEN];
-                write_stderr(_("%s: could not access file \"%s\": %s\n"), progname, new_xlog_file_path, 
+                write_stderr(_("%s: could not access file \"%s\": %s\n"), progname, new_xlog_file_path,
                              pqStrerror(errno, errBuffer, ERROR_LIMIT_LEN));
                 exit_nicely();
             }
@@ -5103,6 +5130,8 @@ int main(int argc, char* argv[])
         setup_dictionary();
 
         setup_privileges();
+
+        setup_bm25_position_catalog();
 
         setup_bucketmap_len();
 

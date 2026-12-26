@@ -764,6 +764,14 @@ typedef struct GinScanKeyData {
     Pointer *extra_data;
     StrategyNumber strategy;
     int32 searchMode;
+
+    /*
+     * An excludeOnly scan key cannot enumerate all matching tuples; it can
+     * only reject candidates supplied by another key.  At least one normal
+     * scan key for the same index column is therefore required.  When none
+     * exists, ginNewScanKey adds a hidden full-scan entry to one ALL key.
+     */
+    bool excludeOnly;
     OffsetNumber attnum;
 
     /*

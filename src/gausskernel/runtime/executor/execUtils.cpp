@@ -47,6 +47,7 @@
 #include <arm_neon.h>
 #endif
 
+#include "access/datavec/bm25_aux_index.h"
 #include "access/relscan.h"
 #include "access/sysattr.h"
 #include "access/transam.h"
@@ -257,6 +258,7 @@ EState* CreateExecutorState()
     estate->es_param_exec_vals = NULL;
 
     estate->es_query_cxt = qcontext;
+    estate->es_bm25_position_cache = NULL;
     estate->es_const_query_cxt = qcontext; /* context query context, it will not be changed */
 
     estate->es_tupleTable = NIL;
@@ -1483,6 +1485,12 @@ void ExecOpenUnusedIndices(ResultRelInfo* resultRelInfo, bool speculative)
 
         indexDesc = index_open(indexOid, RowExclusiveLock);
 
+        /* The owning BM25 AM supplies the auxiliary index's synthetic values. */
+        if (Bm25IsAuxIndex(indexDesc)) {
+            index_close(indexDesc, RowExclusiveLock);
+            continue;
+        }
+
         if (IndexIsUsable(indexDesc->rd_index) || !IndexIsUnique(indexDesc->rd_index)) {
             index_close(indexDesc, RowExclusiveLock);
             continue;
@@ -1538,7 +1546,7 @@ void ExecOpenIndices(ResultRelInfo* resultRelInfo, bool speculative, bool checkD
 
     resultRelInfo->ri_NumIndices = 0;
     resultRelInfo->ri_ContainGPI = false;
-    
+
     resultRelInfo->ri_NumUnusableIndices = 0;
     resultRelInfo->ri_UnusableIndexRelationDescs = NULL;
     resultRelInfo->ri_UnusableIndexRelationInfo = NULL;
@@ -1580,6 +1588,12 @@ void ExecOpenIndices(ResultRelInfo* resultRelInfo, bool speculative, bool checkD
         IndexInfo* ii = NULL;
 
         indexDesc = index_open(indexOid, RowExclusiveLock);
+
+        /* Maintain this internal index once, through its owning BM25 AM. */
+        if (Bm25IsAuxIndex(indexDesc)) {
+            index_close(indexDesc, RowExclusiveLock);
+            continue;
+        }
 
         /*
          * don't support IUD if there is an diable index.
@@ -1643,7 +1657,7 @@ void ExecCloseUnsedIndices(ResultRelInfo* resultRelInfo)
     for (i = 0; i < numIndices; i++) {
         if (indexDescs[i] == NULL)
             continue; /* shouldn't happen? */
-        
+
          /* Drop lock acquired by ExecOpenIndices */
          index_close(indexDescs[i], RowExclusiveLock);
     }

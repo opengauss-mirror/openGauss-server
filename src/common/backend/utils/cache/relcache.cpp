@@ -34,6 +34,7 @@
 #include <catalog/pg_obsscaninfo.h>
 #include <catalog/gs_obsscaninfo.h>
 
+#include "access/datavec/bm25_aux_index.h"
 #include "access/genam.h"
 #include "access/reloptions.h"
 #include "access/sysattr.h"
@@ -7126,6 +7127,12 @@ Bitmapset* RelationGetIndexAttrBitmap(Relation relation, IndexAttrBitmapKind att
         bool isIDKey = false; /* replica identity index */
 
         indexDesc = index_open(indexOid, AccessShareLock);
+
+        /* The parent BM25 index still contributes its real document columns. */
+        if (Bm25IsAuxIndex(indexDesc)) {
+            index_close(indexDesc, AccessShareLock);
+            continue;
+        }
 
         /* Extract index key information from the index's pg_index row */
         indexInfo = BuildIndexInfo(indexDesc);

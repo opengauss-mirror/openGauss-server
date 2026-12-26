@@ -18,6 +18,7 @@
 #include "nodes/parsenodes_common.h"
 #else
 #include "postgres.h"
+#include "access/datavec/bm25_position_expr.h"
 #include "knl/knl_variable.h"
 
 #include "catalog/pg_collation.h"
@@ -75,6 +76,9 @@ Oid exprType(const Node* expr)
         case T_GroupingFunc:
         case T_GroupingId:
             type = INT4OID;
+            break;
+        case T_Bm25PositionExpr:
+            type = IsBm25MatchFunction(((const Bm25PositionExpr*)expr)->funcid) ? BOOLOID : FLOAT8OID;
             break;
         case T_Var:
             type = ((const Var*)expr)->vartype;
@@ -647,7 +651,7 @@ static bool expression_returns_set_walker(Node* node, void* context)
     if (node == NULL) {
         return false;
     }
-    
+
     if (IsA(node, FuncExpr)) {
         FuncExpr* expr = (FuncExpr*)node;
 
@@ -844,6 +848,7 @@ Oid exprCollation(const Node* expr)
             coll = ((const Aggref*)expr)->aggcollid;
             break;
         case T_GroupingFunc:
+        case T_Bm25PositionExpr:
             coll = InvalidOid;
             break;
         case T_GroupingId:
@@ -1023,7 +1028,7 @@ Oid exprCollation(const Node* expr)
             coll = ((const Const*)(((SetVariableExpr*)expr)->value))->constcollid;
             break;
         case T_UserSetElem:
-            coll = userSetElemTypeCollInfo(expr, exprCollation); 
+            coll = userSetElemTypeCollInfo(expr, exprCollation);
             break;
 #ifdef USE_SPQ
         case T_DMLActionExpr:
@@ -1037,7 +1042,7 @@ Oid exprCollation(const Node* expr)
         case T_CursorExpression:
             coll = InvalidOid;
             break;
-            
+
         default:
             ereport(
                 ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("unrecognized node type: %d", (int)nodeTag(expr))));
@@ -1142,6 +1147,7 @@ void exprSetCollation(Node* expr, Oid collation)
             ((Aggref*)expr)->aggcollid = collation;
             break;
         case T_GroupingFunc:
+        case T_Bm25PositionExpr:
             Assert(!OidIsValid(collation));
             break;
         case T_GroupingId:
@@ -1236,7 +1242,7 @@ void exprSetCollation(Node* expr, Oid collation)
             ((MinMaxExpr*)expr)->minmaxcollid = collation;
             break;
         case T_XmlExpr:
-            Assert((((XmlExpr*)expr)->op == IS_XMLSERIALIZE) ? (collation == DEFAULT_COLLATION_OID) 
+            Assert((((XmlExpr*)expr)->op == IS_XMLSERIALIZE) ? (collation == DEFAULT_COLLATION_OID)
                 : (collation == InvalidOid));
             break;
         case T_NullTest:
@@ -1377,6 +1383,9 @@ int exprLocation(const Node* expr)
             break;
         case T_GroupingFunc:
             loc = ((const GroupingFunc*)expr)->location;
+            break;
+        case T_Bm25PositionExpr:
+            loc = ((const Bm25PositionExpr*)expr)->location;
             break;
         case T_WindowFunc:
             /* function name should always be the first thing */
@@ -1847,6 +1856,11 @@ bool expression_tree_walker(Node* node, bool (*walker)(), void* context)
                 return true;
             }
         } break;
+        case T_Bm25PositionExpr: {
+            Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+            return p2walker(expr->document, context) || p2walker(expr->query, context) ||
+                (expr->matchMode != NULL && p2walker(expr->matchMode, context));
+        }
         case T_WindowFunc: {
             WindowFunc* expr = (WindowFunc*)node;
 
@@ -2871,6 +2885,17 @@ Node* expression_tree_mutator(Node* node, Node* (*mutator)(Node*, void*), void* 
 
             return (Node*)newnode;
         } break;
+        case T_Bm25PositionExpr: {
+            Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+            Bm25PositionExpr* newnode = NULL;
+            FLATCOPY(newnode, expr, Bm25PositionExpr, isCopy);
+            MUTATE(newnode->document, expr->document, Expr*);
+            MUTATE(newnode->query, expr->query, Expr*);
+            if (expr->matchMode != NULL) {
+                MUTATE(newnode->matchMode, expr->matchMode, Expr*);
+            }
+            return (Node*)newnode;
+        }
         case T_WindowClause: {
             WindowClause* wc = (WindowClause*)node;
             WindowClause* newnode = NULL;
@@ -3068,7 +3093,7 @@ Node* expression_tree_mutator(Node* node, Node* (*mutator)(Node*, void*), void* 
             MUTATE(newnode->param, cursor_expression->param, List*);
             return (Node*)newnode;
         } break;
-        
+
         case T_TypeCast: {
             TypeCast *tc = (TypeCast*)node;
             TypeCast *newnode = NULL;
@@ -3079,7 +3104,7 @@ Node* expression_tree_mutator(Node* node, Node* (*mutator)(Node*, void*), void* 
             MUTATE(newnode->default_expr, tc->default_expr, Node*);
             return (Node*)newnode;
         } break;
-        
+
         default:
             ereport(ERROR,
                 (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), errmsg("unrecognized node type: %d", (int)nodeTag(node))));
@@ -3289,6 +3314,11 @@ bool raw_expression_tree_walker(Node* node, bool (*walker)(), void* context)
             return p2walker(((RangeVar*)node)->alias, context);
         case T_GroupingFunc:
             return p2walker(((GroupingFunc*)node)->args, context);
+        case T_Bm25PositionExpr: {
+            Bm25PositionExpr* expr = (Bm25PositionExpr*)node;
+            return p2walker(expr->document, context) || p2walker(expr->query, context) ||
+                (expr->matchMode != NULL && p2walker(expr->matchMode, context));
+        }
         case T_GroupingSet:
             return p2walker(((GroupingSet*)node)->content, context);
         case T_SubLink: {
@@ -3983,4 +4013,3 @@ static bool planstate_walk_members(PlanState **planstates, int nplans,
 
     return false;
 }
-

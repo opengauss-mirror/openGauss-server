@@ -312,7 +312,9 @@ static float calc_rank(const float* w, TSVector t, TSQuery q, int4 method)
         return 0.0;
 
     /* XXX: What about NOT? */
-    res = (item->type == QI_OPR && item->qoperator.oper == OP_AND) ? calc_rank_and(w, t, q) : calc_rank_or(w, t, q);
+    res = (item->type == QI_OPR &&
+        (item->qoperator.oper == OP_AND || item->qoperator.oper == OP_PHRASE))
+        ? calc_rank_and(w, t, q) : calc_rank_or(w, t, q);
 
     if (res < 0)
         res = 1e-20f;
@@ -431,304 +433,467 @@ Datum ts_rank_tt(PG_FUNCTION_ARGS)
     PG_RETURN_FLOAT4(res);
 }
 
-typedef struct {
-    QueryItem** item;
-    int16 nitem;
-    uint8 wclass;
-    int32 pos;
+typedef struct
+{
+	union
+	{
+		struct
+		{						/* compiled doc representation */
+			QueryItem **items;
+			int16		nitem;
+		}			query;
+		struct
+		{						/* struct is used for preparing doc
+								 * representation */
+			QueryItem  *item;
+			WordEntry  *entry;
+		}			map;
+	}			data;
+	WordEntryPos pos;
 } DocRepresentation;
 
-static int compareDocR(const void* va, const void* vb)
+static int
+compareDocR(const void *va, const void *vb)
 {
-    const DocRepresentation* a = (const DocRepresentation*)va;
-    const DocRepresentation* b = (const DocRepresentation*)vb;
+	const DocRepresentation *a = (const DocRepresentation *) va;
+	const DocRepresentation *b = (const DocRepresentation *) vb;
 
-    if (a->pos == b->pos)
-        return 0;
-    return (a->pos > b->pos) ? 1 : -1;
+	if (WEP_GETPOS(a->pos) == WEP_GETPOS(b->pos))
+	{
+		if (WEP_GETWEIGHT(a->pos) == WEP_GETWEIGHT(b->pos))
+		{
+			if (a->data.map.entry == b->data.map.entry)
+				return 0;
+
+			return (a->data.map.entry > b->data.map.entry) ? 1 : -1;
+		}
+
+		return (WEP_GETWEIGHT(a->pos) > WEP_GETWEIGHT(b->pos)) ? 1 : -1;
+	}
+
+	return (WEP_GETPOS(a->pos) > WEP_GETPOS(b->pos)) ? 1 : -1;
 }
 
-typedef struct {
-    TSQuery query;
-    bool* operandexist;
+#define MAXQROPOS	MAXENTRYPOS
+typedef struct
+{
+	bool		operandexists;
+	bool		reverseinsert;	/* indicates insert order, true means
+								 * descending order */
+	uint32		npos;
+	WordEntryPos pos[MAXQROPOS];
+} QueryRepresentationOperand;
+
+typedef struct
+{
+	TSQuery		query;
+	QueryRepresentationOperand *operandData;
 } QueryRepresentation;
 
-#define QR_GET_OPERAND_EXISTS(q, v) ((q)->operandexist[((QueryItem*)(v)) - GETQUERY((q)->query)])
-#define QR_SET_OPERAND_EXISTS(q, v) QR_GET_OPERAND_EXISTS(q, v) = true
+#define QR_GET_OPERAND_DATA(q, v) \
+	( (q)->operandData + (((QueryItem*)(v)) - GETQUERY((q)->query)) )
 
-static bool checkcondition_QueryOperand(const void* checkval, QueryOperand* val)
+/*
+ * TS_execute callback for matching a tsquery operand to QueryRepresentation
+ */
+static TSTernaryValue
+checkcondition_QueryOperand(void *checkval, QueryOperand *val,
+							ExecPhraseData *data)
 {
-    QueryRepresentation* qr = (QueryRepresentation*)checkval;
+	QueryRepresentation *qr = (QueryRepresentation *) checkval;
+	QueryRepresentationOperand *opData = QR_GET_OPERAND_DATA(qr, val);
 
-    return QR_GET_OPERAND_EXISTS(qr, val);
+	if (!opData->operandexists)
+		return TS_NO;
+
+	if (data)
+	{
+		data->npos = opData->npos;
+		data->pos = opData->pos;
+		if (opData->reverseinsert)
+			data->pos += MAXQROPOS - opData->npos;
+	}
+
+	return TS_YES;
 }
 
-typedef struct {
-    int pos;
-    int p;
-    int q;
-    DocRepresentation* begin;
-    DocRepresentation* end;
-} Extention;
-
-static bool Cover(DocRepresentation* doc, int len, QueryRepresentation* qr, Extention* ext)
+typedef struct
 {
-    DocRepresentation* ptr = NULL;
-    int lastpos = ext->pos;
-    int i;
-    bool found = false;
-    errno_t rc = EOK;
+	int			pos;
+	int			p;
+	int			q;
+	DocRepresentation *begin;
+	DocRepresentation *end;
+} CoverExt;
 
-    /*
-     * since this function recurses, it could be driven to stack overflow.
-     * (though any decent compiler will optimize away the tail-recursion.
-     */
-    check_stack_depth();
+static void
+resetQueryRepresentation(QueryRepresentation *qr, bool reverseinsert)
+{
+	int			i;
 
-    rc = memset_s(qr->operandexist, sizeof(bool) * qr->query->size, 0, sizeof(bool) * qr->query->size);
-    securec_check(rc, "\0", "\0");
-
-    ext->p = 0x7fffffff;
-    ext->q = 0;
-    ptr = doc + ext->pos;
-
-    /* find upper bound of cover from current position, move up */
-    while (ptr - doc < len) {
-        for (i = 0; i < ptr->nitem; i++) {
-            if (ptr->item[i]->type == QI_VAL)
-                QR_SET_OPERAND_EXISTS(qr, ptr->item[i]);
-        }
-        if (TS_execute(GETQUERY(qr->query), (void*)qr, false, checkcondition_QueryOperand)) {
-            if (ptr->pos > ext->q) {
-                ext->q = ptr->pos;
-                ext->end = ptr;
-                lastpos = ptr - doc;
-                found = true;
-            }
-            break;
-        }
-        ptr++;
-    }
-
-    if (!found)
-        return false;
-
-    rc = memset_s(qr->operandexist, sizeof(bool) * qr->query->size, 0, sizeof(bool) * qr->query->size);
-    securec_check(rc, "\0", "\0");
-
-    ptr = doc + lastpos;
-
-    /* find lower bound of cover from found upper bound, move down */
-    while (ptr >= doc + ext->pos) {
-        for (i = 0; i < ptr->nitem; i++)
-            if (ptr->item[i]->type == QI_VAL)
-                QR_SET_OPERAND_EXISTS(qr, ptr->item[i]);
-        if (TS_execute(GETQUERY(qr->query), (void*)qr, true, checkcondition_QueryOperand)) {
-            if (ptr->pos < ext->p) {
-                ext->begin = ptr;
-                ext->p = ptr->pos;
-            }
-            break;
-        }
-        ptr--;
-    }
-
-    if (ext->p <= ext->q) {
-        /*
-         * set position for next try to next lexeme after beginning of found
-         * cover
-         */
-        ext->pos = (ptr - doc) + 1;
-        return true;
-    }
-
-    ext->pos++;
-    return Cover(doc, len, qr, ext);
+	for (i = 0; i < qr->query->size; i++)
+	{
+		qr->operandData[i].operandexists = false;
+		qr->operandData[i].reverseinsert = reverseinsert;
+		qr->operandData[i].npos = 0;
+	}
 }
 
-static DocRepresentation* get_docrep(TSVector txt, QueryRepresentation* qr, int* doclen)
+static void
+fillQueryRepresentationData(QueryRepresentation *qr, DocRepresentation *entry)
 {
-    QueryItem* item = GETQUERY(qr->query);
-    WordEntry* entry = NULL;
-    WordEntry* firstentry = NULL;
-    WordEntryPos* post = NULL;
-    int4 dimt, j, i, nitem;
-    int len = qr->query->size * 4, cur = 0;
-    DocRepresentation* doc = NULL;
-    char* operand = NULL;
+	int			i;
+	int			lastPos;
+	QueryRepresentationOperand *opData;
 
-    /* A flatten dummy WordEntryPos array to use when haspos is false */
-    uint16 tmp_npos = 1;
-    const int pos_null_length = 1;
-    WordEntryPos tmp_pos[pos_null_length];
-    tmp_pos[0] = 0;
+	for (i = 0; i < entry->data.query.nitem; i++)
+	{
+		if (entry->data.query.items[i]->type != QI_VAL)
+			continue;
 
-    doc = (DocRepresentation*)palloc(sizeof(DocRepresentation) * len);
-    operand = GETOPERAND(qr->query);
+		opData = QR_GET_OPERAND_DATA(qr, entry->data.query.items[i]);
 
-    for (i = 0; i < qr->query->size; i++) {
-        QueryOperand* curoperand = NULL;
+		opData->operandexists = true;
 
-        if (item[i].type != QI_VAL)
-            continue;
+		if (opData->npos == 0)
+		{
+			lastPos = (opData->reverseinsert) ? (MAXQROPOS - 1) : 0;
+			opData->pos[lastPos] = entry->pos;
+			opData->npos++;
+			continue;
+		}
 
-        curoperand = &item[i].qoperand;
+		lastPos = opData->reverseinsert ?
+			(MAXQROPOS - opData->npos) :
+			(opData->npos - 1);
 
-        if (QR_GET_OPERAND_EXISTS(qr, &item[i]))
-            continue;
+		if (WEP_GETPOS(opData->pos[lastPos]) != WEP_GETPOS(entry->pos))
+		{
+			lastPos = opData->reverseinsert ?
+				(MAXQROPOS - 1 - opData->npos) :
+				(opData->npos);
 
-        firstentry = entry = find_wordentry(txt, qr->query, curoperand, &nitem);
-        if (entry == NULL)
-            continue;
-
-        while (entry - firstentry < nitem) {
-            if (entry->haspos) {
-                dimt = POSDATALEN(txt, entry);
-                post = POSDATAPTR(txt, entry);
-            } else {
-                dimt = tmp_npos;
-                post = tmp_pos;
-            }
-
-            while (cur + dimt >= len) {
-                len *= 2;
-                doc = (DocRepresentation*)repalloc(doc, sizeof(DocRepresentation) * len);
-            }
-
-            for (j = 0; j < dimt; j++) {
-                if (j == 0) {
-                    int k;
-
-                    doc[cur].nitem = 0;
-                    doc[cur].item = (QueryItem**)palloc(sizeof(QueryItem*) * qr->query->size);
-
-                    for (k = 0; k < qr->query->size; k++) {
-                        QueryOperand* kptr = &item[k].qoperand;
-                        QueryOperand* iptr = &item[i].qoperand;
-
-                        if (k == i || (item[k].type == QI_VAL && compareQueryOperand(&kptr, &iptr, operand) == 0)) {
-                            /*
-                             * if k == i, we've already checked above that
-                             * it's type == Q_VAL
-                             */
-                            doc[cur].item[doc[cur].nitem] = item + k;
-                            doc[cur].nitem++;
-                            QR_SET_OPERAND_EXISTS(qr, item + k);
-                        }
-                    }
-                } else {
-                    doc[cur].nitem = doc[cur - 1].nitem;
-                    doc[cur].item = doc[cur - 1].item;
-                }
-                doc[cur].pos = WEP_GETPOS(post[j]);
-                doc[cur].wclass = WEP_GETWEIGHT(post[j]);
-                cur++;
-            }
-
-            entry++;
-        }
-    }
-
-    *doclen = cur;
-
-    if (cur > 0) {
-        qsort((void*)doc, cur, sizeof(DocRepresentation), compareDocR);
-        return doc;
-    }
-    pfree_ext(doc);
-    return NULL;
+			opData->pos[lastPos] = entry->pos;
+			opData->npos++;
+		}
+	}
 }
 
-static float4 calc_rank_cd(float4* arrdata, TSVector txt, TSQuery query, int method)
+static bool
+Cover(DocRepresentation *doc, int len, QueryRepresentation *qr, CoverExt *ext)
 {
-    DocRepresentation* doc = NULL;
-    int len, i, doclen = 0;
-    Extention ext;
-    double Wdoc = 0.0;
-    double invws[lengthof(weights)];
-    double SumDist = 0.0, PrevExtPos = 0.0, CurExtPos = 0.0;
-    int NExtent = 0;
-    QueryRepresentation qr;
-    errno_t rc = 0;
+	DocRepresentation *ptr;
+	int			lastpos = ext->pos;
+	bool		found = false;
 
-    for (i = 0; (unsigned int)(i) < lengthof(weights); i++) {
-        invws[i] = ((double)((arrdata[i] >= 0) ? arrdata[i] : weights[i]));
-        if (invws[i] > 1.0)
-            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("weight out of range")));
-        invws[i] = 1.0 / invws[i];
-    }
+	/*
+	 * since this function recurses, it could be driven to stack overflow.
+	 * (though any decent compiler will optimize away the tail-recursion.
+	 */
+	check_stack_depth();
 
-    qr.query = query;
-    qr.operandexist = (bool*)palloc0(sizeof(bool) * query->size);
+	resetQueryRepresentation(qr, false);
 
-    doc = get_docrep(txt, &qr, &doclen);
-    if (doc == NULL) {
-        pfree_ext(qr.operandexist);
-        return 0.0;
-    }
+	ext->p = INT_MAX;
+	ext->q = 0;
+	ptr = doc + ext->pos;
 
-    rc = memset_s(&ext, sizeof(Extention), 0, sizeof(Extention));
-    securec_check(rc, "\0", "\0");
+	/* find upper bound of cover from current position, move up */
+	while (ptr - doc < len)
+	{
+		fillQueryRepresentationData(qr, ptr);
 
-    while (Cover(doc, doclen, &qr, &ext)) {
-        double Cpos = 0.0;
-        double InvSum = 0.0;
-        int nNoise;
-        DocRepresentation* ptr = ext.begin;
+		if (TS_execute(GETQUERY(qr->query), qr,
+					   TS_EXEC_EMPTY, checkcondition_QueryOperand))
+		{
+			if (WEP_GETPOS(ptr->pos) > ext->q)
+			{
+				ext->q = WEP_GETPOS(ptr->pos);
+				ext->end = ptr;
+				lastpos = ptr - doc;
+				found = true;
+			}
+			break;
+		}
+		ptr++;
+	}
 
-        while (ptr <= ext.end) {
-            InvSum += invws[ptr->wclass];
-            ptr++;
-        }
+	if (!found)
+		return false;
 
-        Cpos = ((double)(ext.end - ext.begin + 1)) / InvSum;
+	resetQueryRepresentation(qr, true);
 
-        /*
-         * if doc are big enough then ext.q may be equal to ext.p due to limit
-         * of posional information. In this case we approximate number of
-         * noise word as half cover's length
-         */
-        nNoise = (ext.q - ext.p) - (ext.end - ext.begin);
-        if (nNoise < 0)
-            nNoise = (ext.end - ext.begin) / 2;
-        Wdoc += Cpos / ((double)(1 + nNoise));
+	ptr = doc + lastpos;
 
-        CurExtPos = ((double)(ext.q + ext.p)) / 2.0;
-        if (NExtent > 0 && CurExtPos > PrevExtPos		/* prevent devision by
-														 * zero in a case of
-				multiple lexize */ )
-            SumDist += 1.0 / (CurExtPos - PrevExtPos);
+	/* find lower bound of cover from found upper bound, move down */
+	while (ptr >= doc + ext->pos)
+	{
+		/*
+		 * we scan doc from right to left, so pos info in reverse order!
+		 */
+		fillQueryRepresentationData(qr, ptr);
 
-        PrevExtPos = CurExtPos;
-        NExtent++;
-    }
+		if (TS_execute(GETQUERY(qr->query), qr,
+					   TS_EXEC_EMPTY, checkcondition_QueryOperand))
+		{
+			if (WEP_GETPOS(ptr->pos) < ext->p)
+			{
+				ext->begin = ptr;
+				ext->p = WEP_GETPOS(ptr->pos);
+			}
+			break;
+		}
+		ptr--;
+	}
 
-    if ((method & RANK_NORM_LOGLENGTH) && txt->size > 0)
-        Wdoc /= log((double)(cnt_length(txt) + 1));
+	if (ext->p <= ext->q)
+	{
+		/*
+		 * set position for next try to next lexeme after beginning of found
+		 * cover
+		 */
+		ext->pos = (ptr - doc) + 1;
+		return true;
+	}
 
-    if (method & RANK_NORM_LENGTH) {
-        len = cnt_length(txt);
-        if (len > 0)
-            Wdoc /= (double)len;
-    }
+	ext->pos++;
+	return Cover(doc, len, qr, ext);
+}
 
-    if ((method & RANK_NORM_EXTDIST) && NExtent > 0 && SumDist > 0)
-        Wdoc /= ((double)NExtent) / SumDist;
+static DocRepresentation *
+get_docrep(TSVector txt, QueryRepresentation *qr, int *doclen)
+{
+	QueryItem  *item = GETQUERY(qr->query);
+	WordEntry  *entry,
+			   *firstentry;
+	WordEntryPos *post;
+	int32		dimt,			/* number of 'post' items */
+				j,
+				i,
+				nitem;
+	int			len = qr->query->size * 4,
+				cur = 0;
+	DocRepresentation *doc;
 
-    if ((method & RANK_NORM_UNIQ) && txt->size > 0)
-        Wdoc /= (double)(txt->size);
+	doc = (DocRepresentation *) palloc(sizeof(DocRepresentation) * len);
 
-    if ((method & RANK_NORM_LOGUNIQ) && txt->size > 0)
-        Wdoc /= log((double)(txt->size + 1)) / log(2.0);
+	/*
+	 * Iterate through query to make DocRepresentation for words and it's
+	 * entries satisfied by query
+	 */
+	for (i = 0; i < qr->query->size; i++)
+	{
+		QueryOperand *curoperand;
 
-    if (method & RANK_NORM_RDIVRPLUS1)
-        Wdoc /= (Wdoc + 1);
+		if (item[i].type != QI_VAL)
+			continue;
 
-    pfree_ext(doc);
+		curoperand = &item[i].qoperand;
 
-    pfree_ext(qr.operandexist);
+		firstentry = entry = find_wordentry(txt, qr->query, curoperand, &nitem);
+		if (!entry)
+			continue;
 
-    return (float4)Wdoc;
+		/* iterations over entries in tsvector */
+		while (entry - firstentry < nitem)
+		{
+			if (entry->haspos)
+			{
+				dimt = POSDATALEN(txt, entry);
+				post = POSDATAPTR(txt, entry);
+			}
+			else
+			{
+				/* ignore words without positions */
+				entry++;
+				continue;
+			}
+
+			while (cur + dimt >= len)
+			{
+				len *= 2;
+				doc = (DocRepresentation *) repalloc(doc, sizeof(DocRepresentation) * len);
+			}
+
+			/* iterations over entry's positions */
+			for (j = 0; j < dimt; j++)
+			{
+				if (curoperand->weight == 0 ||
+					curoperand->weight & (1 << WEP_GETWEIGHT(post[j])))
+				{
+					doc[cur].pos = post[j];
+					doc[cur].data.map.entry = entry;
+					doc[cur].data.map.item = (QueryItem *) curoperand;
+					cur++;
+				}
+			}
+
+			entry++;
+		}
+	}
+
+	if (cur > 0)
+	{
+		DocRepresentation *rptr = doc + 1,
+				   *wptr = doc,
+					storage;
+
+		/*
+		 * Sort representation in ascending order by pos and entry
+		 */
+		qsort(doc, cur, sizeof(DocRepresentation), compareDocR);
+
+		/*
+		 * Join QueryItem per WordEntry and its position
+		 */
+		storage.pos = doc->pos;
+		storage.data.query.items = (QueryItem**)palloc(sizeof(QueryItem *) * qr->query->size);
+		storage.data.query.items[0] = doc->data.map.item;
+		storage.data.query.nitem = 1;
+
+		while (rptr - doc < cur)
+		{
+			if (rptr->pos == (rptr - 1)->pos &&
+				rptr->data.map.entry == (rptr - 1)->data.map.entry)
+			{
+				/*
+				 * A valid tsvector never lists the same position twice for a
+				 * lexeme, so a group can't have more than one item per query
+				 * operand.  But with corrupt data we might see too many
+				 * entries; if so, drop entries rather than overrunning
+				 * items[].
+				 */
+				if (storage.data.query.nitem < qr->query->size)
+				{
+					storage.data.query.items[storage.data.query.nitem] = rptr->data.map.item;
+					storage.data.query.nitem++;
+				}
+			}
+			else
+			{
+				*wptr = storage;
+				wptr++;
+				storage.pos = rptr->pos;
+				storage.data.query.items = (QueryItem**)palloc(sizeof(QueryItem *) * qr->query->size);
+				storage.data.query.items[0] = rptr->data.map.item;
+				storage.data.query.nitem = 1;
+			}
+
+			rptr++;
+		}
+
+		*wptr = storage;
+		wptr++;
+
+		*doclen = wptr - doc;
+		return doc;
+	}
+
+	pfree(doc);
+	return NULL;
+}
+
+static float4
+calc_rank_cd(const float4 *arrdata, TSVector txt, TSQuery query, int method)
+{
+	DocRepresentation *doc;
+	int			len,
+				i,
+				doclen = 0;
+	CoverExt	ext;
+	double		Wdoc = 0.0;
+	double		invws[lengthof(weights)];
+	double		SumDist = 0.0,
+				PrevExtPos = 0.0;
+	int			NExtent = 0;
+	QueryRepresentation qr;
+
+
+	for (i = 0; (unsigned int)i < lengthof(weights); i++)
+	{
+		invws[i] = ((double) ((arrdata[i] >= 0) ? arrdata[i] : weights[i]));
+		if (invws[i] > 1.0)
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+					 errmsg("weight out of range")));
+		invws[i] = 1.0 / invws[i];
+	}
+
+	qr.query = query;
+	qr.operandData = (QueryRepresentationOperand *)
+		palloc0(sizeof(QueryRepresentationOperand) * query->size);
+
+	doc = get_docrep(txt, &qr, &doclen);
+	if (!doc)
+	{
+		pfree(qr.operandData);
+		return 0.0;
+	}
+
+	MemSet(&ext, 0, sizeof(CoverExt));
+	while (Cover(doc, doclen, &qr, &ext))
+	{
+		double		Cpos = 0.0;
+		double		InvSum = 0.0;
+		double		CurExtPos;
+		int			nNoise;
+		DocRepresentation *ptr = ext.begin;
+
+		while (ptr <= ext.end)
+		{
+			InvSum += invws[WEP_GETWEIGHT(ptr->pos)];
+			ptr++;
+		}
+
+		Cpos = ((double) (ext.end - ext.begin + 1)) / InvSum;
+
+		/*
+		 * if doc are big enough then ext.q may be equal to ext.p due to limit
+		 * of positional information. In this case we approximate number of
+		 * noise word as half cover's length
+		 */
+		nNoise = (ext.q - ext.p) - (ext.end - ext.begin);
+		if (nNoise < 0)
+			nNoise = (ext.end - ext.begin) / 2;
+		Wdoc += Cpos / ((double) (1 + nNoise));
+
+		CurExtPos = ((double) (ext.q + ext.p)) / 2.0;
+		if (NExtent > 0 && CurExtPos > PrevExtPos	/* prevent division by
+													 * zero in a case of
+			  * multiple lexize */ )
+			SumDist += 1.0 / (CurExtPos - PrevExtPos);
+
+		PrevExtPos = CurExtPos;
+		NExtent++;
+	}
+
+	if ((method & RANK_NORM_LOGLENGTH) && txt->size > 0)
+		Wdoc /= log((double) (cnt_length(txt) + 1));
+
+	if (method & RANK_NORM_LENGTH)
+	{
+		len = cnt_length(txt);
+		if (len > 0)
+			Wdoc /= (double) len;
+	}
+
+	if ((method & RANK_NORM_EXTDIST) && NExtent > 0 && SumDist > 0)
+		Wdoc /= ((double) NExtent) / SumDist;
+
+	if ((method & RANK_NORM_UNIQ) && txt->size > 0)
+		Wdoc /= (double) (txt->size);
+
+	if ((method & RANK_NORM_LOGUNIQ) && txt->size > 0)
+		Wdoc /= log((double) (txt->size + 1)) / log(2.0);
+
+	if (method & RANK_NORM_RDIVRPLUS1)
+		Wdoc /= (Wdoc + 1);
+
+	pfree(doc);
+
+	pfree(qr.operandData);
+
+	return (float4) Wdoc;
 }
 
 Datum ts_rankcd_wttf(PG_FUNCTION_ARGS)

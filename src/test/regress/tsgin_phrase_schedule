@@ -1,0 +1,3 @@
+# Standalone phrase backport suite; A mode needs accept_empty_str in PGOPTIONS.
+test: tsquery_phrase_backport
+test: gin_phrase_backport

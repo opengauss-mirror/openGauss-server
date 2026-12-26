@@ -156,97 +156,27 @@ typedef struct {
     QueryItem* first_item;
     GinTernaryValue* check;
     int* map_item_operand;
-    bool* need_recheck;
 } GinChkVal;
 
-static GinTernaryValue checkcondition_gin(void* checkval, QueryOperand* val)
-{
-    GinChkVal* gcv = (GinChkVal*)checkval;
-    int j;
-
-    /* if any val requiring a weight is used, set recheck flag */
-    if (val->weight != 0)
-        *(gcv->need_recheck) = true;
-
-    /* convert item's number to corresponding entry's (operand's) number */
-    j = gcv->map_item_operand[((QueryItem*)val) - gcv->first_item];
-
-    /* return presence of current entry in indexed value */
-    return gcv->check[j];
-}
-
-static bool checkcondition_gin_internal(const void* checkval, QueryOperand* val)
-{
-    GinChkVal* gcv = (GinChkVal*)checkval;
-    int j;
-
-    /* if any val requiring a weight is used, set recheck flag */
-    if (val->weight != 0)
-        *(gcv->need_recheck) = true;
-
-    /* convert item's number to corresponding entry's (operand's) number */
-    j = gcv->map_item_operand[((QueryItem*)val) - gcv->first_item];
-
-    /* return presence of current entry in indexed value */
-    return gcv->check[j] != GIN_FALSE;
-}
-
 /*
- * Evaluate tsquery boolean expression using ternary logic.
- *
- * chkcond is a callback function used to evaluate each VAL node in the query.
- * checkval can be used to pass information to the callback. TS_execute doesn't
- * do anything with it.
+ * GIN stores lexeme presence, but not weights or positions.  Keep those
+ * uncertainties in the expression itself, especially underneath NOT.
  */
-static GinTernaryValue TS_execute_ternary(
-    QueryItem* curitem, void* checkval, GinTernaryValue (*chkcond)(void* checkval, QueryOperand* val))
+static TSTernaryValue checkcondition_gin(void* checkval, QueryOperand* val, ExecPhraseData* data)
 {
-    GinTernaryValue val1, val2, result;
-    /* since this function recurses, it could be driven to stack overflow */
-    check_stack_depth();
+    GinChkVal* gcv = (GinChkVal*)checkval;
+    int j;
+    GinTernaryValue result;
 
-    if (curitem->type == QI_VAL)
-        return chkcond(checkval, (QueryOperand*)curitem);
+    /* convert item's number to corresponding entry's (operand's) number */
+    j = gcv->map_item_operand[((QueryItem*)val) - gcv->first_item];
 
-    switch (curitem->qoperator.oper) {
-        case OP_NOT:
-            result = TS_execute_ternary(curitem + 1, checkval, chkcond);
-            if (result == GIN_MAYBE)
-                return result;
-            return !result;
+    result = gcv->check[j];
+    if (result == GIN_TRUE && (val->weight != 0 || data != NULL))
+        result = GIN_MAYBE;
 
-        case OP_AND:
-            val1 = TS_execute_ternary(curitem + curitem->qoperator.left, checkval, chkcond);
-            if (val1 == GIN_FALSE)
-                return GIN_FALSE;
-            val2 = TS_execute_ternary(curitem + 1, checkval, chkcond);
-            if (val2 == GIN_FALSE)
-                return GIN_FALSE;
-            if (val1 == GIN_TRUE && val2 == GIN_TRUE)
-                return GIN_TRUE;
-            else
-                return GIN_MAYBE;
-
-        case OP_OR:
-            val1 = TS_execute_ternary(curitem + curitem->qoperator.left, checkval, chkcond);
-            if (val1 == GIN_TRUE)
-                return GIN_TRUE;
-            val2 = TS_execute_ternary(curitem + 1, checkval, chkcond);
-            if (val2 == GIN_TRUE)
-                return GIN_TRUE;
-            if (val1 == GIN_FALSE && val2 == GIN_FALSE)
-                return GIN_FALSE;
-            else
-                return GIN_MAYBE;
-
-        default:
-            ereport(ERROR,
-                (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
-                    errmsg("unrecognized operator: %d", curitem->qoperator.oper)));
-    }
-
-    /* not reachable, but keep compiler quiet */
-    return GIN_FALSE;
+    /* GinTernaryValue and TSTernaryValue use the same 0/1/2 assignments. */
+    return (TSTernaryValue)result;
 }
 
 Datum gin_tsquery_consistent(PG_FUNCTION_ARGS)
@@ -257,23 +187,32 @@ Datum gin_tsquery_consistent(PG_FUNCTION_ARGS)
     bool* recheck = (bool*)PG_GETARG_POINTER(5);
     bool res = FALSE;
 
-    /* The query requires recheck only if it involves weights */
+    /* Recheck is needed only when the ternary expression remains uncertain. */
     *recheck = false;
 
     if (query->size > 0) {
-        QueryItem* item = NULL;
         GinChkVal gcv;
 
         /*
          * check-parameter array has one entry for each value (operand) in the
          * query.
          */
-        gcv.first_item = item = GETQUERY(query);
+        gcv.first_item = GETQUERY(query);
         gcv.check = (GinTernaryValue*)check;
         gcv.map_item_operand = (int*)(extra_data[0]);
-        gcv.need_recheck = recheck;
 
-        res = TS_execute(GETQUERY(query), &gcv, true, checkcondition_gin_internal);
+        switch (TS_execute_ternary(GETQUERY(query), &gcv, TS_EXEC_PHRASE_NO_POS, checkcondition_gin)) {
+            case TS_NO:
+                res = false;
+                break;
+            case TS_YES:
+                res = true;
+                break;
+            case TS_MAYBE:
+                res = true;
+                *recheck = true;
+                break;
+        }
     }
 
     PG_RETURN_BOOL(res);
@@ -285,26 +224,20 @@ Datum gin_tsquery_triconsistent(PG_FUNCTION_ARGS)
     TSQuery query = PG_GETARG_TSQUERY(2);
     Pointer* extra_data = (Pointer*)PG_GETARG_POINTER(4);
     GinTernaryValue res = GIN_FALSE;
-    bool recheck = false;
 
-    /* The query requires recheck only if it involves weights */
     if (query->size > 0) {
-        QueryItem* item = NULL;
         GinChkVal gcv;
 
         /*
          * check-parameter array has one entry for each value (operand) in the
          * query.
          */
-        gcv.first_item = item = GETQUERY(query);
+        gcv.first_item = GETQUERY(query);
         gcv.check = check;
         gcv.map_item_operand = (int*)(extra_data[0]);
-        gcv.need_recheck = &recheck;
 
-        res = TS_execute_ternary(GETQUERY(query), &gcv, checkcondition_gin);
-
-        if (res == GIN_TRUE && recheck)
-            res = GIN_MAYBE;
+        res = (GinTernaryValue)TS_execute_ternary(
+            GETQUERY(query), &gcv, TS_EXEC_PHRASE_NO_POS, checkcondition_gin);
     }
 
     PG_RETURN_GIN_TERNARY_VALUE(res);

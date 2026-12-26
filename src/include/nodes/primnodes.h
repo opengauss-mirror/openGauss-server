@@ -378,6 +378,21 @@ typedef struct GroupingFunc {
     int location;      /* token location */
 } GroupingFunc;
 
+/* Planner-bound column reference for positional BM25.  The source identity
+ * is stable even after setrefs rewrites document to an executor slot Var. */
+typedef struct Bm25PositionExpr {
+    Expr xpr;
+    Oid funcid;
+    Oid relationOid;
+    AttrNumber attno;
+    Index rteIndex; /* query-local initially, final executor RTE after setrefs */
+    Oid checkAsUser;
+    Expr* document;
+    Expr* query;
+    Expr* matchMode; /* only for bm25_match(text, text, text) */
+    int location;
+} Bm25PositionExpr;
+
 typedef struct GroupingId {
     Expr xpr;
 } GroupingId;

@@ -19,6 +19,7 @@
 #include <arpa/inet.h>
 #include <fnmatch.h>
 #include <libgen.h>
+#include "access/datavec/bm25_position_copy_stats.h"
 #include "access/tableam.h"
 #include "access/heapam.h"
 #include "access/hash.h"
@@ -1190,6 +1191,7 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
         /*
          * If some errors occurs CleanBulkloadStates() need be called before errors re-thrown.
          */
+        auto* bm25WriteStats = bm25_position::BeginCopyWriteStats();
         PG_TRY();
         {
             SyncBulkloadStates(cstate);
@@ -1206,12 +1208,14 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
         }
         PG_CATCH();
         {
+            bm25_position::EndCopyWriteStats(bm25WriteStats, false);
             PgstatProgressEndCommand();
             CleanBulkloadStates();
             PG_RE_THROW();
         }
         PG_END_TRY();
 
+        bm25_position::EndCopyWriteStats(bm25WriteStats, true);
         CleanBulkloadStates();
         EndCopyFrom(cstate);
     } else {
@@ -5585,7 +5589,7 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
     int i = 0;
 
     ExecStoreTuple(bufferedTuple, myslot, InvalidBuffer, false);
-    if (!ExecCheckIndexConstraints(myslot, estate, 
+    if (!ExecCheckIndexConstraints(myslot, estate,
         actualHeap,
         partition,
         &isgpi, bucketId, &conflictInfo, &conflictPartOid, &conflictBucketid)) {
@@ -5596,7 +5600,7 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
     }
 
     (void)tableam_tuple_insert(rel, bufferedTuple, mycid, hiOptions, bistate);
-        
+
     oldcontext = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
 
 #ifdef ENABLE_HTAP
@@ -5660,7 +5664,7 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
     Oid partitionOid = InvalidOid;
     bool ignore = DB_IS_CMPT(B_FORMAT) && estate->es_plannedstmt != NULL && estate->es_plannedstmt->hasIgnore;
     bool tryInSingleMode = false;
- 
+
 
     if (bufferedTuples == NULL)
         return;
@@ -9309,7 +9313,7 @@ char* TrimStrQuote(const char* str, bool isQuote)
     return cpyStr;
 }
 
-char* TrimStr(const char* str) 
+char* TrimStr(const char* str)
 {
     return TrimStrQuote(str, false);
 }

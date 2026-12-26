@@ -279,7 +279,7 @@ explain (costs off) select count(*) from test_cgin_t1 where to_tsvector('ngram',
  Row Adapter
    ->  Vector Aggregate
          ->  CStore Index Heap Scan on test_cgin_t1
-               Recheck Cond: (to_tsvector('ngram'::regconfig, (name)::text) @@ '''pe'' & ''ea'' & ''ar'''::tsquery)
+               Filter: (to_tsvector('ngram'::regconfig, (name)::text) @@ '''pe'' & ''ea'' & ''ar'''::tsquery)
                ->  CStore Index Ctid Scan on cgin_idx_1
                      Index Cond: (to_tsvector('ngram'::regconfig, (name)::text) @@ '''pe'' & ''ea'' & ''ar'''::tsquery)
 (6 rows)

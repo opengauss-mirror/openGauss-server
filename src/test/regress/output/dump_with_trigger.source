@@ -76,7 +76,7 @@ BEGIN
 CREATE TRIGGER
 ALTER TRIGGER
 COMMIT
---?.*
+--?total time: [0-9]+  ms
 -- dump_with_trigger check
 SELECT tgname AS trigger_name,
        tgisinternal AS internal,
@@ -85,7 +85,11 @@ SELECT tgname AS trigger_name,
        tgfoid::regproc AS function_name,
        tgattr AS trigger_columns,
        tgqual AS qualifier
-FROM pg_trigger order by 1;
+FROM pg_trigger
+WHERE tgrelid IN ('test_trigger_src_tbl'::regclass,
+                  'test_trigger_src_tbl2'::regclass,
+                  'test_trigger_src_tbl3'::regclass)
+ORDER BY 1;
   trigger_name   | internal | trigger_type |      table_name       |  function_name   | trigger_columns | qualifier 
 -----------------+----------+--------------+-----------------------+------------------+-----------------+-----------
  insert_trigger  | f        | 7            | test_trigger_src_tbl  | tri_insert_func  |                 | 
@@ -144,7 +148,7 @@ BEGIN
 CREATE TRIGGER
 ALTER TRIGGER
 COMMIT
---?.*
+--?total time: [0-9]+  ms
 \! @abs_bindir@/gsql -d dump_with_trigger -p @portstring@ -f "@abs_bindir@/dump_with_trigger2.csv";
 SET
 SET
@@ -194,7 +198,7 @@ BEGIN
 CREATE TRIGGER
 ALTER TRIGGER
 COMMIT
---?.*
+--?total time: [0-9]+  ms
 \c postgres
 drop database dump_with_trigger;
 drop database dump_with_trigger2;

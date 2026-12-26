@@ -1,7 +1,7 @@
 # contrib/jieba_tokenizer/Makefile
 
 MODULE_big = jiebatokenizer
-OBJS = tokenizer.o
+OBJS = tokenizer.o position_tokenizer.o
 NAME = $(MODULE_big)
 top_builddir = ../..
 subdir = contrib/jieba_tokenizer
@@ -22,6 +22,7 @@ install:install-data
 .PHONY: install-data
 install-data:
 	cp -r $(addprefix $(srcdir)/, $(DICT)) '$(DESTDIR)$(libdir)/'
+	$(INSTALL_DATA) $(srcdir)/unicode/LICENSE '$(DESTDIR)$(libdir)/$(DICT)/LICENSE.unicode'
 
 uninstall:uninstall-data
 .PHONY: uninstall-data

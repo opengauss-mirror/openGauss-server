@@ -53,6 +53,7 @@ static inline Size BM25PageDocumentAreaOffset(uint32 indexVersion)
     return sizeof(PageHeaderData);
 }
 #define BM25_PAGE_ID 0xFF85
+#define BM25_POSITION_TOKEN_PAGE_ID 0xFF86
 
 #define BM25PageGetOpaque(page) ((BM25PageOpaque)PageGetSpecialPointer(page))
 #define BM25PageGetMeta(page) ((BM25MetaPageData *)PageGetContents(page))
@@ -94,6 +95,8 @@ typedef struct BM25TokenizedDocData {
     uint32 docLength;
 } BM25TokenizedDocData;
 
+struct BM25LocalScanState;
+
 typedef struct BM25ScanOpaqueData {
     uint32 cursor;
     BM25ScanData* candDocs;
@@ -108,6 +111,7 @@ typedef struct BM25ScanOpaqueData {
     uint64 globalDocumentCount;
     uint64 globalTokenCount;
     struct BM25ScanDocScoreHashTable *scores;
+    struct BM25LocalScanState *localState;
 } BM25ScanOpaqueData;
 
 typedef BM25ScanOpaqueData *BM25ScanOpaque;
@@ -116,7 +120,21 @@ typedef BM25ScanOpaqueData *BM25ScanOpaque;
 typedef struct Bm25Options {
     int32 vl_len_;   /* varlena header */
     char *dictPath;  /* base directory for custom Jieba dictionary */
+    bool positions;
+    int64 analyzerVersion;  /* explicit analyzer on position index creation; 0 inherits the binding */
 } Bm25Options;
+
+static inline bool Bm25HasPositions(Relation index)
+{
+    return index != NULL && index->rd_options != NULL &&
+        reinterpret_cast<const Bm25Options*>(index->rd_options)->positions;
+}
+
+static inline int64 Bm25GetRequestedAnalyzerVersion(Relation index)
+{
+    return index == NULL || index->rd_options == NULL ? 0 :
+        reinterpret_cast<const Bm25Options*>(index->rd_options)->analyzerVersion;
+}
 
 /* Persisted value selecting the environment-local default tokenizer dictionary. */
 extern const char* const DEFAULT_TOKENIZER_CACHE_KEY;
@@ -387,8 +405,10 @@ public:
           buf(InvalidBuffer),
           page(NULL),
           useVarBlock(false),
+          postingChainHead(),
           curPayloadOffset(0)
     {
+        ItemPointerSetInvalid(&postingChainHead);
         ItemPointerSetInvalid(&curChunkCtid);
         Next(true);
     }
@@ -408,9 +428,11 @@ public:
           buf(InvalidBuffer),
           page(NULL),
           useVarBlock(true),
+          postingChainHead(),
           curPayloadOffset(0)
     {
         if (postingChainHeadArg != NULL && ItemPointerIsValid(postingChainHeadArg)) {
+            postingChainHead = *postingChainHeadArg;
             curChunkCtid = *postingChainHeadArg;
         } else {
             ItemPointerSetInvalid(&curChunkCtid);
@@ -441,6 +463,7 @@ public:
 
     /* VarBlock posting chain (version >= BM25_VERSION_VARBLOCK_POSTING) */
     bool useVarBlock;
+    ItemPointerData postingChainHead;
     ItemPointerData curChunkCtid;
     uint32 curPayloadOffset;
     /* The chunk and its upper bound are valid only while buf is pinned and share-locked. */
@@ -475,6 +498,19 @@ void BM25CommitBuf(Buffer buf, GenericXLogState **state, bool building, bool rel
 void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap);
 void BM25AppendPage(Relation index, Buffer *buf, Page *page, ForkNumber forkNum, GenericXLogState **state,
     bool building);
+
+using BM25TokenPageVisitor = bool (*)(Buffer, Page, void *);
+using BM25TokenPageAlloc = Buffer (*)(Relation, ForkNumber);
+
+// Return the matching page or the last page, still pinned and locked. The visitor
+// may inspect each page under the latch but must not retain its item addresses.
+Buffer BM25FindTokenPage(Relation index, ForkNumber forkNum, BlockNumber head, int lockMode,
+    BM25TokenPageVisitor visit, void *arg, bool *found, uint64 *pageVisits = nullptr, uint16 pageId = BM25_PAGE_ID);
+
+// Consume the pinned, exclusively latched tail, or start an unpublished chain
+// when no tail exists. The allocator must return a fresh, exclusively latched page.
+ItemPointerData BM25AppendTokenItem(Relation index, ForkNumber forkNum, Buffer tail, Item data, Size size,
+    bool building, BM25TokenPageAlloc allocate = BM25NewBuffer, uint16 pageId = BM25_PAGE_ID);
 void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap);
 /* Online VarBlock writers never unlink a chunk or move postings to an existing neighbour. */
 void BM25InsertPosting(Relation index, const BM25PageLocationInfo &location, const BM25TokenPostingItem &item,

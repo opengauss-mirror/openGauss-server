@@ -66,6 +66,9 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/performance_views.sql
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/information_schema.sql
     DESTINATION share/postgresql/
 )
+install(FILES ${PROJECT_SRC_DIR}/include/catalog/bm25_position_catalog.sql
+    DESTINATION share/postgresql/
+)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/sql_features.txt
     DESTINATION share/postgresql/
 )

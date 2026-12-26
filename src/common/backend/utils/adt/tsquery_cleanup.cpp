@@ -4,7 +4,7 @@
  *	 Cleanup query from NOT values and/or stopword
  *	 Utility functions to correct work.
  *
- * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1996-2025, PostgreSQL Global Development Group
  *
  *
  * IDENTIFICATION
@@ -32,6 +32,7 @@ static NODE* maketree(QueryItem* in)
 {
     NODE* node = (NODE*)palloc(sizeof(NODE));
 
+    check_stack_depth();
     node->valnode = in;
     node->right = node->left = NULL;
     if (in->type == QI_OPR) {
@@ -141,7 +142,7 @@ static NODE* clean_NOT_intree(NODE* node)
     } else {
         NODE* res = node;
 
-        Assert(node->valnode->qoperator.oper == OP_AND);
+        Assert(node->valnode->qoperator.oper == OP_AND || node->valnode->qoperator.oper == OP_PHRASE);
 
         node->left = clean_NOT_intree(node->left);
         node->right = clean_NOT_intree(node->right);
@@ -167,89 +168,72 @@ QueryItem* clean_NOT(QueryItem* ptr, int* len)
     return plaintree(clean_NOT_intree(root), len);
 }
 
-#ifdef V_UNKNOWN /* exists in Windows headers */
-#undef V_UNKNOWN
-#endif
-#ifdef V_FALSE /* exists in Solaris headers */
-#undef V_FALSE
-#endif
-
 /*
- * output values for result output parameter of clean_fakeval_intree
+ * PostgreSQL 18 stopword cleanup: removing a phrase operand must preserve
+ * its width at adjacent phrase operators.  For example, (b <-> a) <-> c,
+ * with stopword a, becomes b <2> c.  Separate left/right corrections also
+ * handle nested phrases with different distances.
  */
-#define V_UNKNOWN                          \
-    0 /* the expression can't be evaluated \
-       * statically */
-#define V_TRUE                              \
-    1 /* the expression is always true (not \
-       * implemented) */
-#define V_FALSE                                         \
-    2            /* the expression is always false (not \
-                  * implemented) */
-#define V_STOP 3 /* the expression is a stop word */
-
-/*
- * Clean query tree from values which is always in
- * text (stopword)
- */
-static NODE* clean_fakeval_intree(NODE* node, char* result)
+static NODE* clean_stopword_intree(NODE* node, int* ladd, int* radd)
 {
-    char lresult = V_UNKNOWN, rresult = V_UNKNOWN;
-
-    /* since this function recurses, it could be driven to stack overflow. */
     check_stack_depth();
+    *ladd = *radd = 0;
 
     if (node->valnode->type == QI_VAL)
         return node;
-    else if (node->valnode->type == QI_VALSTOP) {
+    if (node->valnode->type == QI_VALSTOP) {
         pfree_ext(node);
-        *result = V_STOP;
         return NULL;
     }
 
     Assert(node->valnode->type == QI_OPR);
-
     if (node->valnode->qoperator.oper == OP_NOT) {
-        node->right = clean_fakeval_intree(node->right, &rresult);
+        node->right = clean_stopword_intree(node->right, ladd, radd);
         if (node->right == NULL) {
-            *result = V_STOP;
             freetree(node);
             return NULL;
         }
-    } else {
-        NODE* res = node;
-
-        node->left = clean_fakeval_intree(node->left, &lresult);
-        node->right = clean_fakeval_intree(node->right, &rresult);
-
-        if (lresult == V_STOP && rresult == V_STOP) {
-            freetree(node);
-            *result = V_STOP;
-            return NULL;
-        } else if (lresult == V_STOP) {
-            res = node->right;
-            pfree_ext(node);
-        } else if (rresult == V_STOP) {
-            res = node->left;
-            pfree_ext(node);
-        }
-        return res;
+        return node;
     }
-    return node;
+
+    NODE* res = node;
+    int lladd, lradd, rladd, rradd;
+    node->left = clean_stopword_intree(node->left, &lladd, &lradd);
+    node->right = clean_stopword_intree(node->right, &rladd, &rradd);
+    bool isphrase = node->valnode->qoperator.oper == OP_PHRASE;
+    int distance = isphrase ? node->valnode->qoperator.distance : 0;
+
+    if (node->left == NULL && node->right == NULL) {
+        *ladd = *radd = isphrase ? Min(MAXENTRYPOS, lladd + distance + rladd) : Max(lladd, rladd);
+        freetree(node);
+        return NULL;
+    } else if (node->left == NULL) {
+        *ladd = isphrase ? Min(MAXENTRYPOS, lladd + distance + rladd) : rladd;
+        *radd = rradd;
+        res = node->right;
+        pfree_ext(node);
+    } else if (node->right == NULL) {
+        *ladd = lladd;
+        *radd = isphrase ? Min(MAXENTRYPOS, lradd + distance + rradd) : lradd;
+        res = node->left;
+        pfree_ext(node);
+    } else if (isphrase) {
+        /* MAXENTRYPOS is beyond any representable position difference. */
+        node->valnode->qoperator.distance = Min(MAXENTRYPOS, distance + lradd + rladd);
+        *ladd = lladd;
+        *radd = rradd;
+    }
+    return res;
 }
 
 QueryItem* clean_fakeval(QueryItem* ptr, int* len)
 {
-    NODE* root = maketree(ptr);
-    char result = V_UNKNOWN;
-    NODE* resroot = NULL;
-
-    resroot = clean_fakeval_intree(root, &result);
-    if (result != V_UNKNOWN) {
+    int ladd, radd;
+    NODE* root = clean_stopword_intree(maketree(ptr), &ladd, &radd);
+    if (root == NULL) {
         ereport(NOTICE, (errmsg("text-search query contains only stop words or doesn't contain lexemes, ignored")));
         *len = 0;
         return NULL;
     }
-
-    return plaintree(resroot, len);
+    return plaintree(root, len);
 }

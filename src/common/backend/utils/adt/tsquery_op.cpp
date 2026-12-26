@@ -3,7 +3,7 @@
  * tsquery_op.c
  *	  Various operations with tsquery
  *
- * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1996-2025, PostgreSQL Global Development Group
  *
  *
  * IDENTIFICATION
@@ -27,7 +27,7 @@ Datum tsquery_numnode(PG_FUNCTION_ARGS)
     PG_RETURN_INT32(nnode);
 }
 
-static QTNode* join_tsqueries(TSQuery a, TSQuery b, int8 opera)
+static QTNode* join_tsqueries(TSQuery a, TSQuery b, int8 opera, uint16 distance)
 {
     QTNode* res = (QTNode*)palloc0(sizeof(QTNode));
 
@@ -36,6 +36,8 @@ static QTNode* join_tsqueries(TSQuery a, TSQuery b, int8 opera)
     res->valnode = (QueryItem*)palloc0(sizeof(QueryItem));
     res->valnode->type = QI_OPR;
     res->valnode->qoperator.oper = opera;
+    if (opera == OP_PHRASE)
+        res->valnode->qoperator.distance = distance;
 
     res->child = (QTNode**)palloc0(sizeof(QTNode*) * 2);
     res->child[0] = QT2QTN(GETQUERY(b), GETOPERAND(b));
@@ -60,7 +62,7 @@ Datum tsquery_and(PG_FUNCTION_ARGS)
         PG_RETURN_POINTER(a);
     }
 
-    res = join_tsqueries(a, b, OP_AND);
+    res = join_tsqueries(a, b, OP_AND, 0);
 
     query = QTN2QT(res);
 
@@ -86,7 +88,7 @@ Datum tsquery_or(PG_FUNCTION_ARGS)
         PG_RETURN_POINTER(a);
     }
 
-    res = join_tsqueries(a, b, OP_OR);
+    res = join_tsqueries(a, b, OP_OR, 0);
 
     query = QTN2QT(res);
 
@@ -95,6 +97,41 @@ Datum tsquery_or(PG_FUNCTION_ARGS)
     PG_FREE_IF_COPY(b, 1);
 
     PG_RETURN_POINTER(query);
+}
+
+Datum tsquery_phrase_distance(PG_FUNCTION_ARGS)
+{
+    ts_check_feature_disable();
+    tsquery_check_phrase_version();
+    TSQuery a = PG_GETARG_TSQUERY_COPY(0);
+    TSQuery b = PG_GETARG_TSQUERY_COPY(1);
+    int32 distance = PG_GETARG_INT32(2);
+
+    if (distance < 0 || distance > MAXENTRYPOS)
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("distance in phrase operator must be an integer value between zero and %d inclusive",
+                    MAXENTRYPOS)));
+    if (a->size == 0) {
+        PG_FREE_IF_COPY(a, 0);
+        PG_RETURN_TSQUERY(b);
+    } else if (b->size == 0) {
+        PG_FREE_IF_COPY(b, 1);
+        PG_RETURN_TSQUERY(a);
+    }
+
+    QTNode* res = join_tsqueries(a, b, OP_PHRASE, (uint16)distance);
+    TSQuery query = QTN2QT(res);
+    QTNFree(res);
+    PG_FREE_IF_COPY(a, 0);
+    PG_FREE_IF_COPY(b, 1);
+    PG_RETURN_TSQUERY(query);
+}
+
+Datum tsquery_phrase(PG_FUNCTION_ARGS)
+{
+    PG_RETURN_DATUM(DirectFunctionCall3(tsquery_phrase_distance,
+        PG_GETARG_DATUM(0), PG_GETARG_DATUM(1), Int32GetDatum(1)));
 }
 
 Datum tsquery_not(PG_FUNCTION_ARGS)

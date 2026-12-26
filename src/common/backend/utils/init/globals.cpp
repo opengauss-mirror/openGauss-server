@@ -77,12 +77,16 @@ bool will_shutdown = false;
  *
  ********************************************/
 
-const uint32 GRAND_VERSION_NUM = 93105;
+/* The BM25 port consumes the next catalog versions on the 7.0 line. */
+const uint32 GRAND_VERSION_NUM = 93169;
 
 /********************************************
  * 2.VERSION NUM FOR EACH FEATURE
  *   Please write indescending order.
  ********************************************/
+const uint32 BM25_MATCH_VERSION_NUM = 93169;
+const uint32 BM25_POSITION_VERSION_NUM = 93168;
+const uint32 TSQUERY_PHRASE_VERSION_NUM = 93167;
 const uint32 UPGRADE_SHARK_4_0_VERSION_NUM = 93104;
 const uint32 PREFIX_SORT_VERSION_NUM = 93103;
 const uint32 PG_IDENTITY_VERSION_NUM = 93101;

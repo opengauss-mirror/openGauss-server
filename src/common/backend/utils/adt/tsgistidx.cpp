@@ -255,7 +255,7 @@ typedef struct {
 /*
  * is there value 'val' in array or not ?
  */
-static bool checkcondition_arr(const void* checkval, QueryOperand* val)
+static TSTernaryValue checkcondition_arr(void* checkval, QueryOperand* val, ExecPhraseData* /* data */)
 {
     int4* StopLow = ((CHKVAL*)checkval)->arrb;
     int4* StopHigh = ((CHKVAL*)checkval)->arre;
@@ -267,29 +267,30 @@ static bool checkcondition_arr(const void* checkval, QueryOperand* val)
      * we are not able to find a a prefix by hash value
      */
     if (val->prefix)
-        return true;
+        return TS_MAYBE;
 
     while (StopLow < StopHigh) {
         StopMiddle = StopLow + (StopHigh - StopLow) / 2;
         if (*StopMiddle == val->valcrc)
-            return (true);
+            /* A matching hash cannot prove the lexeme, weight or position. */
+            return TS_MAYBE;
         else if (*StopMiddle < val->valcrc)
             StopLow = StopMiddle + 1;
         else
             StopHigh = StopMiddle;
     }
 
-    return (false);
+    return TS_NO;
 }
 
-static bool checkcondition_bit(const void* checkval, QueryOperand* val)
+static TSTernaryValue checkcondition_bit(void* checkval, QueryOperand* val, ExecPhraseData* /* data */)
 {
     /*
      * we are not able to find a a prefix in signature tree
      */
     if (val->prefix)
-        return true;
-    return GETBIT(checkval, (unsigned int)HASHVAL(val->valcrc));
+        return TS_MAYBE;
+    return GETBIT(checkval, (unsigned int)HASHVAL(val->valcrc)) ? TS_MAYBE : TS_NO;
 }
 
 Datum gtsvector_consistent(PG_FUNCTION_ARGS)
@@ -310,13 +311,15 @@ Datum gtsvector_consistent(PG_FUNCTION_ARGS)
         if (ISALLTRUE(key))
             PG_RETURN_BOOL(true);
 
-        PG_RETURN_BOOL(TS_execute(GETQUERY(query), (void*)GETSIGN(key), false, checkcondition_bit));
+        PG_RETURN_BOOL(TS_execute_ternary(
+            GETQUERY(query), (void*)GETSIGN(key), TS_EXEC_PHRASE_NO_POS, checkcondition_bit) != TS_NO);
     } else { /* only leaf pages */
         CHKVAL chkval;
 
         chkval.arrb = GETARR(key);
         chkval.arre = chkval.arrb + ARRNELEM(key);
-        PG_RETURN_BOOL(TS_execute(GETQUERY(query), (void*)&chkval, true, checkcondition_arr));
+        PG_RETURN_BOOL(TS_execute_ternary(
+            GETQUERY(query), (void*)&chkval, TS_EXEC_PHRASE_NO_POS, checkcondition_arr) != TS_NO);
     }
 }
 
