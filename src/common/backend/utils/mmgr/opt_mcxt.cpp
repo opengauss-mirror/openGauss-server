@@ -64,7 +64,7 @@ static McxtOperationMethods OptMcxtOpMtd = {
     opt_MemoryContextDelete,
     opt_MemoryContextDeleteChildren,
     opt_MemoryContextDestroyAtThreadExit,
-    opt_MemoryContextReset,
+    opt_MemoryContextResetAndDeleteChildren,
     opt_MemoryContextSetParent
 #ifdef MEMORY_CONTEXT_CHECKING
     ,
@@ -406,6 +406,16 @@ void opt_MemoryContextReset(MemoryContext context)
         (*context->methods->reset)(context);
         context->isReset = true;
     }
+}
+
+void opt_MemoryContextResetAndDeleteChildren(MemoryContext context)
+{
+    AssertArg(IsOptAllocSetContext(context));
+
+    if (context->firstchild != NULL)
+        opt_MemoryContextDeleteChildren(context, NULL);
+
+    opt_MemoryContextReset(context);
 }
 
 void opt_MemoryContextDestroyAtThreadExit(MemoryContext context)
