@@ -532,7 +532,7 @@ Type typenameType(ParseState* pstate, const TypeName* typname, int32* typmod_p, 
                 errmsg("type \"%s\" does not exist", TypeNameToString(typname)),
                 parser_errposition(pstate, typname->location)));
     }
-        
+
     if (!((Form_pg_type)GETSTRUCT(tup))->typisdefined) {
         InsertErrorMessage("type is only a shell", u_sess->plsql_cxt.plpgsql_yylloc);
         ereport(ERROR,
@@ -889,7 +889,7 @@ Type typeidType(Oid id)
 /* given type (as type struct), return the type OID */
 Oid typeTypeId(Type tp)
 {
-    if (tp == NULL)  { /* probably useless */ 
+    if (tp == NULL)  { /* probably useless */
         ereport(ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), errmsg("typeTypeId() called with NULL type struct")));
     }
     return HeapTupleGetOid(tp);
@@ -1034,6 +1034,18 @@ static void pts_error_callback(void* arg)
      * type name is complex enough to need positioning.
      */
     errposition(0);
+}
+
+/*
+ * Give to_reg* the same type-name diagnostics as parseTypeString without
+ * invoking its strict lookup. The caller restores context->previous after parsing.
+ */
+void SetupTypeNameErrorContext(ErrorContextCallback* context, const char* name)
+{
+    context->callback = pts_error_callback;
+    context->arg = const_cast<char*>(name);
+    context->previous = t_thrd.log_cxt.error_context_stack;
+    t_thrd.log_cxt.error_context_stack = context;
 }
 
 /*
@@ -1211,9 +1223,9 @@ TypeName * typeStringToTypeName(const char *str)
         goto fail;
     }
     pfree_ext(buf.data);
- 
+
     return typname;
- 
+
 fail:
     pfree_ext(buf.data);
     ereport(ERROR,
@@ -1383,7 +1395,7 @@ bool IsTypeSupportedByORCRelation(_in_ Oid typeOid)
 
 static bool is_support_old_ts_style(int kvtype, Oid typeOid)
 {
-    if (kvtype == ATT_KV_TAG || kvtype == ATT_KV_HIDE) {       
+    if (kvtype == ATT_KV_TAG || kvtype == ATT_KV_HIDE) {
         return typeOid == TEXTOID;
     } else if (kvtype == ATT_KV_FIELD) {
         return (typeOid == NUMERICOID || typeOid == TEXTOID);
@@ -1412,14 +1424,14 @@ static bool is_support_new_ts_style(int kvtype, Oid typeOid)
         BPCHAROID,
         TEXTOID};
     if (kvtype == ATT_KV_TAG) {
-        for (uint32 i = 0; i < sizeof(tag_support_type) / sizeof(Oid); ++i) {           
+        for (uint32 i = 0; i < sizeof(tag_support_type) / sizeof(Oid); ++i) {
             if (tag_support_type[i] == typeOid) {
                 return true;
             }
         }
         return false;
     } else if (kvtype == ATT_KV_FIELD) {
-        for (uint32 i = 0; i < sizeof(support_type) / sizeof(Oid); ++i) {           
+        for (uint32 i = 0; i < sizeof(support_type) / sizeof(Oid); ++i) {
             if (support_type[i] == typeOid) {
                 return true;
             }
@@ -1448,7 +1460,7 @@ static bool is_support_new_ts_style(int kvtype, Oid typeOid)
  * Supported types for fields and tag: numeric, text, bool, int, float, double
  * for upgrade, if create the new table using new support data type before commit after all nodes are new version,
  * after rollback to old version, insert will core, so if we support new data type, we must use version number to
- * control only can create the table after commit 
+ * control only can create the table after commit
  * Parameters:
  *  - kvtype: whether the column is a tag or a field
  *  - typeOid: oid of the data type
@@ -1806,7 +1818,7 @@ Oid LookupTypeInPackage(List* typeNames, const char* typeName, Oid pkgOid, Oid n
         bool pkgValid = true;
         if (enable_plpgsql_gsdependency_guc()) {
             pkgValid = GetPgObjectValid(pkgOid, OBJECT_TYPE_PKGSPEC);
-        } 
+        }
         return typOid;
     }
 
