@@ -1062,6 +1062,16 @@ void PortalErrorCleanup(void)
         if (portal->autoHeld) {
             portal->portalPinned = false;
             PortalDrop(portal, false);
+        } else if (portal->status == PORTAL_FAILED && portal->name[0] == '\0') {
+            /*
+             * A failed unnamed portal keeps dangling stmts/sourceText pointing
+             * into msg_mem_cxt, which is reset before each new message; drop it
+             * here so a later Execute of the unnamed portal cannot dereference
+             * freed memory. Named portals are left untouched to preserve cursor
+             * semantics.
+             */
+            portal->portalPinned = false;
+            PortalDrop(portal, false);
         }
     }
 }

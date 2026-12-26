@@ -5833,6 +5833,11 @@ void exec_execute_message(const char* portal_name, long max_rows, bool send_end_
     if (!PortalIsValid(portal))
         ereport(ERROR, (errcode(ERRCODE_UNDEFINED_CURSOR), errmsg("portal \"%s\" does not exist", portal_name)));
 
+    /* A failed portal cannot be run; its stmts may reference freed memory. */
+    if (portal->status == PORTAL_FAILED)
+        ereport(ERROR,
+            (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("portal \"%s\" cannot be run", portal_name)));
+
     /*
      * If the original query was a null string, just return
      * EmptyQueryResponse.
