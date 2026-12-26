@@ -21,15 +21,20 @@ set current_schema to test_views4;
  is_schema_published | "bit"                       | 
 
 select distinct type, type_desc from sys.system_objects order by type;
- type |      type_desc       
-------+----------------------
+ type |       type_desc        
+------+------------------------
  AF   | AGGREGATE_FUNCTION
+ C    | CHECK_CONSTRAINT
  D    | DEFAULT
+ F    | FOREIGN_KEY_CONSTRAINT
  FN   | SQL_SCALAR_FUNCTION
  P    | SQL_STORED_PROCEDURE
+ PK   | PRIMARY_KEY_CONSTRAINT
  S    | SYSTEM_TABLE
+ SO   | SEQUENCE_OBJECT
+ TR   | SQL DML trigger
  V    | VIEW
-(6 rows)
+(11 rows)
 
 select count(distinct schema_id) from sys.system_objects;
  count 

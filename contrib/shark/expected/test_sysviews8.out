@@ -165,7 +165,9 @@ select is_disabled from sys.triggers where name = 'animals_trigger_after';
 (1 row)
 
 select pt.tgname, type, type_desc, is_first, is_last, event_group_type, event_group_type_desc, is_trigger_event
-  from sys.trigger_events tr inner join pg_trigger pt on tr.object_id = pt.oid order by pt.tgname, type;
+  from sys.trigger_events tr inner join pg_trigger pt on tr.object_id = pt.oid
+  where pt.tgrelid in ('test_views3.animals'::regclass, 'test_views3.view_animals'::regclass)
+  order by pt.tgname, type;
          tgname          | type | type_desc | is_first | is_last | event_group_type | event_group_type_desc | is_trigger_event 
 -------------------------+------+-----------+----------+---------+------------------+-----------------------+------------------
  animals_trigger_after   |    1 | INSERT    | 0        | 0       |                  |                       | 1
@@ -204,7 +206,9 @@ create trigger animals_trigger_before_mix before insert or delete or update on a
 for each row
 execute procedure insert_food_fun();
 select pt.tgname, type, type_desc, is_first, is_last, event_group_type, event_group_type_desc, is_trigger_event
-  from sys.trigger_events tr inner join pg_trigger pt on tr.object_id = pt.oid order by pt.tgname, type;
+  from sys.trigger_events tr inner join pg_trigger pt on tr.object_id = pt.oid
+  where pt.tgrelid in ('test_views3.animals'::regclass, 'test_views3.view_animals'::regclass)
+  order by pt.tgname, type;
              tgname              | type | type_desc | is_first | is_last | event_group_type | event_group_type_desc | is_trigger_event 
 ---------------------------------+------+-----------+----------+---------+------------------+-----------------------+------------------
  animals_trigger_after           |    1 | INSERT    | 0        | 0       |                  |                       | 1
