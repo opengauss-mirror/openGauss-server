@@ -489,6 +489,10 @@ static void UnlinkFromParent(MemoryContext context)
         return;
     }
     MemoryContext parent = context->parent;
+    const bool shared = MemoryContextIsShared(parent);
+    if (shared)
+        MemoryContextLock(parent);
+
     if (context->prevchild != NULL) {
         context->prevchild->nextchild = context->nextchild;
     } else if (parent->firstchild == context) {
@@ -497,6 +501,13 @@ static void UnlinkFromParent(MemoryContext context)
     if (context->nextchild != NULL) {
         context->nextchild->prevchild = context->prevchild;
     }
+    /* Detach before nextchild is reused by the thread-local freelist. */
+    context->parent = NULL;
+    context->prevchild = NULL;
+    context->nextchild = NULL;
+
+    if (shared)
+        MemoryContextUnlock(parent);
 }
 
 static void ClearFullFreelist(AllocSetFreeList* freelist, MemoryContext cachedParent)
