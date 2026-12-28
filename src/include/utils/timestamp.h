@@ -283,6 +283,12 @@ extern Datum make_timestamp(PG_FUNCTION_ARGS);
 
 /* Internal routines (not fmgr-callable) */
 
+/* The offset in whole seconds must fit in an int even after negation. */
+static inline bool IsValidTimeZoneOffset(double seconds)
+{
+    return seconds > (double)PG_INT32_MIN && seconds < -(double)PG_INT32_MIN;
+}
+
 extern TimestampTz GetCurrentTimestamp(void);
 extern TimestampTz GetCurrentStatTime(void);
 extern TimestampTz timestamp2timestamptz(Timestamp timestamp);

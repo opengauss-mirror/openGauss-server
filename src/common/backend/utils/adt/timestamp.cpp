@@ -4983,6 +4983,33 @@ Datum timestamp_zone(PG_FUNCTION_ARGS)
     PG_RETURN_TIMESTAMP(result);
 }
 
+static void check_interval_zone_month(const Interval* zone)
+{
+    if (zone->month != 0)
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("interval time zone \"%s\" must not specify month",
+                    DatumGetCString(DirectFunctionCall1(interval_out, PointerGetDatum(zone))))));
+}
+
+static inline int interval_zone_offset(const Interval* zone)
+{
+    check_interval_zone_month(zone);
+
+#ifdef HAVE_INT64_TIMESTAMP
+    int64 tzsecs = -(zone->time / USECS_PER_SEC);
+    bool valid = tzsecs >= -PG_INT32_MAX && tzsecs <= PG_INT32_MAX;
+#else
+    double tzsecs = -zone->time;
+    bool valid = IsValidTimeZoneOffset(tzsecs);
+#endif
+    if (!valid)
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE), errmsg("time zone displacement out of range")));
+
+    return (int)tzsecs;
+}
+
 /* timestamp_izone()
  * Encode timestamp type with specified time interval as time zone.
  */
@@ -4990,27 +5017,10 @@ Datum timestamp_izone(PG_FUNCTION_ARGS)
 {
     Interval* zone = PG_GETARG_INTERVAL_P(0);
     TimestampTz timestamp = timestamp2timestamptz(PG_GETARG_TIMESTAMP(1));
-    Timestamp result;
-    int tz;
-
     if (TIMESTAMP_NOT_FINITE(timestamp))
         PG_RETURN_TIMESTAMP(timestamp);
 
-    if (zone->month != 0)
-        ereport(ERROR,
-            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                errmsg("interval time zone \"%s\" must not specify month",
-                    DatumGetCString(DirectFunctionCall1(interval_out, PointerGetDatum(zone))))));
-
-#ifdef HAVE_INT64_TIMESTAMP
-    tz = -(zone->time / USECS_PER_SEC);
-#else
-    tz = -zone->time;
-#endif
-
-    result = dt2local(timestamp, tz);
-
-    PG_RETURN_TIMESTAMP(result);
+    PG_RETURN_TIMESTAMP(dt2local(timestamp, interval_zone_offset(zone)));
 } /* timestamp_izone() */
 
 /* timestamp_timestamptz()
@@ -5132,27 +5142,10 @@ Datum timestamptz_izone(PG_FUNCTION_ARGS)
 {
     Interval* zone = PG_GETARG_INTERVAL_P(0);
     TimestampTz timestamp = PG_GETARG_TIMESTAMPTZ(1);
-    Timestamp result;
-    int tz;
-
     if (TIMESTAMP_NOT_FINITE(timestamp))
         PG_RETURN_TIMESTAMP(timestamp);
 
-    if (zone->month != 0)
-        ereport(ERROR,
-            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                errmsg("interval time zone \"%s\" must not specify month",
-                    DatumGetCString(DirectFunctionCall1(interval_out, PointerGetDatum(zone))))));
-
-#ifdef HAVE_INT64_TIMESTAMP
-    tz = -(zone->time / USECS_PER_SEC);
-#else
-    tz = -zone->time;
-#endif
-
-    result = dt2local(timestamp, tz);
-
-    PG_RETURN_TIMESTAMP(result);
+    PG_RETURN_TIMESTAMP(dt2local(timestamp, interval_zone_offset(zone)));
 }
 
 /* generate_series_timestamp()
