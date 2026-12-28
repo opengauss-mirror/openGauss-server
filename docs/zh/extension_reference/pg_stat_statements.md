@@ -11,7 +11,6 @@ pg_stat_statements 按用户、数据库、语句指纹及是否为顶层语句�
 - 普通临时表的数据块活动计入 shared_*；temp_* 表示排序、哈希等产生的临时文件。
 - queryid 不保证在不同版本间保持一致；二进制升级后旧格式的持久化统计不保留。
 - 其他用户的 SQL 文本与 queryid 仅向具备相应管理权限的用户开放；重置函数默认不向 PUBLIC 授权。
-- 默认不支持删除本扩展。将 `support_extended_features` 设为 `on` 并重启实例后，若没有其他对象依赖本扩展，即可执行 `DROP EXTENSION`。
 
 ## 安装
 

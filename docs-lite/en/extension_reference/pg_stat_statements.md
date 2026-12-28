@@ -11,7 +11,6 @@ pg_stat_statements aggregates SQL statistics by user, database, query fingerprin
 - Block activity for ordinary temporary tables is counted in shared_*; temp_* represents temporary files created by sorting, hashing, and similar operations.
 - queryid is not guaranteed to remain consistent across versions. Persisted statistics in an older binary format are not retained after a binary upgrade.
 - Only users with the required administrative privileges can view other users' SQL text and queryid. Reset functions are not granted to PUBLIC by default.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
