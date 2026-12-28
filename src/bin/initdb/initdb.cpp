@@ -104,6 +104,7 @@
 #define GUC_LINE_END_LEN 2
 #define SHELL_QUOTE_PAIR_LEN 2
 #define SHELL_ESCAPED_QUOTE_LEN 4
+#define SHELL_WIN_ESCAPED_QUOTE_LEN 2
 #define CMD_EXTRA_LENGTH 64
 #define STRING_ARRAY_EXTRA_SLOTS 2
 #define TRIAL_BUFFER_BLOCK_SIZE 8192
@@ -1717,34 +1718,98 @@ static char** set_buffer_param(char** conflines, const char* old_setting, const 
 }
 
 /*
- * Quote a value for passing to the shell inside a single-quoted string.
+ * Format a value for the shell used by system(). If output is NULL, only
+ * return the formatted length.
+ */
+#if defined(WIN32) && !defined(__CYGWIN__)
+static size_t FormatShellQuotedValue(const char* value, char* output)
+{
+    const char* input = value;
+    char* cursor = output;
+    size_t length = SHELL_QUOTE_PAIR_LEN;
+
+    if (cursor != NULL) {
+        *cursor++ = '"';
+    }
+    while (*input != '\0') {
+        size_t slashCount = 0;
+        while (*input == '\\') {
+            slashCount++;
+            input++;
+        }
+        bool quoteFollows = (*input == '"');
+        if (slashCount > 0 && (quoteFollows || *input == '\0')) {
+            slashCount += slashCount;
+        }
+        length += slashCount;
+        while (slashCount-- > 0) {
+            if (cursor != NULL) {
+                *cursor++ = '\\';
+            }
+        }
+        if (quoteFollows) {
+            length += SHELL_WIN_ESCAPED_QUOTE_LEN;
+            if (cursor != NULL) {
+                *cursor++ = '\\';
+                *cursor++ = '"';
+            }
+            input++;
+        } else if (*input != '\0') {
+            length++;
+            if (cursor != NULL) {
+                *cursor++ = *input;
+            }
+            input++;
+        }
+    }
+    if (cursor != NULL) {
+        *cursor++ = '"';
+    }
+    return length;
+}
+#else
+static size_t FormatShellQuotedValue(const char* value, char* output)
+{
+    const char* input = NULL;
+    char* cursor = output;
+    size_t length = SHELL_QUOTE_PAIR_LEN;
+
+    if (cursor != NULL) {
+        *cursor++ = '\'';
+    }
+    for (input = value; *input != '\0'; input++) {
+        if (*input == '\'') {
+            if (cursor != NULL) {
+                *cursor++ = '\'';
+                *cursor++ = '\\';
+                *cursor++ = '\'';
+                *cursor++ = '\'';
+            }
+            length += SHELL_ESCAPED_QUOTE_LEN;
+        } else {
+            if (cursor != NULL) {
+                *cursor++ = *input;
+            }
+            length++;
+        }
+    }
+    if (cursor != NULL) {
+        *cursor++ = '\'';
+    }
+    return length;
+}
+#endif
+
+/*
+ * Quote a value for passing to the shell.
  */
 static char* QuoteShellValue(const char* value)
 {
-    size_t len = SHELL_QUOTE_PAIR_LEN;
-    const char* input = NULL;
-    char* result = NULL;
-    char* output = NULL;
+    size_t length = FormatShellQuotedValue(value, NULL);
+    char* result = (char*)pg_malloc(length + 1);
 
-    for (input = value; *input != '\0'; input++) {
-        len += (*input == '\'') ? SHELL_ESCAPED_QUOTE_LEN : 1;
-    }
-    result = (char*)pg_malloc(len + 1);
-    output = result;
-    *output++ = '\'';
-    for (input = value; *input != '\0'; input++) {
-        if (*input == '\'') {
-            errno_t rc = memcpy_s(output, len + 1 - (output - result), "'\\''", SHELL_ESCAPED_QUOTE_LEN);
-            if (rc != EOK) {
-                securec_check_c(rc, "\0", "\0");
-            }
-            output += SHELL_ESCAPED_QUOTE_LEN;
-        } else {
-            *output++ = *input;
-        }
-    }
-    *output++ = '\'';
-    *output = '\0';
+    (void)FormatShellQuotedValue(value, result);
+    result[length] = '\0';
     return result;
 }
 
@@ -1762,16 +1827,11 @@ static size_t GetExtraGucOverridesLength(void)
     size_t length = 0;
     GucSettingList* gucNames = NULL;
     GucSettingList* gucValues = NULL;
-    char* quotedName = NULL;
-    char* quotedValue = NULL;
 
     for (gucNames = g_extraGucNames, gucValues = g_extraGucValues; gucNames != NULL;
          gucNames = gucNames->next, gucValues = gucValues->next) {
-        quotedName = QuoteShellValue(gucNames->value);
-        quotedValue = QuoteShellValue(gucValues->value);
-        length += strlen(" -c ") + strlen(quotedName) + strlen("=") + strlen(quotedValue);
-        FREE_AND_RESET(quotedName);
-        FREE_AND_RESET(quotedValue);
+        length += strlen(" -c ") + FormatShellQuotedValue(gucNames->value, NULL) + strlen("=") +
+            FormatShellQuotedValue(gucValues->value, NULL);
     }
     return length;
 }
