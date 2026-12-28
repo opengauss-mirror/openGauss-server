@@ -1191,6 +1191,20 @@ static bool _equalMergeWhenClause(const MergeWhenClause* a, const MergeWhenClaus
     return true;
 }
 
+static bool _equalLoadWhenExpr(const LoadWhenExpr* a, const LoadWhenExpr* b)
+{
+    COMPARE_SCALAR_FIELD(whentype);
+    COMPARE_SCALAR_FIELD(start);
+    COMPARE_SCALAR_FIELD(end);
+    COMPARE_STRING_FIELD(val);
+    COMPARE_STRING_FIELD(attname);
+    COMPARE_SCALAR_FIELD(attnum);
+    COMPARE_STRING_FIELD(oper);
+    COMPARE_SCALAR_FIELD(operid);
+
+    return true;
+}
+
 static bool _equalSelectStmt(const SelectStmt* a, const SelectStmt* b)
 {
     COMPARE_NODE_FIELD(distinctClause);
@@ -4199,6 +4213,9 @@ bool equal(const void* a, const void* b)
             break;
         case T_MergeWhenClause:
             retval = _equalMergeWhenClause((MergeWhenClause*)a, (MergeWhenClause*)b);
+            break;
+        case T_LoadWhenExpr:
+            retval = _equalLoadWhenExpr((LoadWhenExpr*)a, (LoadWhenExpr*)b);
             break;
         case T_SelectStmt:
             retval = _equalSelectStmt((SelectStmt*)a, (SelectStmt*)b);
