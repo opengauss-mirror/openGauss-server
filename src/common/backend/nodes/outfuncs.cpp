@@ -1075,6 +1075,20 @@ static void _outMergeWhenClause(StringInfo str, const MergeWhenClause* node)
     WRITE_NODE_FIELD(values);
 }
 
+static void _outLoadWhenExpr(StringInfo str, const LoadWhenExpr* node)
+{
+    WRITE_NODE_TYPE("LOADWHENEXPR");
+
+    WRITE_INT_FIELD(whentype);
+    WRITE_INT_FIELD(start);
+    WRITE_INT_FIELD(end);
+    WRITE_STRING_FIELD(val);
+    WRITE_STRING_FIELD(attname);
+    WRITE_INT_FIELD(attnum);
+    WRITE_STRING_FIELD(oper);
+    WRITE_INT_FIELD(operid);
+}
+
 static void _outAppend(StringInfo str, Append* node)
 {
     WRITE_NODE_TYPE("APPEND");
@@ -6893,6 +6907,9 @@ static void _outNode(StringInfo str, const void* obj)
                 break;
             case T_MergeWhenClause:
                 _outMergeWhenClause(str, (MergeWhenClause*)obj);
+                break;
+            case T_LoadWhenExpr:
+                _outLoadWhenExpr(str, (LoadWhenExpr*)obj);
                 break;
             case T_Append:
                 _outAppend(str, (Append*)obj);

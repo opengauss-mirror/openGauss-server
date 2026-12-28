@@ -5149,6 +5149,22 @@ static CopyColExpr* _copyCopyColExpr(const CopyColExpr* from)
     return newnode;
 }
 
+static LoadWhenExpr* _copyLoadWhenExpr(const LoadWhenExpr* from)
+{
+    LoadWhenExpr* newnode = makeNode(LoadWhenExpr);
+
+    COPY_SCALAR_FIELD(whentype);
+    COPY_SCALAR_FIELD(start);
+    COPY_SCALAR_FIELD(end);
+    COPY_STRING_FIELD(val);
+    COPY_STRING_FIELD(attname);
+    COPY_SCALAR_FIELD(attnum);
+    COPY_STRING_FIELD(oper);
+    COPY_SCALAR_FIELD(operid);
+
+    return newnode;
+}
+
 static SkewHintTransf* _copySkewHintTransf(const SkewHintTransf* from)
 {
     SkewHintTransf* newnode = makeNode(SkewHintTransf);
@@ -9625,6 +9641,9 @@ void* copyObject(const void* from)
             break;
         case T_CopyColExpr:
             retval = _copyCopyColExpr((CopyColExpr*)from);
+            break;
+        case T_LoadWhenExpr:
+            retval = _copyLoadWhenExpr((LoadWhenExpr*)from);
             break;
 
             /* skew info */
