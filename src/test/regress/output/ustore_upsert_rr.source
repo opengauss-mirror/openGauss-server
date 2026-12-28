@@ -1,0 +1,203 @@
+-- upsert of a ustore table must not update a row changed after the snapshot was taken
+drop table if exists ustore_upsert_rr;
+NOTICE:  table "ustore_upsert_rr" does not exist, skipping
+create table ustore_upsert_rr (id int primary key, u int unique, val int not null) with (storage_type = ustore);
+NOTICE:  CREATE TABLE / PRIMARY KEY will create implicit index "ustore_upsert_rr_pkey" for table "ustore_upsert_rr"
+NOTICE:  CREATE TABLE / UNIQUE will create implicit index "ustore_upsert_rr_u_key" for table "ustore_upsert_rr"
+-- updated by another transaction
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level repeatable read;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+\! @abs_bindir@/gsql -r -q -p @portstring@ -d regression -c "update ustore_upsert_rr set val = 77 where id = 1"
+insert into ustore_upsert_rr values (1, 100, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+ERROR:  could not serialize access due to concurrent update
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  77
+  3 | 300 |  30
+(2 rows)
+
+-- updated by another transaction, serializable
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level serializable;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+\! @abs_bindir@/gsql -r -q -p @portstring@ -d regression -c "update ustore_upsert_rr set val = 77 where id = 1"
+insert into ustore_upsert_rr values (1, 100, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+ERROR:  could not serialize access due to concurrent update
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  77
+  3 | 300 |  30
+(2 rows)
+
+-- conflict on the second unique index
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level repeatable read;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+\! @abs_bindir@/gsql -r -q -p @portstring@ -d regression -c "update ustore_upsert_rr set val = 77 where id = 1"
+insert into ustore_upsert_rr values (2, 100, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+ERROR:  could not serialize access due to concurrent update
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  77
+  3 | 300 |  30
+(2 rows)
+
+-- updated by another transaction, on conflict do update
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level repeatable read;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+\! @abs_bindir@/gsql -r -q -p @portstring@ -d regression -c "update ustore_upsert_rr set val = 77 where id = 1"
+insert into ustore_upsert_rr values (1, 100, 5) on conflict (id) do update set val = ustore_upsert_rr.val + 100;
+ERROR:  could not serialize access due to concurrent update
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  77
+  3 | 300 |  30
+(2 rows)
+
+-- inserted by another transaction
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level repeatable read;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+\! @abs_bindir@/gsql -r -q -p @portstring@ -d regression -c "insert into ustore_upsert_rr values (2, 200, 77)"
+insert into ustore_upsert_rr values (2, 200, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+ERROR:  could not serialize access due to concurrent update
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  2 | 200 |  77
+  3 | 300 |  30
+(3 rows)
+
+-- the other transaction was rolled back
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level repeatable read;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+\! @abs_bindir@/gsql -r -q -p @portstring@ -d regression -c "start transaction; update ustore_upsert_rr set val = 77 where id = 1; rollback;"
+insert into ustore_upsert_rr values (1, 100, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 | 110
+  3 | 300 |  30
+(2 rows)
+
+-- the other transaction updated another row
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level repeatable read;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+\! @abs_bindir@/gsql -r -q -p @portstring@ -d regression -c "update ustore_upsert_rr set val = 77 where id = 3"
+insert into ustore_upsert_rr values (1, 100, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 | 110
+  3 | 300 |  77
+(2 rows)
+
+-- the row was updated by the current transaction
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level repeatable read;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+update ustore_upsert_rr set val = 20 where id = 1;
+insert into ustore_upsert_rr values (1, 100, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+insert into ustore_upsert_rr values (1, 100, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 | 220
+  3 | 300 |  30
+(2 rows)
+
+-- updated by another transaction, read committed
+truncate table ustore_upsert_rr;
+insert into ustore_upsert_rr values (1, 100, 10), (3, 300, 30);
+begin isolation level read committed;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 |  10
+  3 | 300 |  30
+(2 rows)
+
+\! @abs_bindir@/gsql -r -q -p @portstring@ -d regression -c "update ustore_upsert_rr set val = 77 where id = 1"
+insert into ustore_upsert_rr values (1, 100, 5) on duplicate key update val = ustore_upsert_rr.val + 100;
+commit;
+select * from ustore_upsert_rr order by id;
+ id |  u  | val 
+----+-----+-----
+  1 | 100 | 177
+  3 | 300 |  30
+(2 rows)
+
+drop table ustore_upsert_rr;
