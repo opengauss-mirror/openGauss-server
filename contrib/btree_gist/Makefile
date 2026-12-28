@@ -21,6 +21,9 @@ SHLIB_LINK += $(filter -lm, $(LIBS))
 # Basic coverage for the openGauss extension upgrade.
 REGRESS += opengauss_upgrade
 
+# The upstream fixtures require PostgreSQL date and empty-string semantics.
+REGRESS_OPTS += --dbcmpt=PG
+
 ifdef USE_PGXS
 PG_CONFIG = pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)
