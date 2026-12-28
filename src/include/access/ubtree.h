@@ -686,6 +686,8 @@ extern bool UBTreeItupGetXminXmax(Page page, OffsetNumber offnum, TransactionId 
     TransactionId *xmax, bool *xminCommitted, bool *xmaxCommitted, bool isToast);
 extern TransactionIdStatus UBTreeCheckXid(TransactionId xid);
 extern bool UBTreeItupEquals(IndexTuple itup1, IndexTuple itup2);
+extern void UBTreeMarkSelfModifiedItup(BTScanOpaque so);
+extern void UBTreeRestoreSelfModifiedItup(BTScanOpaque so);
 template<typename Opaque> bool UBTreeIsEqual(Relation idxrel, Page page, OffsetNumber offnum, int keysz,
     ScanKey scankey);
 
