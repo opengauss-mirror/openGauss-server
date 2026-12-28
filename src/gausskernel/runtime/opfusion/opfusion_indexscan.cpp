@@ -45,7 +45,7 @@ IndexScanFusion::IndexScanFusion(IndexScan* node, PlannedStmt* planstmt, ParamLi
     m_node = node;
     m_keyInit = false;
     m_keyNum = list_length(node->indexqual);
-    
+
     m_scanKeys = (ScanKey)palloc0(m_keyNum * sizeof(ScanKeyData));
 
     /* init params */
@@ -179,7 +179,7 @@ void IndexScanFusion::Init(long max_rows)
 
     m_epq_indexqual = m_node->indexqualorig;
     if (m_can_reused && m_reslot != NULL) {
-        ExecSetSlotDescriptor(m_reslot, m_tupDesc); 
+        ExecSetSlotDescriptor(m_reslot, m_tupDesc);
     } else {
         m_reslot = MakeSingleTupleTableSlot(m_tupDesc, false, m_rel->rd_tam_ops);
     }
@@ -224,7 +224,7 @@ TupleTableSlot* IndexScanFusion::getTupleSlot()
         rel = m_rel;
 
         // XXXTAM: We needt to use a common API to replace ExecGetUHeapTupleFromSlot()
-        // and getTuple() below and then use tableam_tops_deform_tuple() for the 
+        // and getTuple() below and then use tableam_tops_deform_tuple() for the
         // same returned generic tuple
         // ----------------------------------------------------------------------------
         if (isUstore) {
@@ -329,7 +329,7 @@ void IndexScanFusion::ResetIndexScanFusion(IndexScan* node, PlannedStmt* planstm
     m_node = node;
     m_keyInit = false;
     m_keyNum = list_length(node->indexqual);
-    
+
     m_scanKeys = (ScanKey)palloc0(m_keyNum * sizeof(ScanKeyData));
 
     /* init params */
