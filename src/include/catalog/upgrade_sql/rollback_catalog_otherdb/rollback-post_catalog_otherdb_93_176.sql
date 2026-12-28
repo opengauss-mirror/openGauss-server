@@ -4,4 +4,12 @@
 -- pre-upgrade ACL (PUBLIC SELECT) on pg_catalog.pg_statistic_history.
 -- ============================================================
 DROP VIEW IF EXISTS pg_catalog.pg_stats_history CASCADE;
-GRANT SELECT ON pg_catalog.pg_statistic_history TO PUBLIC;
+
+-- OM can run rollback-post before upgrade-post 93_033 creates the table.
+DO $rollback$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_tables
+               WHERE schemaname = 'pg_catalog' AND tablename = 'pg_statistic_history') THEN
+        GRANT SELECT ON pg_catalog.pg_statistic_history TO PUBLIC;
+    END IF;
+END $rollback$;
