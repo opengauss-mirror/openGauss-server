@@ -595,3 +595,47 @@ INSERT INTO COMPARISIOIN_OPERATOR_ISNULL_TABLE_000 VALUES(6,'  ','  ',0,0,NULL,N
 SELECT SUBSTRING(C_CHAR FROM 2 FOR 0) IS NULL AS NUM FROM COMPARISIOIN_OPERATOR_ISNULL_TABLE_000 WHERE C_ID = 1;
 
 DROP TABLE COMPARISIOIN_OPERATOR_ISNULL_TABLE_000;
+
+-- C-locale case conversion must not change bytes inside multibyte characters.
+\set strings_database :DBNAME
+CREATE DATABASE strings_case_gbk TEMPLATE template0 ENCODING 'GBK'
+    LC_COLLATE 'C' LC_CTYPE 'C' DBCOMPATIBILITY 'A';
+\c strings_case_gbk
+SET client_encoding = 'UTF8';
+SELECT upper('靐') = '靐' AS upper_ok,
+       lower('靐') = '靐' AS lower_ok,
+       initcap('靐') = '靐' AS initcap_ok,
+       lower('霩') = '霩' AS lower_trail_byte_ok;
+SELECT lower('aB靐cD') = 'ab靐cd' AS lower_ok,
+       upper('aB靐cD') = 'AB靐CD' AS upper_ok,
+       initcap('aB靐cD') = 'Ab靐Cd' AS initcap_ok;
+SELECT lower('aBc_DeF') = 'abc_def' AS lower_ok,
+       upper('aBc_DeF') = 'ABC_DEF' AS upper_ok,
+       initcap('aBc_DeF') = 'Abc_Def' AS initcap_ok;
+SELECT lower(NULL::text) IS NULL AND upper(NULL::text) IS NULL
+           AND initcap(NULL::text) IS NULL AS null_ok,
+       (lower(''::text) IS NOT DISTINCT FROM ''::text)
+           AND (upper(''::text) IS NOT DISTINCT FROM ''::text)
+           AND (initcap(''::text) IS NOT DISTINCT FROM ''::text) AS empty_ok;
+RESET client_encoding;
+\c :strings_database
+CLEAN CONNECTION TO ALL FORCE FOR DATABASE strings_case_gbk;
+DROP DATABASE strings_case_gbk;
+
+CREATE DATABASE strings_case_gb18030 TEMPLATE template0 ENCODING 'GB18030'
+    LC_COLLATE 'C' LC_CTYPE 'C' DBCOMPATIBILITY 'A';
+\c strings_case_gb18030
+SET client_encoding = 'UTF8';
+SELECT upper('靐') = '靐' AS upper_ok,
+       lower('靐') = '靐' AS lower_ok,
+       initcap('靐') = '靐' AS initcap_ok,
+       lower('霩') = '霩' AS lower_trail_byte_ok;
+-- U+20000 uses four bytes in GB18030 and separates the adjacent ASCII words.
+SELECT lower('aB𠀀cD') = 'ab𠀀cd' AS lower_ok,
+       upper('aB𠀀cD') = 'AB𠀀CD' AS upper_ok,
+       initcap('aB𠀀cD') = 'Ab𠀀Cd' AS initcap_ok;
+RESET client_encoding;
+\c :strings_database
+CLEAN CONNECTION TO ALL FORCE FOR DATABASE strings_case_gb18030;
+DROP DATABASE strings_case_gb18030;
+\unset strings_database
