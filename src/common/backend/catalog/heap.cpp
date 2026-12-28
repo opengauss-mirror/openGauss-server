@@ -3611,10 +3611,6 @@ void heap_drop_with_catalog(Oid relid)
                         RelationGetRelationName(rel))));
     }
 
-    if (RELATION_IS_PARTITIONED(rel)) {
-        heapDropPartitionTable(rel);
-    }
-
     /* We allow to drop global temp table only this session use it */
     CheckGttTableInUse(rel);
 
@@ -3665,6 +3661,10 @@ void heap_drop_with_catalog(Oid relid)
         if (OidIsValid(base_relid)) {
             CacheInvalidateRelcacheByRelid(base_relid);
         }
+    }
+
+    if (RELATION_IS_PARTITIONED(rel)) {
+        heapDropPartitionTable(rel);
     }
     relation_close(rel, NoLock);
 
