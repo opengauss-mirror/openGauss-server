@@ -699,10 +699,10 @@ static bool GucValueRequiresQuotes(const char* gucValue)
 }
 
 /*
- * Build an assignment line for the given GUC, optionally commented out.
+ * Build an assignment line for the given GUC.
  * The returned line is not newline-terminated; its length is stored in lineLen.
  */
-static char* BuildGucAssignmentLine(const char* gucName, const char* gucValue, bool markAsComment, size_t* lineLen)
+static char* BuildGucAssignmentLine(const char* gucName, const char* gucValue, size_t* lineLen)
 {
     size_t nameLen = strlen(gucName);
     char* escaped = NULL;
@@ -719,11 +719,8 @@ static char* BuildGucAssignmentLine(const char* gucName, const char* gucValue, b
         quoteLen = GUC_VALUE_QUOTE_LEN;
     }
     valueLen = strlen(value);
-    *lineLen = (markAsComment ? 1 : 0) + nameLen + GUC_ASSIGN_OPERATOR_LEN + quoteLen + valueLen;
+    *lineLen = nameLen + GUC_ASSIGN_OPERATOR_LEN + quoteLen + valueLen;
     line = (char*)pg_malloc(*lineLen + GUC_LINE_END_LEN);
-    if (markAsComment) {
-        line[offset++] = '#';
-    }
     rc = memcpy_s(line + offset, *lineLen + GUC_LINE_END_LEN - offset, gucName, nameLen);
     if (rc != EOK) {
         securec_check_c(rc, "\0", "\0");
@@ -865,14 +862,13 @@ static int CountLines(char** lines)
  * assignment of parameter gucName with a live assignment of gucValue.
  * The value will be suitably quoted.
  *
- * If markAsComment is true, the replacement line is prefixed with '#'.
  * We assume there's at most one matching assignment.  If we find no match,
  * append a new line with the desired assignment.
  *
  * The array must be a malloc'd array of individually malloc'd strings.
  * We free any discarded strings.
  */
-static char** ReplaceGucValue(char** lines, const char* gucName, const char* gucValue, bool markAsComment)
+static char** ReplaceGucValue(char** lines, const char* gucName, const char* gucValue)
 {
     int numLines = CountLines(lines);
     int i;
@@ -885,7 +881,7 @@ static char** ReplaceGucValue(char** lines, const char* gucName, const char* guc
     size_t nameLen = strlen(gucName);
     bool found = false;
 
-    assignmentLine = BuildGucAssignmentLine(gucName, gucValue, markAsComment, &assignmentLen);
+    assignmentLine = BuildGucAssignmentLine(gucName, gucValue, &assignmentLen);
     result = (char**)pg_malloc((numLines + STRING_ARRAY_EXTRA_SLOTS) * sizeof(char*));
 
     for (i = 0; i < numLines; i++) {
@@ -897,9 +893,7 @@ static char** ReplaceGucValue(char** lines, const char* gucName, const char* guc
         }
         /* use the canonical casing shown in the file */
         if (nameLen > 0) {
-            size_t prefixLen = markAsComment ? 1 : 0;
-            errno_t rc = memcpy_s(assignmentLine + prefixLen,
-                assignmentLen + GUC_LINE_END_LEN - prefixLen, nameStart, nameLen);
+            errno_t rc = memcpy_s(assignmentLine, assignmentLen + GUC_LINE_END_LEN, nameStart, nameLen);
             if (rc != EOK) {
                 securec_check_c(rc, "\0", "\0");
             }
@@ -1969,10 +1963,10 @@ static void test_config_settings(void)
             }
         }
         size_t lineLen = 0;
-        char* bufferParam = BuildGucAssignmentLine("clog_buffers", sharedBuffersValue, false, &lineLen);
+        char* bufferParam = BuildGucAssignmentLine("clog_buffers", sharedBuffersValue, &lineLen);
         conflines = replace_token(conflines, "#clog_buffers = 32MB", bufferParam);
         FREE_AND_RESET(bufferParam);
-        bufferParam = BuildGucAssignmentLine("csnlog_buffers", sharedBuffersValue, false, &lineLen);
+        bufferParam = BuildGucAssignmentLine("csnlog_buffers", sharedBuffersValue, &lineLen);
         conflines = replace_token(conflines, "#csnlog_buffers = 32MB", bufferParam);
         FREE_AND_RESET(bufferParam);
     } else {
@@ -2166,7 +2160,7 @@ static void setup_config(void)
     /* apply any values specified on the command line with -c/--set */
     for (gucNames = g_extraGucNames, gucValues = g_extraGucValues; gucNames != NULL;
          gucNames = gucNames->next, gucValues = gucValues->next) {
-        conflines = ReplaceGucValue(conflines, gucNames->value, gucValues->value, false);
+        conflines = ReplaceGucValue(conflines, gucNames->value, gucValues->value);
     }
 
     nRet = sprintf_s(path, sizeof(path), "%s/postgresql.conf", pg_data);

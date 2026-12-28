@@ -131,7 +131,7 @@ guc_repeat_hash_override_ok
 \! rm -rf @testtablespace@/test_guc_hash
 \! mkdir -p @testtablespace@/test_guc_bad
 \! @abs_bindir@/gs_initdb -S -D @testtablespace@/test_guc_bad --nodename coorn_guc_bad -U test_initdb -w test@123 -c shared_buffers=notavalidvalue >> @abs_bindir@/test_initdb_guc.log 2>&1 || true
-\! test ! -e @testtablespace@/test_guc_bad && echo guc_probe_failure_cleanup_ok
+\! test -d @testtablespace@/test_guc_bad && test -z "$(ls -A @testtablespace@/test_guc_bad)" && echo guc_probe_failure_cleanup_ok
 guc_probe_failure_cleanup_ok
 \! rm -f @abs_bindir@/test_initdb_guc.log
-\! rm -rf @testtablespace@/test_guc
+\! rm -rf @testtablespace@/test_guc @testtablespace@/test_guc_bad
