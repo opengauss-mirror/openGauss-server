@@ -694,10 +694,10 @@ msgstr "      --auth-host=METHOD   本地的TCP/IP连接的默认认证方法\n"
 msgid "      --auth-local=METHOD   default authentication method for local-socket connections\n"
 msgstr "      --auth-local=METHOD   本地socket连接的默认认证方法\n"
 
-#: initdb.cpp:3810
+#: initdb.cpp:4366
 #, c-format
-msgid "  -c, --enable-dcf          enable DCF mode\n"
-msgstr "  -c, --enable-dcf          DCF启用DCF模式\n"
+msgid "      --enable-dcf          enable DCF mode\n"
+msgstr "      --enable-dcf          启用 DCF 模式\n"
 
 #: initdb.cpp:3813
 msgid "      --enable-dss          enable shared storage mode\n"
@@ -830,6 +830,11 @@ msgid ""
 msgstr ""
 "\n"
 "非常用选项:\n"
+
+#: initdb.cpp:4403
+#, c-format
+msgid "  -c, --set NAME=VALUE      override default setting for server parameter\n"
+msgstr "  -c, --set NAME=VALUE      覆盖服务器参数的默认设置\n"
 
 #: initdb.cpp:3847
 #, c-format
