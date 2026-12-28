@@ -11,7 +11,6 @@ pgcrypto provides hashing, message authentication, password hashing, random data
 - Available algorithms depend on the build configuration. If compression support is disabled, use the encryption option `compress-algo=0`.
 - armor headers accept ASCII only. The name and value arrays must be one-dimensional, have equal lengths, and contain neither NULL nor line breaks.
 - `gen_random_uuid()` is a built-in kernel function and does not require this extension.
-- Dropping this extension is disabled by default. After you set `support_extended_features` to `on` and restart the instance, you can run `DROP EXTENSION` if no other objects depend on this extension.
 
 ## Installation
 
