@@ -386,4 +386,43 @@ order by 4,1;
 
 drop table t1;
 drop table t2;
+create table grouping_pullup(a int);
+insert into grouping_pullup values (2);
+select arr
+  from (select 1 as arr, a from grouping_pullup where a < 36) sub
+ group by rollup(arr)
+having arr < 2;
+
+select arr
+  from (select arr
+          from (select 1 as arr, a from grouping_pullup where a < 36) sub
+         group by rollup(arr)) grouped
+ where arr < 2;
+
+select arr, grouping(arr) as is_total
+  from (select 1 as arr, a from grouping_pullup where a < 36) sub
+ group by rollup(arr)
+having arr is null;
+
+select arr + 1 as next_arr, grouping(arr) as is_total
+  from (select a + 1 as arr from grouping_pullup) sub
+ group by grouping sets ((arr), ())
+ order by is_total;
+
+select flag, not flag as not_flag, grouping(flag) as is_total
+  from (select a > 0 as flag from grouping_pullup) sub
+ group by rollup(flag)
+ order by is_total;
+
+select coalesce(arr, 9) as display_arr, grouping(arr) as is_total
+  from (select 1 as arr from grouping_pullup) sub
+ group by rollup(arr)
+ order by is_total;
+
+select arr, grouping(arr) as is_total
+  from (select 1 as arr from grouping_pullup where a < 0) sub
+ group by rollup(arr)
+having arr is null;
+drop table grouping_pullup;
+
 drop schema hw_row_groupingsets cascade;
