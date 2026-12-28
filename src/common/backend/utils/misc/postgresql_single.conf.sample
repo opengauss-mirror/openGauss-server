@@ -412,7 +412,7 @@ enable_kill_query = off			# optional: [on, off], default: off
 #check_implicit_conversions = off
 #enable_expr_fusion = off
 #enable_functional_dependency = off
-#enable_indexscan_optimization = off
+#enable_indexscan_optimization = on
 #enable_plan_node_reuse = off
 #enable_inner_unique_opt = off
 
