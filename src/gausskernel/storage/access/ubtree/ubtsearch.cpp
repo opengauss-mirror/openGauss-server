@@ -1427,9 +1427,11 @@ static void UBTreeSaveItem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, 
     currItem->tupleOffset = INVALID_TUPLE_OFFSET;
     currItem->needRecheck = needRecheck;
 
-    if (needRecheck) {
+    /* with wantItup the index tuple is saved below, saving it twice could overrun currTuples */
+    if (needRecheck && !wantItup) {
         if (!so->currTuples) {
-            so->currTuples = (char*)palloc(BLCKSZ);
+            so->currTuples = (char *)palloc(BLCKSZ << 1);
+            so->markTuples = so->currTuples + BLCKSZ;
         }
         Size itupsz = IndexTupleSize(itup);
         currItem->tupleOffset = (uint16)so->currPos.nextTupleOffset;
@@ -1507,11 +1509,11 @@ static bool UBTreeStepPage(IndexScanDesc scan, ScanDirection dir)
             memcpy_s(&so->markPos, offsetof(BTScanPosData, items[1]) + so->currPos.lastItem * sizeof(BTScanPosItem),
                 &so->currPos, offsetof(BTScanPosData, items[1]) + so->currPos.lastItem * sizeof(BTScanPosItem));
         securec_check(rc, "", "");
-        if (so->markTuples) {
-            rc = memcpy_s(so->markTuples, (size_t)so->currPos.nextTupleOffset, so->currTuples,
-                          (size_t)so->currPos.nextTupleOffset);
+        if (so->markTuples && so->currPos.nextTupleOffset > 0) {
+            rc = memcpy_s(so->markTuples, BLCKSZ, so->currTuples, (size_t)so->currPos.nextTupleOffset);
             securec_check(rc, "", "");
         }
+        UBTreeMarkSelfModifiedItup(so);
         so->markPos.itemIndex = so->markItemIndex;
         so->markItemIndex = -1;
     }
