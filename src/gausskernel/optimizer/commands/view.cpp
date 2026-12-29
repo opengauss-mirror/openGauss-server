@@ -41,6 +41,7 @@
 #include "catalog/catalog.h"
 #include "client_logic/cache.h"
 #include "commands/defrem.h"
+#include "commands/extension.h"
 #include "commands/tablecmds.h"
 #include "commands/view.h"
 #include "miscadmin.h"
@@ -285,6 +286,42 @@ static List* BuildViewColumnAlterCmds(Relation rel, List* attrList, bool oldView
     return atcmds;
 }
 
+/*
+ * Dolphin's installation and update scripts can run with different parsers.
+ * Keep the spelling of existing columns when replacing the extension's own
+ * views, both in the tuple descriptor and in the SELECT rule.
+ */
+static void PreserveDolphinViewColumnNames(Relation rel, List* tlist, List* attrList)
+{
+    Oid extensionOid = u_sess->cmd_cxt.CurrentExtensionObject;
+    if (!OidIsValid(extensionOid) || extensionOid != get_extension_oid("dolphin", true) ||
+        getExtensionOfObject(RelationRelationId, RelationGetRelid(rel)) != extensionOid) {
+        return;
+    }
+
+    /* attrList has one entry per non-junk target. Leave appended columns alone. */
+    ListCell* column = list_head(attrList);
+    ListCell* lc = NULL;
+    int i = 0;
+    foreach (lc, tlist) {
+        TargetEntry* tle = (TargetEntry*)lfirst(lc);
+        if (tle->resjunk) {
+            continue;
+        }
+        if (i >= rel->rd_att->natts) {
+            break;
+        }
+        Form_pg_attribute attr = &rel->rd_att->attrs[i++];
+        const char* oldName = NameStr(attr->attname);
+        if (!attr->attisdropped && strcmp(tle->resname, oldName) != 0 && pg_strcasecmp(tle->resname, oldName) == 0) {
+            ColumnDef* def = (ColumnDef*)lfirst(column);
+            def->colname = pstrdup(oldName);
+            tle->resname = pstrdup(oldName);
+        }
+        column = lnext(column);
+    }
+}
+
 static ObjectAddress DefineVirtualRelation(RangeVar* relation, List* tlist, bool replace, List* options, ObjectType relkind,
                                     ViewStmt* stmt, Query* viewParse)
 {
@@ -394,13 +431,19 @@ static ObjectAddress DefineVirtualRelation(RangeVar* relation, List* tlist, bool
          */
         Assert(relation->relpersistence == rel->rd_rel->relpersistence);
 
+        bool oldViewForceInvalid = IsForceViewInvalid(rel);
+        if (!oldViewForceInvalid && DB_IS_CMPT(B_FORMAT) &&
+            u_sess->attr.attr_sql.dolphin && creating_extension &&
+            rel->rd_rel->relkind == RELKIND_VIEW) {
+            PreserveDolphinViewColumnNames(rel, tlist, attrList);
+        }
+
         /*
          * Create a tuple descriptor to compare against the existing view, and
          * verify that the old column list is an initial prefix of the new
          * column list.
          */
         descriptor = BuildDescForRelation(attrList, (Node*)makeString(ORIENTATION_ROW));
-        bool oldViewForceInvalid = IsForceViewInvalid(rel);
         if (oldViewForceInvalid) {
             Relation attrRel = heap_open(AttributeRelationId, RowExclusiveLock);
             HeapTuple oldTup = SearchSysCache2(ATTNUM, ObjectIdGetDatum(viewOid), Int16GetDatum(1));
