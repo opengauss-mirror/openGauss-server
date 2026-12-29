@@ -1093,8 +1093,9 @@ SELECT 1
 ---+---+---+---+---
 (0 rows)
 
+-- Keep the one-time filter plan independent of materialization costs.
 explain (costs off, verbose on)
-SELECT *
+SELECT /*+ set(enable_material off) */ *
 FROM t1
 LEFT OUTER JOIN (
 SELECT rt1.a
@@ -1103,8 +1104,8 @@ WHERE EXISTS (
 SELECT 1
 )
 ) dt ON 1 = 1;
-                          QUERY PLAN                          
---------------------------------------------------------------
+--?^ +QUERY PLAN +$
+--------------------------------------------------------
  Nested Loop Left Join
    Output: t1.a, t1.b, t1.c, t1.d, rt1.a
    InitPlan 1 (returns $0)
@@ -1118,11 +1119,9 @@ SELECT 1
                Output: rt1.a
                ->  Seq Scan on public.rt1
                      Output: rt1.a, rt1.b, rt1.c, rt1.d
-               ->  Materialize
+               ->  Seq Scan on public.rt1 rt2
                      Output: rt2.a, rt2.b, rt2.c, rt2.d
-                     ->  Seq Scan on public.rt1 rt2
-                           Output: rt2.a, rt2.b, rt2.c, rt2.d
-(17 rows)
+(15 rows)
 
 SELECT *
 FROM t1

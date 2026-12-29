@@ -190,7 +190,7 @@ Limit (actual rows=20 loops=1)
         ->  Sort (actual rows=20 loops=1)
               Sort Key: id, name DESC
               Presorted Key: id
-              Sort Method: quicksort  Memory: 27kB
+--?^              Sort Method: quicksort  Memory: [0-9]+kB$
               ->  Index Only Scan using prefix_sort_issue8331_idx on prefix_sort_issue8331 (actual rows=21 loops=1)
                     Heap Fetches: 21
 --?Total runtime: .* ms

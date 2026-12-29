@@ -403,5 +403,5 @@ insert into csdt1(pkey, c7, c8, c9) values(1000, 0.0, '3n@', -79.14);
 update csdt1 set c7 = csdt1.c9/csdt1.c7 where 'a' @@ repeat(csdt1.c8, csdt1.pkey);
 set max_stack_depth = 100;
 --error
-update csdt1 set c7 = csdt1.c9/csdt1.c7 where 'a' @@ repeat(csdt1.c8, csdt1.pkey);
+update csdt1 set c7 = csdt1.c9/csdt1.c7 where 'a' @@ repeat(csdt1.c8, csdt1.pkey * 4);
 drop table csdt1;

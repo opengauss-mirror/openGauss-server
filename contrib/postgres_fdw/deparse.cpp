@@ -754,8 +754,8 @@ static bool foreign_expr_walker_aggref(Node *node, foreign_glob_cxt *glob_cxt,  
     Aggref *agg = (Aggref *)node;
     ListCell *lc = NULL;
   
-    /* Not safe to pushdown when not in grouping context */
-    if (!IS_UPPER_REL(glob_cxt->foreignrel)) {
+    /* Aggregates require a grouping context, and deparseAggref does not emit FILTER. */
+    if (!IS_UPPER_REL(glob_cxt->foreignrel) || agg->aggfilter != NULL) {
         return false;
     }
 
@@ -806,7 +806,6 @@ static bool foreign_expr_walker_aggref(Node *node, foreign_glob_cxt *glob_cxt,  
         }
     }
 
-    /* Check aggregate filter, but openGauss not support it, so do nothing here. */
     /*
      * If aggregate's input collation is not derived from a
      * foreign Var, it can't be sent to remote.

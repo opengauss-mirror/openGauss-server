@@ -263,8 +263,9 @@ SELECT 1
 )
 ) dt ON 1 = 1;
 
+-- Keep the one-time filter plan independent of materialization costs.
 explain (costs off, verbose on)
-SELECT *
+SELECT /*+ set(enable_material off) */ *
 FROM t1
 LEFT OUTER JOIN (
 SELECT rt1.a

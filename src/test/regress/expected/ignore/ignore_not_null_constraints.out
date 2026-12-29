@@ -1093,7 +1093,9 @@ CREATE TABLE t_not_null_key_partition
     PARTITION P4 VALUES LESS THAN(20000),
     PARTITION P5 VALUES LESS THAN(25000),
     PARTITION P6 VALUES LESS THAN(30000),
-    PARTITION P7 VALUES LESS THAN(40000)
+    PARTITION P7 VALUES LESS THAN(40000),
+    -- Let NULL reach the NOT NULL check even when partition routing runs first.
+    PARTITION P8 VALUES LESS THAN(MAXVALUE)
 );
 insert into t_not_null_key_partition values(1, 'shenzhen');
 select * from t_not_null_key_partition;

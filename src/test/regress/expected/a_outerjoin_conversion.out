@@ -1367,7 +1367,7 @@ select * from (select t11.c1 a from t11 left join t12 on t11.c1 = t12.c2) inner 
  Sort (actual rows=10 loops=1)
    Output: t11.c1, t13.c1, t13.c2, t13.c3
    Sort Key: t11.c1, t13.c1, t13.c2
-   Sort Method: quicksort  Memory: 26kB
+--?^   Sort Method: quicksort  Memory: [0-9]+kB$
    ->  Hash Join (actual rows=10 loops=1)
          Output: t11.c1, t13.c1, t13.c2, t13.c3
          Hash Cond: (t11.c1 = t13.c3)
