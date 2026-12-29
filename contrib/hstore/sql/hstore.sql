@@ -1,4 +1,7 @@
-CREATE EXTENSION hstore;
+SET client_min_messages = warning;
+DROP EXTENSION IF EXISTS hstore CASCADE;
+CREATE EXTENSION hstore WITH SCHEMA pg_catalog;
+RESET client_min_messages;
 
 set escape_string_warning=off;
 

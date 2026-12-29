@@ -18,15 +18,20 @@ EXPLAIN (COSTS OFF) SELECT * FROM test_ne WHERE a <> '2009-01-01' AND b <> 10.7;
 
 SELECT * FROM test_ne WHERE a <> '2009-01-01' AND b <> 10.7;
 
--- test search for "not equals" using an exclusion constraint
+-- Test a multicolumn GiST search with both equality and inequality.
+CREATE TABLE zoo (cage INTEGER, animal TEXT);
+CREATE INDEX zoo_idx ON zoo USING gist (cage, animal);
+INSERT INTO zoo VALUES (123, 'zebra'), (123, 'zebra'), (123, 'lion'), (124, 'lion');
+SET enable_seqscan = on;
+SELECT * FROM zoo WHERE cage = 123 AND animal <> 'zebra' ORDER BY cage, animal;
+SET enable_seqscan = off;
+EXPLAIN (COSTS OFF)
+SELECT * FROM zoo WHERE cage = 123 AND animal <> 'zebra' ORDER BY cage, animal;
+SELECT * FROM zoo WHERE cage = 123 AND animal <> 'zebra' ORDER BY cage, animal;
 
-CREATE TABLE zoo (
-   cage   INTEGER,
+-- Exclusion constraints are not supported by openGauss.
+CREATE TABLE zoo_exclude (
+   cage INTEGER,
    animal TEXT,
    EXCLUDE USING gist (cage WITH =, animal WITH <>)
 );
-
-INSERT INTO zoo VALUES(123, 'zebra');
-INSERT INTO zoo VALUES(123, 'zebra');
-INSERT INTO zoo VALUES(123, 'lion');
-INSERT INTO zoo VALUES(124, 'lion');

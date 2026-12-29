@@ -15,6 +15,8 @@ REGRESS = install_btree_gin int2 int4 int8 float4 float8 money oid \
 # Basic coverage for the openGauss extension upgrade.
 REGRESS += opengauss_upgrade
 
+REGRESS_OPTS += --dbcmpt=PG
+
 ifdef USE_PGXS
 PG_CONFIG = pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)

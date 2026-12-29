@@ -25,16 +25,40 @@ SELECT * FROM test_ne WHERE a <> '2009-01-01' AND b <> 10.7;
  Thu Sep 01 00:00:00 2011 |  43.7
 (2 rows)
 
--- test search for "not equals" using an exclusion constraint
-CREATE TABLE zoo (
-   cage   INTEGER,
+-- Test a multicolumn GiST search with both equality and inequality.
+CREATE TABLE zoo (cage INTEGER, animal TEXT);
+CREATE INDEX zoo_idx ON zoo USING gist (cage, animal);
+INSERT INTO zoo VALUES (123, 'zebra'), (123, 'zebra'), (123, 'lion'), (124, 'lion');
+SET enable_seqscan = on;
+SELECT * FROM zoo WHERE cage = 123 AND animal <> 'zebra' ORDER BY cage, animal;
+ cage | animal 
+------+--------
+  123 | lion
+(1 row)
+
+SET enable_seqscan = off;
+EXPLAIN (COSTS OFF)
+SELECT * FROM zoo WHERE cage = 123 AND animal <> 'zebra' ORDER BY cage, animal;
+                               QUERY PLAN                               
+------------------------------------------------------------------------
+ Sort
+   Sort Key: animal
+   ->  Bitmap Heap Scan on zoo
+         Recheck Cond: ((cage = 123) AND (animal <> 'zebra'::text))
+         ->  Bitmap Index Scan on zoo_idx
+               Index Cond: ((cage = 123) AND (animal <> 'zebra'::text))
+(6 rows)
+
+SELECT * FROM zoo WHERE cage = 123 AND animal <> 'zebra' ORDER BY cage, animal;
+ cage | animal 
+------+--------
+  123 | lion
+(1 row)
+
+-- Exclusion constraints are not supported by openGauss.
+CREATE TABLE zoo_exclude (
+   cage INTEGER,
    animal TEXT,
    EXCLUDE USING gist (cage WITH =, animal WITH <>)
 );
-NOTICE:  CREATE TABLE / EXCLUDE will create implicit index "zoo_cage_animal_excl" for table "zoo"
-INSERT INTO zoo VALUES(123, 'zebra');
-INSERT INTO zoo VALUES(123, 'zebra');
-INSERT INTO zoo VALUES(123, 'lion');
-ERROR:  conflicting key value violates exclusion constraint "zoo_cage_animal_excl"
-DETAIL:  Key (cage, animal)=(123, lion) conflicts with existing key (cage, animal)=(123, zebra).
-INSERT INTO zoo VALUES(124, 'lion');
+ERROR:  EXCLUDE constraint is not yet supported.

@@ -1,4 +1,5 @@
 CREATE EXTENSION pg_trgm;
+SET behavior_compat_options = 'display_leading_zero';
 
 select show_trgm('');
 select show_trgm('(*&^$@%@');

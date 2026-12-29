@@ -40,29 +40,6 @@ SELECT 'a'::citext <> 'ab'::citext AS t;
  t
 (1 row)
 
--- Multibyte sanity tests. Uncomment to run.
--- SELECT 'À'::citext =  'À'::citext AS t;
--- SELECT 'À'::citext =  'à'::citext AS t;
--- SELECT 'À'::text   =  'à'::text   AS f; -- text wins.
--- SELECT 'À'::citext <> 'B'::citext AS t;
--- Test combining characters making up canonically equivalent strings.
--- SELECT 'Ä'::text   <> 'Ä'::text   AS t;
--- SELECT 'Ä'::citext <> 'Ä'::citext AS t;
--- Test the Turkish dotted I. The lowercase is a single byte while the
--- uppercase is multibyte. This is why the comparison code can't be optimized
--- to compare string lengths.
--- SELECT 'i'::citext = 'İ'::citext AS t;
--- Regression.
--- SELECT 'láska'::citext <> 'laská'::citext AS t;
--- SELECT 'Ask Bjørn Hansen'::citext = 'Ask Bjørn Hansen'::citext AS t;
--- SELECT 'Ask Bjørn Hansen'::citext = 'ASK BJØRN HANSEN'::citext AS t;
--- SELECT 'Ask Bjørn Hansen'::citext <> 'Ask Bjorn Hansen'::citext AS t;
--- SELECT 'Ask Bjørn Hansen'::citext <> 'ASK BJORN HANSEN'::citext AS t;
--- SELECT citext_cmp('Ask Bjørn Hansen'::citext, 'Ask Bjørn Hansen'::citext) AS zero;
--- SELECT citext_cmp('Ask Bjørn Hansen'::citext, 'ask bjørn hansen'::citext) AS zero;
--- SELECT citext_cmp('Ask Bjørn Hansen'::citext, 'ASK BJØRN HANSEN'::citext) AS zero;
--- SELECT citext_cmp('Ask Bjørn Hansen'::citext, 'Ask Bjorn Hansen'::citext) AS positive;
--- SELECT citext_cmp('Ask Bjorn Hansen'::citext, 'Ask Bjørn Hansen'::citext) AS negative;
 -- Test > and >=
 SELECT 'B'::citext > 'a'::citext AS t;
  t 
@@ -1034,6 +1011,8 @@ SELECT 'sad'::citext::mood = 'sad'::mood AS t;
 (1 row)
 
 -- Assignment casts.
+-- openGauss permits text assignment to numeric and date/time columns.
+-- citext retains its own assignment-cast rules.
 CREATE TABLE caster (
     citext      citext,
     text        text,
@@ -1100,12 +1079,14 @@ ERROR:  column "bytea" is of type bytea but expression is of type text
 LINE 1: INSERT INTO caster (bytea)         VALUES ('foo'::text);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: bytea
 INSERT INTO caster (text)          VALUES ('foo'::bytea);
 INSERT INTO caster (bytea)         VALUES ('foo'::citext);
 ERROR:  column "bytea" is of type bytea but expression is of type citext
 LINE 1: INSERT INTO caster (bytea)         VALUES ('foo'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: bytea
 INSERT INTO caster (citext)        VALUES ('foo'::bytea);
 -- Cannot cast to boolean on assignment.
 INSERT INTO caster (boolean)       VALUES ('t'::text);
@@ -1113,90 +1094,74 @@ ERROR:  column "boolean" is of type boolean but expression is of type text
 LINE 1: INSERT INTO caster (boolean)       VALUES ('t'::text);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: boolean
 INSERT INTO caster (text)          VALUES ('t'::boolean);
 INSERT INTO caster (boolean)       VALUES ('t'::citext);
 ERROR:  column "boolean" is of type boolean but expression is of type citext
 LINE 1: INSERT INTO caster (boolean)       VALUES ('t'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: boolean
 INSERT INTO caster (citext)        VALUES ('t'::boolean);
 -- Cannot cast to float8 on assignment.
 INSERT INTO caster (float8)        VALUES ('12.42'::text);
-ERROR:  column "float8" is of type double precision but expression is of type text
-LINE 1: INSERT INTO caster (float8)        VALUES ('12.42'::text);
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('12.42'::float8);
 INSERT INTO caster (float8)        VALUES ('12.42'::citext);
 ERROR:  column "float8" is of type double precision but expression is of type citext
 LINE 1: INSERT INTO caster (float8)        VALUES ('12.42'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: float8
 INSERT INTO caster (citext)        VALUES ('12.42'::float8);
 -- Cannot cast to float4 on assignment.
 INSERT INTO caster (float4)        VALUES ('12.42'::text);
-ERROR:  column "float4" is of type real but expression is of type text
-LINE 1: INSERT INTO caster (float4)        VALUES ('12.42'::text);
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('12.42'::float4);
 INSERT INTO caster (float4)        VALUES ('12.42'::citext);
 ERROR:  column "float4" is of type real but expression is of type citext
 LINE 1: INSERT INTO caster (float4)        VALUES ('12.42'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: float4
 INSERT INTO caster (citext)        VALUES ('12.42'::float4);
 -- Cannot cast to numeric on assignment.
 INSERT INTO caster (numeric)       VALUES ('12.42'::text);
-ERROR:  column "numeric" is of type numeric but expression is of type text
-LINE 1: INSERT INTO caster (numeric)       VALUES ('12.42'::text);
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('12.42'::numeric);
 INSERT INTO caster (numeric)       VALUES ('12.42'::citext);
 ERROR:  column "numeric" is of type numeric but expression is of type citext
 LINE 1: INSERT INTO caster (numeric)       VALUES ('12.42'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: numeric
 INSERT INTO caster (citext)        VALUES ('12.42'::numeric);
 -- Cannot cast to int8 on assignment.
 INSERT INTO caster (int8)          VALUES ('12'::text);
-ERROR:  column "int8" is of type bigint but expression is of type text
-LINE 1: INSERT INTO caster (int8)          VALUES ('12'::text);
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('12'::int8);
 INSERT INTO caster (int8)          VALUES ('12'::citext);
 ERROR:  column "int8" is of type bigint but expression is of type citext
 LINE 1: INSERT INTO caster (int8)          VALUES ('12'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: int8
 INSERT INTO caster (citext)        VALUES ('12'::int8);
 -- Cannot cast to int4 on assignment.
 INSERT INTO caster (int4)          VALUES ('12'::text);
-ERROR:  column "int4" is of type integer but expression is of type text
-LINE 1: INSERT INTO caster (int4)          VALUES ('12'::text);
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('12'::int4);
 INSERT INTO caster (int4)          VALUES ('12'::citext);
 ERROR:  column "int4" is of type integer but expression is of type citext
 LINE 1: INSERT INTO caster (int4)          VALUES ('12'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: int4
 INSERT INTO caster (citext)        VALUES ('12'::int4);
 -- Cannot cast to int2 on assignment.
 INSERT INTO caster (int2)          VALUES ('12'::text);
-ERROR:  column "int2" is of type smallint but expression is of type text
-LINE 1: INSERT INTO caster (int2)          VALUES ('12'::text);
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('12'::int2);
 INSERT INTO caster (int2)          VALUES ('12'::citext);
 ERROR:  column "int2" is of type smallint but expression is of type citext
 LINE 1: INSERT INTO caster (int2)          VALUES ('12'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: int2
 INSERT INTO caster (citext)        VALUES ('12'::int2);
 -- Cannot cast to cidr on assignment.
 INSERT INTO caster (cidr)          VALUES ('192.168.100.128/25'::text);
@@ -1204,12 +1169,14 @@ ERROR:  column "cidr" is of type cidr but expression is of type text
 LINE 1: INSERT INTO caster (cidr)          VALUES ('192.168.100.128/...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: cidr
 INSERT INTO caster (text)          VALUES ('192.168.100.128/25'::cidr);
 INSERT INTO caster (cidr)          VALUES ('192.168.100.128/25'::citext);
 ERROR:  column "cidr" is of type cidr but expression is of type citext
 LINE 1: INSERT INTO caster (cidr)          VALUES ('192.168.100.128/...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: cidr
 INSERT INTO caster (citext)        VALUES ('192.168.100.128/25'::cidr);
 -- Cannot cast to inet on assignment.
 INSERT INTO caster (inet)          VALUES ('192.168.100.128'::text);
@@ -1217,12 +1184,14 @@ ERROR:  column "inet" is of type inet but expression is of type text
 LINE 1: INSERT INTO caster (inet)          VALUES ('192.168.100.128'...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: inet
 INSERT INTO caster (text)          VALUES ('192.168.100.128'::inet);
 INSERT INTO caster (inet)          VALUES ('192.168.100.128'::citext);
 ERROR:  column "inet" is of type inet but expression is of type citext
 LINE 1: INSERT INTO caster (inet)          VALUES ('192.168.100.128'...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: inet
 INSERT INTO caster (citext)        VALUES ('192.168.100.128'::inet);
 -- Cannot cast to macaddr on assignment.
 INSERT INTO caster (macaddr)       VALUES ('08:00:2b:01:02:03'::text);
@@ -1230,12 +1199,14 @@ ERROR:  column "macaddr" is of type macaddr but expression is of type text
 LINE 1: INSERT INTO caster (macaddr)       VALUES ('08:00:2b:01:02:0...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: macaddr
 INSERT INTO caster (text)          VALUES ('08:00:2b:01:02:03'::macaddr);
 INSERT INTO caster (macaddr)       VALUES ('08:00:2b:01:02:03'::citext);
 ERROR:  column "macaddr" is of type macaddr but expression is of type citext
 LINE 1: INSERT INTO caster (macaddr)       VALUES ('08:00:2b:01:02:0...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: macaddr
 INSERT INTO caster (citext)        VALUES ('08:00:2b:01:02:03'::macaddr);
 -- Cannot cast to money on assignment.
 INSERT INTO caster (money)         VALUES ('12'::text);
@@ -1243,25 +1214,24 @@ ERROR:  column "money" is of type money but expression is of type text
 LINE 1: INSERT INTO caster (money)         VALUES ('12'::text);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: money
 INSERT INTO caster (text)          VALUES ('12'::money);
 INSERT INTO caster (money)         VALUES ('12'::citext);
 ERROR:  column "money" is of type money but expression is of type citext
 LINE 1: INSERT INTO caster (money)         VALUES ('12'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: money
 INSERT INTO caster (citext)        VALUES ('12'::money);
 -- Cannot cast to timestamp on assignment.
 INSERT INTO caster (timestamp)     VALUES ('1999-01-08 04:05:06'::text);
-ERROR:  column "timestamp" is of type timestamp without time zone but expression is of type text
-LINE 1: INSERT INTO caster (timestamp)     VALUES ('1999-01-08 04:05...
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('1999-01-08 04:05:06'::timestamp);
 INSERT INTO caster (timestamp)     VALUES ('1999-01-08 04:05:06'::citext);
 ERROR:  column "timestamp" is of type timestamp without time zone but expression is of type citext
 LINE 1: INSERT INTO caster (timestamp)     VALUES ('1999-01-08 04:05...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: timestamp
 INSERT INTO caster (citext)        VALUES ('1999-01-08 04:05:06'::timestamp);
 -- Cannot cast to timestamptz on assignment.
 INSERT INTO caster (timestamptz)   VALUES ('1999-01-08 04:05:06'::text);
@@ -1269,38 +1239,34 @@ ERROR:  column "timestamptz" is of type timestamp with time zone but expression 
 LINE 1: INSERT INTO caster (timestamptz)   VALUES ('1999-01-08 04:05...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: timestamptz
 INSERT INTO caster (text)          VALUES ('1999-01-08 04:05:06'::timestamptz);
 INSERT INTO caster (timestamptz)   VALUES ('1999-01-08 04:05:06'::citext);
 ERROR:  column "timestamptz" is of type timestamp with time zone but expression is of type citext
 LINE 1: INSERT INTO caster (timestamptz)   VALUES ('1999-01-08 04:05...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: timestamptz
 INSERT INTO caster (citext)        VALUES ('1999-01-08 04:05:06'::timestamptz);
 -- Cannot cast to interval on assignment.
 INSERT INTO caster (interval)      VALUES ('1 hour'::text);
-ERROR:  column "interval" is of type interval but expression is of type text
-LINE 1: INSERT INTO caster (interval)      VALUES ('1 hour'::text);
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('1 hour'::interval);
 INSERT INTO caster (interval)      VALUES ('1 hour'::citext);
 ERROR:  column "interval" is of type interval but expression is of type citext
 LINE 1: INSERT INTO caster (interval)      VALUES ('1 hour'::citext)...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: interval
 INSERT INTO caster (citext)        VALUES ('1 hour'::interval);
 -- Cannot cast to date on assignment.
 INSERT INTO caster (date)          VALUES ('1999-01-08'::text);
-ERROR:  column "date" is of type date but expression is of type text
-LINE 1: INSERT INTO caster (date)          VALUES ('1999-01-08'::tex...
-                                                   ^
-HINT:  You will need to rewrite or cast the expression.
 INSERT INTO caster (text)          VALUES ('1999-01-08'::date);
 INSERT INTO caster (date)          VALUES ('1999-01-08'::citext);
 ERROR:  column "date" is of type date but expression is of type citext
 LINE 1: INSERT INTO caster (date)          VALUES ('1999-01-08'::cit...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: date
 INSERT INTO caster (citext)        VALUES ('1999-01-08'::date);
 -- Cannot cast to time on assignment.
 INSERT INTO caster (time)          VALUES ('04:05:06'::text);
@@ -1308,12 +1274,14 @@ ERROR:  column "time" is of type time without time zone but expression is of typ
 LINE 1: INSERT INTO caster (time)          VALUES ('04:05:06'::text)...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: time
 INSERT INTO caster (text)          VALUES ('04:05:06'::time);
 INSERT INTO caster (time)          VALUES ('04:05:06'::citext);
 ERROR:  column "time" is of type time without time zone but expression is of type citext
 LINE 1: INSERT INTO caster (time)          VALUES ('04:05:06'::citex...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: time
 INSERT INTO caster (citext)        VALUES ('04:05:06'::time);
 -- Cannot cast to timetz on assignment.
 INSERT INTO caster (timetz)        VALUES ('04:05:06'::text);
@@ -1321,12 +1289,14 @@ ERROR:  column "timetz" is of type time with time zone but expression is of type
 LINE 1: INSERT INTO caster (timetz)        VALUES ('04:05:06'::text)...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: timetz
 INSERT INTO caster (text)          VALUES ('04:05:06'::timetz);
 INSERT INTO caster (timetz)        VALUES ('04:05:06'::citext);
 ERROR:  column "timetz" is of type time with time zone but expression is of type citext
 LINE 1: INSERT INTO caster (timetz)        VALUES ('04:05:06'::citex...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: timetz
 INSERT INTO caster (citext)        VALUES ('04:05:06'::timetz);
 -- Cannot cast to point on assignment.
 INSERT INTO caster (point)         VALUES ('( 1 , 1)'::text);
@@ -1334,12 +1304,14 @@ ERROR:  column "point" is of type point but expression is of type text
 LINE 1: INSERT INTO caster (point)         VALUES ('( 1 , 1)'::text)...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: point
 INSERT INTO caster (text)          VALUES ('( 1 , 1)'::point);
 INSERT INTO caster (point)         VALUES ('( 1 , 1)'::citext);
 ERROR:  column "point" is of type point but expression is of type citext
 LINE 1: INSERT INTO caster (point)         VALUES ('( 1 , 1)'::citex...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: point
 INSERT INTO caster (citext)        VALUES ('( 1 , 1)'::point);
 -- Cannot cast to lseg on assignment.
 INSERT INTO caster (lseg)          VALUES ('( 1 , 1 ) , ( 2 , 2 )'::text);
@@ -1347,12 +1319,14 @@ ERROR:  column "lseg" is of type lseg but expression is of type text
 LINE 1: INSERT INTO caster (lseg)          VALUES ('( 1 , 1 ) , ( 2 ...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: lseg
 INSERT INTO caster (text)          VALUES ('( 1 , 1 ) , ( 2 , 2 )'::lseg);
 INSERT INTO caster (lseg)          VALUES ('( 1 , 1 ) , ( 2 , 2 )'::citext);
 ERROR:  column "lseg" is of type lseg but expression is of type citext
 LINE 1: INSERT INTO caster (lseg)          VALUES ('( 1 , 1 ) , ( 2 ...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: lseg
 INSERT INTO caster (citext)        VALUES ('( 1 , 1 ) , ( 2 , 2 )'::lseg);
 -- Cannot cast to box on assignment.
 INSERT INTO caster (box)           VALUES ('(0,0),(1,1)'::text);
@@ -1360,12 +1334,14 @@ ERROR:  column "box" is of type box but expression is of type text
 LINE 1: INSERT INTO caster (box)           VALUES ('(0,0),(1,1)'::te...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: box
 INSERT INTO caster (text)          VALUES ('(0,0),(1,1)'::box);
 INSERT INTO caster (box)           VALUES ('(0,0),(1,1)'::citext);
 ERROR:  column "box" is of type box but expression is of type citext
 LINE 1: INSERT INTO caster (box)           VALUES ('(0,0),(1,1)'::ci...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: box
 INSERT INTO caster (citext)        VALUES ('(0,0),(1,1)'::box);
 -- Cannot cast to path on assignment.
 INSERT INTO caster (path)          VALUES ('((0,0),(1,1),(2,0))'::text);
@@ -1373,12 +1349,14 @@ ERROR:  column "path" is of type path but expression is of type text
 LINE 1: INSERT INTO caster (path)          VALUES ('((0,0),(1,1),(2,...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: path
 INSERT INTO caster (text)          VALUES ('((0,0),(1,1),(2,0))'::path);
 INSERT INTO caster (path)          VALUES ('((0,0),(1,1),(2,0))'::citext);
 ERROR:  column "path" is of type path but expression is of type citext
 LINE 1: INSERT INTO caster (path)          VALUES ('((0,0),(1,1),(2,...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: path
 INSERT INTO caster (citext)        VALUES ('((0,0),(1,1),(2,0))'::path);
 -- Cannot cast to polygon on assignment.
 INSERT INTO caster (polygon)       VALUES ('((0,0),(1,1))'::text);
@@ -1386,12 +1364,14 @@ ERROR:  column "polygon" is of type polygon but expression is of type text
 LINE 1: INSERT INTO caster (polygon)       VALUES ('((0,0),(1,1))'::...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: polygon
 INSERT INTO caster (text)          VALUES ('((0,0),(1,1))'::polygon);
 INSERT INTO caster (polygon)       VALUES ('((0,0),(1,1))'::citext);
 ERROR:  column "polygon" is of type polygon but expression is of type citext
 LINE 1: INSERT INTO caster (polygon)       VALUES ('((0,0),(1,1))'::...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: polygon
 INSERT INTO caster (citext)        VALUES ('((0,0),(1,1))'::polygon);
 -- Cannot cast to circle on assignment.
 INSERT INTO caster (circle)        VALUES ('((0,0),2)'::text);
@@ -1399,12 +1379,14 @@ ERROR:  column "circle" is of type circle but expression is of type text
 LINE 1: INSERT INTO caster (circle)        VALUES ('((0,0),2)'::text...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: circle
 INSERT INTO caster (text)          VALUES ('((0,0),2)'::circle);
 INSERT INTO caster (circle)        VALUES ('((0,0),2)'::citext);
 ERROR:  column "circle" is of type circle but expression is of type citext
 LINE 1: INSERT INTO caster (circle)        VALUES ('((0,0),2)'::cite...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: circle
 INSERT INTO caster (citext)        VALUES ('((0,0),2)'::circle);
 -- Cannot cast to bit on assignment.
 INSERT INTO caster (bit)           VALUES ('101'::text);
@@ -1412,12 +1394,14 @@ ERROR:  column "bit" is of type bit but expression is of type text
 LINE 1: INSERT INTO caster (bit)           VALUES ('101'::text);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: bit
 INSERT INTO caster (text)          VALUES ('101'::bit);
 INSERT INTO caster (bit)           VALUES ('101'::citext);
 ERROR:  column "bit" is of type bit but expression is of type citext
 LINE 1: INSERT INTO caster (bit)           VALUES ('101'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: bit
 INSERT INTO caster (citext)        VALUES ('101'::bit);
 -- Cannot cast to bit varying on assignment.
 INSERT INTO caster (bitv)          VALUES ('101'::text);
@@ -1425,12 +1409,14 @@ ERROR:  column "bitv" is of type bit varying but expression is of type text
 LINE 1: INSERT INTO caster (bitv)          VALUES ('101'::text);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: bitv
 INSERT INTO caster (text)          VALUES ('101'::bit varying);
 INSERT INTO caster (bitv)          VALUES ('101'::citext);
 ERROR:  column "bitv" is of type bit varying but expression is of type citext
 LINE 1: INSERT INTO caster (bitv)          VALUES ('101'::citext);
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: bitv
 INSERT INTO caster (citext)        VALUES ('101'::bit varying);
 -- Cannot cast to tsvector on assignment.
 INSERT INTO caster (tsvector)      VALUES ('the fat cat'::text);
@@ -1438,12 +1424,14 @@ ERROR:  column "tsvector" is of type tsvector but expression is of type text
 LINE 1: INSERT INTO caster (tsvector)      VALUES ('the fat cat'::te...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: tsvector
 INSERT INTO caster (text)          VALUES ('the fat cat'::tsvector);
 INSERT INTO caster (tsvector)      VALUES ('the fat cat'::citext);
 ERROR:  column "tsvector" is of type tsvector but expression is of type citext
 LINE 1: INSERT INTO caster (tsvector)      VALUES ('the fat cat'::ci...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: tsvector
 INSERT INTO caster (citext)        VALUES ('the fat cat'::tsvector);
 -- Cannot cast to tsquery on assignment.
 INSERT INTO caster (tsquery)       VALUES ('fat & rat'::text);
@@ -1451,12 +1439,14 @@ ERROR:  column "tsquery" is of type tsquery but expression is of type text
 LINE 1: INSERT INTO caster (tsquery)       VALUES ('fat & rat'::text...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: tsquery
 INSERT INTO caster (text)          VALUES ('fat & rat'::tsquery);
 INSERT INTO caster (tsquery)       VALUES ('fat & rat'::citext);
 ERROR:  column "tsquery" is of type tsquery but expression is of type citext
 LINE 1: INSERT INTO caster (tsquery)       VALUES ('fat & rat'::cite...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: tsquery
 INSERT INTO caster (citext)        VALUES ('fat & rat'::tsquery);
 -- Cannot cast to uuid on assignment.
 INSERT INTO caster (uuid)          VALUES ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::text);
@@ -1464,12 +1454,14 @@ ERROR:  column "uuid" is of type uuid but expression is of type text
 LINE 1: INSERT INTO caster (uuid)          VALUES ('a0eebc99-9c0b-4e...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: uuid
 INSERT INTO caster (text)          VALUES ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid);
 INSERT INTO caster (uuid)          VALUES ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::citext);
 ERROR:  column "uuid" is of type uuid but expression is of type citext
 LINE 1: INSERT INTO caster (uuid)          VALUES ('a0eebc99-9c0b-4e...
                                                    ^
 HINT:  You will need to rewrite or cast the expression.
+CONTEXT:  referenced column: uuid
 INSERT INTO caster (citext)        VALUES ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid);
 -- Table 9-5. SQL String Functions and Operators
 SELECT 'D'::citext || 'avid'::citext = 'David'::citext AS citext_concat;
@@ -1849,8 +1841,7 @@ SELECT regexp_matches('foobarbequebaz'::citext, '(BAR)(BEQUE)'::citext, ''::cite
 SELECT regexp_matches('foobarbequebaz'::citext, '(BAR)(BEQUE)'::citext, 'c'::citext) = ARRAY[ 'bar', 'beque' ] AS "null";
  null 
 ------
- 
-(1 row)
+(0 rows)
 
 SELECT regexp_replace('Thomas'::citext, '.[mN]a.',         'M') = 'ThM' AS t;
  t 

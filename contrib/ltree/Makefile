@@ -13,6 +13,9 @@ REGRESS = ltree
 # Basic coverage for the openGauss extension upgrade.
 REGRESS += opengauss_upgrade
 
+# Empty paths in the upstream fixtures must remain empty strings, not NULLs.
+REGRESS_OPTS += --dbcmpt=PG
+
 ifdef USE_PGXS
 PG_CONFIG = pg_config
 PGXS := $(shell $(PG_CONFIG) --pgxs)

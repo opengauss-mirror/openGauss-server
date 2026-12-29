@@ -213,6 +213,8 @@ SELECT '{ltree.asd, tree.awdfg}'::ltree[] ?@ 'tree & aWdfg@'::ltxtquery;
 SELECT '{j.k.l.m, g.b.c.d.e}'::ltree[] ?~ 'A*@|g.b.c.d.e';
 
 CREATE TABLE ltreetest (t ltree);
+-- COPY maps empty fields of extension types to NULL, even in PG mode.
+INSERT INTO ltreetest VALUES (''::ltree);
 \copy ltreetest FROM 'data/ltree.data'
 
 SELECT * FROM ltreetest WHERE t <  '12.3' order by t asc;

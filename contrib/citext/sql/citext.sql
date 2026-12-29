@@ -259,6 +259,8 @@ SELECT 'sad'::mood::citext = 'sad' AS t;
 SELECT 'sad'::citext::mood = 'sad'::mood AS t;
 
 -- Assignment casts.
+-- openGauss permits text assignment to numeric and date/time columns.
+-- citext retains its own assignment-cast rules.
 CREATE TABLE caster (
     citext      citext,
     text        text,
