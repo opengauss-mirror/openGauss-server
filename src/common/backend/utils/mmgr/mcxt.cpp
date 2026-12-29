@@ -367,14 +367,19 @@ static void MemoryContextDeleteInternal(MemoryContext context, bool parent_locke
     MemoryContextCallResetCallbacks(context);
     MemoryContext parent = context->parent;
 
+    /* Opt deletion can free context. Keep the selected lock for both normal and error cleanup. */
+    syscalllock* volatile deleteLock = NULL;
 
     PG_TRY();
     {
         HOLD_INTERRUPTS();
         if (context->session_id > 0) {
-            (void)syscalllockAcquire(&u_sess->utils_cxt.deleMemContextMutex);
+            deleteLock = &u_sess->utils_cxt.deleMemContextMutex;
         } else if (t_thrd.proc != NULL && t_thrd.proc->topmcxt != NULL) {
-            (void)syscalllockAcquire(&t_thrd.proc->deleMemContextMutex);
+            deleteLock = &t_thrd.proc->deleMemContextMutex;
+        }
+        if (deleteLock != NULL) {
+            (void)syscalllockAcquire(deleteLock);
         }
 
         /*
@@ -403,20 +408,16 @@ static void MemoryContextDeleteInternal(MemoryContext context, bool parent_locke
             (void)lappend2(context_list, &context->cell);
         }
 
-        if (context->session_id > 0) {
-            (void)syscalllockRelease(&u_sess->utils_cxt.deleMemContextMutex);
-        } else if (t_thrd.proc != NULL && t_thrd.proc->topmcxt != NULL) {
-            (void)syscalllockRelease(&t_thrd.proc->deleMemContextMutex);
+        if (deleteLock != NULL) {
+            (void)syscalllockRelease(deleteLock);
         }
         TopMemCxtSeal();
         RESUME_INTERRUPTS();
     }
     PG_CATCH();
     {
-        if (context->session_id > 0) {
-            (void)syscalllockRelease(&u_sess->utils_cxt.deleMemContextMutex);
-        } else if (t_thrd.proc != NULL && t_thrd.proc->topmcxt != NULL) {
-            (void)syscalllockRelease(&t_thrd.proc->deleMemContextMutex);
+        if (deleteLock != NULL) {
+            (void)syscalllockRelease(deleteLock);
         }
         TopMemCxtSeal();
         PG_RE_THROW();
