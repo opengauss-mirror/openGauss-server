@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  * nodeSamplescan.cpp
  *
@@ -152,33 +150,6 @@ TupleTableSlot* SeqSampleNext(SeqScanState* node)
     } else {
         return UHeapSeqSampleNext(node);
     }
-}
-
-TupleTableSlot* HbktSeqSampleNext(SeqScanState* node)
-{
-    TupleTableSlot* slot = node->ss_ScanTupleSlot;
-    HeapTuple tuple = NULL;
-    TableScanDesc hb_scan = node->ss_currentScanDesc;
-
-    while (hb_scan != NULL) {
-        tuple = SampleFetchNextTuple(node);
-        if (tuple != NULL) {
-            break;
-        }
-
-        /* try switch to next partition */
-        if (!hbkt_sampling_scan_nextbucket(hb_scan)) {
-            break;
-        }
-
-        (((RowTableSample*)node->sampleScanInfo.tsm_state)->resetSampleScan)();
-    }
-
-    node->ss_ScanTupleSlot->tts_tupleDescriptor->td_tam_ops = node->ss_currentRelation->rd_tam_ops;
-    return ExecMakeTupleSlot(
-            (Tuple) tuple, GetTableScanDesc(node->ss_currentScanDesc, node->ss_currentRelation),
-            slot,
-            node->ss_currentRelation->rd_tam_ops);
 }
 
 /*
@@ -1106,9 +1077,9 @@ ScanValid ColumnTableSample::scanBatch(VectorBatch* pOutBatch)
 void ColumnTableSample::scanVecSample(VectorBatch* pOutBatch)
 {
     /* Return NULL if finish scan or percent value is 0. */
-    if ((finished == true) || (vecsampleScanState->sampleScanInfo.sampleType == BERNOULLI_SAMPLE && percent[0] == 0) || 
-        (vecsampleScanState->sampleScanInfo.sampleType == SYSTEM_SAMPLE && percent[0] == 0) || 
-        (vecsampleScanState->sampleScanInfo.sampleType == HYBRID_SAMPLE && percent[BERNOULLI_SAMPLE] == 0 && 
+    if ((finished == true) || (vecsampleScanState->sampleScanInfo.sampleType == BERNOULLI_SAMPLE && percent[0] == 0) ||
+        (vecsampleScanState->sampleScanInfo.sampleType == SYSTEM_SAMPLE && percent[0] == 0) ||
+        (vecsampleScanState->sampleScanInfo.sampleType == HYBRID_SAMPLE && percent[BERNOULLI_SAMPLE] == 0 &&
             percent[SYSTEM_SAMPLE] == 0)) {
         return;
     }

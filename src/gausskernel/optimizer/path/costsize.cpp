@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * costsize.cpp
@@ -56,7 +67,6 @@
  * cost_index() assumes the passed IndexPath is valid except for its output
  * values.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -77,7 +87,6 @@
 #include "executor/node/nodeHash.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
-#include "optimizer/bucketpruning.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizerdebug.h"
@@ -86,6 +95,7 @@
 #include "optimizer/placeholder.h"
 #include "optimizer/plancat.h"
 #include "optimizer/planmain.h"
+#include "optimizer/pruning.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "optimizer/var.h"
@@ -902,8 +912,8 @@ void cost_tsstorescan(Path *path, PlannerInfo *root, RelOptInfo *baserel)
         startup_cost += g_instance.cost_cxt.disable_cost;
     }
 
-    /* 
-     * When we parallel the scan node, then the disk costs and cpu costs 
+    /*
+     * When we parallel the scan node, then the disk costs and cpu costs
      * wiil be equal division to all parallelism thread.
      */
     run_cost += u_sess->opt_cxt.smp_thread_cost * (dop - 1);
@@ -917,7 +927,7 @@ void cost_tsstorescan(Path *path, PlannerInfo *root, RelOptInfo *baserel)
     path->stream_cost = 0;
 
     if (!u_sess->attr.attr_sql.enable_seqscan) {
-        path->total_cost *= 
+        path->total_cost *=
             (g_instance.cost_cxt.disable_cost_enlarge_factor * g_instance.cost_cxt.disable_cost_enlarge_factor);
     }
 }
@@ -928,7 +938,7 @@ void cost_tsstorescan(Path *path, PlannerInfo *root, RelOptInfo *baserel)
  *     Apply a logistic filter on the resulting MAX/MIN costs;
  * This mod is effective when dealing with small tables with small amount of random accesses.
  *
- * Note1: random_page_cost measures how efficient to do random accesses on drives, we assume it is somewhat 
+ * Note1: random_page_cost measures how efficient to do random accesses on drives, we assume it is somewhat
  * related to the number of pages just for now.
  *
  * Note2: We do want to evaluate the costs dynamically base on the number of pages because for smaller tables,
@@ -1052,6 +1062,72 @@ List* extract_where_conditions(PlannerInfo* root)
     }
     return conditions;
 }
+
+/* A partition-key index condition already accounts for pruning in its selectivity. */
+static bool is_leaf_partition_key(Relation relation, const PruningResult* pruning, AttrNumber attno)
+{
+    int2vector* key = GetPartitionKey(relation->partMap);
+    if (varIsInPartitionKey(attno, key, key->dim1) >= 0) {
+        return true;
+    }
+    if (!RelationIsSubPartitioned(relation)) {
+        return false;
+    }
+    /* The caller proved that this static selection has a single parent and leaf. */
+    const SubPartitionPruningResult* sub = (SubPartitionPruningResult*)linitial(pruning->ls_selectedSubPartitions);
+    Oid partOid = getPartitionOidFromSequence(relation, sub->partSeq, sub->partitionno);
+    Partition part = PartitionOpenWithPartitionno(relation, partOid, sub->partitionno, NoLock);
+    Relation partRel = partitionGetRelation(relation, part);
+    int2vector* subkey = GetPartitionKey(partRel->partMap);
+    bool found = varIsInPartitionKey(attno, subkey, subkey->dim1) >= 0;
+    releaseDummyRelation(&partRel);
+    partitionClose(relation, part, NoLock);
+    return found;
+}
+
+/*
+ * A local index visits only the selected leaf. Estimate sparse heap visits
+ * using the analyzed tuple density and the planner's pruned page count.
+ */
+static double single_leaf_index_tuples(PlannerInfo* root, IndexPath* path, double tuples)
+{
+    IndexOptInfo* index = path->indexinfo;
+    RelOptInfo* rel = index->rel;
+    if (rel->partItrs != 1 || rel->pruning_result == NULL || rel->pruning_result->expr != NULL ||
+        rel->statisticFlag != TABLE_LEVEL_STATISTIC || path->path.pathtype != T_IndexScan ||
+        path->path.param_info != NULL || path->path.dop > 1 || !index->ispartitionedindex || index->isGlobal ||
+        index->relam != BTREE_AM_OID || index->nkeycolumns != 1 || index->indexprs != NIL ||
+        index->indpred != NIL || list_length(path->indexquals) != 1) {
+        return tuples;
+    }
+
+    Expr* qual = ((RestrictInfo*)linitial(path->indexquals))->clause;
+    AttrNumber attno = index->indexkeys[0];
+    double rows = RELOPTINFO_LOCAL_FIELD(root, rel, rows);
+    if (!IsA(qual, OpExpr) || rows > rel->pages || rows >= tuples) {
+        return tuples;
+    }
+    List* args = ((OpExpr*)qual)->args;
+    if (list_length(args) != 2 || (!IsA(linitial(args), Const) && !IsA(lsecond(args), Const))) {
+        return tuples;
+    }
+
+    RangeTblEntry* rte = planner_rt_fetch(rel->relid, root);
+    Relation relation = relation_open(rte->relid, NoLock);
+    Form_pg_class stats = relation->rd_rel;
+    if (stats->relpages > rel->pages && stats->reltuples > 0 &&
+        (!RelationIsSubPartitioned(relation) || PrunesToSingleSubpartition(rel))) {
+        double leafTuples = (double)stats->reltuples * rel->pages / stats->relpages;
+        double hits = Max(rows, path->indexselectivity * leafTuples);
+        /* At most one expected hit per leaf page; dense scans use normal costing. */
+        if (hits <= rel->pages && hits < tuples && !is_leaf_partition_key(relation, rel->pruning_result, attno)) {
+            tuples = clamp_row_est(hits);
+        }
+    }
+    relation_close(relation, NoLock);
+    return tuples;
+}
+
 /*
  * cost_index
  *	  Determines and returns the cost of scanning a relation using an index.
@@ -1207,6 +1283,9 @@ void cost_index(IndexPath* path, PlannerInfo* root, double loop_count)
     }
     /* estimate number of main-table tuples fetched */
     tuples_fetched = clamp_row_est(indexSelectivity * RELOPTINFO_LOCAL_FIELD(root, baserel, tuples));
+    if (u_sess->attr.attr_sql.partition_page_estimation && ispartitionedindex && loop_count == 1.0) {
+        tuples_fetched = single_leaf_index_tuples(root, path, tuples_fetched);
+    }
 
     ereport(DEBUG2,
         (errmodule(MOD_OPT),
@@ -1344,10 +1423,10 @@ void cost_index(IndexPath* path, PlannerInfo* root, double loop_count)
         } else {
             min_IO_cost = 0;
         }
-        
+
         /*
-         * When database keep running without vacuum, the number of relpages may inflate quickly 
-         * and finally cause min_IO_cost overestimated. So, adjust min_IO_cost to ensure 
+         * When database keep running without vacuum, the number of relpages may inflate quickly
+         * and finally cause min_IO_cost overestimated. So, adjust min_IO_cost to ensure
          * min_IO_cost < max_IO_cost.
          */
         min_IO_cost = Min(min_IO_cost, max_IO_cost);
@@ -1512,7 +1591,7 @@ double index_pages_fetched(
      * fulfill the logic for ordinary table
      */
     if (ispartitionedindex) {
-        T = (T > total_pages ? T : total_pages);
+        total_pages = Max(T, total_pages);
     } else {
         AssertEreport(total_pages >= T,
             MOD_OPT,
@@ -1636,20 +1715,55 @@ bool has_lossy_pages(RelOptInfo *baserel, const double &pages_fetched, double &l
 
 double estimate_partition_pages(PlannerInfo* root, bool ispartitionedindex, double T)
 {
-    if (u_sess->attr.attr_sql.partition_page_estimation) {
-        /* Compute number of pages assumed to be competing for cache space */
-        double total_pages = root->total_table_pages;
-        total_pages = Max(total_pages, 1.0);
-
-        if (ispartitionedindex) {
-            T = (T > total_pages ? T : total_pages);
-        } else {
-            AssertEreport(total_pages >= T, MOD_OPT,
-                          "The number of pages in table is larger than total_pages"
-                          "when estimating the number of pages actually fetched in PARTITION_PAGE_ESTIMATION.");
-        }
+    /*
+     * A single bitmap heap scan does not reread heap pages.  Keep the size
+     * of the scanned relation, including partition pruning; pages of other
+     * relations in the query must not enlarge this heap.  Repeated scans
+     * account for cache sharing separately in index_pages_fetched().
+     */
+    if (u_sess->attr.attr_sql.partition_page_estimation && !ispartitionedindex) {
+        double totalPages = Max(root->total_table_pages, 1.0);
+        AssertEreport(totalPages >= T, MOD_OPT,
+                      "The number of pages in table is larger than total_pages"
+                      "when estimating the number of pages actually fetched in PARTITION_PAGE_ESTIMATION.");
     }
     return T;
+}
+
+/*
+ * On an exact bitmap page a local B-tree has already tested its original index
+ * quals. Charge only the remaining heap filters when costing a single pruned leaf.
+ */
+static Cost pruned_bitmap_recheck_cost(PlannerInfo* root, RelOptInfo* rel, IndexPath* path)
+{
+    IndexOptInfo* index = path->indexinfo;
+    if (index->relam != BTREE_AM_OID || !index->ispartitionedindex || index->isGlobal ||
+        index->indexprs != NIL || rel->pruning_result == NULL ||
+        rel->pruning_result->expr != NULL || rel->partItrs != 1) {
+        return 0.0;
+    }
+
+    RangeTblEntry* rte = planner_rt_fetch(rel->relid, root);
+    Relation relation = relation_open(rte->relid, NoLock);
+    bool singleLeaf = !RelationIsSubPartitioned(relation) || PrunesToSingleSubpartition(rel);
+    bool pruned = singleLeaf && (getPartitionNumber(relation->partMap) > 1 ||
+        (RelationIsSubPartitioned(relation) && GetSubPartitionNumber(relation) > 1));
+    relation_close(relation, NoLock);
+    if (!pruned) {
+        return 0.0;
+    }
+
+    /* Derived index quals can still require the original filter on the heap. */
+    Cost recheckCost = 0.0;
+    ListCell* lc = NULL;
+    foreach (lc, rel->baserestrictinfo) {
+        if (list_member_ptr(path->indexquals, lfirst(lc))) {
+            QualCost cost;
+            cost_qual_eval_node(&cost, (Node*)lfirst(lc), root);
+            recheckCost += cost.per_tuple;
+        }
+    }
+    return recheckCost;
 }
 
 /*
@@ -1682,7 +1796,6 @@ void cost_bitmap_heap_scan(
     double T;
     bool disable_path = (!u_sess->attr.attr_sql.enable_bitmapscan) ||
         enable_parametrized_path(root, baserel, (Path*)path);
-    bool canCrossBucket = (baserel->bucketInfo == NULL);
     bool ispartitionedindex = baserel->isPartitionedTable;
 
     /* Should only be applied to base relations */
@@ -1711,18 +1824,12 @@ void cost_bitmap_heap_scan(
         if (!check_bitmap_heap_path_index_unusable(bitmapqual, baserel)) {
             disable_path = true;
         }
-        
+
         /* If the bitmap path contains both global and local partition index, set enable_bitmapscan to off */
         if (CheckBitmapHeapPathContainGlobalOrLocal(bitmapqual)) {
             disable_path = true;
         }
     }
-
-    /* If the bitmap path contains both crossbucket and non-crossbucket index, set enable_bitmapscan to off */
-    if (baserel->bucketInfo != NULL && CheckBitmapHeapPathIsCrossbucket(bitmapqual)) {
-        canCrossBucket = true;
-    }
-    disable_path |= (!canCrossBucket);  /* Disable path if cannot crossbucket */
 
     if (disable_path) {
         startup_cost += g_instance.cost_cxt.disable_cost;
@@ -1761,7 +1868,7 @@ void cost_bitmap_heap_scan(
 
         pages_fetched /= loop_count;
     } else {
-        /* For partition table, the pages needs to be adjusted like function index_pages_fetched. */
+        /* Validate the single-scan heap size without inflating it for cache competition. */
         T = estimate_partition_pages(root, ispartitionedindex, T);
         /*
          * For a single scan, the number of heap pages that need to be fetched
@@ -1817,19 +1924,15 @@ void cost_bitmap_heap_scan(
 
     run_cost += pages_fetched * cost_per_page;
 
-    /*
-     * Estimate CPU costs per tuple.
-     *
-     * Often the indexquals don't need to be rechecked at each tuple ... but
-     * not always, especially not if there are enough tuples involved that the
-     * bitmaps become lossy.  For the moment, just assume they will be
-     * rechecked always.  This means we charge the full freight for all the
-     * scan clauses.
-     */
+    /* Normally charge all heap restrictions, including bitmap rechecks. */
     get_restriction_qual_cost(root, baserel, param_info, &qpqual_cost);
-
     startup_cost += qpqual_cost.startup;
     cpu_per_tuple = u_sess->attr.attr_sql.cpu_tuple_cost + qpqual_cost.per_tuple;
+    if (u_sess->attr.attr_sql.partition_page_estimation && baserel->isPartitionedTable &&
+        baserel->orientation == REL_ROW_ORIENTED && IsA(bitmapqual, IndexPath) &&
+        !ENABLE_SQL_BETA_FEATURE(DISABLE_BITMAP_COST_WITH_LOSSY_PAGES) && lossy_pages == 0) {
+        cpu_per_tuple -= pruned_bitmap_recheck_cost(root, baserel, (IndexPath*)bitmapqual);
+    }
 
     run_cost += cpu_per_tuple * tuples_fetched;
     ereport(DEBUG2,
@@ -2104,7 +2207,7 @@ void cost_tidrangescan(Path* path, PlannerInfo* root, RelOptInfo* baserel, List 
         path->rows = param_info->ppi_rows;
     else
         path->rows = baserel->rows;
-    
+
     selectivity = clauselist_selectivity(root, tidrangequals, baserel->relid, JOIN_INNER, NULL);
 
     pages = ceil(selectivity * baserel->pages);
@@ -2667,14 +2770,14 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
 
     /* Include the default cost-per-comparison */
     comparison_cost += 2.0 * u_sess->attr.attr_sql.cpu_operator_cost;
-    
+
     if (0 < root->limit_tuples && root->limit_tuples < dNumGroups) {
         /* estimate how many tuples are discarded directly */
         remainGroups = root->limit_tuples;
         double ratio = (remainGroups / dNumGroups);
         remainTuples = ratio * totalTuples;
-        output_bytes = ratio * input_bytes;      
-    } 
+        output_bytes = ratio * input_bytes;
+    }
     else {
         remainGroups = dNumGroups;
         remainTuples = totalTuples;
@@ -2684,7 +2787,7 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
     /*mustn't do log(0)*/
     if (remainGroups < 2.0)
         remainGroups = 2.0;
-    if (remainTuples < 2.0) 
+    if (remainTuples < 2.0)
         remainTuples = 2.0;
 
     if (remainGroups > maxGroups || remainGroups * width > sort_mem_bytes) {
@@ -2697,14 +2800,14 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
 
     if (remainTuples < totalTuples) {
         double discard_tuples = totalTuples - remainTuples;
-        /* 
+        /*
          * Assume 0.9 of tuples are discarded directly,
-         * 0.1 tuples are inserted into skiplist first, but discarded by LIMIT N latter 
+         * 0.1 tuples are inserted into skiplist first, but discarded by LIMIT N latter
          */
         discard_costs = 0.9 * discard_tuples * comparison_cost +   /*discarded directly*/
                         0.1 * discard_tuples * comparison_cost * LOG2(remainGroups);  /* discarded by LIMIT N */
     }
-    
+
     if (output_bytes > sort_mem_bytes) {
         /*
          * We'll have to use a disk-based sort of all the tuples
@@ -2723,7 +2826,7 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
         /* Disk costs */
         npageaccesses = 2.0 * npages;
         /* Assume 3/4ths of accesses are sequential, 1/4th are not */
-        disk_costs += npageaccesses * (u_sess->attr.attr_sql.seq_page_cost * 0.75 
+        disk_costs += npageaccesses * (u_sess->attr.attr_sql.seq_page_cost * 0.75
                 + u_sess->attr.attr_sql.random_page_cost * 0.25);
     } else {
         /* We'll use plain groupsort on all the input tuples */
@@ -2733,9 +2836,9 @@ static void cost_groupsort(PlannerInfo *root, Cost *startup_cost, Cost *run_cost
     *startup_cost = discard_costs + cpu_costs + disk_costs;
     /*
      * Also charge a small amount (arbitrarily set equal to operator cost) per
-     * extracted tuple. 
+     * extracted tuple.
      */
-    
+
     *run_cost = u_sess->attr.attr_sql.cpu_operator_cost * remainTuples;
     *tuples = remainTuples;
 }
@@ -3910,7 +4013,7 @@ void initial_cost_mergejoin(PlannerInfo* root, JoinCostWorkspace* workspace, Joi
         run_cost += (outer_path->total_cost - outer_path->startup_cost) * (outerendsel - outerstartsel);
     }
 
-    if (innersortkeys || IsA(inner_path, StreamPath)) { /* do we need to sort inner? */       
+    if (innersortkeys || IsA(inner_path, StreamPath)) { /* do we need to sort inner? */
         int inner_width = get_path_actual_total_width(inner_path, root->glob->vectorized, OP_SORT);
 
         cost_sort(&sort_path,
@@ -4032,7 +4135,7 @@ void final_cost_mergejoin(
     cost_qual_eval(&qp_qual_cost, path->jpath.joinrestrictinfo, root);
     qp_qual_cost.startup -= merge_qual_cost.startup;
     qp_qual_cost.per_tuple -= merge_qual_cost.per_tuple;
-    
+
     /*
      * With a SEMI or ANTI join, or if the innerrel is known unique, the
      * executor will stop scanning for matches after the first match.  When
@@ -5859,15 +5962,15 @@ static bool cost_qual_eval_walker(Node* node, cost_qual_eval_context* context)
          */
         return false;
     } else if (IsA(node, NanTest) || IsA(node, InfiniteTest)) {
-        /* 
-         * Add NanTest | InfiniteTest 0.1 cup_operator_cost, to make the these two 
+        /*
+         * Add NanTest | InfiniteTest 0.1 cup_operator_cost, to make the these two
          * condition executeed executeed after '='、'IN (x, x)' condition, and before
          * 'IN (x, x, x, ...)' condigtion.
-         * 
-         * Firstly, we don't care about order when input type is float8, and others 
-         * type cast to float8 must call castfunc, which usually take 1 cpu_operator_cost. 
-         * 'In (...)' condition cost = array length * 0.5(see ScalarArrayOpExpr). 
-         * So we can calc (2 * 0.5) ~ (3 * 0.5) - 1 = 0 ~ 0.5, and We take 0.1 to make 
+         *
+         * Firstly, we don't care about order when input type is float8, and others
+         * type cast to float8 must call castfunc, which usually take 1 cpu_operator_cost.
+         * 'In (...)' condition cost = array length * 0.5(see ScalarArrayOpExpr).
+         * So we can calc (2 * 0.5) ~ (3 * 0.5) - 1 = 0 ~ 0.5, and We take 0.1 to make
          * the impact minimize.
          */
         context->total.per_tuple += u_sess->attr.attr_sql.cpu_operator_cost * 0.1;
@@ -6187,7 +6290,7 @@ double approx_tuple_count(PlannerInfo* root, JoinPath* path, List* quals)
         tuples = get_local_rows(tuples,
                                 path->path.multiple,
                                 IsLocatorReplicated(path->path.locator_type),
-                                ng_get_dest_num_data_nodes(&path->path)) / 
+                                ng_get_dest_num_data_nodes(&path->path)) /
                  dop;
     } else
         tuples = selec * outer_tuples * inner_tuples;
@@ -6896,9 +6999,9 @@ inline void set_rel_encode_info_if_vectorized(PlannerInfo *root, RelOptInfo *rel
  * for the actually-referenced columns, plus any PHVs or other expressions
  * that have to be calculated at this relation.  This is the amount of data
  * we'd need to pass upwards in case of a sort, hash, etc.
- * 
+ *
  * This function also sets reltarget->cost, so it's a bit misnamed now.
- * 
+ *
  * NB: this works best on plain relations because it prefers to look at
  * real Vars.  For subqueries, set_subquery_size_estimates will already have
  * copied up whatever per-column estimates were made within the subquery,

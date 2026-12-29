@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nbtutils.cpp
  *	  Utility code for openGauss btree implementation.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -1334,7 +1344,7 @@ IndexTuple _bt_checkkeys(IndexScanDesc scan, Page page, OffsetNumber offnum,
          */
         if (((key->sk_flags & SK_BT_REQFWD) && ScanDirectionIsForward(dir)) ||
              ((key->sk_flags & SK_BT_REQBKWD) && ScanDirectionIsBackward(dir))) {
-            requiredSameDir = true;    
+            requiredSameDir = true;
         } else if (((key->sk_flags & SK_BT_REQFWD) && ScanDirectionIsBackward(dir)) ||
              ((key->sk_flags & SK_BT_REQBKWD) && ScanDirectionIsForward(dir))) {
             requiredOppositeDir = true;
@@ -1448,7 +1458,7 @@ IndexTuple _bt_checkkeys(IndexScanDesc scan, Page page, OffsetNumber offnum,
              */
             return NULL;
         }
-        
+
         /*
          * Apply the key-checking function.  When the key is required for the
          * opposite direction scan, it must be already satisfied as soon as
@@ -1496,7 +1506,7 @@ IndexTuple _bt_checkkeys(IndexScanDesc scan, Page page, OffsetNumber offnum,
                 case F_DATE_EQ:
                     test = (int32)datum == (int32)key->sk_argument;
                     break;
-            
+
                 default:
                     test = DatumGetBool(FunctionCall2Coll(&key->sk_func, key->sk_collation, datum, key->sk_argument));
             }
@@ -1738,7 +1748,6 @@ void _bt_killitems(IndexScanDesc scan, bool haveLock)
         BTScanPosItem *kitem = &so->currPos.items[itemIndex];
         OffsetNumber offnum = kitem->indexOffset;
         Oid partOid = kitem->partitionOid;
-        int2 bucketid = kitem->bucketid;
 
         Assert(itemIndex >= so->currPos.firstItem && itemIndex <= so->currPos.lastItem);
         if (offnum < minoff) {
@@ -1769,9 +1778,7 @@ void _bt_killitems(IndexScanDesc scan, bool haveLock)
                     killtuple = true;
             } else if (ItemPointerEquals(&ituple->t_tid, &kitem->heapTid)) {
                 Oid currPartOid = scan->xs_want_ext_oid ? index_getattr_tableoid(scan->indexRelation, ituple) : heapOid;
-                int2 currbktid =
-                    scan->xs_want_bucketid ? index_getattr_bucketid(scan->indexRelation, ituple) : bucketid;
-                if (currPartOid == partOid && currbktid == bucketid) {
+                if (currPartOid == partOid) {
                     killtuple = true;
                 }
             }

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * rewriteDefine.cpp
  *	  routines for defining a rewrite rule
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -254,7 +264,7 @@ ObjectAddress DefineQueryRewrite(
      */
     if (event_relation->rd_rel->relkind != RELKIND_RELATION &&
         event_relation->rd_rel->relkind != RELKIND_VIEW &&
-        event_relation->rd_rel->relkind != RELKIND_MATVIEW && 
+        event_relation->rd_rel->relkind != RELKIND_MATVIEW &&
         event_relation->rd_rel->relkind != RELKIND_CONTQUERY)
         ereport(ERROR,
             (errcode(ERRCODE_WRONG_OBJECT_TYPE),
@@ -412,7 +422,7 @@ ObjectAddress DefineQueryRewrite(
          * business of converting relations to views is just a kluge to allow
          * loading ancient pg_dump files.)
          */
-        if (event_relation->rd_rel->relkind != RELKIND_VIEW && event_relation->rd_rel->relkind != RELKIND_MATVIEW 
+        if (event_relation->rd_rel->relkind != RELKIND_VIEW && event_relation->rd_rel->relkind != RELKIND_MATVIEW
             && event_relation->rd_rel->relkind != RELKIND_CONTQUERY) {
             TableScanDesc scanDesc;
             if (RELATION_IS_PARTITIONED(event_relation)) {
@@ -624,10 +634,10 @@ ObjectAddress DefineQueryRewrite(
 
         tableam_tops_free_tuple(nctup);
         tableam_tops_free_tuple(classTup);
-        
+
         /* change pg_object */
         updatePgObjectType(event_relid, originRelKind, newObjectType);
-        
+
         heap_close(relationRelation, RowExclusiveLock);
 
 #ifdef ENABLE_MULTIPLE_NODES
@@ -660,14 +670,14 @@ static bool checkWhetherForbiddenRule(Oid relId)
 {
     Relation rel = heap_open(relId, NoLock);
     Oid namespaceId = RelationGetNamespace(rel);
-    
+
     /* Currently, there is only one schema in the blacklist. */
     /* Therefore, we can make a simple judgment by using the following method. */
     bool forbidden = false;
     if (namespaceId == PG_DB4AI_NAMESPACE && !strcmp(RelationGetRelationName(rel), "snapshot")) {
         forbidden = true;
     }
-    
+
     heap_close(rel, NoLock);
     return forbidden;
 }

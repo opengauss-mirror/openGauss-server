@@ -224,7 +224,6 @@ Boot_CreateStmt:
 												   shared_relation ? GLOBALTABLESPACE_OID : 0,
 												   $3,
 												   InvalidOid,
-												   InvalidOid,
 												   tupdesc,
 												   RELKIND_RELATION,
 												   RELPERSISTENCE_PERMANENT,
@@ -275,8 +274,7 @@ Boot_CreateStmt:
 													  true,
 													  NULL, // partTableState add by data partition
 													  REL_CMPRS_NOT_SUPPORT,
-                                                                                                          NULL,
-													  NULL,
+													  false,
 													  NULL);
 						if (id == DescriptionRelationId) {
 							 InsertBuiltinFuncDescInBootstrap();

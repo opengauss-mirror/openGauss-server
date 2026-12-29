@@ -1,22 +1,19 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * extended_statistics.cpp
  *     Extended statistics and selectivity estimation functions.
  *
- * Portions Copyright (c) 2018, Huawei Tech. Co., Ltd.
  *
  * IDENTIFICATION
  *     src/common/backend/utils/adt/extended_statistics.cpp
@@ -857,31 +854,31 @@ static void get_column_name_alias_item(StringInfoData* final_alias, AnalyzeSampl
     if (!is_first) {
         appendStringInfo(final_alias, "%s", separator);
     }
- 
+
     /* For prefix */
     appendStringInfo(final_alias, "%s", prefix);
- 
+
     /* For column name */
     if (ES_COLUMN_NAME & name_alias_flag) {
         char* name = NameStr(spec->stats->attrs[index]->attname);
         appendStringInfo(final_alias, "%s", quote_identifier(name));
     }
- 
+
     if (ES_COLUMN_ALIAS & name_alias_flag) {
         /* For " AS " */
         if (ES_COLUMN_NAME & name_alias_flag) {
             appendStringInfo(final_alias, " as ");
         }
- 
+
         /* For alias */
         const char* quote_alias = quote_identifier(spec->v_alias[index]);
         appendStringInfo(final_alias, "%s", quote_alias);
     }
- 
+
     /* For postfix */
     appendStringInfo(final_alias, "%s", postfix);
 }
- 
+
 /*
  * get_column_name_alias
  *     to generate column name or column alias when construct statistics collection query
@@ -913,7 +910,7 @@ char* get_column_name_alias(AnalyzeSampleTableSpecInfo* spec, uint32 name_alias_
     for (int i = 1; i < num_index; ++i) {
         get_column_name_alias_item(&final_alias, spec, name_alias_flag, indexes[i], separator, prefix, postfix, false);
     }
- 
+
     return final_alias.data;
 }
 

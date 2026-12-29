@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * trigger.cpp
  *	  PostgreSQL TRIGGERs support code.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -99,7 +109,7 @@ static bool TriggerEnabled(EState* estate, ResultRelInfo* relinfo, Trigger* trig
 static HeapTuple ExecCallTriggerFunc(
     TriggerData* trigdata, int tgindx, FmgrInfo* finfo, Instrumentation* instr, MemoryContext per_tuple_context);
 static void AfterTriggerSaveEvent(EState* estate, ResultRelInfo* relinfo, uint32 event, bool row_trigger,
-    Oid oldPartitionOid, Oid newPartitionOid, int2 bucketid, HeapTuple oldtup, HeapTuple newtup, List* recheckIndexes,
+    Oid oldPartitionOid, Oid newPartitionOid, HeapTuple oldtup, HeapTuple newtup, List* recheckIndexes,
     Bitmapset* modifiedCols);
 static char* rebuild_funcname_for_b_trigger(char* trigname, char* relname);
 #ifdef PGXC
@@ -205,7 +215,7 @@ ObjectAddress CreateTrigger(CreateTrigStmt* stmt, const char* queryString, Oid r
                 (errcode(ERRCODE_WRONG_OBJECT_TYPE),
                     errmsg("\"%s\" is a table", RelationGetRelationName(rel)),
                     errdetail("Tables cannot have INSTEAD OF triggers.")));
-        
+
 #ifdef ENABLE_MULTIPLE_NODES
         /* Triggers must be created on replicated table with primary key or unique index. */
         AttrNumber* indexed_col = NULL;
@@ -276,7 +286,7 @@ ObjectAddress CreateTrigger(CreateTrigStmt* stmt, const char* queryString, Oid r
             proownerid = curuser;
         }
         if (!systemDBA_arg(curuser) && proownerid != curuser)
-            ereport (ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), 
+            ereport (ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT),
                     errmsg("only system administrator can user definer other user ,others user definer self")));
 
         if (stmt->schemaname != NULL) {
@@ -495,7 +505,7 @@ ObjectAddress CreateTrigger(CreateTrigStmt* stmt, const char* queryString, Oid r
                     heap_close(rel, NoLock);
                     myself.classId = TriggerRelationId;
                     myself.objectId = trigoid;
-                    myself.objectSubId = 0;                    
+                    myself.objectSubId = 0;
                     return myself;
                 }
                 else {
@@ -535,7 +545,7 @@ ObjectAddress CreateTrigger(CreateTrigStmt* stmt, const char* queryString, Oid r
      */
     errno_t rc = memset_s(nulls, sizeof(nulls), false, sizeof(nulls));
     securec_check(rc, "", "");
-    
+
     if (stmt->funcSource != NULL && u_sess->attr.attr_sql.sql_compatibility == B_FORMAT) {
         values[Anum_pg_trigger_tgfbody -1] = CStringGetTextDatum(stmt->funcSource->bodySrc);
         CreateFunctionStmt* n = makeNode(CreateFunctionStmt);
@@ -1045,7 +1055,7 @@ static void ConvertTriggerToFK(CreateTrigStmt* stmt, Oid funcoid)
             continue;
         }
         if (i % divided_num) {
-            fk_attrs = lappend(fk_attrs, arg); 
+            fk_attrs = lappend(fk_attrs, arg);
         } else {
             pk_attrs = lappend(pk_attrs, arg);
         }
@@ -1267,7 +1277,7 @@ void RemoveTriggerById(Oid trigOid)
     relid = ((Form_pg_trigger)GETSTRUCT(tup))->tgrelid;
 
     rel = heap_open(relid, AccessExclusiveLock);
-    if (rel->rd_rel->relkind != RELKIND_RELATION && rel->rd_rel->relkind != RELKIND_VIEW && 
+    if (rel->rd_rel->relkind != RELKIND_RELATION && rel->rd_rel->relkind != RELKIND_VIEW &&
         rel->rd_rel->relkind != RELKIND_CONTQUERY)
         ereport(ERROR,
             (errcode(ERRCODE_WRONG_OBJECT_TYPE),
@@ -1451,7 +1461,7 @@ ObjectAddress renametrig(RenameStmt* stmt)
     ScanKeyData key[2];
     Oid relid;
     ObjectAddress address;
-    Oid      tgoid = InvalidOid;    
+    Oid      tgoid = InvalidOid;
     /*
      * Look up name, check permissions, and acquire lock (which we will NOT
      * release until end of transaction).
@@ -1787,7 +1797,7 @@ void RelationBuildTriggers(Relation relation)
         char* follows_name;
         char* precedes_name;
         char* trg_name;
-        char* time; 
+        char* time;
     };
     TriggerNameInfo* tgNameInfos = NULL;
     bool is_has_follows = false;
@@ -1907,7 +1917,7 @@ void RelationBuildTriggers(Relation relation)
                         triggers[end+gap] = triggers[end];
                         end -= gap;
                     }
-                    else 
+                    else
                         break;
                 }
                 tgNameInfos[end+gap] = temp;
@@ -2353,7 +2363,7 @@ void ExecASInsertTriggers(EState* estate, ResultRelInfo* relinfo)
 
     if (trigdesc != NULL && trigdesc->trig_insert_after_statement)
         AfterTriggerSaveEvent(
-            estate, relinfo, TRIGGER_EVENT_INSERT, false, InvalidOid, InvalidOid, InvalidBktId, NULL, NULL, NIL, NULL);
+            estate, relinfo, TRIGGER_EVENT_INSERT, false, InvalidOid, InvalidOid, NULL, NULL, NIL, NULL);
 }
 
 static inline TriggerDesc* get_and_check_trigdesc_value(TriggerDesc* trigdesc)
@@ -2434,7 +2444,7 @@ TupleTableSlot* ExecBRInsertTriggers(EState* estate, ResultRelInfo* relinfo, Tup
     return slot;
 }
 
-void ExecARInsertTriggers(EState* estate, ResultRelInfo* relinfo, Oid insertPartition, int2 bucketid,
+void ExecARInsertTriggers(EState* estate, ResultRelInfo* relinfo, Oid insertPartition,
     HeapTuple trigtuple, List* recheckIndexes)
 {
     TriggerDesc* trigdesc = relinfo->ri_TrigDesc;
@@ -2446,7 +2456,6 @@ void ExecARInsertTriggers(EState* estate, ResultRelInfo* relinfo, Oid insertPart
             true,
             InvalidOid,
             insertPartition,
-            bucketid,
             NULL,
             trigtuple,
             recheckIndexes,
@@ -2576,11 +2585,10 @@ void ExecASDeleteTriggers(EState* estate, ResultRelInfo* relinfo)
 
     if (trigdesc != NULL && trigdesc->trig_delete_after_statement)
         AfterTriggerSaveEvent(
-            estate, relinfo, TRIGGER_EVENT_DELETE, false, InvalidOid, InvalidOid, InvalidBktId, NULL, NULL, NIL, NULL);
+            estate, relinfo, TRIGGER_EVENT_DELETE, false, InvalidOid, InvalidOid, NULL, NULL, NIL, NULL);
 }
 
 bool ExecBRDeleteTriggers(EState* estate, EPQState* epqstate, ResultRelInfo* relinfo, Oid deletePartitionOid,
-    int2 bucketid,
 #ifdef PGXC
     HeapTupleHeader datanode_tuphead,
 #endif
@@ -2621,8 +2629,15 @@ bool ExecBRDeleteTriggers(EState* estate, EPQState* epqstate, ResultRelInfo* rel
     } else {
         /* On datanode, do the usual way */
 #endif
+        TM_Result lockResult = TM_Ok;
+        bool checkMovement = relinfo->ri_RelationDesc->rd_rel->relrowmovement && estate->es_plannedstmt != NULL;
         trigtuple = GetTupleForTrigger(estate, epqstate, relinfo, deletePartitionOid,
-            bucketid, tupleid, LockTupleExclusive, &newSlot);
+            tupleid, LockTupleExclusive, &newSlot, checkMovement ? &lockResult : NULL);
+        if (lockResult == TM_Deleted) {
+            ereport(ERROR, (errcode(ERRCODE_TRANSACTION_ROLLBACK),
+                errmsg("partition table delete conflict"),
+                errdetail("disable row movement of table can avoid this conflict")));
+        }
 #ifdef PGXC
     }
 #endif
@@ -2669,7 +2684,7 @@ bool ExecBRDeleteTriggers(EState* estate, EPQState* epqstate, ResultRelInfo* rel
     return result;
 }
 
-void ExecARDeleteTriggers(EState* estate, ResultRelInfo* relinfo, Oid deletePartitionOid, int2 bucketid,
+void ExecARDeleteTriggers(EState* estate, ResultRelInfo* relinfo, Oid deletePartitionOid,
 #ifdef PGXC
     HeapTupleHeader trigtuphead,
 #endif
@@ -2689,8 +2704,7 @@ void ExecARDeleteTriggers(EState* estate, ResultRelInfo* relinfo, Oid deletePart
         } else {
             /* Do the usual PG-way for datanode */
 #endif
-            trigtuple = GetTupleForTrigger(estate, NULL, relinfo, deletePartitionOid,
-                bucketid, tupleid, LockTupleExclusive, NULL);
+            trigtuple = GetTupleForTrigger(estate, NULL, relinfo, deletePartitionOid, tupleid, LockTupleExclusive, NULL);
 #ifdef PGXC
         }
 #endif
@@ -2701,7 +2715,6 @@ void ExecARDeleteTriggers(EState* estate, ResultRelInfo* relinfo, Oid deletePart
             true,
             deletePartitionOid,
             InvalidOid,
-            bucketid,
             trigtuple,
             NULL,
             NIL,
@@ -2821,7 +2834,6 @@ void ExecASUpdateTriggers(EState* estate, ResultRelInfo* relinfo)
             false,
             InvalidOid,
             InvalidOid,
-            InvalidBktId,
             NULL,
             NULL,
             NIL,
@@ -2829,7 +2841,6 @@ void ExecASUpdateTriggers(EState* estate, ResultRelInfo* relinfo)
 }
 
 TupleTableSlot* ExecBRUpdateTriggers(EState* estate, EPQState* epqstate, ResultRelInfo* relinfo, Oid oldPartitionOid,
-    int2 bucketid,
 #ifdef PGXC
     HeapTupleHeader datanode_tuphead,
 #endif
@@ -2894,8 +2905,17 @@ TupleTableSlot* ExecBRUpdateTriggers(EState* estate, EPQState* epqstate, ResultR
         /* On datanode, do the usual way */
 #endif
         /* get a copy of the on-disk tuple we are planning to update */
+        TM_Result lockResult = TM_Ok;
+        /* MERGE supplies its own result and handles conflicts in ExecMergeMatched. */
+        bool checkMovement = result == NULL && relinfo->ri_RelationDesc->rd_rel->relrowmovement &&
+            estate->es_plannedstmt != NULL;
         trigtuple = GetTupleForTrigger(estate, epqstate, relinfo, oldPartitionOid,
-            bucketid, tupleid, lockmode, &newSlot, result, tmfd);
+            tupleid, lockmode, &newSlot, checkMovement ? &lockResult : result, tmfd);
+        if (lockResult == TM_Deleted) {
+            ereport(ERROR, (errcode(ERRCODE_TRANSACTION_ROLLBACK),
+                errmsg("partition table update conflict"),
+                errdetail("disable row movement of table can avoid this conflict")));
+        }
         if (trigtuple == NULL)
             return NULL; /* cancel the update action */
 
@@ -2972,7 +2992,7 @@ TupleTableSlot* ExecBRUpdateTriggers(EState* estate, EPQState* epqstate, ResultR
     return slot;
 }
 
-void ExecARUpdateTriggers(EState* estate, ResultRelInfo* relinfo, Oid oldPartitionOid, int2 bucketid,
+void ExecARUpdateTriggers(EState* estate, ResultRelInfo* relinfo, Oid oldPartitionOid,
     Oid newPartitionOid, ItemPointer tupleid, HeapTuple newtuple,
 #ifdef PGXC
     HeapTupleHeader trigtuphead,
@@ -2992,13 +3012,12 @@ void ExecARUpdateTriggers(EState* estate, ResultRelInfo* relinfo, Oid oldPartiti
         } else {
             /* Do the usual PG-way for datanode */
 #endif
-            trigtuple = GetTupleForTrigger(estate, NULL, relinfo, oldPartitionOid,
-                bucketid, tupleid, LockTupleExclusive, NULL);
+            trigtuple = GetTupleForTrigger(estate, NULL, relinfo, oldPartitionOid, tupleid, LockTupleExclusive, NULL);
 #ifdef PGXC
         }
 #endif
         /* If we get there, trigtuple must be astore type, but newtuple could be ustore type.
-        To avoid potential errors in subsequent column value resolution, 
+        To avoid potential errors in subsequent column value resolution,
         we convert newtuple to astore type.*/
         if (newtuple->tupTableType == UHEAP_TUPLE) {
             Relation rel = relinfo->ri_RelationDesc;
@@ -3011,7 +3030,6 @@ void ExecARUpdateTriggers(EState* estate, ResultRelInfo* relinfo, Oid oldPartiti
             true,
             oldPartitionOid,
             newPartitionOid,
-            bucketid,
             trigtuple,
             newtuple,
             recheckIndexes,
@@ -3146,7 +3164,6 @@ void ExecASTruncateTriggers(EState* estate, ResultRelInfo* relinfo)
             false,
             InvalidOid,
             InvalidOid,
-            InvalidBktId,
             NULL,
             NULL,
             NIL,
@@ -3154,7 +3171,7 @@ void ExecASTruncateTriggers(EState* estate, ResultRelInfo* relinfo)
 }
 
 HeapTuple GetTupleForTrigger(EState* estate, EPQState* epqstate, ResultRelInfo* relinfo, Oid targetPartitionOid,
-    int2 bucketid, ItemPointer tid, LockTupleMode lockmode, TupleTableSlot** newSlot, TM_Result* tmresultp, TM_FailureData* tmfdp)
+    ItemPointer tid, LockTupleMode lockmode, TupleTableSlot** newSlot, TM_Result* tmresultp, TM_FailureData* tmfdp)
 {
     Relation relation = relinfo->ri_RelationDesc;
     HeapTupleData tuple;
@@ -3166,11 +3183,8 @@ HeapTuple GetTupleForTrigger(EState* estate, EPQState* epqstate, ResultRelInfo* 
 
     if (RELATION_IS_PARTITIONED(relation)) {
         Assert(OidIsValid(targetPartitionOid));
-        Assert(!RELATION_OWN_BUCKET(relation) || bucketid != InvalidBktId);
-        part = partitionOpen(relation, targetPartitionOid, NoLock, bucketid);
+        part = partitionOpen(relation, targetPartitionOid, NoLock);
         fakeRelation = partitionGetRelation(relation, part);
-    } else if (RELATION_OWN_BUCKET(relation)) {
-        fakeRelation = bucketGetRelation(relation, NULL, bucketid);
     }
 
     if (RelationIsUstoreFormat(relation)) {
@@ -3288,11 +3302,12 @@ ultrmark:
                 }
 
                 case TM_Deleted:
+                    ReleaseBuffer(buffer);
                     if (IsolationUsesXactSnapshot())
                         ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
                             errmsg("could not serialize access due to concurrent delete")));
-                    /* tuple was deleted */
-                    return NULL;
+                    /* Release the partition and slot before returning NULL. */
+                    break;
 
                 case TM_Invisible:
                     elog(ERROR, "attempted to lock invisible tuple");
@@ -3506,8 +3521,6 @@ static void ReleaseFakeRelation(Relation relation, Partition part, Relation* fak
 {
     if (RELATION_IS_PARTITIONED(relation)) {
         partitionClose(relation, part, NoLock);
-        releaseDummyRelation(fakeRelation);
-    } else if (RELATION_OWN_BUCKET(relation)) {
         releaseDummyRelation(fakeRelation);
     }
 	return;
@@ -3733,7 +3746,6 @@ typedef struct AfterTriggerSharedData {
     Oid ats_relid;          /* the relation it's on */
     Oid ats_oldPartid;
     Oid ats_newPartid;
-    int2 ats_bucketid;
     CommandId ats_firing_id; /* ID for firing cycle */
 } AfterTriggerSharedData;
 
@@ -3950,7 +3962,7 @@ typedef struct AfterTriggersData {
 
 typedef AfterTriggersData* AfterTriggers;
 
-static void AfterTriggerExecute(AfterTriggerEvent event, Relation rel, Oid oldPartOid, Oid newPartOid, int2 bucketid,
+static void AfterTriggerExecute(AfterTriggerEvent event, Relation rel, Oid oldPartOid, Oid newPartOid,
     TriggerDesc* trigdesc, FmgrInfo* finfo, Instrumentation* instr, MemoryContext per_tuple_context);
 static SetConstraintState SetConstraintStateCreate(int numalloc);
 static SetConstraintState SetConstraintStateCopy(const SetConstraintState state);
@@ -4096,7 +4108,7 @@ static void afterTriggerAddEvent(AfterTriggerEventList* events, const AfterTrigg
         if (newshared->ats_tgoid == evtshared->ats_tgoid && newshared->ats_relid == evtshared->ats_relid &&
             newshared->ats_oldPartid == evtshared->ats_oldPartid &&
             newshared->ats_newPartid == evtshared->ats_newPartid &&
-            newshared->ats_bucketid == evtshared->ats_bucketid && newshared->ats_event == evtshared->ats_event &&
+            newshared->ats_event == evtshared->ats_event &&
             newshared->ats_firing_id == 0)
             break;
     }
@@ -4191,7 +4203,7 @@ static void afterTriggerRestoreEventList(AfterTriggerEventList* events, const Af
  *	per_tuple_context: memory context to call trigger function in.
  * ----------
  */
-static void AfterTriggerExecute(AfterTriggerEvent event, Relation rel, Oid oldPartOid, Oid newPartOid, int2 bucketid,
+static void AfterTriggerExecute(AfterTriggerEvent event, Relation rel, Oid oldPartOid, Oid newPartOid,
     TriggerDesc* trigdesc, FmgrInfo* finfo, Instrumentation* instr, MemoryContext per_tuple_context)
 {
     AfterTriggerShared evtshared = GetTriggerSharedData(event);
@@ -4272,23 +4284,19 @@ static void AfterTriggerExecute(AfterTriggerEvent event, Relation rel, Oid oldPa
         if (ItemPointerIsValid(&(event->ate_ctid1))) {
             if (RELATION_IS_PARTITIONED(rel)) {
                 Assert(OidIsValid(oldPartOid) || OidIsValid(newPartOid));
-                Assert(!RELATION_OWN_BUCKET(rel) || bucketid != InvalidBktId);
                 if (RelationIsSubPartitioned(rel)) {
                     Oid subPartOid = OidIsValid(oldPartOid) ? oldPartOid : newPartOid;
                     Oid partOid = partid_get_parentid(subPartOid);
                     Assert(OidIsValid(partOid));
-                    oldPartForSubPart = partitionOpen(rel, partOid, NoLock, bucketid);
+                    oldPartForSubPart = partitionOpen(rel, partOid, NoLock);
                     oldPartRelForSubPart = partitionGetRelation(rel, oldPartForSubPart);
-                    oldPart = partitionOpen(oldPartRelForSubPart, subPartOid, NoLock, bucketid);
+                    oldPart = partitionOpen(oldPartRelForSubPart, subPartOid, NoLock);
                     oldPartRel = partitionGetRelation(oldPartRelForSubPart, oldPart);
                 } else {
-                    oldPart = partitionOpen(rel, OidIsValid(oldPartOid) ? oldPartOid : newPartOid, NoLock, bucketid);
+                    oldPart = partitionOpen(rel, OidIsValid(oldPartOid) ? oldPartOid : newPartOid, NoLock);
 
                     oldPartRel = partitionGetRelation(rel, oldPart);
                 }
-            } else if (RELATION_OWN_BUCKET(rel)) {
-                Assert(bucketid != InvalidBktId);
-                oldPartRel = bucketGetRelation(rel, NULL, bucketid);
             }
 
             ItemPointerCopy(&(event->ate_ctid1), &(tuple1.t_self));
@@ -4308,22 +4316,20 @@ static void AfterTriggerExecute(AfterTriggerEvent event, Relation rel, Oid oldPa
         if ((event->ate_flags & AFTER_TRIGGER_2CTIDS) && ItemPointerIsValid(&(event->ate_ctid2))) {
             if (RELATION_IS_PARTITIONED(rel) && (newPartOid != oldPartOid)) {
                 Assert(OidIsValid(newPartOid));
-                Assert(!RELATION_OWN_BUCKET(rel) || bucketid != InvalidBktId);
                 if (RelationIsSubPartitioned(rel)) {
                     Oid subPartOid = newPartOid;
                     Oid partOid = partid_get_parentid(subPartOid);
                     Assert(OidIsValid(partOid));
-                    newPartForSubPart = partitionOpen(rel, partOid, NoLock, bucketid);
+                    newPartForSubPart = partitionOpen(rel, partOid, NoLock);
                     newPartRelForSubPart = partitionGetRelation(rel, newPartForSubPart);
-                    newPart = partitionOpen(newPartRelForSubPart, subPartOid, NoLock, bucketid);
+                    newPart = partitionOpen(newPartRelForSubPart, subPartOid, NoLock);
                     newPartRel = partitionGetRelation(newPartRelForSubPart, newPart);
                 } else {
-                    newPart = partitionOpen(rel, newPartOid, NoLock, bucketid);
+                    newPart = partitionOpen(rel, newPartOid, NoLock);
 
                     newPartRel = partitionGetRelation(rel, newPart);
                 }
             } else {
-                Assert(PointerIsValid(oldPartRel) || bucketid == InvalidBktId);
                 newPartRel = oldPartRel;
             }
 
@@ -4563,7 +4569,6 @@ static bool afterTriggerInvokeEvents(AfterTriggerEventList* events, CommandId fi
                     rel,
                     evtshared->ats_oldPartid,
                     evtshared->ats_newPartid,
-                    evtshared->ats_bucketid,
                     trigdesc,
                     finfo,
                     instr,
@@ -4637,7 +4642,7 @@ void AfterTriggerBeginXact(void)
     u_sess->tri_cxt.afterTriggers->events.tail = NULL;
     u_sess->tri_cxt.afterTriggers->events.tailfree = NULL;
     u_sess->tri_cxt.afterTriggers->query_depth = -1;
-    
+
     u_sess->tri_cxt.afterTriggers->maxquerydepth = max_query_depth;
 
     /* Context for events is created only when needed */
@@ -5506,7 +5511,7 @@ bool AfterTriggerPendingOnRel(Oid relid)
  * ----------
  */
 static void AfterTriggerSaveEvent(EState* estate, ResultRelInfo* relinfo, uint32 event, bool row_trigger,
-    Oid oldPartitionOid, Oid newPartitionOid, int2 bucketid, HeapTuple oldtup, HeapTuple newtup, List* recheckIndexes,
+    Oid oldPartitionOid, Oid newPartitionOid, HeapTuple oldtup, HeapTuple newtup, List* recheckIndexes,
     Bitmapset* modifiedCols)
 {
     Relation rel = relinfo->ri_RelationDesc;
@@ -5693,7 +5698,7 @@ static void AfterTriggerSaveEvent(EState* estate, ResultRelInfo* relinfo, uint32
                 default:
                     ereport(ERROR,
                         (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
-                            errmsg("unrecognized RI_FKey_trigger_type: %d", RI_FKey_trigger_type(trigger->tgfoid))));             
+                            errmsg("unrecognized RI_FKey_trigger_type: %d", RI_FKey_trigger_type(trigger->tgfoid))));
             }
         }
 
@@ -5717,7 +5722,6 @@ static void AfterTriggerSaveEvent(EState* estate, ResultRelInfo* relinfo, uint32
         new_shared.ats_relid = RelationGetRelid(rel);
         new_shared.ats_oldPartid = oldPartitionOid;
         new_shared.ats_newPartid = newPartitionOid;
-        new_shared.ats_bucketid = bucketid;
         new_shared.ats_firing_id = 0;
 
 #ifdef PGXC
@@ -5968,7 +5972,7 @@ static void pgxc_ARNextNewRowpos(RowPointerData* rpid)
         /* At least of the first tuplestore has rows */
         rpid->rp_posid = rowpos1;
         if (rowpos2 >= 0) {
-            /* Both OLD and NEW are present 
+            /* Both OLD and NEW are present
              *
              * Both of them should have the same current row position.
              */
@@ -6542,7 +6546,7 @@ static char* rebuild_funcname_for_b_trigger(char* trigname, char* relname)
     do {
         if (uid++ > B_TRIGGER_ID_MAX) {
             ereport(ERROR,
-                (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), 
+                (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
                     errmsg("You cannot create the trigger function because there are too many name conflicts."),
                         errdetail("We need to build a function internal, please rename the trigger.")));
         }
@@ -6554,7 +6558,7 @@ static char* rebuild_funcname_for_b_trigger(char* trigname, char* relname)
             catlist = SearchSysCacheList1(PROCALLARGS, CStringGetDatum(funcname));
         }
         if (catlist != NULL) {
-            if (catlist->n_members > 0) 
+            if (catlist->n_members > 0)
                 ReleaseSysCacheList(catlist);
             else {
                 ReleaseSysCacheList(catlist);

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * parse_collate.cpp
@@ -825,7 +837,7 @@ static void merge_collation_state(Oid collation, CollateStrength strength, int l
                     return merge_diff_charset_collation(
                         collation, strength, location, derivation, charset, context_charset, context);
                 }
-                
+
                 if (collation != context->collation) {
                     /*
                      * Non-default implicit collation always beats default.
@@ -936,7 +948,7 @@ static void merge_diff_charset_collation(Oid collation, CollateStrength strength
     } else if (context->collation == BINARY_COLLATION_OID) {
         return;
     }
-    
+
     /* unicode charset has precedence */
     if (IS_UNICODE_ENCODING(charset)){
         context->collation = collation;
@@ -1112,7 +1124,7 @@ static void check_collate_expr_charset(ParseState *pstate, CollateExpr *cexpr, O
         return;
     }
     if (newcharset == PG_INVALID_ENCODING) {
-        /* 
+        /*
          * eg: _utf8mb4 'string' COLLATE "C" or
          *     'string' COLLATE 'utf8mb4_unicode_ci' COLLATE "C" or
          *     'string' COLLATE "zh_CN.utf8" COLLATE "C"

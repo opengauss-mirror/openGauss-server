@@ -205,7 +205,7 @@ results = client.vector_search(
     probes=None,                     # IVFFlat query parameter
     diskann_probes=None,             # DiskANN query parameter
     rbq_query_bits=None,             # RaBitQ quantization query bits
-    rbq_refinek=None,                # RaBitQ refine candidate pool size
+    rbq_refinek=None,                # RaBitQ reranking multiplier (float, [0, 1000])
 )
 ```
 
@@ -730,7 +730,7 @@ results = client.vector_search(
     metric="cosine",
     ef_search=100,
     rbq_query_bits=8,       # Query vector quantization bits range from 1 to 8
-    rbq_refinek=10.0        # Refine candidate pool size ranges from 1 to 2000000000
+    rbq_refinek=10.0        # RaBitQ reranking multiplier (float, [0, 1000])
 )
 
 # HNSW-PQ query

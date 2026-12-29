@@ -58,6 +58,94 @@ select * from range_list where user_no = '1' order by 1, 2, 3, 4;
 reset enable_seqscan;
 reset enable_bitmapscan;
 
+-- Give each leaf several pages without adding rows for the keys used by EXECUTE.
+INSERT INTO range_list
+SELECT CASE WHEN i % 4 < 2 THEN '201901' ELSE '201905' END,
+       (i % 2 + 1)::text, repeat('x', 30), i FROM generate_series(1, 2048) i;
+ANALYZE range_list;
+\pset format unaligned
+SELECT name, boot_val FROM pg_settings
+WHERE name IN ('partition_iterator_elimination', 'partition_page_estimation') ORDER BY name;
+
+BEGIN;
+SET LOCAL query_dop = 1;
+SET LOCAL plan_cache_mode = force_generic_plan;
+SET LOCAL partition_iterator_elimination = off;
+SET LOCAL partition_page_estimation = off;
+\set leaf_query 'SELECT /*+ tablescan(range_list) */ month_code, dept_code FROM range_list WHERE month_code = $1 AND dept_code = $2'
+PREPARE leaf_scan(varchar, varchar) AS :leaf_query;
+EXPLAIN PLAN SET STATEMENT_ID = 'iterator_off' FOR EXECUTE leaf_scan('201902', '2');
+
+SET LOCAL partition_iterator_elimination = on;
+DEALLOCATE leaf_scan;
+PREPARE leaf_scan(varchar, varchar) AS :leaf_query;
+EXPLAIN PLAN SET STATEMENT_ID = 'iterator_on' FOR EXECUTE leaf_scan('201902', '2');
+PREPARE parent_scan(varchar) AS SELECT /*+ tablescan(range_list) */ * FROM range_list WHERE month_code = $1;
+EXPLAIN PLAN SET STATEMENT_ID = 'two_leaves' FOR EXECUTE parent_scan('201902');
+SELECT statement_id, operation FROM plan_table
+WHERE statement_id IN ('iterator_off', 'iterator_on', 'two_leaves') ORDER BY statement_id, id;
+
+-- Replan the same scan with only page estimation changed; compare costs within this run.
+SET LOCAL partition_page_estimation = on;
+DEALLOCATE leaf_scan;
+PREPARE leaf_scan(varchar, varchar) AS :leaf_query;
+EXPLAIN PLAN SET STATEMENT_ID = 'pages_on' FOR EXECUTE leaf_scan('201902', '2');
+SELECT p.cost < i.cost AS single_leaf_cost_lower
+FROM plan_table p JOIN plan_table i ON p.options = i.options
+WHERE p.statement_id = 'pages_on' AND i.statement_id = 'iterator_on' AND p.options = 'PARTITIONED SEQ SCAN';
+EXECUTE leaf_scan('201902', '2');
+EXECUTE leaf_scan('201903', '1');
+EXECUTE leaf_scan('201903', '3');
+DEALLOCATE leaf_scan;
+DEALLOCATE parent_scan;
+
+-- One local B-tree can supply both extrema. The MIN filter also needs a heap column.
+CREATE INDEX agg_sales_month ON range_list (sales_amt, month_code) LOCAL;
+CREATE TEMP VIEW leaf_min AS
+    SELECT min(sales_amt) FROM range_list
+    WHERE (month_code = '201901' OR month_code = '201902') AND sales_amt % 4 = 0 AND user_no <> '1';
+CREATE TEMP VIEW leaf_max AS
+    SELECT max(sales_amt) FROM range_list
+    WHERE (month_code = '201903' OR month_code = '201905') AND sales_amt % 4 = 2;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+EXPLAIN (COSTS OFF) SELECT * FROM leaf_min;
+SELECT * FROM leaf_min;
+EXPLAIN (COSTS OFF) SELECT * FROM leaf_max;
+SELECT * FROM leaf_max;
+
+-- A standalone BOOL_OR can take the greatest non-null Boolean from the index.
+CREATE INDEX agg_sale_flag ON range_list ((sales_amt < 10)) LOCAL;
+EXPLAIN (COSTS OFF) SELECT bool_or(sales_amt < 10) FROM range_list
+WHERE month_code = '201901' AND dept_code = '1';
+SELECT bool_or(sales_amt < 10) FROM range_list WHERE month_code = '201901' AND dept_code = '1';
+
+-- Compare the bitmap heap cost on the same leaf, then check the results with a sequential scan.
+CREATE TEMP VIEW leaf_totals AS
+    SELECT sum(sales_amt), count(*), avg(sales_amt)::numeric(10,2) AS avg,
+           bool_and(sales_amt < 10), bool_or(sales_amt < 10), every(sales_amt > 0)
+    FROM range_list WHERE month_code = '201901' AND dept_code = '1' AND sales_amt <= 16;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_indexonlyscan = off;
+SET LOCAL enable_bitmapscan = on;
+SET LOCAL partition_page_estimation = off;
+EXPLAIN PLAN SET STATEMENT_ID = 'agg_bitmap_off' FOR SELECT * FROM leaf_totals;
+SET LOCAL partition_page_estimation = on;
+EXPLAIN PLAN SET STATEMENT_ID = 'agg_bitmap_on' FOR SELECT * FROM leaf_totals;
+SELECT * FROM leaf_totals;
+SET LOCAL enable_bitmapscan = off;
+SET LOCAL enable_seqscan = on;
+EXPLAIN PLAN SET STATEMENT_ID = 'agg_seq' FOR SELECT * FROM leaf_totals;
+SELECT * FROM leaf_totals;
+SELECT b.options AS bitmap_scan, s.options AS seq_scan, b.cost < old.cost AS bitmap_cost_lower
+FROM plan_table b
+JOIN plan_table old ON old.statement_id = 'agg_bitmap_off' AND old.options = b.options
+JOIN plan_table s ON s.statement_id = 'agg_seq' AND s.operation = 'TABLE ACCESS'
+WHERE b.statement_id = 'agg_bitmap_on' AND b.operation = 'TABLE ACCESS';
+ROLLBACK;
+\unset leaf_query
+\pset format aligned
+
 drop table range_list;
 
 CREATE TABLE range_list

@@ -1,8 +1,18 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+/*
  * nodeSequence.cpp
  *   Routines to handle Sequence node.
  *
- * Portions Copyright (c) 2023 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2018, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -18,11 +28,11 @@
  */
 #ifdef USE_SPQ
 #include "postgres.h"
- 
+
 #include "executor/node/nodeSequence.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
- 
+
 SequenceState *ExecInitSequence(Sequence *node, EState *estate, int eflags)
 {
     SequenceState *sequenceState;
@@ -69,7 +79,7 @@ SequenceState *ExecInitSequence(Sequence *node, EState *estate, int eflags)
 
     return sequenceState;
 }
- 
+
 /*
  * completeSubplan
  *   Execute a given subplan to completion.
@@ -81,7 +91,7 @@ static void completeSubplan(PlanState *subplan)
     while (ExecProcNode(subplan) != NULL) {
     }
 }
- 
+
 TupleTableSlot *ExecSequence(PlanState *state)
 {
     SequenceState *node = castNode(SequenceState, state);
@@ -115,7 +125,7 @@ TupleTableSlot *ExecSequence(PlanState *state)
      */
     return result;
 }
- 
+
 void ExecEndSequence(SequenceState *node)
 {
     int no = 0;
@@ -126,7 +136,7 @@ void ExecEndSequence(SequenceState *node)
         ExecEndNode(node->subplans[no]);
     }
 }
- 
+
 void ExecReScanSequence(SequenceState *node)
 {
     int i = 0;

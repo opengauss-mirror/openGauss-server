@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * instr_handle_mgr.cpp
@@ -176,8 +174,9 @@ void statement_init_metric_context()
     } else {
         instr_stmt_report_stat_at_handle_init();
         instr_stmt_reset_wait_events_bitmap();
-        if (is_stmt_wait_events_enabled()) {
-            BEENTRY_STMEMENET_CXT.enable_wait_events_bitmap = true;
+        BEENTRY_STMEMENET_CXT.enable_wait_events_bitmap = is_stmt_wait_events_enabled() &&
+            !BEENTRY_STMEMENET_CXT.is_wait_events_oom && BEENTRY_STMEMENET_CXT.wait_events != NULL;
+        if (BEENTRY_STMEMENET_CXT.enable_wait_events_bitmap) {
             instr_stmt_copy_wait_events();
         }
         if (IsConnFromCoord()) {
@@ -509,7 +508,7 @@ void PLSQLStmtTrackStack::reset_current_info()
  */
 void PLSQLStmtTrackStack::push()
 {
-    if (IsInitdb || (IS_UNIQUE_SQL_TRACK_TOP && !u_sess->unique_sql_cxt.is_open_cursor) || 
+    if (IsInitdb || (IS_UNIQUE_SQL_TRACK_TOP && !u_sess->unique_sql_cxt.is_open_cursor) ||
         CURRENT_STMT_METRIC_HANDLE == NULL) {
         return;
     }
@@ -531,7 +530,7 @@ void PLSQLStmtTrackStack::push()
  */
 void PLSQLStmtTrackStack::pop()
 {
-    if (IsInitdb || (IS_UNIQUE_SQL_TRACK_TOP && !u_sess->unique_sql_cxt.is_open_cursor) || 
+    if (IsInitdb || (IS_UNIQUE_SQL_TRACK_TOP && !u_sess->unique_sql_cxt.is_open_cursor) ||
         CURRENT_STMT_METRIC_HANDLE == NULL) {
         return;
     }

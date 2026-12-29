@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * numeric.c
@@ -3729,7 +3741,7 @@ Datum numeric_avg_accum_numeric(PG_FUNCTION_ARGS)
 {
     NumericAggState *state;
     state = PG_ARGISNULL(0) ? NULL : (NumericAggState *) PG_GETARG_POINTER(0);
- 
+
     if (!PG_ARGISNULL(1)) {
         /* Create the state data when we see the first non-null input. */
         if (state == NULL) {
@@ -4042,7 +4054,7 @@ static Numeric numeric_stddev_internal_numeric(NumericAggState* state, bool vari
     init_var(&vN);
     init_var(&vsumX);
     init_var(&vsumX2);
- 
+
     int8_to_numericvar(state->N, &vN);
     /*
      * Sample stddev and variance are undefined when N <= 1; population stddev
@@ -5563,7 +5575,7 @@ static void apply_typmod(NumericVar* var, int32 typmod)
     scale = (int16)(((uint32)typmod) & 0xffff);
     if (scale == PG_INT16_MIN && DB_IS_CMPT(A_FORMAT)) {
         precision = ceil(log10(2) * precision);
-        
+
         /* Round the float value to target precision (and set var->dscale) */
         round_float_var(var, precision);
     } else {
@@ -5649,7 +5661,7 @@ static void round_float_var(NumericVar* var, int precision)
     all_di = exponent + var->dscale + 1;
 
     power_var_int(&const_ten, exponent, denom_scale, &denominator);
-    
+
     if (all_di >= precision) {
         div_var(var, &denominator, &significand, precision - 1, true);
     } else {
@@ -8059,7 +8071,7 @@ static void power_var_int(NumericVar* base, int exp, int exp_dscale, NumericVar*
      * pattern of exp.
      *
      */
-    
+
     /*
      * Approximate number of significant digits in the result.  Note that the
      * underflow test above, together with the choice of rscale, ensures that
@@ -8728,10 +8740,10 @@ Datum bin_to_num(PG_FUNCTION_ARGS)
         if (elemNulls[i]) {
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                 errmsg("illegal argument for function")));   
+                 errmsg("illegal argument for function")));
         }
         arg = DatumGetNumeric(elemValues[i]);
-        argD = numeric_to_double_no_overflow(arg);        
+        argD = numeric_to_double_no_overflow(arg);
         if (argD > INT32_MAX) {
             argI = INT32_MAX;
         } else if (argD < INT32_MIN) {
@@ -8739,7 +8751,7 @@ Datum bin_to_num(PG_FUNCTION_ARGS)
         } else {
             argI = (argD < 0) ? ceil(argD) : floor(argD);
         }
-        
+
         if (argI == 0) {
             result = DirectFunctionCall2(numeric_add, result, result);
         } else if (argI == 1) {
@@ -8748,7 +8760,7 @@ Datum bin_to_num(PG_FUNCTION_ARGS)
         } else {
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                 errmsg("argument %d is out of range", argI)));    
+                 errmsg("argument %d is out of range", argI)));
         }
     }
 
@@ -20449,7 +20461,7 @@ Datum try_direct_convert_numeric_normal_to_fast(Datum value, ScalarVector *arr)
             return NumericGetDatum(val);
         else
             return NumericGetDatum(DatumGetNumeric(value));
-    }   
+    }
 }
 
 /*

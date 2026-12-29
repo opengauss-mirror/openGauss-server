@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * barrier_creator.cpp
@@ -221,15 +219,15 @@ static void AllocBarrierLsnInfo(int nodeSize)
     int rc;
     g_instance.archive_obs_cxt.barrier_lsn_info = (ArchiveBarrierLsnInfo *)palloc0(
         sizeof(ArchiveBarrierLsnInfo) * nodeSize);
-    rc = memset_s(g_instance.archive_obs_cxt.barrier_lsn_info, 
-        sizeof(ArchiveBarrierLsnInfo) * nodeSize, 0, 
+    rc = memset_s(g_instance.archive_obs_cxt.barrier_lsn_info,
+        sizeof(ArchiveBarrierLsnInfo) * nodeSize, 0,
         sizeof(ArchiveBarrierLsnInfo) * nodeSize);
     securec_check(rc, "", "");
 }
 #endif
 
 #ifdef ENABLE_MULTIPLE_NODES
-static void BarrierCreatorPoolerReload(void) 
+static void BarrierCreatorPoolerReload(void)
 {
     destroy_handles();
     processPoolerReload();

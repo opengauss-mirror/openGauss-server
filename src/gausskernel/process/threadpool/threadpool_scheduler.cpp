@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * threadpool_scheduler.cpp
@@ -150,7 +148,7 @@ void ThreadPoolScheduler::DynamicAdjustThreadPool()
 {
     for (int i = 0; i < m_groupNum; i++) {
         pg_memory_barrier();
-        if (pmState == PM_RUN && m_canAdjustPool) {
+        if ((pmState == PM_RUN || pmState == PM_HOT_STANDBY) && m_canAdjustPool) {
             AdjustWorkerPool(i);
             AdjustStreamPool(i);
         }
@@ -191,6 +189,10 @@ void ThreadPoolScheduler::ShutDown() const
 
 void ThreadPoolScheduler::AdjustWorkerPool(int idx)
 {
+    if (pmState != PM_RUN) {
+        return;
+    }
+
     ThreadPoolGroup* group = m_groups[idx];
     /* When no idle worker and no task has been processed, the system may hang. */
     if (group->IsGroupTooBusy()) {
@@ -257,4 +259,3 @@ void ThreadPoolScheduler::ReduceWorkerIfNecessary(int groupIdx)
         m_freeTestCount[groupIdx] = 0;
     }
 }
-

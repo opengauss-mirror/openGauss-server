@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  * snapshot.cpp
  *
@@ -318,7 +316,7 @@ static void CheckPermission()
             errdetail("only system admin or replication role or a member of the gs_role_replication role"
                 "can terminate snapshot thread"),
             errcause("The user does not have system admin privilege"), erraction("Grant system admin to user")));
-    } 
+    }
 }
 /*
  * kill snapshot thread
@@ -781,7 +779,7 @@ void SnapshotNameSpace::DeleteTablesData(const char** views, int numViews, uint6
         appendStringInfo(&query, "delete from snapshot.snap_%s where snapshot_id = %lu", views[i], snapid);
         if (!SnapshotNameSpace::ExecuteQuery(query.data, SPI_OK_DELETE)) {
             ereport(ERROR, (errmodule(MOD_WDR_SNAPSHOT), errcode(ERRCODE_DATA_EXCEPTION),
-                errmsg("clean table of snap_%s is failed", views[i]), 
+                errmsg("clean table of snap_%s is failed", views[i]),
                 errdetail("N/A"),
                 errcause("System error."),
                 erraction("Check whether the snapshot retry is successful")));
@@ -1049,7 +1047,7 @@ void SnapshotNameSpace::CreateSnapStatTables(void)
     appendStringInfo(
         &createTs, "create table snapshot.tables_snap_timestamp(snapshot_id bigint not null, db_name text, "
         "tablename text, start_ts timestamp with time zone, end_ts timestamp with time zone)");
-    
+
     initStringInfo(&createSnapshot);
     appendStringInfo(
         &createSnapshot, "create table snapshot.snapshot(snapshot_id bigint not null, "

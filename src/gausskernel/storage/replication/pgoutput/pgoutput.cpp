@@ -1,9 +1,19 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+/*
  *
  * pgoutput.cpp
  * 		Logical Replication output plugin
  *
- * Portions Copyright (c) 2021 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2012-2015, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
@@ -444,7 +454,7 @@ static void pgoutput_change(LogicalDecodingContext *ctx, ReorderBufferTXN *txn, 
             return;
         }
         relation = rewriteRelation;
-    
+
         if (REORDER_BUFFER_CHANGE_INSERT == change->action) {
             Oid replidindex = RelationGetReplicaIndex(relation);
             if (!OidIsValid(replidindex)) {
@@ -684,7 +694,7 @@ static void pgoutput_ddl(LogicalDecodingContext *ctx, ReorderBufferTXN *txn, XLo
             oldctx = MemoryContextSwitchTo(ctx->context);
             txndata->deleted_relids = lappend_oid(txndata->deleted_relids,
                                                     relid);
-            MemoryContextSwitchTo(oldctx);     
+            MemoryContextSwitchTo(oldctx);
         }
             return;
         case DCT_TableDropEnd:
@@ -732,7 +742,7 @@ static void pgoutput_ddl(LogicalDecodingContext *ctx, ReorderBufferTXN *txn, XLo
                 init_txn_data(ctx, txn);
 
                 txndata = (PGOutputTxnData *) txn->output_plugin_private;
-                
+
                 old = MemoryContextSwitchTo(ctx->context);
 
                 txndata->deleted_typeids = lappend_oid(txndata->deleted_typeids,
@@ -756,7 +766,7 @@ static void pgoutput_ddl(LogicalDecodingContext *ctx, ReorderBufferTXN *txn, XLo
         case DCT_NewPub:
             /* do nothing */
             break;
-        
+
         default:
             elog(ERROR, "unsupported type %d", cmdtype);
             break;

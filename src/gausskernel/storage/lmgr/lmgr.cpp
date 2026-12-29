@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * lmgr.cpp
  *	  openGauss lock manager code
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -1065,6 +1075,12 @@ void DescribeLockTag(StringInfo buf, const LOCKTAG *tag)
                              tag->locktag_field3,
                              tag->locktag_field2,
                              tag->locktag_field1);
+            break;
+        case LOCKTAG_LOGICAL_APPLY:
+            appendStringInfo(buf, _("logical apply subscription %u transaction %lu kind %u"),
+                tag->locktag_field2,
+                ((uint64)tag->locktag_field3 << (sizeof(uint32) * BITS_PER_BYTE)) | tag->locktag_field4,
+                tag->locktag_field5);
             break;
         case LOCKTAG_USERLOCK:
             /* reserved for old contrib code, now on pgfoundry */

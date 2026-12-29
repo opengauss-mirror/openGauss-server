@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * ss_init.cpp
@@ -540,8 +538,8 @@ static void SetOckLogPath(knl_instance_attr_dms* dms_attr, char *ock_log_path)
     }
 }
 
-static void SetWorkThreadpoolConfig(dms_profile_t *profile) 
-{    
+static void SetWorkThreadpoolConfig(dms_profile_t *profile)
+{
     char* attr = TrimStr(g_instance.attr.attr_storage.dms_attr.work_thread_pool_attr);
     if (IS_NULL_STR(attr)) {
         profile->enable_mes_task_threadpool = false;
@@ -556,7 +554,7 @@ static void SetWorkThreadpoolConfig(dms_profile_t *profile)
 }
 
 #ifdef USE_ASSERT_CHECKING
-static void set_dms_fi() 
+static void set_dms_fi()
 {
     knl_session_attr_dms* attr = &u_sess->attr.attr_storage.dms_attr;
     ss_fi_set_entries(DDES_FI_TYPE_PACKET_LOSS, (unsigned int *)attr->packet_loss.fi_entries,

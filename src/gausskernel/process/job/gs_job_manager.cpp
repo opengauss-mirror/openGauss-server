@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  *
  * gs_job_manager.cpp
@@ -155,7 +153,7 @@ HeapTuple search_from_pg_job(Relation pg_job_rel, Datum job_name)
     scan_key_info2.attribute_value = PointerGetDatum(u_sess->proc_cxt.MyProcPort->database_name);
     scan_key_info2.attribute_number = Anum_pg_job_dbname;
     scan_key_info2.procedure = F_NAMEEQ;
-    
+
     List *tuples = search_by_sysscan_2(pg_job_rel, &scan_key_info1, &scan_key_info2);
     if (tuples == NIL) {
         return NULL;

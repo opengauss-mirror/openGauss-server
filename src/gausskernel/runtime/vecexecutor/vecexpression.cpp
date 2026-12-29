@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * vecexpression.cpp
@@ -235,7 +233,7 @@ static ScalarVector* ExecEvalVecRownum(
     Assert(pSelection != NULL);
     ScalarValue* pDest = pVector->m_vals;
     int64 ps_rownum = exprstate->ps->ps_rownum;
-    
+
     for (int i = 0; i < econtext->align_rows; i++) {
         SET_NOTNULL(pVector->m_flag[i]);
         pDest[i] = ++ps_rownum ;
@@ -1526,7 +1524,7 @@ static ScalarVector* ExecEvalVecHashFilter(
             }
         } else {
             // pick up exec node based on bucket list in pgxc_group
-            modulo = hfstate->bucketMap[(unsigned int)abs((int)hashValue[rowindex]) & 
+            modulo = hfstate->bucketMap[(unsigned int)abs((int)hashValue[rowindex]) &
                                         (uint32)(hfstate->bucketCnt - 1)];
             nodeIndex = hfstate->nodelist[modulo];
 
@@ -2814,7 +2812,7 @@ ExprState* ExecInitVecExpr(Expr* node, PlanState* parent)
                     case NAMEOID:
                         ptr = DispatchCoerceIOFunc<NAMEOID>(outputFunc);
                         break;
-                    
+
                     default:
                         ptr = DispatchCoerceIOFunc<VARCHAROID>(outputFunc);
                         break;
@@ -2990,8 +2988,8 @@ ExprState* ExecInitVecExpr(Expr* node, PlanState* parent)
             }
 
             hstate->arg = outlist;
-            hstate->bucketMap = get_bucketmap_by_execnode(parent->plan->exec_nodes, 
-                                                          parent->state->es_plannedstmt, 
+            hstate->bucketMap = get_bucketmap_by_execnode(parent->plan->exec_nodes,
+                                                          parent->state->es_plannedstmt,
                                                           &hstate->bucketCnt);
             hstate->nodelist = (uint2*)palloc(list_length(htest->nodeList) * sizeof(uint2));
             foreach (l, htest->nodeList)

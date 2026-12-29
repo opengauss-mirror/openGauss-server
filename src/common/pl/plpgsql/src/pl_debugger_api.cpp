@@ -1,17 +1,15 @@
 /* -------------------------------------------------------------------------
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  * pl_debugger_api.cpp      - debug functions for the PL/pgSQL
  *            procedural language
@@ -23,6 +21,7 @@
  */
 #include "utils/plpgsql_domain.h"
 #include "commands/copy.h"
+#include "catalog/catalog.h"
 #include "catalog/pg_authid.h"
 #include "utils/builtins.h"
 #include "funcapi.h"
@@ -90,7 +89,7 @@ static Datum get_tuple_lineno_and_query(DebugClientInfo* client)
     errno_t rc = 0;
 
     char* new_fir = TrimStr(fir);
-    
+
     if (new_fir == NULL) {
         ReportInvalidMsg(client->rec_buffer);
         PG_RETURN_DATUM(0);
@@ -349,7 +348,7 @@ Datum debug_client_info_code(PG_FUNCTION_ARGS)
     /*
      * Anonymous block debugging call info_code() needs to get
      * information from the server, so set needAttach to TRUE
-     * Procedure and function get information from system table, 
+     * Procedure and function get information from system table,
      * info_code() can be called at any time, so set needAttach to FALSE.
      */
     InterfaceCheck("info_code", !OidIsValid(funcid));
@@ -1287,7 +1286,7 @@ static List* collect_breakable_line_oid(Oid funcOid)
         PG_RE_THROW();
     }
     PG_END_TRY();
-    
+
     return collect_breakable_line(func);
 }
 
@@ -1455,8 +1454,7 @@ bool CheckPlpgsqlFunc(Oid funcoid, bool report_error)
     }
     pfree(langname);
     Oid nspoid = get_func_namespace(funcoid);
-    if ((nspoid <= FirstNormalObjectId && nspoid != PG_PUBLIC_NAMESPACE) ||
-        funcoid <= FirstNormalObjectId) {
+    if (IsSysSchema(nspoid) || funcoid < FirstNormalObjectId) {
         if (report_error) {
             ereport(ERROR,
                 (errmodule(MOD_PLDEBUGGER), errcode(ERRCODE_WRONG_OBJECT_TYPE),
@@ -1523,7 +1521,7 @@ static void collect_breakable_line_walker(const List* stmts, List** lines)
                 break;
             }
 
-            case PLPGSQL_STMT_LOOP: 
+            case PLPGSQL_STMT_LOOP:
                 collect_breakable_line_walker(((PLpgSQL_stmt_loop*)stmt)->body, lines);
                 break;
 
@@ -1559,7 +1557,7 @@ static void collect_breakable_line_walker(const List* stmts, List** lines)
             case PLPGSQL_STMT_EXECSQL:
             case PLPGSQL_STMT_DYNEXECUTE:
             case PLPGSQL_STMT_DYNFORS:
-            case PLPGSQL_STMT_OPEN: 
+            case PLPGSQL_STMT_OPEN:
             case PLPGSQL_STMT_FETCH:
             case PLPGSQL_STMT_CLOSE:
             case PLPGSQL_STMT_COMMIT:
@@ -1601,4 +1599,3 @@ bool SetDebugCommGmsUsed(int commIdx, bool flag)
     debuglock.unLock();
     return rc;
 }
-

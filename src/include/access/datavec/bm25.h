@@ -1,12 +1,9 @@
 /*
-* Copyright (c) 2025 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -27,6 +24,7 @@
 #include "postgres.h"
 #include "storage/buf/bufpage.h"
 #include "access/genam.h"
+#include "access/itup.h"
 #include "access/generic_xlog.h"
 #include "lib/pairingheap.h"
 #include "nodes/execnodes.h"
@@ -75,6 +73,9 @@ typedef struct BM25ScanData {
     uint32 docId;
     float score;
     ItemPointerData heapCtid;
+    bool hasDocHash;
+    uint32 docHash;
+    uint32 nextScore;
 } BM25ScanData;
 
 typedef struct BM25TokenData {
@@ -100,11 +101,13 @@ typedef struct BM25ScanOpaqueData {
     uint32 expandedTimes;
     unsigned char* docIdMask;
     uint32 docIdMaskSize;
+    uint32 scanMaxDocId;
     HTAB* globalDfMap;
     MemoryContext scanMcxt;
     uint64 globalDocumentCount;
     uint64 globalTokenCount;
     BM25LocalScanState* localState;
+    struct BM25ScanDocScoreHashTable *scores;
 } BM25ScanOpaqueData;
 
 typedef BM25ScanOpaqueData *BM25ScanOpaque;
@@ -208,9 +211,69 @@ typedef struct BM25DocumentItem {
     uint32 docId;
     uint32 docLength;
     bool isActived;
+    /* Former padding. Only valid on an active V2 item tagged by its writer. */
+    uint32 docHash;
     uint64 tokenStartIdx;
     uint64 tokenEndIdx;
 } BM25DocumentItem;
+
+#define BM25_DOC_HASH_VALID INDEX_AM_RESERVED_BIT
+
+/* Do not derive these on-disk expectations from the struct they guard. */
+static constexpr Size BM25_DISK_DOC_SIZE = 40;
+static constexpr Size BM25_DISK_DOC_HASH_OFFSET = 20;
+static constexpr Size BM25_DISK_TOKEN_START_OFFSET = 24;
+static constexpr Size BM25_DISK_TOKEN_END_OFFSET = 32;
+static constexpr Size BM25_DISK_DOCS_PER_PAGE = 200;
+
+static_assert(sizeof(BM25DocumentItem) == BM25_DISK_DOC_SIZE &&
+    offsetof(BM25DocumentItem, docHash) == BM25_DISK_DOC_HASH_OFFSET &&
+    offsetof(BM25DocumentItem, tokenStartIdx) == BM25_DISK_TOKEN_START_OFFSET &&
+    offsetof(BM25DocumentItem, tokenEndIdx) == BM25_DISK_TOKEN_END_OFFSET &&
+    BM25_DOCUMENT_MAX_COUNT_IN_PAGE == BM25_DISK_DOCS_PER_PAGE, "BM25 document page layout changed");
+
+/* Active V2 slots use the AM bit for the CRC. On inactive slots it denotes
+ * ownership only after the page has been converted to the WAL array layout.
+ * A valid TID means inserting; an invalid TID means approved for retirement. */
+static inline bool BM25ArrayHasWalLayout(Page page)
+{
+    return ((PageHeader)page)->pd_upper == BM25PageDocumentAreaOffset(BM25_VERSION_VARBLOCK_POSTING);
+}
+
+static inline bool BM25DocPending(const BM25DocumentItem *doc)
+{
+    return !doc->isActived && (doc->ctid.t_info & INDEX_AM_RESERVED_BIT) != 0;
+}
+
+static inline bool BM25DocRetiring(const BM25DocumentItem *doc)
+{
+    return BM25DocPending(doc) && !ItemPointerIsValid(&doc->ctid.t_tid);
+}
+
+static inline BM25DocumentItem *BM25DocSlot(Page page, uint32 docId)
+{
+    return (BM25DocumentItem *)((char *)page + BM25PageDocumentAreaOffset(BM25_VERSION_VARBLOCK_POSTING) +
+        (docId % BM25_DOCUMENT_MAX_COUNT_IN_PAGE) * BM25_DOCUMENT_ITEM_SIZE);
+}
+
+struct BM25DocumentReservation {
+    uint32 docId;
+    BlockNumber block;
+    uint64 start;
+    uint64 end;
+    bool reused;
+};
+
+struct BM25DeleteTarget {
+    uint32 docId;
+    bool allowMissing;
+};
+
+Page BM25RegisterArray(GenericXLogState *state, Buffer buf, bool documentPage = false);
+BM25DocumentReservation BM25ReserveDocument(Relation index, const BM25EntryPages &pages, ItemPointer ctid,
+    uint32 tokenCount);
+float BM25BeginPostings(Relation index, const BM25DocumentReservation &slot, uint32 length);
+void BM25ActivateDocument(Relation index, const BM25DocumentReservation &slot, uint32 docHash);
 
 typedef struct BM25FreeDocumentItem {
     uint32 docId;
@@ -326,7 +389,6 @@ public:
           useVarBlock(false),
           curPayloadOffset(0)
     {
-        ItemPointerSetInvalid(&postingChainHead);
         ItemPointerSetInvalid(&curChunkCtid);
         Next(true);
     }
@@ -343,19 +405,17 @@ public:
           index(indexRel),
           docIdfilter(docIdMask),
           maxDocId(scanMaxDocId),
+          buf(InvalidBuffer),
+          page(NULL),
           useVarBlock(true),
           curPayloadOffset(0)
     {
         if (postingChainHeadArg != NULL && ItemPointerIsValid(postingChainHeadArg)) {
-            postingChainHead = *postingChainHeadArg;
             curChunkCtid = *postingChainHeadArg;
         } else {
-            ItemPointerSetInvalid(&postingChainHead);
             ItemPointerSetInvalid(&curChunkCtid);
             useVarBlock = false;
         }
-        buf = InvalidBuffer;
-        page = NULL;
         Next(true);
     }
 
@@ -380,10 +440,12 @@ public:
     Page page;
 
     /* VarBlock posting chain (version >= BM25_VERSION_VARBLOCK_POSTING) */
-    ItemPointerData postingChainHead;
     bool useVarBlock;
     ItemPointerData curChunkCtid;
     uint32 curPayloadOffset;
+    /* The chunk and its upper bound are valid only while buf is pinned and share-locked. */
+    const struct VarBlockChunkHeader *chunk = nullptr;
+    uint32 chunkLastDocId = 0;
 };  // struct BM25ScanCursor
 
 struct BM25Scorer : public BaseObject {
@@ -414,12 +476,15 @@ void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap);
 void BM25AppendPage(Relation index, Buffer *buf, Page *page, ForkNumber forkNum, GenericXLogState **state,
     bool building);
 void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap);
-/*
- * docIdIsMonotonicNew: if non-NULL, set to true when docId comes from nextDocId (append preserves
- * posting sort); false when taken from the free list (may need full reorder to keep docId order).
- */
+/* Online VarBlock writers never unlink a chunk or move postings to an existing neighbour. */
+void BM25InsertPosting(Relation index, const BM25PageLocationInfo &location, const BM25TokenPostingItem &item,
+    float score);
+void BM25DeletePostings(Relation index, const BM25PageLocationInfo &location, ItemPointerData head,
+    const BM25DeleteTarget *docIds, size_t count);
+void BM25RetireDocuments(Relation index, const BM25EntryPages &pages, const BM25DocumentItem *docs, size_t count);
+/* Allocation order does not imply publication order. Only the legacy page format uses this hint. */
 uint32 BM25AllocateDocId(Relation index, bool building, uint32 docTokenCount, bool *docIdIsMonotonicNew);
-uint32 BM25AllocateTokenId(Relation index);
+uint32 BM25AllocateTokenId(Relation index, bool building);
 void BM25IncreaseDocAndTokenCount(Relation index, uint32 tokenCount, float &avgdl, bool building);
 void RecordDocBlkno2DocBlknoTable(Relation index, BM25DocMetaPage docMetaPage,
     BlockNumber newDocBlkno, bool building, ForkNumber forkNum);

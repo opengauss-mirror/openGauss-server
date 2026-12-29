@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* ------------------------------------------------------------------------
  *
  * geqo_erx.cpp
@@ -372,14 +384,14 @@ static Gene edge_failure(PlannerInfo* root, Gene* gene, int index, Edge* edge_ta
         }
 
         elog(LOG, "no edge found via random decision with remaining edges");
-    } else {  
+    } else {
         /*
          * edge table seems to be empty; this happens sometimes on the last point
          * due to the fact that the first point is removed from the table even
          * though only one of its edges has been determined
          *
          * occurs only at the last point in the tour;
-         * simply look for the point which is not yet used 
+         * simply look for the point which is not yet used
          */
         for (i = 1; i <= num_gene; i++)
             if (edge_table[i].unused_edges >= 0)

@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+/*
  * objectaccess.h
  *
  *		Object access hooks.
@@ -9,6 +21,8 @@
 
 #ifndef OBJECTACCESS_H
 #define OBJECTACCESS_H
+
+#include "catalog/pg_proc.h"
 
 /*
  * Object access hooks are intended to be called just before or just after
@@ -24,10 +38,10 @@
  *
  * Other types may be added in the future.
  */
-typedef enum ObjectAccessType
-{
-	OAT_POST_CREATE,
-	OAT_DROP,
+typedef enum ObjectAccessType {
+    OAT_POST_CREATE,
+    OAT_DROP,
+    OAT_FUNCTION_EXECUTE,
 } ObjectAccessType;
 
 /*
@@ -60,6 +74,9 @@ extern THR_LOCAL PGDLLIMPORT object_access_hook_type object_access_hook;
 								  (objectId),(subId),(arg));		\
 	} while(0)
 
-#define InvokeFunctionExecuteHook(objectId)
+static inline void InvokeFunctionExecuteHook(Oid objectId)
+{
+    InvokeObjectAccessHook(OAT_FUNCTION_EXECUTE, ProcedureRelationId, objectId, 0, NULL);
+}
 
 #endif   /* OBJECTACCESS_H */

@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  *
  * ledger_check.cpp
@@ -61,25 +59,11 @@ static uint64 gen_usertable_hash_sum(Relation rel)
     TupleDesc desc = rel->rd_att;
     Snapshot snapshot = GetActiveSnapshot();
     TableScanDesc scan;
-    if (RELATION_CREATE_BUCKET(rel)) {
-        Relation bucket_rel = NULL;
-        oidvector *bucket_list = searchHashBucketByOid(rel->rd_bucketoid);
-        for (int i = 0; i < bucket_list->dim1; i++) {
-            bucket_rel = bucketGetRelation(rel, NULL, bucket_list->values[i]);
-            scan = heap_beginscan(bucket_rel, snapshot, 0, NULL);
-            while ((tuple = heap_getnext(scan, ForwardScanDirection)) != NULL) {
-                rel_hash += DatumGetUInt64(heap_getattr(tuple, hash_natt + 1, desc, &is_null));
-            }
-            heap_endscan(scan);
-            bucketCloseRelation(bucket_rel);
-        }
-    } else {
-        scan = heap_beginscan(rel, snapshot, 0, NULL);
-        while ((tuple = heap_getnext(scan, ForwardScanDirection)) != NULL) {
-            rel_hash += DatumGetUInt64(heap_getattr(tuple, hash_natt + 1, desc, &is_null));
-        }
-        heap_endscan(scan);
+    scan = heap_beginscan(rel, snapshot, 0, NULL);
+    while ((tuple = heap_getnext(scan, ForwardScanDirection)) != NULL) {
+        rel_hash += DatumGetUInt64(heap_getattr(tuple, hash_natt + 1, desc, &is_null));
     }
+    heap_endscan(scan);
     return rel_hash;
 }
 

@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * ipc.cpp
@@ -8,7 +19,6 @@
  * exit-time cleanup for either a postmaster or a backend.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -547,7 +557,7 @@ void on_proc_exit(pg_on_exit_callback function, Datum arg)
 {
     if (t_thrd.storage_cxt.on_proc_exit_index >= MAX_ON_EXITS)
         ereport(FATAL, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg_internal("out of on_proc_exit slots")));
-    
+
     /* reregister when cache miss on thread pool mode */
     if ((function == AtProcExit_Files || function == smgrshutdown) && EnableLocalSysCache()) {
         for (int i = 0; i < t_thrd.storage_cxt.on_proc_exit_index; i++) {
@@ -759,4 +769,3 @@ bool IsCalledInSessExit(pg_on_exit_callback func)
     }
     return false;
 }
-

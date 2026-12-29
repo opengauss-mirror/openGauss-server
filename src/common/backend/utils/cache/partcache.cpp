@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  *
  * partcache.cpp
@@ -143,12 +141,7 @@ static Partition AllocatePartitionDesc(Form_pg_partition partp)
 
 StorageType PartitionGetStorageType(Partition partition, Oid parentOid)
 {
-    HeapTuple  pg_class_tuple;
-    StorageType  storageType;
-    bool  isNull = false;
-    Datum datum;
-
-    pg_class_tuple = ScanPgRelation(parentOid, true, false);
+    HeapTuple pg_class_tuple = ScanPgRelation(parentOid, true, false);
     if (!HeapTupleIsValid(pg_class_tuple)) {
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -156,20 +149,10 @@ StorageType PartitionGetStorageType(Partition partition, Oid parentOid)
             errcause("Invalid parameter value."), erraction("Check the pg_class entry.")));
     }
 
-    /* fetch relbucketoid from pg_class tuple */
-    datum = heap_getattr(pg_class_tuple,
-                         Anum_pg_class_relbucket,
-                         GetDefaultPgClassDesc(),
-                         &isNull);
-    if (isNull) {
-        storageType = HEAP_DISK;
-    } else {
-        storageType = SEGMENT_PAGE;
-    }
-
+    bool isNull = heap_attisnull(pg_class_tuple, Anum_pg_class_relbucket, GetDefaultPgClassDesc());
     heap_freetuple_ext(pg_class_tuple);
 
-    return storageType;
+    return isNull ? HEAP_DISK : SEGMENT_PAGE;
 }
 
 Partition PartitionBuildDesc(Oid targetPartId, StorageType storage_type, bool insertIt, bool buildPartMap)
@@ -697,8 +680,8 @@ void PartitionClearPartition(Partition partition, bool rebuild)
              * If an invalid message is received during build, the newpart will
              * be discarded and the partition will be rebuilt locally.
              */
-            if (newpart && partition->partMap != NULL && 
-                PartitionHasSubpartition(newpart) && 
+            if (newpart && partition->partMap != NULL &&
+                PartitionHasSubpartition(newpart) &&
                 newpart->pd_part->parttype == PART_OBJ_TYPE_TABLE_PARTITION)
             {
                 int offset = PushInvalMsgProcList(newpart->pd_id);
@@ -725,7 +708,7 @@ void PartitionClearPartition(Partition partition, bool rebuild)
          * reasonably could read system catalogs.  That range must be free
          * from invalidation processing.  See RelationBuildDesc() manipulation
          * of in_progress_list.
-         * 
+         *
          * To avoid adding code to reset b_can_not_process when return
          * in the newpart==NULL branch.
          */
@@ -774,15 +757,9 @@ void PartitionClearPartition(Partition partition, bool rebuild)
         securec_check(rc, "\0", "\0");
 
         /* toast OID override must be preserved */
-        SWAPFIELD(Oid, pd_toastoid);	
+        SWAPFIELD(Oid, pd_toastoid);
         /* pgstat_info must be preserved */
         SWAPFIELD(struct PgStat_TableStatus*, pd_pgstat_info);
-
-        /* newcbi flag and its related information must be preserved */
-        if (newpart->newcbi) {
-            SWAPFIELD(bool, newcbi);
-            partition->pd_node.bucketNode = newpart->pd_node.bucketNode;
-        }
 
         /*
          * The old partMap pointer has be used by a opened relation.
@@ -1540,11 +1517,6 @@ Relation partitionGetRelation(Relation rel, Partition part)
     relation->rd_rel->relcudescidx = part->pd_part->relcudescidx;
     relation->rd_rel->reldeltarelid = part->pd_part->reldeltarelid;
     relation->rd_rel->reldeltaidx = part->pd_part->reldeltaidx;
-    relation->rd_bucketoid = rel->rd_bucketoid;
-    if (REALTION_BUCKETKEY_INITED(rel))
-        relation->rd_bucketkey = rel->rd_bucketkey;
-    else
-        relation->rd_bucketkey = NULL;
     relation->rd_att = rel->rd_att;
     relation->rd_att->tdrefcount++;
     relation->rd_partHeapOid = part->pd_part->indextblid;
@@ -1645,11 +1617,7 @@ void releaseDummyRelation(Relation* relation)
     /*detach the binding between Relation and SmgrRelation*/
     if ((*relation)->rd_smgr != NULL) {
         /* put SmgrRelation object into unowned list */
-        if (RelationIsBucket(*relation)) {
-            smgrclose((*relation)->rd_smgr);
-        } else {
-            smgrclearowner(&(*relation)->rd_smgr, (*relation)->rd_smgr);
-        }
+        smgrclearowner(&(*relation)->rd_smgr, (*relation)->rd_smgr);
     }
 
     if ((*relation)->rd_indexcxt != NULL) {
@@ -1753,8 +1721,8 @@ static void PartitionReloadIndexInfoExtended(Partition part)
 
     heap_freetuple_ext(pg_partition_tuple);
 
-    /* We must recalculate physical address in case it changed 
-     * bucketNode will not change anyway 
+    /* We must recalculate physical address in case it changed
+     * bucketNode will not change anyway
      */
     PartitionInitPhysicalAddr(part);
 
@@ -1787,7 +1755,6 @@ void PartitionSetNewRelfilenode(Relation parent, Partition part, TransactionId f
     bool nulls[Natts_pg_partition];
     bool replaces[Natts_pg_partition];
     errno_t rc;
-    bool isbucket;
 
     Assert((parent->rd_rel->relkind == RELKIND_INDEX || RELKIND_IS_SEQUENCE(parent->rd_rel->relkind))
                ? freezeXid == InvalidTransactionId
@@ -1799,11 +1766,10 @@ void PartitionSetNewRelfilenode(Relation parent, Partition part, TransactionId f
     } else {
         /* segment storage */
         Assert(parent->storage_type == SEGMENT_PAGE);
-        isbucket = BUCKET_OID_IS_VALID(parent->rd_bucketoid) && !RelationIsCrossBucketIndex(parent);
         Oid database_id = (ConvertToRelfilenodeTblspcOid(part->pd_part->reltablespace) == GLOBALTABLESPACE_OID) ?
             InvalidOid : u_sess->proc_cxt.MyDatabaseId;
         newrelfilenode = seg_alloc_segment(ConvertToRelfilenodeTblspcOid(part->pd_part->reltablespace),
-                                           database_id, isbucket, InvalidBlockNumber);
+                                           database_id, InvalidBlockNumber);
     }
 
 
@@ -1858,10 +1824,6 @@ void PartitionSetNewRelfilenode(Relation parent, Partition part, TransactionId f
     newrnode.node = part->pd_node;
     newrnode.node.relNode = newrelfilenode;
     newrnode.backend = parent->rd_backend;
-
-    if (RelationIsCrossBucketIndex(parent)) {
-        part->newcbi = true;
-    }
 
     partition_create_new_storage(parent, part, newrnode);
 
@@ -2043,7 +2005,7 @@ static PartStatus PartitionStatusForVacuum(Oid partOid)
     TransactionId oldestXmin;
     PartStatus partStatus = PART_METADATA_NOEXIST;
     Buffer buf = InvalidBuffer;
-    
+
     pgPartition = heap_open(PartitionRelationId, RowExclusiveLock);
     oldestXmin = u_sess->utils_cxt.RecentGlobalXmin;
     ScanKeyInit(&key[0], ObjectIdAttributeNumber, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(partOid));
@@ -2227,7 +2189,7 @@ void PartitionSetWaitCleanGpi(Oid partOid, bool enable, bool inplace)
 
 /*
  * check one partition's invisible metadata whether need to skip the check of gpi for global index
- * 
+ *
  * Notes: if datumPartType is 'x', that is local index of one partiiton, this case can skip the check
  * of wait_clean_gpi for partition's global index
  */
@@ -2242,7 +2204,7 @@ bool PartitionLocalIndexSkipping(Datum datumPartType)
     parttype = DatumGetChar(datumPartType);
     if (parttype == PART_OBJ_TYPE_INDEX_PARTITION) {
         return false;
-    } 
+    }
 
     return true;
 }

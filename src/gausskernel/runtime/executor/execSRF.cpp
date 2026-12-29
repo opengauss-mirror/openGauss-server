@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /*-------------------------------------------------------------------------
  *
  * execSRF.c
@@ -68,8 +80,8 @@ ExecInitTableFunctionResult(Expr *expr,
 	 * it via the general ExecEvalExpr() code.  That code path will not
 	 * support set-returning functions buried in the expression, though.
 	 */
-	
-	
+
+
 	FuncExpr   *func = (FuncExpr *) expr;
 
 	state->funcReturnsSet = func->funcretset;
@@ -173,7 +185,7 @@ FuncExprState *ExecInitFunctionResultSet(Expr *expr, ExprContext *econtext, Plan
     Assert(state->func.fn_retset);
 
     state->has_refcursor = func_has_refcursor_args(state->func.fn_oid, state->fcinfo_data);
-    
+
     return state;
 }
 

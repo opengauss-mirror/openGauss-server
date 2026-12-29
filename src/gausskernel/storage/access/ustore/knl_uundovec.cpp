@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * knl_uundovec.cpp
  *    c++ code
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -25,7 +35,7 @@
 #include "utils/elog.h"
 
 namespace {
-void PrefetchUndoPages(UndoRecPtr urp, int prefetchTarget, int *prefetchPages, 
+void PrefetchUndoPages(UndoRecPtr urp, int prefetchTarget, int *prefetchPages,
     BlockNumber startBlk, BlockNumber endBlk, UndoPersistence upersistence)
 {
 }
@@ -98,7 +108,7 @@ void URecVector::Initialize(int capacity, bool isPrepared)
     isPrepared_ = isPrepared;
     isInited_ = true;
     NewCapacity(capacity);
-    
+
     if (isPrepared) {
         ubuffers_ = (UndoBuffer*)MemoryContextAllocZero(
             mem_context_, capacity * MAX_BUFFER_PER_UNDO * sizeof(UndoBuffer));
@@ -271,7 +281,7 @@ int URecVector::GetUndoBufidx(RelFileNode rnode, BlockNumber blk, ReadBufferMode
                 break;
             }
         }
-    
+
         Buffer buffer = InvalidBuffer;
         if (i == ubuffersIdx_) {
             buffer = ReadUndoBufferWithoutRelcache(rnode, UNDO_FORKNUM, blk, rbm, NULL,
@@ -505,7 +515,7 @@ URecVector* FetchUndoRecordRange(    __inout UndoRecPtr *startUrp,
         }
 
         if (prefetchPages < prefetchTarget / 2) {
-            PrefetchUndoPages(currUrp, prefetchTarget, &prefetchPages, 
+            PrefetchUndoPages(currUrp, prefetchTarget, &prefetchPages,
                 startBlk, endBlk, upersistence);
         }
 
@@ -524,14 +534,14 @@ URecVector* FetchUndoRecordRange(    __inout UndoRecPtr *startUrp,
         prevUrp = currUrp;
         if (onePage) {
             currUrp = urec->Blkprev();
-            ereport(DEBUG5, (errmsg(UNDOFORMAT("cur urp %lu blk no %u blk prev %lu."), 
+            ereport(DEBUG5, (errmsg(UNDOFORMAT("cur urp %lu blk no %u blk prev %lu."),
                 urec->Urp(), urec->Blkno(), currUrp)));
         } else if (prevUrp == endUrp) {
             currUrp = INVALID_UNDO_REC_PTR;
             ereport(DEBUG5, (errmsg(UNDOFORMAT("prevUrp == endUrp."))));
         } else {
             currUrp = urec->Prevurp(currUrp, &buffer);
-            ereport(DEBUG5, (errmsg(UNDOFORMAT("cur urp %lu blk no %u prev urp %lu."), 
+            ereport(DEBUG5, (errmsg(UNDOFORMAT("cur urp %lu blk no %u prev urp %lu."),
                 urec->Urp(), urec->Blkno(), currUrp)));
         }
 
@@ -576,11 +586,17 @@ static bool CheckLastRecordSize(UndoRecordSize lastRecordSize, undo::XlogUndoMet
     return true;
 }
 
-int PrepareUndoRecord(_in_ URecVector *urecvec, _in_ UndoPersistence upersistence, 
+int PrepareUndoRecord(_in_ URecVector *urecvec, _in_ UndoPersistence upersistence,
     XlUndoHeader *xlundohdr, undo::XlogUndoMeta *xlundometa)
 {
     if (urecvec == NULL) {
         return UNDO_RET_FAIL;
+    }
+
+    /* Check for disabled Ustore before a stream worker looks up an unallocated undo zone. */
+    if (!g_instance.attr.attr_storage.enable_ustore && !t_thrd.xlog_cxt.InRecovery) {
+        ereport(ERROR, (errmsg(UNDOFORMAT("Ustore is disabled, "
+            "please set GUC enable_ustore=on and restart database."))));
     }
 
     bool need_alloc_zone_for_stream =
@@ -612,10 +628,6 @@ int PrepareUndoRecord(_in_ URecVector *urecvec, _in_ UndoPersistence upersistenc
             urec->SetUinfo(UNDO_UREC_INFO_TRANSAC);
         }
     } else {
-        if (!g_instance.attr.attr_storage.enable_ustore) {
-            ereport(ERROR, (errmsg(UNDOFORMAT("Ustore is disabled, "
-                "please set GUC enable_ustore=on and restart database."))));
-        }
         needSwitch = undo::CheckNeedSwitch(upersistence);
         if (needSwitch) {
             ereport(ERROR, (errmsg("Need switch zone when PrepareUndoRecord!"
@@ -636,13 +648,13 @@ int PrepareUndoRecord(_in_ URecVector *urecvec, _in_ UndoPersistence upersistenc
         UndoRecPtr urecptr = INVALID_UNDO_REC_PTR;
         undoSize = urec->RecordSize();
         if ((urecptr = urec->Prepare(upersistence, &undoPtr)) == INVALID_UNDO_REC_PTR) {
-            ereport(PANIC, (errmsg(UNDOFORMAT("prepare %d bytes failed on zid %d"), 
+            ereport(PANIC, (errmsg(UNDOFORMAT("prepare %d bytes failed on zid %d"),
                 urec->RecordSize(), t_thrd.undo_cxt.zids[upersistence])));
             return UNDO_RET_FAIL;
         }
 
         if (!xlundometa->IsSkipInsert()) {
-            ereport(DEBUG5, (errmodule(MOD_UNDO), errmsg(UNDOFORMAT("Uinfo = %d; Urp = %lu; Prevurp2 = %lu"), 
+            ereport(DEBUG5, (errmodule(MOD_UNDO), errmsg(UNDOFORMAT("Uinfo = %d; Urp = %lu; Prevurp2 = %lu"),
                 urec->Uinfo(), urec->Urp(), urec->Prevurp2())));
             BlockNumber curBlk = UNDO_PTR_GET_BLOCK_NUM(urecptr);
             int startingByte = UNDO_PTR_GET_PAGE_OFFSET(urecptr);

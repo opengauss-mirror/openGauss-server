@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * ss_transaction.cpp
@@ -1365,7 +1363,7 @@ bool SSCanFetchLocalSnapshotTxnRelatedInfo()
         SpinLockRelease(&xmin_info->snapshot_available_lock);
         return snap_available;
     }
-    
+
     return false;
 }
 
@@ -1889,10 +1887,10 @@ int32 SSUpdateIMCStoreVacuumLocalMemoryDelta(char *data, uint32 len)
 #endif
 
 /* USE_UB_TXN_CACHE - BEGIN */
-void UBSnapshotBufferInit(UBSnapshotBuffer *buf)
+bool UBSnapshotBufferInit(UBSnapshotBuffer *buf)
 {
     if (buf == nullptr) {
-        return;
+        return false;
     }
     int ub_fault_rc = sigsetjmp(jump_env, 1);
     if (ub_fault_rc == 0) {
@@ -1908,7 +1906,9 @@ void UBSnapshotBufferInit(UBSnapshotBuffer *buf)
         ub_sigbus_jump_active = 0;
         g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
         ereport(WARNING, (errmsg("[SIGBUS] fault captured in UBSnapshotBufferInit, buf=%p", (void *)buf)));
+        return false;
     }
+    return true;
 }
 
 void UBSnapshotBufferSetSlot(UBSnapshotBuffer *buf,

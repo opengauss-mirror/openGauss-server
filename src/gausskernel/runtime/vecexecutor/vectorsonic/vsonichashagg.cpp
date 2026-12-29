@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  * vsonichashagg.cpp
  * 		Routines to handle vector sonic hashagg nodes. Sonic Hash Agg nodes 	based
@@ -147,7 +145,7 @@ bool isExprSonicEnable(Expr* node)
                 }
             }
             break;
-        } 
+        }
         case T_OpExpr: {
             OpExpr* op_expr = (OpExpr*)node;
             if (list_length(op_expr->args) == 1)
@@ -2033,14 +2031,14 @@ void SonicHashAgg::AllocHashTbl(VectorBatch* batch, int idx, uint32 hashval, int
             if (u_sess->attr.attr_sql.enable_sonic_optspill) {
                 for (int j = 0; j < m_overflowFileSource[part_idx]->m_cols; j++) {
                     pVector = &batch->m_arr[j];
-                    SonicHashFilePartition* overflowFileSource = 
+                    SonicHashFilePartition* overflowFileSource =
                         (SonicHashFilePartition*)m_overflowFileSource[part_idx];
                     overflowFileSource->putVal<true>(&pVector->m_vals[idx], &pVector->m_flag[idx], j);
                 }
             } else {
                 for (int j = 0; j < m_overflowFileSource[part_idx]->m_cols; j++) {
                     pVector = &batch->m_arr[j];
-                    SonicHashFilePartition* overflowFileSource = 
+                    SonicHashFilePartition* overflowFileSource =
                         (SonicHashFilePartition*)m_overflowFileSource[part_idx];
                     overflowFileSource->putVal<false>(&pVector->m_vals[idx], &pVector->m_flag[idx], j);
                 }

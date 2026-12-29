@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * pl_funcs.c		- Misc functions for the PL/pgSQL
  *			  procedural language
  *
- * Portions Copyright (c) 2021 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -175,7 +185,7 @@ void add_parent_func_compile(PLpgSQL_compile_context* context)
  * it will add all package variable,including private variable, so it can't use
  * in other function's compile.
  */
-void plpgsql_add_pkg_ns(PLpgSQL_package* pkg) 
+void plpgsql_add_pkg_ns(PLpgSQL_package* pkg)
 {
     PLpgSQL_datum			*datum;
     int                     varno;
@@ -243,7 +253,7 @@ void plpgsql_add_pkg_ns(PLpgSQL_package* pkg)
                     break;
                 case PLPGSQL_DTYPE_COMPOSITE:
                 case PLPGSQL_DTYPE_SUBTYPE:
-                    break;    
+                    break;
                 default:
                     ereport(ERROR, (errmodule(MOD_PLSQL), errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                         errmsg("unrecognized ttype: %d, when build variable in PLSQL, this situation should not occur.",
@@ -317,7 +327,7 @@ void plpgsql_ns_additem(int itemtype, int itemno, const char* name, const char* 
     } else {
         nse->pkgname = NULL;
     }
-    
+
     if (schemaName != NULL) {
         size_t schemaNameLength = strlen(schemaName);
         size_t nseSchemaNameSize = schemaNameLength + 1;
@@ -425,7 +435,7 @@ PLpgSQL_nsitem* plpgsql_ns_lookup(
                         isSamePackage = true;
                     } else {
                         isSamePackage = IsSameSchema(nsitem->schemaName, currCompilePackageSchemaName);
-                    } 
+                    }
                 }
             }
             if (strcmp(nsitem->name, name1) == 0) {
@@ -1136,7 +1146,7 @@ void plpgsql_free_function_memory(PLpgSQL_function* func, bool fromPackage)
     /* Better not call this on an in-use function */
     AssertEreport(func->use_count == 0, MOD_PLSQL, "Better not call this on an in-use function");
     /*
-     * function which in package not free memory alone 
+     * function which in package not free memory alone
      */
     if (OidIsValid(func->pkg_oid) && !fromPackage) {
         return;
@@ -3111,7 +3121,7 @@ void raise_application_error_context_callback(void* arg)
     getElevelAndSqlstate(&elevel, &sqlState);
 
     Assert(elevel == ERROR);
-    
+
     exception_stack = t_thrd.log_cxt.exception_stack;
     print_exception_stack(exception_stack, true);
     t_thrd.log_cxt.print_exception_stack = false;
@@ -3122,7 +3132,7 @@ Datum raise_application_error(PG_FUNCTION_ARGS)
     int errCode = 0;
     char* errMessge = NULL;
     bool keepErrors = false;
-    
+
     if (A_FORMAT != u_sess->attr.attr_sql.sql_compatibility) {
         ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR),
                         errmodule(MOD_PLSQL),
@@ -3161,7 +3171,7 @@ Datum raise_application_error(PG_FUNCTION_ARGS)
         free_exception_stack();
         t_thrd.log_cxt.print_exception_stack = false;
     }
-    
+
     ereport(ERROR, (errcode(errCode), errmodule(MOD_PLSQL),
                     errmsg("%s", errMessge),
                     errcontext("ORA%d: %s", errCode, errMessge)));

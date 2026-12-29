@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  *
  * knl_thread.cpp
@@ -72,7 +70,9 @@
 
 THR_LOCAL knl_thrd_context t_thrd;
 
+#ifdef ENABLE_MULTIPLE_NODES
 extern void temp_file_context_init(knl_t_libpq_context* libpq_cxt);
+#endif
 
 static inline MemoryContext knl_thread_top_cxt_for_cold_alloc()
 {
@@ -358,7 +358,9 @@ static void knl_t_log_init(knl_t_log_context* log_cxt)
     log_cxt->exception_stack = NULL;
     log_cxt->PG_exception_stack = NULL;
     log_cxt->thd_bt_symbol = NULL;
+#ifdef ENABLE_MULTIPLE_NODES
     log_cxt->flush_message_immediately = false;
+#endif
     log_cxt->Log_destination = LOG_DESTINATION_STDERR;
     log_cxt->disable_log_output = false;
     log_cxt->on_mask_password = false;
@@ -566,11 +568,6 @@ static void knl_t_xact_init(knl_t_xact_context* xact_cxt)
     xact_cxt->MyXactDidWrite = false;
 
     xact_cxt->useLocalSnapshot = false;
-
-    xact_cxt->PGXCBucketMap = NULL;
-    xact_cxt->PGXCBucketCnt = 0;
-    xact_cxt->PGXCGroupOid = InvalidOid;
-    xact_cxt->PGXCNodeId = -1;
     xact_cxt->inheritFileNode = false;
     xact_cxt->executeSubxactUndo = false;
     xact_cxt->XactXidStoreForCheck = InvalidTransactionId;
@@ -1274,6 +1271,9 @@ static void KnlTApplyWorkerInit(knl_t_apply_worker_context* applyWorkerCxt)
     applyWorkerCxt->streamXidHash = NULL;
     applyWorkerCxt->logicalStreamingContext = NULL;
     applyWorkerCxt->streamCleanupRegistered = false;
+    applyWorkerCxt->parallelApplyWorkers = NIL;
+    applyWorkerCxt->parallelApplyCurrent = NULL;
+    applyWorkerCxt->parallelApplySubxacts = NIL;
 }
 
 static void KnlTPublicationInit(knl_t_publication_context* publicationCxt)
@@ -1327,7 +1327,10 @@ static void KnlTUstoreInit(knl_u_ustore_context *ustoreCxt)
     ustoreCxt->tdSlotWaitFinishTime = 0;
     ustoreCxt->tdSlotWaitActive = false;
 
-    if (unlikely(IsInitdb || !(t_thrd.role == THREADPOOL_WORKER || t_thrd.role == WORKER))) {
+    /* Only workers that collect undo state from stream producers need the zone array. */
+    ustoreCxt->used_smp = false;
+    if (unlikely(IsInitdb || !(t_thrd.role == THREADPOOL_WORKER || t_thrd.role == WORKER)) ||
+        !g_instance.attr.attr_storage.enable_ustore) {
         ustoreCxt->m_undozone_array = NULL;
         return;
     }
@@ -1337,7 +1340,6 @@ static void KnlTUstoreInit(knl_u_ustore_context *ustoreCxt)
     ustoreCxt->smp_mem_cxt = CurrentMemoryContext;
 
     ustoreCxt->m_undozone_array = (void**)m_undozone_array;
-    ustoreCxt->used_smp = false;
 }
 
 static void KnlTRollbackRequestsInit(knl_t_rollback_requests_context* context)
@@ -1424,8 +1426,10 @@ static void knl_t_libpq_init(knl_t_libpq_context* libpq_cxt)
     libpq_cxt->PqCommBusy = false;
     libpq_cxt->DoingCopyOut = false;
 
+#ifdef ENABLE_MULTIPLE_NODES
     libpq_cxt->save_query_result_to_disk = false;
     temp_file_context_init(libpq_cxt);
+#endif
 
     libpq_cxt->parsed_hba_lines = NIL;
     libpq_cxt->parsed_hba_context = NULL;
@@ -1720,6 +1724,7 @@ static void knl_t_tsearch_init(knl_t_tsearch_context* tsearch_cxt)
 static void knl_t_postmaster_init(knl_t_postmaster_context* postmaster_cxt)
 {
     knl_t_postmaster_addr_cold_init(postmaster_cxt);
+    postmaster_cxt->worker_tick_hook = NULL;
     postmaster_cxt->ProcessStartupPacketForLogicConn = false;
     postmaster_cxt->sock_for_libcomm = -1;
     postmaster_cxt->port_for_libcomm = NULL;

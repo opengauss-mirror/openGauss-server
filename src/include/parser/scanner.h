@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * scanner.h
@@ -114,6 +126,9 @@ typedef struct core_yy_extra_type {
     bool is_createstmt;              /* check whether it's a create statement. */
     bool is_hint_str;                /* current identifier is in hint comment string */
     List* parameter_list;            /* placeholder parameter list */
+    List* colon_groups;    /* active SQL colon-disambiguation groups */
+    int colon_prev_token;
+    bool colon_after_expr;
     bool include_ora_comment;        /* dont igore comment when ture */
     int func_param_begin;            /* function and procedure param string start pos,exclude left parenthesis */
     int func_param_end;              /* function and procedure param string end pos,exclude right parenthesis */

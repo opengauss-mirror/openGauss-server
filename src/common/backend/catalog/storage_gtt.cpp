@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * storage_gtt.c
@@ -1229,7 +1241,7 @@ static void CreateGTTRelFiles(const ResultRelInfo* resultRelInfo)
     /* remove junk files when other session exited unexpected */
     UnlinkJunkRelFile(relation);
     RelationCreateStorage(
-        relation->rd_node, RELPERSISTENCE_GLOBAL_TEMP, relation->rd_rel->relowner, InvalidOid, relation);
+        relation->rd_node, RELPERSISTENCE_GLOBAL_TEMP, relation->rd_rel->relowner, relation);
     for (i = 0; i < resultRelInfo->ri_NumIndices; i++) {
         Relation index = resultRelInfo->ri_IndexRelationDescs[i];
         /* remove junk files when other session exited unexpected */
@@ -1246,7 +1258,7 @@ static void CreateGTTRelFiles(const ResultRelInfo* resultRelInfo)
         UnlinkJunkRelFile(toastrel);
 
         RelationCreateStorage(
-            toastrel->rd_node, RELPERSISTENCE_GLOBAL_TEMP, toastrel->rd_rel->relowner, InvalidOid, toastrel);
+            toastrel->rd_node, RELPERSISTENCE_GLOBAL_TEMP, toastrel->rd_rel->relowner, toastrel);
 
         ListCell* indlist = NULL;
         foreach (indlist, RelationGetIndexList(toastrel)) {
@@ -1504,4 +1516,3 @@ void CheckGttTableInUse(Relation rel)
         }
     }
 }
-

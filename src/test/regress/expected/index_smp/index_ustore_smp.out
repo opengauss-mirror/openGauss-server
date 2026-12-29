@@ -184,8 +184,8 @@ EXPLAIN (COSTS OFF) SELECT count(*) FROM t1 AS t00, t1 AS t01 where t00.b < 200 
          ->  Materialize
                ->  Partition Iterator
                      Iterations: 2
-                     ->  Partitioned Index Only Scan using i_t1 on t1 t00
-                           Index Cond: ((b < 200) AND (b > 100))
+                     ->  Partitioned Seq Scan on t1 t00
+                           Filter: ((b < 200) AND (b > 100))
                            Selected Partitions:  1..2
 (13 rows)
 

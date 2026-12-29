@@ -1,16 +1,14 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2022-2022. All rights reserved.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * pagerepair.cpp
@@ -348,13 +346,14 @@ void PrepForRead(char* path, uint blocknum, bool is_segment, RelFileNode *relnod
 
             Buffer buffer = ReadBufferFast((reln->seg_space), relFileNode, MAIN_FORKNUM,
                                            (reln->seg_desc[MAIN_FORKNUM]->head_blocknum), RBM_NORMAL);
-            SegmentHead *head = (SegmentHead *)PageGetContents(BufferGetPage(buffer));
-            if (head->magic == BUCKET_SEGMENT_MAGIC) {
-                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        (errmsg("Un-support feature"),
-                                errdetail("The repair do not support hashbucket."),
-                                errcause("The function is not implemented."),
-                                erraction("Do not repair hashbucket."))));
+            if (BufferIsInvalid(buffer)) {
+                ereport(ERROR, (errcode_for_file_access(), errmsg("Could not read segment head.")));
+            }
+            bool validHead = IsNormalSegmentHead(PageGetContents(BufferGetPage(buffer)));
+            SegReleaseBuffer(buffer);
+            if (!validHead) {
+                ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+                    errmsg("Page header does not match with corresponding segment type.")));
             }
         } else {
             SegSpace *spc = spc_open(relfilenode.rnode.node.spcNode, relfilenode.rnode.node.dbNode, false, false);
@@ -406,7 +405,7 @@ bool tryRepairPage(BlockNumber blocknum, bool is_segment, RelFileNode *relnode, 
     }
 
     SMgrRelation smgr = smgropen(*relnode, InvalidBackendId, GetColumnNum(forknum));
-    
+
     /* we need check the pca header page first if the relation is compression relation,
        and we need to try our best to repair this pca header page and the whole extent */
     if (IS_COMPRESSED_RNODE(*relnode, MAIN_FORKNUM)) {
@@ -694,7 +693,7 @@ bool CheckRelDataFilePath(const char* path)
             return false;
         }
     }
-    
+
     return true;
 }
 
@@ -860,7 +859,7 @@ bool isNeedRepairPageByMem(char* disk_page_res, BlockNumber blockNum, char* mem_
     pfree(buffer);
     return is_repair;
 }
-    
+
 /* the extent is in compression relation,  */
 void gs_tryrepair_compress_extent(SMgrRelation reln, BlockNumber logicBlockNumber)
 {
@@ -947,7 +946,7 @@ Datum gs_verify_and_tryrepair_page(PG_FUNCTION_ARGS)
     char* pca_page_res = (char*)palloc0(ERR_MSG_LEN);
     bool is_repair = false;
     int j = 1;
-  
+
     /* build tupdesc for result tuples */
     tupdesc = CreateTemplateTupleDesc(REPAIR_BLOCK_STAT_NATTS, false);
     TupleDescInitEntry(tupdesc, (AttrNumber)j++, "node_name", TEXTOID, -1, 0);
@@ -977,7 +976,7 @@ Datum gs_verify_and_tryrepair_page(PG_FUNCTION_ARGS)
     }
 
     SMgrRelation smgr = smgropen(relnode, InvalidBackendId, GetColumnNum(MAIN_FORKNUM));
-    
+
     /* we need check the pca header page first if the relation is compression relation,
        and we need to try our best to repair this pca header page and the whole extent */
     if (IS_COMPRESSED_RNODE(relnode, MAIN_FORKNUM)) {
@@ -1209,7 +1208,7 @@ List* getPartitionBadFiles(Relation tableRel, List* badFileItems, Oid relOid)
             continue;
         }
 
-        Partition ptmpRel = partitionOpen(tableRel, prelOid, AccessShareLock, InvalidBktId);
+        Partition ptmpRel = partitionOpen(tableRel, prelOid, AccessShareLock);
         prnode = ptmpRel->pd_node;
         partitionClose(tableRel, ptmpRel, AccessShareLock);
 
@@ -1290,7 +1289,7 @@ List* getTableBadFiles(List* badFileItems, Oid relOid, Form_pg_class classForm, 
         CopyCompressedPath(dst, path);
         openFilePath = dst;
     }
-    
+
     struct stat statBuf;
     if (stat(openFilePath, &statBuf) < 0) {
         /* Skip to appendBadFileItems where pmState in archive recovery mode or hot standby mode */

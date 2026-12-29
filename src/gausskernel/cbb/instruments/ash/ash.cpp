@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * ash.cpp
@@ -193,7 +191,7 @@ void InitAsp()
         SHARED_CONTEXT);
 
     /* Apply for memory to save the history information of wait events */
-    g_instance.stat_cxt.active_sess_hist_arrary = 
+    g_instance.stat_cxt.active_sess_hist_arrary =
         (ActiveSessHistArrary *)MemoryContextAllocZero(g_instance.stat_cxt.AshContext, sizeof(ActiveSessHistArrary));
     g_instance.stat_cxt.active_sess_hist_arrary->curr_index = 0;
     g_instance.stat_cxt.active_sess_hist_arrary->max_size = g_instance.attr.attr_common.asp_sample_num;
@@ -438,7 +436,7 @@ static void FormatBasicInfo(cJSON * root, SessionHistEntry *beentry)
 }
 
 static void GetWaitstatusXid(const SessionHistEntry *beentry, StringInfo waitStatus)
-{    
+{
     if (beentry->waitstatus == STATE_WAIT_XACTSYNC) {
         appendStringInfo(waitStatus, "%s: %lu",
             pgstat_get_waitstatusname(beentry->waitstatus),
@@ -495,7 +493,7 @@ static void GetWaitstatusNodeCountPhase(const SessionHistEntry *beentry, StringI
         if (beentry->waitstatus_phase != PHASE_NONE) {
             appendStringInfo(waitStatus, "%s: %s, total %d, %s",
                              pgstat_get_waitstatusname(beentry->waitstatus),
-                             get_pgxc_nodename((Oid)beentry->nodeid, &nodename), beentry->waitnode_count, 
+                             get_pgxc_nodename((Oid)beentry->nodeid, &nodename), beentry->waitnode_count,
                              PgstatGetWaitstatephasename(beentry->waitstatus_phase));
         } else {
             appendStringInfo(waitStatus, "%s: %s, total %d",
@@ -541,13 +539,13 @@ static void GetWaitstatusNodePlannodeCountPhase(const SessionHistEntry *beentry,
                              pgstat_get_waitstatusname(beentry->waitstatus),
                              nodeDef[beentry->nodeid].nodename.data, beentry->waitnode_count);
         }
-    } 
+    }
 }
 
 static void GetWaitstatusNodePlannodePhase(const SessionHistEntry *beentry, StringInfo waitStatus)
 {
     NodeDefinition* nodeDef = global_node_definition->nodesDefinition;
-    
+
     if (beentry->waitstatus_phase != PHASE_NONE) {
         if (beentry->plannodeid != -1) {
             appendStringInfo(waitStatus, "%s: %s(%d), %s",
@@ -584,7 +582,7 @@ static void GetWaitstatusNodeCountPhasePlannode(const SessionHistEntry *beentry,
             copyLock.lock();
             if (beentry->waitnode_count > 0) {
                 GetWaitstatusNodePlannodeCountPhase(beentry, waitStatus);
-            } else {            
+            } else {
                 GetWaitstatusNodePlannodePhase(beentry, waitStatus);
             }
             copyLock.unLock();
@@ -839,7 +837,7 @@ static void GetTuple(Datum* values, int val_len, bool* nulls, int null_len, Sess
     } else {
         nulls[Anum_gs_asp_query_start_time - 1] = true;
     }
-   
+
     /* waitEvent info */
     if (beentry->waitevent != 0) {
         uint32 raw_wait_event;
@@ -919,7 +917,7 @@ static void WriteActiveSessInfo()
                 if (strcmp(u_sess->attr.attr_common.asp_flush_mode, "table") == 0 ||
                     strcmp(u_sess->attr.attr_common.asp_flush_mode, "all") == 0) {
                     WriteToSysTable(ash_arrary_slot);
-                } 
+                }
                 if (strcmp(u_sess->attr.attr_common.asp_flush_mode, "file") == 0 ||
                     strcmp(u_sess->attr.attr_common.asp_flush_mode, "all") == 0) {
                     FormatActiveSessInfoToJson(ash_arrary_slot);
@@ -966,7 +964,7 @@ static void UpdataAspUniqueSQL(UniqueSQLKey key)
     }
     UnlockAspUniqueSQLHashPartition(hashCode);
 }
-/* 
+/*
  * copy_active_sess_entry - copy active session history from BackendStatusArray
  * @ return the stat of entry of BackendStatusArray
  */
@@ -978,7 +976,7 @@ static void CopyActiveSessInfo(uint64 sample_id, bool need_flush_sample,
     ash_arrary_slot->need_flush_sample = need_flush_sample;
     ash_arrary_slot->sample_time = GetCurrentTimestamp();
 
-    ash_arrary_slot->session_id = beentry->st_sessionid; 
+    ash_arrary_slot->session_id = beentry->st_sessionid;
     ash_arrary_slot->start_time = beentry->st_proc_start_timestamp;
     ash_arrary_slot->psessionid = beentry->st_parent_sessionid;
     ash_arrary_slot->is_flushed_sample = false;
@@ -1086,7 +1084,7 @@ static void CollectActiveSessionStatus(uint64 sample_id, bool need_flush_sample)
         }
 
         ash_arrary_slot->changCount++;
-        /* 
+        /*
          * the active session history info will be copy to active_sess_hist_arrary
          * At the same time, the unique query will be recorded in the hash table
         */
@@ -1098,9 +1096,9 @@ static void CollectActiveSessionStatus(uint64 sample_id, bool need_flush_sample)
             /* the slot of arrary will ++, the active session history info be copy to arrary */
             pg_atomic_add_fetch_u32(&active_sess_hist_arrary->curr_index, 1);
             ash_arrary_slot++;
-            /* 
+            /*
              * Before sample data, determine whether the buff is full
-             * if the rolling buff is full, Write data in buff to disk 
+             * if the rolling buff is full, Write data in buff to disk
              */
             if (active_sess_hist_arrary->curr_index >= active_sess_hist_arrary->max_size) {
                 active_sess_hist_arrary->curr_index = 0;

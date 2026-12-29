@@ -1,16 +1,14 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2025-2025. All rights reserved.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * online_ddl_append.cpp
@@ -536,7 +534,7 @@ static void OnlineDDLReformAndRewriteTuple(HeapTuple oldTuple, TupleDesc oldTupD
     if (resultRelInfo->ri_NumIndices > 0) {
         List* recheckIndexes = NIL;
         ItemPointer pTself = tableam_tops_get_t_self(NewHeap, copiedTuple);
-        recheckIndexes = ExecInsertIndexTuples(newslot, pTself, estate, NewHeap, NULL, InvalidBktId, NULL, NULL);
+        recheckIndexes = ExecInsertIndexTuples(newslot, pTself, estate, NewHeap, NULL, NULL, NULL);
         list_free_ext(recheckIndexes);
     }
     ExecCloseIndices(resultRelInfo);
@@ -1124,7 +1122,7 @@ static bool OnlineDDLInsertIntoNewRelationAlterMode(OnlineDDLAppender* appender,
                     List* recheckIndexes = NIL;
                     ItemPointer pTself = tableam_tops_get_t_self(newRelation, newTuple);
                     recheckIndexes =
-                        ExecInsertIndexTuples(newslot, pTself, estate, newRelation, NULL, InvalidBktId, NULL, NULL);
+                        ExecInsertIndexTuples(newslot, pTself, estate, newRelation, NULL, NULL, NULL);
                     list_free_ext(recheckIndexes);
                 }
                 ExecCloseIndices(resultRelInfo);

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeSeqscan.cpp
  *	  Support routines for sequential scans of relations.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -29,6 +39,7 @@
 #include "access/relscan.h"
 #include "access/tableam.h"
 #include "catalog/pg_partition_fn.h"
+#include "executor/node/nodePartIterator.h"
 #include "commands/cluster.h"
 #include "executor/exec/execdebug.h"
 #include "executor/node/nodeModifyTable.h"
@@ -199,24 +210,18 @@ TupleTableSlot* SeqNext(SeqScanState* node);
 
 static void ExecInitNextPartitionForSeqScan(SeqScanState* node);
 
-template<TableAmType type, bool hashBucket, bool pushdown>
+template<TableAmType type, bool pushdown>
 FORCE_INLINE
 void seq_scan_getnext_template(TableScanDesc scan,  TupleTableSlot* slot, ScanDirection direction,
     bool* has_cur_xact_write)
 {
     Tuple tuple;
-    if(hashBucket) {
-        /* fall back to orign slow function. */
-        tuple =  scan_handler_tbl_getnext(scan, direction, NULL, has_cur_xact_write);
-    } else if (pushdown) {
+    if (pushdown) {
         tuple = ndp_tableam->scan_getnexttuple(scan, direction, slot);
-    } else if(type == TAM_HEAP) {
-        tuple =  (Tuple)heap_getnext(scan, direction, has_cur_xact_write);
+    } else if (type == TAM_HEAP) {
+        tuple = (Tuple)heap_getnext(scan, direction, has_cur_xact_write);
     } else {
-        tuple =  (Tuple)UHeapGetNext(scan, direction, has_cur_xact_write);
-    }
-    if (hashBucket) {
-        scan = ((HBktTblScanDesc)scan)->currBktScan;
+        tuple = (Tuple)UHeapGetNext(scan, direction, has_cur_xact_write);
     }
     if (tuple != NULL) {
          Assert(slot != NULL);
@@ -233,7 +238,7 @@ void seq_scan_getnext_template(TableScanDesc scan,  TupleTableSlot* slot, ScanDi
     }
 }
 
-void seq_scan_getnext(TableScanDesc scan,  TupleTableSlot* slot, ScanDirection direction, 
+void seq_scan_getnext(TableScanDesc scan,  TupleTableSlot* slot, ScanDirection direction,
         bool* has_cur_xact_write)
 {
     Tuple tuple;
@@ -321,10 +326,10 @@ bool FetchEpqTupleBatchMode(ScanState* node)
     EState* estate = node->ps.state;
     Index scan_rel_id = ((Scan*)node->ps.plan)->scanrelid;
     Assert(scan_rel_id > 0);
- 
+
     if (estate->es_epqTupleSet[scan_rel_id - 1]) {
         TupleTableSlot* slot = node->scanBatchState->scanBatch.scanTupleSlotInBatch[0];
- 
+
         /* Return empty slot if we already returned a tuple */
         if (estate->es_epqScanDone[scan_rel_id - 1]) {
             (void)ExecClearTuple(slot);
@@ -332,7 +337,7 @@ bool FetchEpqTupleBatchMode(ScanState* node)
         }
         /* Else mark to remember that we shouldn't return more */
         estate->es_epqScanDone[scan_rel_id - 1] = true;
- 
+
         /* Return empty slot if we haven't got a test tuple */
         if (estate->es_epqTuple[scan_rel_id - 1] == NULL) {
             (void)ExecClearTuple(slot);
@@ -349,7 +354,7 @@ bool FetchEpqTupleBatchMode(ScanState* node)
 
         return true;
     }
- 
+
     return false;
 }
 static ScanBatchResult *SeqNextBatchMode(SeqScanState *node)
@@ -358,7 +363,7 @@ static ScanBatchResult *SeqNextBatchMode(SeqScanState *node)
     EState *estate = node->ps.state;
     ScanDirection direction;
     TupleTableSlot **slot = &(node->scanBatchState->scanBatch.scanTupleSlotInBatch[0]);
- 
+
     /* while inside an EvalPlanQual recheck, return a test tuple */
     if (estate->es_epqTuple != NULL && FetchEpqTupleBatchMode(node)) {
         if (TupIsNull(slot[0])) {
@@ -502,13 +507,13 @@ static TableScanDesc InitBeginScan(SeqScanState* node, Relation current_relation
     Snapshot scanSnap;
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(current_relation, (Scan *)node->ps.plan, (ScanState *)node);
 
     if (!node->isSampleScan) {
-        current_scan_desc = scan_handler_tbl_beginscan(current_relation, 
+        current_scan_desc = scan_handler_tbl_beginscan(current_relation,
             scanSnap, 0, NULL, (ScanState*)node);
     } else {
         current_scan_desc = InitSampleScanDesc((ScanState*)node, current_relation);
@@ -523,7 +528,7 @@ TableScanDesc BeginScanRelation(SeqScanState* node, Relation relation, Transacti
     bool isUstoreRel = RelationIsUstoreFormat(relation);
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(relation, (Scan *)node->ps.plan, (ScanState *)node);
@@ -668,7 +673,7 @@ void InitScanRelation(SeqScanState* node, EState* estate, int eflags)
             }
         }
         node->lockMode = lockmode;
-        /* Generate node->partitions if exists */ 
+        /* Generate node->partitions if exists */
         if (plan->itrs > 0) {
             Partition part = NULL;
             PruningResult* resultPlan = GetPartitionPruningResultInInitScanRelation(plan, estate, current_relation);
@@ -692,12 +697,13 @@ void InitScanRelation(SeqScanState* node, EState* estate, int eflags)
                     continue;
                 }
 
-                node->partitions = lappend(node->partitions, part);
                 if (resultPlan->ls_selectedSubPartitions != NIL) {
                     Relation partRelation = partitionGetRelation(current_relation, part);
                     SubPartitionPruningResult *subPartPruningResult =
                         GetSubPartitionPruningResult(resultPlan->ls_selectedSubPartitions, partSeq, partitionno);
                     if (subPartPruningResult == NULL) {
+                        releaseDummyRelation(&partRelation);
+                        partitionClose(current_relation, part, NoLock);
                         continue;
                     }
                     List *subpart_seqs = subPartPruningResult->ls_selectedSubPartitions;
@@ -705,9 +711,14 @@ void InitScanRelation(SeqScanState* node, EState* estate, int eflags)
                     Assert(list_length(subpart_seqs) == list_length(subpartitionnos));
                     TraverseSubpartitions(partRelation, lockmode, &subpartition, subpart_seqs, subpartitionnos);
                     releaseDummyRelation(&(partRelation));
+                    if (subpartition == NIL) {
+                        partitionClose(current_relation, part, NoLock);
+                        continue;
+                    }
                     node->subPartLengthList = lappend_int(node->subPartLengthList, list_length(subpartition));
                     node->subpartitions = lappend(node->subpartitions, subpartition);
                 }
+                node->partitions = lappend(node->partitions, part);
             }
             /*
              * Set the total scaned num of partition from level 1 partition, subpartition
@@ -726,8 +737,7 @@ void InitScanRelation(SeqScanState* node, EState* estate, int eflags)
 
         if (node->partitions != NIL) {
             /* construct HeapScanDesc for first partition */
-            Partition currentPart = (Partition)list_nth(node->partitions, 0);
-            current_part_rel = partitionGetRelation(current_relation, currentPart);
+            current_part_rel = ExecGetInitialPartitionRelation(node, current_relation);
             node->ss_currentPartition = current_part_rel;
             if (((Scan *)node->ps.plan)->partition_iterator_elimination) {
                 if (node->ps.state->es_is_flt_frame) {
@@ -818,12 +828,10 @@ static SeqScanState *ExecInitSeqScanBatchMode(SeqScan *node, SeqScanState* scans
          * 1. the relation scan method is not sample.
          * 2. the columns in target list and qual are supported by column store.
          * 3. the relation is not a system relation.
-         * 4. the relaseion is not a hash bucket relation.
          */
         if (node->tablesample ||
             !CheckColumnsSuportedByBatchMode(scanstate->ps.plan->targetlist, node->plan.qual) ||
-            currentRelation->rd_id < FirstNormalObjectId ||
-            RELATION_OWN_BUCKET(currentRelation)) {
+            currentRelation->rd_id < FirstNormalObjectId) {
             node->scanBatchMode = false;
         }
     }
@@ -884,7 +892,7 @@ static SeqScanState *ExecInitSeqScanBatchMode(SeqScan *node, SeqScanState* scans
         proj = scanstate->ps.ps_ProjInfo;
 
         /* Check if it is simple without need to invoke projection code */
-        fSimpleMap = proj->pi_directMap && 
+        fSimpleMap = proj->pi_directMap &&
             (scanstate->ps.ps_ResultTupleSlot->tts_tupleDescriptor->natts == proj->pi_numSimpleVars);
         scanstate->ps.ps_ProjInfo->pi_directMap = fSimpleMap;
         scanBatchState->scanfinished = false;
@@ -895,39 +903,19 @@ static SeqScanState *ExecInitSeqScanBatchMode(SeqScan *node, SeqScanState* scans
 
 static inline void InitSeqNextMtd(SeqScan* node, SeqScanState* scanstate)
 {
-    if (!node->tablesample) {
-        scanstate->ScanNextMtd = SeqNext;
-        if (scanstate->ss_currentScanDesc != NULL && scanstate->ss_currentScanDesc->ndp_pushdown_optimized) {
-            if (RELATION_OWN_BUCKET(scanstate->ss_currentRelation)) {
-                if (scanstate->ss_currentRelation->rd_tam_ops == TableAmHeap)
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_HEAP, true, true>;
-                else
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_USTORE, true, true>;
-            } else {
-                if (scanstate->ss_currentRelation->rd_tam_ops == TableAmHeap)
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_HEAP, false, true>;
-                else
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_USTORE, false, true>;
-            }
-        } else {
-            if (RELATION_OWN_BUCKET(scanstate->ss_currentRelation)) {
-                if (scanstate->ss_currentRelation->rd_tam_ops == TableAmHeap)
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_HEAP, true, false>;
-                else
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_USTORE, true, false>;
-            } else {
-                if (scanstate->ss_currentRelation->rd_tam_ops == TableAmHeap)
-                    scanstate->fillNextSlotFunc = seq_scan_getnext;
-                else
-                    scanstate->fillNextSlotFunc = seq_scan_getnext_template<TAM_USTORE, false, false>;
-            }
-        }
-    } else {
-        if (RELATION_OWN_BUCKET(scanstate->ss_currentRelation)) {
-            scanstate->ScanNextMtd = HbktSeqSampleNext;
-            return;
-        }
+    Relation currentRelation = scanstate->ss_currentRelation;
+    if (node->tablesample) {
         scanstate->ScanNextMtd = SeqSampleNext;
+        return;
+    }
+
+    scanstate->ScanNextMtd = SeqNext;
+    const bool isHeap = currentRelation->rd_tam_ops == TableAmHeap;
+    if (scanstate->ss_currentScanDesc != NULL && scanstate->ss_currentScanDesc->ndp_pushdown_optimized) {
+        scanstate->fillNextSlotFunc = isHeap ? seq_scan_getnext_template<TAM_HEAP, true> :
+            seq_scan_getnext_template<TAM_USTORE, true>;
+    } else {
+        scanstate->fillNextSlotFunc = isHeap ? seq_scan_getnext : seq_scan_getnext_template<TAM_USTORE, false>;
     }
 }
 
@@ -1117,7 +1105,7 @@ SeqScanState* ExecInitSeqScan(SeqScan* node, EState* estate, int eflags)
      */
     InitSeqNextMtd(node, scanstate);
     if (IsValidScanDesc(scanstate->ss_currentScanDesc)) {
-        scan_handler_tbl_init_parallel_seqscan(scanstate->ss_currentScanDesc, 
+        scan_handler_tbl_init_parallel_seqscan(scanstate->ss_currentScanDesc,
             scanstate->ps.plan->dop, scanstate->partScanDirection);
     } else {
         scanstate->ps.stubType = PST_Scan;
@@ -1235,12 +1223,8 @@ SeqScanState* ExecInitSeqScan(SeqScan* node, EState* estate, int eflags)
         }
         elog(DEBUG1, "PMZ-InitScan: using fallback mode for seq scan");
         if (scanstate->ss_currentScanDesc != NULL) {
-            if (scanstate->ss_currentScanDesc->rs_rd != NULL &&
-                RELATION_CREATE_BUCKET(scanstate->ss_currentScanDesc->rs_rd)) {
-            } else {
-                scanstate->ss_currentScanDesc->lastVar = -1;
-                scanstate->ss_currentScanDesc->boolArr = NULL;
-            }
+            scanstate->ss_currentScanDesc->lastVar = -1;
+            scanstate->ss_currentScanDesc->boolArr = NULL;
         } else {
             ((Plan *) node)->flatList = NULL;
             elog(DEBUG1, "PMZ-InitScan: No scan descriptor");
@@ -1341,27 +1325,31 @@ void ExecReScanSeqScan(SeqScanState* node)
     scan = node->ss_currentScanDesc;
     if (node->isPartTbl && !(((Scan *)node->ps.plan)->partition_iterator_elimination)) {
         if (PointerIsValid(node->partitions)) {
-            /* end scan the prev partition first, */
-            scan_handler_tbl_endscan(scan);
+            if (scan != NULL) {
+                scan_handler_tbl_endscan(scan);
+            }
 
             /* finally init Scan for the next partition */
             ExecInitNextPartitionForSeqScan(node);
             scan = node->ss_currentScanDesc;
         }
-    } else {
-        scan_handler_tbl_rescan(scan, NULL, node->ss_currentRelation);
+    } else if (scan != NULL) {
+        scan_handler_tbl_rescan(scan, NULL);
     }
 
-    if ((scan != NULL) && (scan->rs_rd->rd_tam_ops == TableAmUstore)) {
-        scan->lastVar = -1;
-        scan->boolArr = NULL;
-    }
-    scan_handler_tbl_init_parallel_seqscan(scan, node->ps.plan->dop, node->partScanDirection);
+    /* Runtime pruning can leave no physical scan, but the executor state still needs resetting. */
+    if (scan != NULL) {
+        if (scan->rs_rd->rd_tam_ops == TableAmUstore) {
+            scan->lastVar = -1;
+            scan->boolArr = NULL;
+        }
+        scan_handler_tbl_init_parallel_seqscan(scan, node->ps.plan->dop, node->partScanDirection);
 #ifdef ENABLE_NEON
-    if (SeqScan_Neon_Prefetch_Enabled() && node->ss_scanaccessor != NULL) {
-        SeqScan_Init(scan, node->ss_scanaccessor, node->ss_currentRelation);
-    }
+        if (SeqScan_Neon_Prefetch_Enabled() && node->ss_scanaccessor != NULL) {
+            SeqScan_Init(scan, node->ss_scanaccessor, node->ss_currentRelation);
+        }
 #endif
+    }
     ExecScanReScan((ScanState*)node);
 }
 

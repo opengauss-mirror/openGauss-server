@@ -1,21 +1,19 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * sqladvisor_extract.cpp
  *		sqladvisor extract query reference component.
- * 
+ *
  *
  * IDENTIFICATION
  *      src/gausskernel/optimizer/commands/optimizer/sqladvisor_extract.cpp
@@ -205,7 +203,7 @@ static List* extractNodeAgg(Plan* plan, List* ancestors, List* rtable, List* sub
     if (agg->numCols > 0 && !agg->groupingSets) {
         extractGroupbyKeys(outerPlan(plan), agg->numCols, agg->grpColIdx, ancestors, rtable, subplans);
     }
-    
+
     resSubplan = extractSubplan((Expr*)agg->plan.targetlist, resSubplan, subplans);
     resSubplan = extractSubplan((Expr*)agg->plan.qual, resSubplan, subplans);
     return resSubplan;
@@ -445,7 +443,7 @@ static List* extractNodeVecForeignScan(Plan* plan, List* ancestors, List* rtable
 static List* extractNodeNestLoop(Plan* plan, List* ancestors, List* rtable, List* subplans)
 {
     List* resSubplan = NIL;
-    NestLoop* nestLoop = (NestLoop*)plan;        
+    NestLoop* nestLoop = (NestLoop*)plan;
     extractQual(nestLoop->join.joinqual, plan, ancestors, rtable, subplans);
     resSubplan = extractSubplan((Expr*)nestLoop->join.plan.targetlist, resSubplan, subplans);
     resSubplan = extractSubplan((Expr*)nestLoop->join.plan.qual, resSubplan, subplans);
@@ -503,7 +501,7 @@ void extractNode(Plan* plan, List* ancestors, List* rtable, List* subplans)
 
     switch (nodeTag(plan)) {
         case T_IndexScan: {
-            resSubplan = extractNodeIndexScan(plan, ancestors, rtable, subplans); 
+            resSubplan = extractNodeIndexScan(plan, ancestors, rtable, subplans);
         } break;
         case T_IndexOnlyScan: {
             resSubplan = extractNodeIndexOnlyScan(plan, ancestors, rtable, subplans);
@@ -569,12 +567,12 @@ void extractNode(Plan* plan, List* ancestors, List* rtable, List* subplans)
         case T_WorkTableScan: {
             resSubplan = extractNodeWorkTableScan(plan, ancestors, rtable, subplans);
         } break;
-        case T_SubqueryScan: 
+        case T_SubqueryScan:
         case T_VecSubqueryScan:{
             extractQual(plan->qual, plan, ancestors, rtable, subplans);
         } break;
         case T_Stream:
-        case T_VecStream: 
+        case T_VecStream:
             break;
         case T_FunctionScan: {
             resSubplan = extractNodeFunctionScan(plan, ancestors, rtable, subplans);
@@ -601,20 +599,20 @@ void extractNode(Plan* plan, List* ancestors, List* rtable, List* subplans)
             resSubplan = extractNodeMergeJoin(plan, ancestors, rtable, subplans);
         } break;
         case T_VecHashJoin: {
-            resSubplan = extractNodeVecHashJoin(plan, ancestors, rtable, subplans);            
+            resSubplan = extractNodeVecHashJoin(plan, ancestors, rtable, subplans);
         } break;
         case T_HashJoin: {
-            resSubplan = extractNodeHashJoin(plan, ancestors, rtable, subplans); 
+            resSubplan = extractNodeHashJoin(plan, ancestors, rtable, subplans);
         } break;
         case T_AsofJoin:
         case T_VecAsofJoin: {
             resSubplan = extractNodeVecAsofJoin(plan, ancestors, rtable, subplans);
         } break;
         case T_VecAgg: {
-            resSubplan = extractNodeVecAgg(plan, ancestors, rtable, subplans); 
+            resSubplan = extractNodeVecAgg(plan, ancestors, rtable, subplans);
         } break;
         case T_Agg: {
-            resSubplan = extractNodeAgg(plan, ancestors, rtable, subplans);    
+            resSubplan = extractNodeAgg(plan, ancestors, rtable, subplans);
         } break;
         case T_Group: {
             resSubplan = extractNodeGroup(plan, ancestors, rtable, subplans);
@@ -627,10 +625,10 @@ void extractNode(Plan* plan, List* ancestors, List* rtable, List* subplans)
             extractNodeSort(plan, rtable);
         } break;
         case T_VecSort:
-        case T_MergeAppend: 
+        case T_MergeAppend:
             break;
         case T_BaseResult: {
-            resSubplan = extractNodeBaseResult(plan, ancestors, rtable, subplans); 
+            resSubplan = extractNodeBaseResult(plan, ancestors, rtable, subplans);
         } break;
         case T_VecResult: {
             resSubplan = extractNodeVecResult(plan, ancestors, rtable, subplans);
@@ -641,7 +639,7 @@ void extractNode(Plan* plan, List* ancestors, List* rtable, List* subplans)
             resSubplan = extractSubplan((Expr*)hash->plan.qual, resSubplan, subplans);
         } break;
         case T_SetOp:
-        case T_VecSetOp:  
+        case T_VecSetOp:
         case T_RecursiveUnion:
             break;
         case T_WindowAgg: {
@@ -696,7 +694,7 @@ void extractNode(Plan* plan, List* ancestors, List* rtable, List* subplans)
 
     /* special child plans */
     extractSpecialPlans(plan, ancestors, rtable, subplans);
-    
+
     if (resSubplan) {
         ListCell* lc = NULL;
         foreach (lc, resSubplan) {
@@ -760,7 +758,7 @@ static List* extractVecSubplan(Expr* node, List* resSubplan, List* subplans)
             if (STREAM_RECURSIVECTE_SUPPORTED && subplan->subLinkType == CTE_SUBLINK) {
                 Plan* curr_subplan = (Plan*)list_nth(subplans, subplan->plan_id - 1);
                 resSubplan = lappend(resSubplan, curr_subplan);
-            }            
+            }
         } break;
         case T_RelabelType: {
             RelabelType* relabel = (RelabelType*)node;
@@ -825,7 +823,7 @@ static List* extractVecSubplan(Expr* node, List* resSubplan, List* subplans)
                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("Unsupported rowexpr expression in vector engine")));
             }
-                
+
             /* Build tupdesc to describe result tuples */
             if (rowexpr->row_typeid == RECORDOID) {
                 /* generic record, use runtime type assignment */
@@ -872,11 +870,11 @@ static List* extractVecSubplan(Expr* node, List* resSubplan, List* subplans)
         case T_RowCompareExpr: {
             RowCompareExpr* rcexpr = (RowCompareExpr*)node;
             resSubplan = extractVecSubplan((Expr*)rcexpr->largs, resSubplan, subplans);
-            resSubplan = extractVecSubplan((Expr*)rcexpr->rargs, resSubplan, subplans);  
+            resSubplan = extractVecSubplan((Expr*)rcexpr->rargs, resSubplan, subplans);
         } break;
         case T_ConvertRowtypeExpr:
         case T_ArrayExpr:
-        case T_AlternativeSubPlan: 
+        case T_AlternativeSubPlan:
         case T_FieldSelect:
         case T_FieldStore:
         case T_CoerceToDomain:
@@ -962,7 +960,7 @@ static List* extractSubplan(Expr* node, List* resSubplan, List* subplans)
                 Plan* curr_subplan = (Plan*)list_nth(subplans, subplan->plan_id - 1);
                 resSubplan = lappend(resSubplan, curr_subplan);
             }
-            
+
             resSubplan = extractSubplan((Expr*)subplan->testexpr, resSubplan, subplans);
             resSubplan = extractSubplan((Expr*)subplan->args, resSubplan, subplans);
         } break;
@@ -1131,7 +1129,7 @@ static void extractGroupbyKeys(Plan* plan, int nkeys, AttrNumber* keycols, List*
 
         if (target == NULL)
             ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("no tlist entry for key %d", keyresno)));
-        
+
         /*
          * group by column may by const or opexpr. such as:
          * select 1 + 1 as c1, sum(10) from t1 where c1 = '1' group by 1
@@ -1296,7 +1294,7 @@ static bool IsExtractOpExprArgs(Node* node)
             result = false;
         } break;
     }
-    return result; 
+    return result;
 }
 
 static void extractOperExpr(Node* node, RecursiveExtractContext* context)
@@ -1333,8 +1331,8 @@ static void extractOperExpr(Node* node, RecursiveExtractContext* context)
                 copyOpExpr->args = lappend(copyOpExpr->args, extractArg2);
                 context->expr = lappend(context->expr, (Node*)copyOpExpr);
             }
-        }    
-    } 
+        }
+    }
 
     list_free_ext(context->args);
 }
@@ -1707,7 +1705,7 @@ static void assignOuterPlan(RecursiveExtractNamespace* dpetns, Plan* plan)
     } else {
         dpetns->outerPlan = outerPlan(plan);
     }
-        
+
     if (dpetns->outerPlan != NULL) {
         dpetns->outerTlist = dpetns->outerPlan->targetlist;
     } else {
@@ -1870,7 +1868,7 @@ static bool equalExpr(Node* a, Node* b)
     } else if (nodeTag(a) == T_Const) {
         return equalConst((Const*)a, (Const*)b);
     } else {
-        ereport(ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE), 
+        ereport(ERROR, (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
             errmsg("current node type cant equal: %d", (int)nodeTag(a))));
     }
 
@@ -1894,7 +1892,7 @@ static bool equalOpExpr(Node* a, Node* b)
             Node* b_arg2 = (Node*)lsecond(op_b->args);
             return (equalExpr(a_arg1, b_arg1) && equalExpr(a_arg2, b_arg2)) ||
                 (equalExpr(a_arg1, b_arg2) && equalExpr(a_arg2, b_arg1));
-        } 
+        }
     } else if (nodeTag(a) == T_ScalarArrayOpExpr) {
         ScalarArrayOpExpr* s_a = (ScalarArrayOpExpr*)a;
         ScalarArrayOpExpr* s_b = (ScalarArrayOpExpr*)b;
@@ -1907,7 +1905,7 @@ static bool equalOpExpr(Node* a, Node* b)
                 (equalExpr(a_arg1, b_arg2) && equalExpr(a_arg2, b_arg1));
         }
     }
-    
+
     return false;
 }
 
@@ -1945,7 +1943,7 @@ static void fillinAdviseTable(Node* node, List* rtable, double rowsWeight)
         ((get_info_from_plan_hook_type)u_sess->adv_cxt.getPlanInfoFunc) (node, rtable);
         return;
     }
-	
+
     MemoryContext oldcxt = MemoryContextSwitchTo(u_sess->adv_cxt.SQLAdvisorContext);
 
     if (IsA(node, OpExpr)) {
@@ -1953,13 +1951,13 @@ static void fillinAdviseTable(Node* node, List* rtable, double rowsWeight)
         if (list_length(expr->args) == 2) {
             Node* expr_arg1 = (Node*)linitial(expr->args);
             Node* expr_arg2 = (Node*)lsecond(expr->args);
-            
+
             if (IsA(expr_arg1, Var) && IsA(expr_arg2, Var)) {
                 Var* arg1 = (Var*)expr_arg1;
                 Var* arg2 = (Var*)expr_arg2;
                 RangeTblEntry* rte1 = rt_fetch(arg1->varno, rtable);
                 RangeTblEntry* rte2 = rt_fetch(arg2->varno, rtable);
-                /* expr must be 2 different tables. 
+                /* expr must be 2 different tables.
                  * if table type is relication, we ignore the qual.
                  */
                 if (rte1->relid != rte2->relid) {
@@ -1970,7 +1968,7 @@ static void fillinAdviseTable(Node* node, List* rtable, double rowsWeight)
                     copy_arg2->varno = (Index)rte2->relid;
                     insertJoin2CandicateTable(rte1, (Node*)copy_expr, copy_arg1, copy_arg2, rowsWeight);
                     insertJoin2CandicateTable(rte2, (Node*)copy_expr, copy_arg2, copy_arg1, rowsWeight);
-                } 
+                }
             } else if (IsA(expr_arg1, Var) && IsA(expr_arg2, Const)) {
                 Var* var = (Var*)expr_arg1;
                 RangeTblEntry* rte = rt_fetch(var->varno, rtable);
@@ -1986,7 +1984,7 @@ static void fillinAdviseTable(Node* node, List* rtable, double rowsWeight)
                 copy_var->varno = (Index)rte->relid;
                 insertQual2CandicateTable(rte, (Node*)copy_expr, copy_var);
             }
-        } 
+        }
     } else if (IsA(node, ScalarArrayOpExpr)) {
         ScalarArrayOpExpr* expr = (ScalarArrayOpExpr*)node;
         Node* expr_arg1 = (Node*)linitial(expr->args);
@@ -2028,7 +2026,7 @@ static Node* getQualCell(List* quals, Node* expr)
     if (cell == NULL) {
         return NULL;
     }
-    
+
     return nodeCell;
 }
 
@@ -2103,7 +2101,7 @@ VirtualAttrGroupInfo* getVirtualAttrGroupInfo(AttrNumber* var_attno, int natts, 
             return attrInfo;
         }
     }
-    
+
     return NULL;
 }
 
@@ -2113,7 +2111,7 @@ static bool isAssignReplication(Oid relid)
     bool found = true;
     AdviseTable* adviseTable = (AdviseTable*)hash_search(
         u_sess->adv_cxt.candicateTables, (void*)&(relid), HASH_FIND, &found);
-    
+
     if (found) {
         if (adviseTable->isAssignRelication) {
             return true;

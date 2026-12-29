@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * miscinit.c
@@ -47,6 +59,7 @@
 #include "storage/ipc.h"
 #include "storage/pg_shmem.h"
 #include "storage/proc.h"
+#include "threadpool/threadpool.h"
 #include "utils/builtins.h"
 #include "utils/guc.h"
 #include "utils/memutils.h"
@@ -904,7 +917,7 @@ void InitializeSessionUserId(const char* rolename, bool ispoolerreuse, Oid usero
         securec_check_ss(rc, "", "");
         rolename = roleIdStr;
     }
-    
+
     if (!(g_instance.status > NoShutdown) && user_login_hook) {
         user_login_hook(u_sess->proc_cxt.MyProcPort->database_name, rolename, false, true);
     }
@@ -937,9 +950,9 @@ void InitializeSessionUserId(const char* rolename, bool ispoolerreuse, Oid usero
             securec_check_ss(rc, "", "");
             rolename = roleIdStr;
         }
-        /* 
-         * Audit user login 
-         * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+        /*
+         * Audit user login
+         * it's unsafe to deal with plugins hooks as dynamic lib may be released
          */
         if (!(g_instance.status > NoShutdown) && user_login_hook) {
             user_login_hook(u_sess->proc_cxt.MyProcPort->database_name, rolename, false, true);
@@ -952,7 +965,7 @@ void InitializeSessionUserId(const char* rolename, bool ispoolerreuse, Oid usero
         securec_check_ss(rcs, "\0", "\0");
         pgaudit_user_login(FALSE, u_sess->proc_cxt.MyProcPort->database_name, details);
 
-        ereport(FATAL,
+        ereport(IS_THREAD_POOL_WORKER ? ERROR : FATAL,
             (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION), errmsg("Invalid username/password,login denied.")));
     }
 
@@ -998,10 +1011,12 @@ void InitializeSessionUserId(const char* rolename, bool ispoolerreuse, Oid usero
             IncreaseUserCount(roleid);
         }
 
-        if (!rform->rolcanlogin)
-            ereport(FATAL,
+        if (!rform->rolcanlogin) {
+            int elevel = check_error_or_fatal_for_tplworker(u_sess);
+            ereport(elevel,
                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     errmsg("role \"%s\" is not permitted to login", rolename)));
+        }
 
         /*
          * Check connection limit for this role.
@@ -1016,7 +1031,8 @@ void InitializeSessionUserId(const char* rolename, bool ispoolerreuse, Oid usero
         if (rform->rolconnlimit >= 0 && !u_sess->misc_cxt.AuthenticatedUserIsSuperuser &&
             CountUserBackends(roleid) > rform->rolconnlimit) {
             ReportAlarmTooManyDbUserConn(rolename);
-            ereport(FATAL,
+            int elevel = check_error_or_fatal_for_tplworker(u_sess);
+            ereport(elevel,
                 (errcode(ERRCODE_TOO_MANY_CONNECTIONS), errmsg("too many connections for role \"%s\"", rolename)));
         } else if (!u_sess->misc_cxt.AuthenticatedUserIsSuperuser) {
             ReportResumeTooManyDbUserConn(rolename);
@@ -1973,7 +1989,7 @@ static void load_libraries(const char* libraries, const char* gucname, bool rest
         filename = pstrdup(tok);
         if (strcmp(filename, "security_plugin") == 0 && WorkingGrandVersionNum  < 92076) {
             continue;
-        }        
+        }
         canonicalize_path(filename);
 
         /* If restricting, insert $libdir/plugins if not mentioned already */

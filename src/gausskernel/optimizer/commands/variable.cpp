@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * variable.cpp
  *		Routines for handling specialized SET variables.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -242,6 +252,7 @@ bool check_timezone(char** newval, void** extra, GucSource source)
     timezone_extra myextra;
     char* endptr = NULL;
     double hours;
+    double tzsecs = 0;
     const int interval_len = 8;
     const int top_mem_cxt_size = 64;
     /*
@@ -302,9 +313,9 @@ bool check_timezone(char** newval, void** extra, GucSource source)
 
         /* Here we change from SQL to Unix sign convention */
 #ifdef HAVE_INT64_TIMESTAMP
-        myextra.CTimeZone = -(interval->time / USECS_PER_SEC);
+        tzsecs = -(interval->time / USECS_PER_SEC);
 #else
-        myextra.CTimeZone = -interval->time;
+        tzsecs = -interval->time;
 #endif
         myextra.HasCTZSet = true;
 
@@ -316,7 +327,7 @@ bool check_timezone(char** newval, void** extra, GucSource source)
         hours = strtod(*newval, &endptr);
         if (endptr != *newval && *endptr == '\0') {
             /* Here we change from SQL to Unix sign convention */
-            myextra.CTimeZone = -hours * SECS_PER_HOUR;
+            tzsecs = -hours * (double)SECS_PER_HOUR;
             myextra.HasCTZSet = true;
         } else {
             /*
@@ -351,6 +362,11 @@ bool check_timezone(char** newval, void** extra, GucSource source)
      * care of by show_timezone.
      */
     if (myextra.HasCTZSet) {
+        if (!IsValidTimeZoneOffset(tzsecs)) {
+            return false;
+        }
+        myextra.CTimeZone = (int)tzsecs;
+
         char* result = NULL;
         const uint32 result_len = 64;
         errno_t rc = 0;
@@ -602,7 +618,7 @@ bool check_XactIsoLevel(char** newval, void** extra, GucSource source)
             GUC_check_errhint("You can use REPEATABLE READ instead.");
             return false;
         }
-        
+
         do {
             /* Supporting the gs_dump in DSS mode */
             if (strcmp(u_sess->attr.attr_common.application_name, "gs_dump") == 0 && SS_PRIMARY_MODE)

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeIndexonlyscan.cpp
  *	  Routines to support index-only scans
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -30,6 +40,7 @@
 #include "access/visibilitymap.h"
 #include "access/tableam.h"
 #include "catalog/pg_partition_fn.h"
+#include "executor/node/nodePartIterator.h"
 #include "commands/cluster.h"
 #include "executor/exec/execdebug.h"
 #include "executor/node/nodeIndexonlyscan.h"
@@ -79,29 +90,6 @@ inline bool ExecGPIGetNextPartRelation(IndexOnlyScanState* node, IndexScanDesc i
         indexScan->heapRelation = indexScan->xs_gpi_scan->fakePartRelation;
     }
 
-    return true;
-}
-
-bool ExecCBIFixHBktRel(IndexScanDesc indexScan, Buffer *vmbuffer)
-{
-    Assert(indexScan != NULL);
-    if (unlikely(RELATION_OWN_BUCKET(indexScan->indexRelation))) {
-        HBktIdxScanDesc hpScan = (HBktIdxScanDesc)indexScan;
-        if (cbi_scan_need_fix_hbkt_rel(hpScan->currBktIdxScan)) {
-            /* 
-             * Release VM buffer pin, if any. Ensure IndexOnlyScan to obtain
-             * the right visibility map after swapping the bucket relation.
-             */
-            if (vmbuffer != NULL && *vmbuffer != InvalidBuffer) {
-                ReleaseBuffer(*vmbuffer);
-                *vmbuffer = InvalidBuffer;
-            }
-
-            if (!cbi_scan_fix_hbkt_rel(hpScan)) {
-                return false;
-            }
-        }
-    }
     return true;
 }
 
@@ -174,9 +162,6 @@ static TupleTableSlot* IndexOnlyNext(IndexOnlyScanState* node)
         if (!ExecGPIGetNextPartRelation(node, indexScan)) {
             continue;
         }
-        if (!ExecCBIFixHBktRel(scandesc, &node->ioss_VMBuffer)) {
-            continue;
-        }
 
         if (isUHeap) {
             /* ustore with multi-version ubtree only recheck IndexTuple when xs_recheck_itup is set */
@@ -198,8 +183,6 @@ static TupleTableSlot* IndexOnlyNext(IndexOnlyScanState* node)
             node->ioss_HeapFetches++;
             if (!IndexFetchSlot(indexScan, slot, isUHeap, &node->ss.ps.state->have_current_xact_date)) {
 #ifdef DEBUG_INPLACE
-                /* Now ustore does not support hash bucket table */
-                Assert(indexScan == scandesc);
                 /* Record whether the invisible heap tuple is all dead or not */
                 if (indexScan->kill_prior_tuple)
                     INPLACEHEAPSTAT_COUNT_INDEX_FETCH_TUPLE(INPLACEHEAP_TUPLE_INVISIBLE_ALL_DEAD);
@@ -210,12 +193,10 @@ static TupleTableSlot* IndexOnlyNext(IndexOnlyScanState* node)
             }
 
 #ifdef DEBUG_INPLACE
-            Assert(indexScan == scandesc);
             Assert(!indexScan->kill_prior_tuple);
             /* Record Heap Tuple is visible */
             INPLACEHEAPSTAT_COUNT_INDEX_FETCH_TUPLE(INPLACEHEAP_TUPLE_VISIBLE);
 #endif
-
 
             /*
              * Only MVCC snapshots are supported here, so there should be no
@@ -709,7 +690,7 @@ IndexOnlyScanState* ExecInitIndexOnlyScan(IndexOnlyScan* node, EState* estate, i
     }
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(indexstate->ioss_RelationDesc, &node->scan, &indexstate->ss);
@@ -727,7 +708,6 @@ IndexOnlyScanState* ExecInitIndexOnlyScan(IndexOnlyScan* node, EState* estate, i
         indexstate->ioss_ScanDesc = NULL;
 
         if (node->scan.itrs > 0) {
-            Partition currentpartition = NULL;
             Partition currentindex = NULL;
 
             /* Initialize table partition list and index partition list for following scan*/
@@ -735,9 +715,8 @@ IndexOnlyScanState* ExecInitIndexOnlyScan(IndexOnlyScan* node, EState* estate, i
 
             if (indexstate->ss.partitions != NIL) {
                 /* construct a dummy table relation with the first table partition for following scan */
-                currentpartition = (Partition)list_nth(indexstate->ss.partitions, 0);
                 indexstate->ss.ss_currentPartition =
-                    partitionGetRelation(indexstate->ss.ss_currentRelation, currentpartition);
+                    ExecGetInitialPartitionRelation(&indexstate->ss, indexstate->ss.ss_currentRelation);
 
                 if (RelationIsSubPartitioned(indexstate->ss.ss_currentRelation)) {
                     List *currentindexlist = (List *)list_nth(indexstate->ioss_IndexPartitionList, 0);
@@ -831,7 +810,7 @@ IndexOnlyScanState* ExecInitIndexOnlyScan(IndexOnlyScan* node, EState* estate, i
          * index AM.
          */
         if (indexstate->ioss_NumRuntimeKeys == 0)
-            scan_handler_idx_rescan_local(indexstate->ioss_ScanDesc,
+            scan_handler_idx_rescan(indexstate->ioss_ScanDesc,
                 indexstate->ioss_ScanKeys,
                 indexstate->ioss_NumScanKeys,
                 indexstate->ioss_OrderByKeys,
@@ -930,9 +909,8 @@ static void ExecInitNextIndexPartitionForIndexScanOnly(IndexOnlyScanState* node)
                                                      scanSnap, node->ioss_NumScanKeys, node->ioss_NumOrderByKeys,
                                                      (ScanState*)node, NULL, dop, node->ss.ps.plan->plan_node_id);
     GetIndexScanDesc(node->ioss_ScanDesc)->xs_want_itup = true;
-    scan_handler_idx_rescan_local(node->ioss_ScanDesc, node->ioss_ScanKeys, node->ioss_NumScanKeys,
-                                  node->ioss_OrderByKeys, node->ioss_NumOrderByKeys, dop,
-                                  node->ss.ps.plan->plan_node_id);
+    scan_handler_idx_rescan(node->ioss_ScanDesc, node->ioss_ScanKeys, node->ioss_NumScanKeys,
+        node->ioss_OrderByKeys, node->ioss_NumOrderByKeys, dop, node->ss.ps.plan->plan_node_id);
     heap_close(heapRelation, AccessShareLock);
 }
 
@@ -986,7 +964,7 @@ void ExecInitPartitionForIndexOnlyScan(IndexOnlyScanState* indexstate, EState* e
         } else {
             indexstate->ss.part_id = 0;
         }
-        
+
         ListCell* cell1 = NULL;
         ListCell* cell2 = NULL;
         List* part_seqs = resultPlan->ls_rangeSelectedPartitions;

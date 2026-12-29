@@ -694,10 +694,10 @@ msgstr "      --auth-host=METHOD   本地的TCP/IP连接的默认认证方法\n"
 msgid "      --auth-local=METHOD   default authentication method for local-socket connections\n"
 msgstr "      --auth-local=METHOD   本地socket连接的默认认证方法\n"
 
-#: initdb.cpp:3810
+#: initdb.cpp:4366
 #, c-format
-msgid "  -c, --enable-dcf          enable DCF mode\n"
-msgstr "  -c, --enable-dcf          DCF启用DCF模式\n"
+msgid "      --enable-dcf          enable DCF mode\n"
+msgstr "      --enable-dcf          启用 DCF 模式\n"
 
 #: initdb.cpp:3813
 msgid "      --enable-dss          enable shared storage mode\n"
@@ -830,6 +830,11 @@ msgid ""
 msgstr ""
 "\n"
 "非常用选项:\n"
+
+#: initdb.cpp:4403
+#, c-format
+msgid "  -c, --set NAME=VALUE      override default setting for server parameter\n"
+msgstr "  -c, --set NAME=VALUE      覆盖服务器参数的默认设置\n"
 
 #: initdb.cpp:3847
 #, c-format
@@ -1368,3 +1373,31 @@ msgstr "%s:无法创建锁文件 \"%s\" :%s\n"
 #, c-format
 msgid "%s: close lock file \"%s\" failed: %s\n"
 msgstr "%s: 关闭锁文件 \"%s\" 失败:%s\n"
+
+#: initdb.cpp:1874
+msgid ""
+"\n"
+"The backend could not start with the specified GUC settings.\n"
+msgstr ""
+"\n"
+"后端无法使用指定的 GUC 设置启动。\n"
+
+#: initdb.cpp:4679
+#, c-format
+msgid "%s: -c %s requires a value\n"
+msgstr "%s: -c %s 缺少参数值\n"
+
+#: initdb.cpp:4686
+#, c-format
+msgid "%s: invalid parameter name \"%s\" for -c/--set\n"
+msgstr "%s: -c/--set 的参数名 \"%s\" 无效\n"
+
+#: initdb.cpp:4692
+#, c-format
+msgid "%s: parameter value for -c/--set must not contain newline characters\n"
+msgstr "%s: -c/--set 的参数值不能包含换行符\n"
+
+#: initdb.cpp:4957
+#, c-format
+msgid "%s: --nodename value \"%s\" conflicts with -c pgxc_node_name=%s\n"
+msgstr "%s: --nodename 的值 \"%s\" 与 -c pgxc_node_name=%s 冲突\n"

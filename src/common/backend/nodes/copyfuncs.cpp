@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * copyfuncs.cpp
@@ -128,6 +140,7 @@ static PlannedStmt* _copyPlannedStmt(const PlannedStmt* from)
 
     COPY_SCALAR_FIELD(commandType);
     COPY_SCALAR_FIELD(queryId);
+    COPY_SCALAR_FIELD(pgssQueryId);
     COPY_SCALAR_FIELD(hasReturning);
     COPY_SCALAR_FIELD(hasModifyingCTE);
     COPY_SCALAR_FIELD(hasIgnore);
@@ -665,18 +678,6 @@ static CStoreIndexOr* _copyCStoreIndexOr(const CStoreIndexOr* from)
 }
 
 /*
- * _copyBucketInfo
- */
-static BucketInfo* _copyBucketInfo(const BucketInfo* from)
-{
-    BucketInfo* newnode = makeNode(BucketInfo);
-
-    COPY_NODE_FIELD(buckets);
-
-    return newnode;
-}
-
-/*
  * CopyScanFields
  *
  *		This function copies the fields of the Scan node.  It is used by
@@ -697,8 +698,6 @@ static void CopyScanFields(const Scan* from, Scan* newnode)
     COPY_SCALAR_FIELD(scanBatchMode);
     COPY_SCALAR_FIELD(tableRows);
 
-    /* partition infos */
-    COPY_NODE_FIELD(bucketInfo);
     /* copy remainder of node.*/
     COPY_NODE_FIELD(tablesample);
     CopyMemInfoFields(&from->mem_info, &newnode->mem_info);
@@ -2580,9 +2579,6 @@ static ExecNodes* _copyExecNodes(const ExecNodes* from)
     COPY_SCALAR_FIELD(nodelist_is_nil);
     COPY_NODE_FIELD(original_nodeList);
     COPY_NODE_FIELD(dynamic_en_expr);
-    COPY_SCALAR_FIELD(bucketid);
-    COPY_NODE_FIELD(bucketexpr);
-    COPY_SCALAR_FIELD(bucketrelid);
     newnode->hotkeys = CopyHotKeys(from->hotkeys);
 
     return newnode;
@@ -2644,8 +2640,6 @@ static RangeVar* _copyRangeVar(const RangeVar* from)
     COPY_SCALAR_FIELD(ispartition);
     COPY_SCALAR_FIELD(issubpartition);
     COPY_NODE_FIELD(partitionKeyValuesList);
-    COPY_SCALAR_FIELD(isbucket);
-    COPY_NODE_FIELD(buckets);
 #ifdef ENABLE_MOT
     COPY_SCALAR_FIELD(foreignOid);
 #endif
@@ -3478,7 +3472,7 @@ static InfiniteTest* _copyInfiniteTest(const InfiniteTest* from)
 static SetVariableExpr* _copySetVariableExpr(const SetVariableExpr* from)
 {
     SetVariableExpr* newnode = makeNode(SetVariableExpr);
- 
+
     COPY_SCALAR_FIELD(xpr.selec);
     COPY_STRING_FIELD(name);
     COPY_NODE_FIELD(value);
@@ -3819,13 +3813,6 @@ static RangePartitionStartEndDefState* _copyRangePartitionStartEndDefState(const
     return newnode;
 }
 
-static AddTableIntoCBIState* _copyAddTblIntoCBIState(const AddTableIntoCBIState* from)
-{
-    AddTableIntoCBIState* newnode = makeNode(AddTableIntoCBIState);
-    COPY_NODE_FIELD(relation);
-    return newnode;
-}
-
 /*
  * @@GaussDB@@
  * Target		: data partition
@@ -4096,10 +4083,6 @@ static RangeTblEntry* _copyRangeTblEntry(const RangeTblEntry* from)
     COPY_NODE_FIELD(securityQuals);
     COPY_SCALAR_FIELD(subquery_pull_up);
     COPY_SCALAR_FIELD(correlated_with_recursive_cte);
-    COPY_SCALAR_FIELD(relhasbucket);
-    COPY_SCALAR_FIELD(isbucket);
-    COPY_SCALAR_FIELD(bucketmapsize);
-    COPY_NODE_FIELD(buckets);
     COPY_SCALAR_FIELD(isexcluded);
     COPY_SCALAR_FIELD(sublink_pull_up);
     COPY_SCALAR_FIELD(is_ustore);
@@ -4507,7 +4490,7 @@ static RotateClause* _copyRotateInfo(const RotateClause* from)
 
     return newnode;
 }
-    
+
 static UnrotateClause* _copyUnrotateInfo(const UnrotateClause* from)
 {
     UnrotateClause *newnode = makeNode(UnrotateClause);
@@ -5166,6 +5149,22 @@ static CopyColExpr* _copyCopyColExpr(const CopyColExpr* from)
     return newnode;
 }
 
+static LoadWhenExpr* _copyLoadWhenExpr(const LoadWhenExpr* from)
+{
+    LoadWhenExpr* newnode = makeNode(LoadWhenExpr);
+
+    COPY_SCALAR_FIELD(whentype);
+    COPY_SCALAR_FIELD(start);
+    COPY_SCALAR_FIELD(end);
+    COPY_STRING_FIELD(val);
+    COPY_STRING_FIELD(attname);
+    COPY_SCALAR_FIELD(attnum);
+    COPY_STRING_FIELD(oper);
+    COPY_SCALAR_FIELD(operid);
+
+    return newnode;
+}
+
 static SkewHintTransf* _copySkewHintTransf(const SkewHintTransf* from)
 {
     SkewHintTransf* newnode = makeNode(SkewHintTransf);
@@ -5335,7 +5334,7 @@ static RightRefState* CopyRightRefState(const RightRefState* from)
         return nullptr;
     }
     RightRefState* newnode = (RightRefState*)palloc0(sizeof(RightRefState));
-    
+
     COPY_SCALAR_FIELD(isSupported);
     COPY_SCALAR_FIELD(isInsertHasRightRef);
     COPY_SCALAR_FIELD(explicitAttrLen);
@@ -5355,14 +5354,14 @@ static RightRefState* CopyRightRefState(const RightRefState* from)
     COPY_SCALAR_FIELD(colCnt);
 
     /* ignore values, hasExecs, isNulls */
-    
+
     COPY_SCALAR_FIELD(isUpsert);
     COPY_SCALAR_FIELD(isUpsertHasRightRef);
     COPY_SCALAR_FIELD(usExplicitAttrLen);
     if (from->usExplicitAttrLen > 0) {
         COPY_POINTER_FIELD(usExplicitAttrNos, from->usExplicitAttrLen * sizeof(int));
     }
-    
+
     return newnode;
 }
 
@@ -5382,7 +5381,7 @@ static InsertStmt* _copyInsertStmt(const InsertStmt* from)
         COPY_NODE_FIELD(targetList);
         COPY_SCALAR_FIELD(isReplace);
     }
-    COPY_SCALAR_FIELD(isRewritten);   
+    COPY_SCALAR_FIELD(isRewritten);
     COPY_SCALAR_FIELD(hasIgnore);
     COPY_SCALAR_FIELD(is_dist_insertselect);
     return newnode;
@@ -6014,7 +6013,7 @@ static CreatePackageBodyStmt* _copyCreatePackageBodyStmt(const CreatePackageBody
     COPY_SCALAR_FIELD(replace);
     COPY_NODE_FIELD(pkgname);
     COPY_STRING_FIELD(pkgbody);
-    COPY_STRING_FIELD(pkginit); 
+    COPY_STRING_FIELD(pkginit);
     COPY_SCALAR_FIELD(pkgsecdef);
     return newnode;
 }
@@ -6951,7 +6950,7 @@ static CreateTrigStmt* _copyCreateTrigStmt(const CreateTrigStmt* from)
     COPY_STRING_FIELD(trgordername);
     COPY_SCALAR_FIELD(is_follows);
     COPY_STRING_FIELD(schemaname);
-    
+
     return newnode;
 }
 
@@ -7676,7 +7675,7 @@ static BloomFilterSet* _copyBloomFilterSet(const BloomFilterSet* from)
     BloomFilterSet* newnode = makeNode(BloomFilterSet);
 
     /* copy uint64 array
-     * first palloc memory for array 
+     * first palloc memory for array
      */
     COPY_POINTER_FIELD(data, sizeof(uint64) * from->length);
     COPY_SCALAR_FIELD(length);
@@ -7854,7 +7853,6 @@ static IndexOptInfo *_copyPartialIndexOptInfo(const IndexOptInfo *from)
 
     COPY_SCALAR_FIELD(isGlobal);
     COPY_SCALAR_FIELD(isAnnIndex);
-    COPY_SCALAR_FIELD(crossbucket);
     COPY_SCALAR_FIELD(predOK);
     COPY_SCALAR_FIELD(unique);
     COPY_SCALAR_FIELD(immediate);
@@ -8060,22 +8058,22 @@ static SpqBitmapHeapScan* _copySpqBitmapHeapScan(const SpqBitmapHeapScan* from)
 static Motion* _copyMotion(const Motion *from)
 {
     Motion *newnode = makeNode(Motion);
- 
+
     /*
      * copy node superclass fields
      */
     CopyPlanFields((Plan *) from, (Plan *) newnode);
- 
+
     COPY_SCALAR_FIELD(sendSorted);
     COPY_SCALAR_FIELD(motionID);
- 
+
     COPY_SCALAR_FIELD(motionType);
- 
+
     COPY_NODE_FIELD(hashExprs);
     if (from->hashExprs) {
         COPY_POINTER_FIELD(hashFuncs, list_length(from->hashExprs) * sizeof(Oid));
     }
- 
+
     COPY_SCALAR_FIELD(numSortCols);
     if (from->numSortCols > 0) {
         COPY_POINTER_FIELD(sortColIdx, from->numSortCols * sizeof(AttrNumber));
@@ -8083,32 +8081,32 @@ static Motion* _copyMotion(const Motion *from)
         COPY_POINTER_FIELD(collations, from->numSortCols * sizeof(Oid));
         COPY_POINTER_FIELD(nullsFirst, from->numSortCols * sizeof(bool));
     }
- 
+
     COPY_SCALAR_FIELD(segidColIdx);
     COPY_SCALAR_FIELD(numHashSegments);
- 
+
     return newnode;
 }
 static Result *_copyResult(const Result *from)
 {
     Result *newnode = makeNode(Result);
- 
+
     /*
      * copy node superclass fields
      */
     CopyPlanFields((const Plan *) from, (Plan *) newnode);
- 
+
     /*
      * copy remainder of node
      */
     COPY_NODE_FIELD(resconstantqual);
- 
+
     COPY_SCALAR_FIELD(numHashFilterCols);
     if (from->numHashFilterCols > 0) {
         COPY_POINTER_FIELD(hashFilterColIdx, from->numHashFilterCols * sizeof(AttrNumber));
         COPY_POINTER_FIELD(hashFilterFuncs, from->numHashFilterCols * sizeof(Oid));
     }
- 
+
     return newnode;
 }
 /*
@@ -8128,7 +8126,7 @@ static AssertOp *_copyAssertOp(const AssertOp *from)
 
     return newnode;
 }
- 
+
 static ShareInputScan *_copyShareInputScan(const ShareInputScan *from)
 {
     ShareInputScan *newnode = makeNode(ShareInputScan);
@@ -8143,7 +8141,7 @@ static ShareInputScan *_copyShareInputScan(const ShareInputScan *from)
 
     return newnode;
 }
- 
+
 static Sequence *_copySequence(const Sequence *from)
 {
     Sequence *newnode = makeNode(Sequence);
@@ -8362,9 +8360,6 @@ void* copyObject(const void* from)
         case T_Scan:
             retval = _copyScan((Scan*)from);
             break;
-        case T_BucketInfo:
-            retval = _copyBucketInfo((BucketInfo*)from);
-            break;
         case T_SeqScan:
             retval = _copySeqScan((SeqScan*)from);
             break;
@@ -8489,7 +8484,7 @@ void* copyObject(const void* from)
             break;
         case T_SortGroup:
             retval = _copySortGroup((SortGroup*)from);
-            break;        
+            break;
         case T_Group:
             retval = _copyGroup((Group*)from);
             break;
@@ -9599,9 +9594,6 @@ void* copyObject(const void* from)
         case T_BloomFilterSet:
             retval = _copyBloomFilterSet((BloomFilterSet*)from);
             break;
-        case T_AddTableIntoCBIState:
-            retval = _copyAddTblIntoCBIState((AddTableIntoCBIState*)from);
-            break;
         case T_AutoIncrement:
             retval = _copyAutoIncrement((AutoIncrement*)from);
             break;
@@ -9649,6 +9641,9 @@ void* copyObject(const void* from)
             break;
         case T_CopyColExpr:
             retval = _copyCopyColExpr((CopyColExpr*)from);
+            break;
+        case T_LoadWhenExpr:
+            retval = _copyLoadWhenExpr((LoadWhenExpr*)from);
             break;
 
             /* skew info */

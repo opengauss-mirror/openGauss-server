@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * parsenodes.h
@@ -408,11 +420,6 @@ typedef struct RangeTblEntry {
      * check_plan_correlation()
      */
     bool correlated_with_recursive_cte;
-    /* For hash buckets */
-    bool relhasbucket; /* the rel has underlying buckets, get from pg_class */
-    bool isbucket;	  /* the sql only want some buckets from the rel */
-    int  bucketmapsize;
-    List* buckets;	  /* the bucket id wanted */
 
     bool isexcluded; /* the rel is the EXCLUDED relation for UPSERT */
     /* For sublink in targetlist pull up */
@@ -1441,7 +1448,6 @@ typedef struct IndexStmt {
      */
     bool isPartitioned;
     bool isGlobal;                            /* is GLOBAL partition index */
-    bool crossbucket;                         /* is crossbucket index */
     bool unique;                              /* is index unique? */
     bool primary;                             /* is index a primary key? */
     bool isconstraint;                        /* is it for a pkey/unique constraint? */

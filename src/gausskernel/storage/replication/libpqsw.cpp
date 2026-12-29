@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * libpqsw.cpp
  *
- * This file contains the libpq standby write parts of multi node write. 
+ * This file contains the libpq standby write parts of multi node write.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 2010-2012, PostgreSQL Global Development Group
  *
  *
@@ -31,7 +41,9 @@
 #include "utils/snapmgr.h"
 #include "ddes/dms/ss_transaction.h"
 #include "knl/knl_thread.h"
+#ifdef ENABLE_MULTIPLE_NODES
 #include "storage/lz4_file.h"
+#endif
 #include "libpq/libpq.h"
 #include "access/xact.h"
 
@@ -50,6 +62,7 @@
 #include <sys/select.h>
 #endif
 
+#ifdef ENABLE_MULTIPLE_NODES
 typedef struct TempFileContextInfo {
     LZ4File* file_handle;
     TempFileState file_state;
@@ -57,6 +70,7 @@ typedef struct TempFileContextInfo {
     uint32 seq_count;          /* count number of PqRecvBuffers */
     StringInfoData crc_buffer; /* store stringinfo with crc header */
 } TempFileContextInfo;
+#endif
 
 struct pg_conn;
 typedef int (*libpqsw_transfer_standby_func)(const char* s, size_t len);
@@ -80,6 +94,7 @@ bool libpqsw_savepoint_command(const char* commandTag);
 static void libpqsw_check_savepoint(List *query_list, bool *have_savepoint);
 static bool libpqsw_need_localexec_forSimpleQuery(const char *commandTag, List *query_list, PhaseType ptype);
 
+#ifdef ENABLE_MULTIPLE_NODES
 static inline void pq_disk_create_tempfile(void)
 {
     MemoryContext oldcontext;
@@ -94,6 +109,7 @@ static inline void pq_disk_create_tempfile(void)
 
     (void)MemoryContextSwitchTo(oldcontext);
 }
+#endif
 
 int internal_putbytes(const char* s, size_t len)
 {
@@ -102,6 +118,7 @@ int internal_putbytes(const char* s, size_t len)
     while (len > 0) {
         /* If buffer is full, then flush it out */
         if (t_thrd.libpq_cxt.PqSendPointer >= t_thrd.libpq_cxt.PqSendBufferSize) {
+#ifdef ENABLE_MULTIPLE_NODES
             if (pq_disk_is_temp_file_enabled()) {
                 /* create temp file to store the result, it is caller's responsibility
                  * to close the file done */
@@ -120,6 +137,12 @@ int internal_putbytes(const char* s, size_t len)
                     return EOF;
                 }
             }
+#else
+            pq_set_nonblocking(false);
+            if (internal_flush()) {
+                return EOF;
+            }
+#endif
         }
         amount = t_thrd.libpq_cxt.PqSendBufferSize - t_thrd.libpq_cxt.PqSendPointer;
         if (amount > len) {
@@ -175,7 +198,7 @@ void RedirectMessageManager::push_message(int qtype, StringInfo msg, bool need_s
     if (messages == NIL || need_switch) {
         messages = lappend(messages, create_redirect_message(msg_type));
     }
-    
+
     RedirectMessage* cur_msg = (RedirectMessage*) llast(messages);
     if (message_overflow(cur_msg)) {
         MemoryContextSwitchTo(old);
@@ -183,7 +206,7 @@ void RedirectMessageManager::push_message(int qtype, StringInfo msg, bool need_s
     }
     cur_msg->pbe_types[cur_msg->cur_pos] = qtype;
     if (msg_type == RT_NORMAL) {
-        // any normal msg will change 
+        // any normal msg will change
         cur_msg->type = RT_NORMAL;
     }
     last_message = qtype;
@@ -319,7 +342,7 @@ static bool libpqsw_receive(bool transfer = true)
         if (result->resultStatus == PGRES_COPY_IN || result->resultStatus == PGRES_COPY_OUT ||
             result->resultStatus == PGRES_COPY_BOTH || conn->status == CONNECTION_BAD) {
             break;
-        }  
+        }
     }
     if (0 < conn->inEnd) {
         if (u_sess->attr.attr_common.enable_full_encryption && *(conn->inBuffer) == 'Z') {
@@ -607,7 +630,7 @@ static bool libpqsw_prepare_command(const char* commandTag)
     return commandTag != NULL && (strcmp(commandTag, "PREPARE") == 0 || strcmp(commandTag, "DEALLOCATE") == 0);
 }
 
-/* 
+/*
 * wrapper remote excute for extend query (PBE)
 */
 static void libpqsw_inner_excute_pbe(bool waitResult, bool updateFlag)
@@ -1194,7 +1217,7 @@ bool libpqsw_process_query_message(const char* commandTag, List* query_list, con
         // If the SQL statement is mixed and the current SQL statement is not the last statement in the mixed statement, the status is set to RT_MULTI*/
         if (is_multistmt && !is_last) {
             type = RT_MULTI;
-        }   
+        }
         if (libpqsw_begin_command(commandTag) || libpqsw_end_command(commandTag)) {
             type = RT_TXN_STATUS;
         }
@@ -1322,7 +1345,7 @@ static void libpqsw_process_port_trace()
         ret = snprintf_s(trace_file_path, MAX_PATH_LEN + 1, MAX_PATH_LEN, "./pg_log/libpqsw");
         securec_check_ss(ret, "", "");
     }
-    
+
     // trace_file_path not exist, create trace_file_path path
     if (0 != pg_mkdir_p(trace_file_path, S_IRWXU) && errno != EEXIST) {
         libpqsw_warn("failed to mkdir $GAUSSLOG/pg_log/libpqsw!");
@@ -1335,7 +1358,7 @@ static void libpqsw_process_port_trace()
     securec_check_ss(ret, "", "");
     FILE* cur_file = fopen(trace_file, "w");
     if (cur_file != NULL) {
-        get_sw_cxt()->conn_trace_file = cur_file; 
+        get_sw_cxt()->conn_trace_file = cur_file;
         PQtrace(get_sw_cxt()->streamConn, cur_file);
     }
 }
@@ -1362,7 +1385,7 @@ bool libpqsw_connect(char* conninfo, const char *dbName, const char* userName)
         u_sess->attr.attr_storage.wal_receiver_connect_timeout);
 
     securec_check_ss(nRet, "", "");
-    
+
     get_sw_cxt()->streamConn = PQconnectdb(conninfoRepl);
     if (PQstatus(get_sw_cxt()->streamConn) != CONNECTION_OK) {
         libpqsw_info("Connecting to remote server :%s ...failed!", conninfoRepl);
@@ -1409,7 +1432,7 @@ void libpqsw_disconnect(bool clear_queue)
         PQfinish(get_sw_cxt()->streamConn);
         get_sw_cxt()->streamConn = NULL;
     }
-    
+
     if (redirect_manager != NULL) {
         redirect_manager->init();
     }
@@ -1457,7 +1480,7 @@ PGresult* libpqsw_get_result(PGconn* conn, libpqsw_transfer_standby_func transfe
             conn->status = CONNECTION_BAD;
             pqSaveErrorResult(conn);
             conn->asyncStatus = PGASYNC_IDLE;
-            
+
             return pqPrepareAsyncResult(conn);
         }
         /* Parse it. */

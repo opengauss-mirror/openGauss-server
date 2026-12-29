@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * bufpage.cpp
  *	  openGauss standard buffer page code.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -397,6 +407,18 @@ char* PageDataEncryptIfNeed(Page page, TdeInfo* tde_info, bool need_copy, bool i
         securec_check(ret, "\0", "\0");
     } else {
         dst = (char*)page;
+    }
+
+    /*
+     * Clear free space to avoid leaking stale plaintext tuple bytes on disk.
+     * VACUUM/UPDATE/DELETE may leave dead tuple bytes in [pd_lower, pd_upper),
+     * and we only encrypt [pd_upper, pd_special). Zero out the free space
+     * before encryption so that no plaintext residual data is persisted.
+     */
+    size_t freeSpace = ((PageHeader)dst)->pd_upper - ((PageHeader)dst)->pd_lower;
+    if (freeSpace > 0) {
+        ret = memset_s(dst + ((PageHeader)dst)->pd_lower, freeSpace, 0, freeSpace);
+        securec_check(ret, "\0", "\0");
     }
 
     /* at this part, do the real encryption */

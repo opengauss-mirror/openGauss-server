@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * tablecmds.h
@@ -90,6 +102,7 @@ typedef struct AlteredTableInfo {
     int check_pass_with_relempty; /* alter column check condition, require table empty condition in phase 3 */
     Oid newTableSpace; /* new tablespace; 0 means no change */
     /* Objects to rebuild after completing ALTER TYPE operations */
+    List* dependentRuleRelids; /* Rule owners to invalidate after row type changes */
     List* changedConstraintOids; /* OIDs of constraints to rebuild */
     List* changedConstraintDefs; /* string definitions of same */
     List* changedIndexOids;      /* OIDs of indexes to rebuild */

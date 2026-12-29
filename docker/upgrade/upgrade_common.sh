@@ -1,5 +1,13 @@
 #!/bin/bash
-# Copyright (c) Huawei Technologies Co., Ltd. 2010-2022. All rights reserved.
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# openGauss-server is licensed under Mulan PSL v2.
+# You can use this software according to the terms and conditions of the Mulan PSL v2.
+# You may obtain a copy of Mulan PSL v2 at:
+#          http://license.coscl.org.cn/MulanPSL2
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+# EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+# MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+# See the Mulan PSL v2 for more details.
 # date: 2021-12-22
 # version: 1.0
 
@@ -1055,6 +1063,7 @@ function cp_dolphin_upgrade_script_step2() {
 function upgrade_pre_step1() {
   check_disk
   check_version
+  save_old_disable_memory_stats
   check_cluster_state
   if [[ "$big_cfg" == "True" ]]; then
     prepare_sql_all
@@ -1062,6 +1071,57 @@ function upgrade_pre_step1() {
   bak_gauss
   cp_dolphin_upgrade_script_step1
   record_step 1
+}
+
+function save_old_disable_memory_stats() {
+  if [[ ! -f "$GAUSSHOME/opengauss_lite.conf" ]]; then
+    return 0
+  fi
+
+  local guc_list old_disable_memory_stats=unsupported
+  if ! guc_list=$(LC_ALL=C "$GAUSSHOME/bin/gaussdb" --describe-config 2>>"$GAUSS_LOG_FILE") ||
+     ! grep -q $'^port\t' <<< "$guc_list"; then
+    die "Could not list the old gaussdb configuration parameters" ${err_upgrade_pre}
+  fi
+  if grep -q $'^disable_memory_stats\t' <<< "$guc_list"; then
+    if ! old_disable_memory_stats=$(LC_ALL=C "$GAUSSHOME/bin/gaussdb" -D "$GAUSSDATA" -C disable_memory_stats \
+           2>>"$GAUSS_LOG_FILE") || [[ "$old_disable_memory_stats" != on && "$old_disable_memory_stats" != off ]]; then
+      die "Read the old disable_memory_stats value failed" ${err_upgrade_pre}
+    fi
+  fi
+  if ! printf 'old_disable_memory_stats=%s\n' "$old_disable_memory_stats" >> "$GAUSS_TMP_PATH/version_flag"; then
+    die "Save the old disable_memory_stats value failed" ${err_upgrade_pre}
+  fi
+}
+
+function preserve_disable_memory_stats() {
+  if [[ ! -f "$GAUSSHOME/opengauss_lite.conf" ]]; then
+    return 0
+  fi
+  local old_disable_memory_stats
+  old_disable_memory_stats=$(awk -F= '$1 == "old_disable_memory_stats" {print $2}' "$GAUSS_TMP_PATH/version_flag")
+  if [[ "$old_disable_memory_stats" == unsupported ]]; then
+    return 0
+  fi
+
+  local conf_file="$GAUSSDATA/postgresql.conf"
+  local setting="^[[:blank:]]*disable_memory_stats('|([[:blank:]]*=[[:blank:]]*|[[:blank:]]+)[^[:space:]#=])"
+  if LC_ALL=C grep -Eiq "$setting" "$conf_file" 2>>"$GAUSS_LOG_FILE"; then
+    return 0
+  elif [[ $? -ne 1 ]]; then
+    die "Read $conf_file failed" ${err_upgrade_bin}
+  fi
+
+  if [[ "$old_disable_memory_stats" != on && "$old_disable_memory_stats" != off ]]; then
+    die "Invalid or missing old disable_memory_stats in version_flag" ${err_upgrade_bin}
+  fi
+  if ! (PATH="$GAUSSHOME/bin:$PATH" \
+        LD_LIBRARY_PATH="$GAUSSHOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        set_upgrade_config disable_memory_stats "$old_disable_memory_stats") ||
+     ! LC_ALL=C grep -Eiq "^[[:blank:]]*disable_memory_stats[[:blank:]]*=[[:blank:]]*$old_disable_memory_stats([[:blank:]#]|$)" \
+         "$conf_file" 2>>"$GAUSS_LOG_FILE"; then
+    die "Write disable_memory_stats to postgresql.conf failed" ${err_upgrade_bin}
+  fi
 }
 
 function upgrade_pre_step2() {
@@ -1116,6 +1176,7 @@ process has been stopped, but the current gaussdb is running."
 function upgrade_bin_step4() {
   record_step 3
   guc_delete
+  preserve_disable_memory_stats
   if [[ X"$big_cfg" == X ]]; then
     big_cfg=$(grep big_cfg "$GAUSS_TMP_PATH"/version_flag | awk -F= '{print $2}')
   fi

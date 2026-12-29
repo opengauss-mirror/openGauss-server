@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+/*
  * psql - the openGauss interactive terminal
  *
  * Copyright (c) 2000-2012, PostgreSQL Global Development Group
@@ -52,10 +64,10 @@ char* strtokx(const char* s, const char* whitespace, const char* delim, const ch
 {
     /* store the local copy of the users string
     * here */
-    static char* storage = NULL; 
+    static char* storage = NULL;
     /* pointer into storage where to continue on
     * next call */
-    static char* string = NULL;  
+    static char* string = NULL;
 
     /* variously abused variables: */
     unsigned int offset;
@@ -313,4 +325,3 @@ char* quote_if_needed(const char* source, const char* entails_quote, char quote,
 
     return ret;
 }
-

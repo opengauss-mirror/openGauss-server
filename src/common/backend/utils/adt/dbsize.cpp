@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+/*
  * dbsize.c
  *		Database object size functions, and related inquiries
  *
@@ -26,7 +38,6 @@
 #include "catalog/pg_namespace.h"
 #include "catalog/pg_tablespace.h"
 #include "catalog/pg_statistic.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "commands/defrem.h"
 #include "commands/dbcommands.h"
 #include "commands/matview.h"
@@ -917,9 +928,9 @@ int64 CalculateCStorePartitionedRelationSize(Relation rel, ForkNumber forknum)
     return size;
 }
 
-#ifdef ENABLE_MULTIPLE_NODES 
-/* 
- * @description: Calcute timeseries cudesc relation size. 
+#ifdef ENABLE_MULTIPLE_NODES
+/*
+ * @description: Calcute timeseries cudesc relation size.
  * @param {rel}: partition relation
  * @param {forknum} : forknum of file name
  * @return {int64} : relation size
@@ -962,8 +973,8 @@ int64 CalculateTsCudescRelationSize(const Relation rel, ForkNumber forknum)
     return totalsize;
 }
 
-/* 
- * @description: Calcute timeseries tag relation size. 
+/*
+ * @description: Calcute timeseries tag relation size.
  * @param {rel}: partition relation
  * @param {forknum} : forknum of file name
  * @return {int64} : relation size
@@ -982,7 +993,7 @@ int64 CalculateTsTagRelationSize(const Relation rel, ForkNumber forknum)
         }
         relation_close(tstag_rel, AccessShareLock);
 
-        // Add TsTag Index's size(todo, add more index) 
+        // Add TsTag Index's size(todo, add more index)
         Oid tstag_idx_oid = get_tag_index_relid(RelationGetRelationName(tstag_rel));
         Relation tstag_idx_rel = try_relation_open(tstag_idx_oid, AccessShareLock);
         if (tstag_idx_rel != NULL) {
@@ -993,7 +1004,7 @@ int64 CalculateTsTagRelationSize(const Relation rel, ForkNumber forknum)
     return totalsize;
 }
 
-/* 
+/*
  * @description: Calcute timeseries column file size. Relation size includs:
  *               1.pg_tags_*** relation size
  *               2.pg_cudesc_*** relation size
@@ -1007,7 +1018,7 @@ int64 CalculateTStoreRelationSize(Relation rel, ForkNumber forknum)
     int64 totalsize = 0;
 
     // Add delta table's size
-    
+
     int64 file_size = CalculateTsCudescRelationSize(rel, forknum);
     if (file_size == 0) {
         // No part exist in this partition
@@ -1049,12 +1060,12 @@ int64 CalculateTStoreRelationSize(Relation rel, ForkNumber forknum)
             custore.Destroy();
         }
     }
-    
+
     return totalsize;
 }
 
-/* 
- * @description: Calcute timeseries column file size by partition. 
+/*
+ * @description: Calcute timeseries column file size by partition.
  * @param {rel}: relation
  * @param {forknum}
  * @return {int64} : relation size
@@ -1121,71 +1132,36 @@ static int64 calculate_toast_table_size(Oid toastrelid)
 static int64 calculate_table_file_size(Relation rel, bool isCStore, int forkNumOption)
 {
     int64 size = 0;
-    ForkNumber forkNum = (ForkNumber)0;
 
-    if (RELATION_CREATE_BUCKET(rel)) {
-        Relation heapBucketRel = NULL;
-        oidvector* bucketlist = searchHashBucketByOid(rel->rd_bucketoid);
-
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            heapBucketRel = bucketGetRelation(rel, NULL, bucketlist->values[i]);
-            if (forkNumOption == DEFAULT_FORKNUM) {
-                /*
-                 * heap size, including FSM and VM
-                 */
-                for (int ifork = 0; ifork <= MAX_FORKNUM; ifork++) {
-                    forkNum = (ForkNumber)ifork;
-
-                    size += calculate_relation_size(&(heapBucketRel->rd_node), InvalidBackendId, forkNum);
-                }
-            } else {
-                size += calculate_relation_size(&(heapBucketRel->rd_node), InvalidBackendId, forkNumOption);
-            }
-            bucketCloseRelation(heapBucketRel);
+    if (forkNumOption != DEFAULT_FORKNUM) {
+        if (isCStore) {
+            return CalculateCStoreRelationSize(rel, forkNumOption);
         }
-        /*
-         * Size of toast relation
-         */
-        if (OidIsValid(rel->rd_rel->reltoastrelid)) {
-            size += calculate_toast_table_size(rel->rd_rel->reltoastrelid);
-        }
-    } else {
-        if (forkNumOption == DEFAULT_FORKNUM) {
-            /*
-             * heap size, including FSM and VM
-             */
-            for (int ifork = 0; ifork <= MAX_FORKNUM; ifork++) {
-                forkNum = (ForkNumber)ifork;
-
-                if (isCStore) {
-                    size += CalculateCStoreRelationSize(rel, forkNum);
-                }
+        if (RelationIsTsStore(rel)) {
 #ifdef ENABLE_MULTIPLE_NODES
-                else if (RelationIsTsStore(rel)) {
-                    size += CalculateTStoreRelationSize(rel, forkNum);
-                }
+            return CalculateTStoreRelationSize(rel, forkNumOption);
+#else
+            return 0;
 #endif
-                else {
-                    size += calculate_relation_size(&(rel->rd_node), rel->rd_backend, forkNum);
-                }
-            }
-            /*
-             * Size of toast relation
-             */
-            if (OidIsValid(rel->rd_rel->reltoastrelid)) {
-                size += calculate_toast_table_size(rel->rd_rel->reltoastrelid);
-            }
+        }
+        return calculate_relation_size(&(rel->rd_node), rel->rd_backend, forkNumOption);
+    }
+
+    /* Heap size, including FSM and VM. */
+    for (int ifork = 0; ifork <= MAX_FORKNUM; ifork++) {
+        ForkNumber forkNum = (ForkNumber)ifork;
+        if (isCStore) {
+            size += CalculateCStoreRelationSize(rel, forkNum);
+#ifdef ENABLE_MULTIPLE_NODES
+        } else if (RelationIsTsStore(rel)) {
+            size += CalculateTStoreRelationSize(rel, forkNum);
+#endif
         } else {
-            if (isCStore) {
-                size += CalculateCStoreRelationSize(rel, forkNumOption);
-            } else if (RelationIsTsStore(rel)) {
-#ifdef ENABLE_MULTIPLE_NODES
-                size += CalculateTStoreRelationSize(rel, forkNumOption);
-#endif
-            } else {
-                size += calculate_relation_size(&(rel->rd_node), rel->rd_backend, forkNumOption);
-            }
+            size += calculate_relation_size(&(rel->rd_node), rel->rd_backend, forkNum);
         }
+    }
+    if (OidIsValid(rel->rd_rel->reltoastrelid)) {
+        size += calculate_toast_table_size(rel->rd_rel->reltoastrelid);
     }
     return size;
 }
@@ -2880,7 +2856,7 @@ Datum get_partition_expression_from_tuple(HeapTuple partitionTuple)
             pfree_ext(str.data);
         }
     }
-    
+
     return result;
 }
 
@@ -2917,7 +2893,7 @@ Datum pg_get_partition_expression(PG_FUNCTION_ARGS)
 
     if (result == NULL)
         PG_RETURN_NULL();
- 
+
     PG_RETURN_TEXT_P(result);
 }
 

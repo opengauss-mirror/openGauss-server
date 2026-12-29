@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * tcap_version.cpp
@@ -92,7 +90,7 @@ static bool TvIsReferencedByForeignKey(Oid relid)
     Relation rbRel;
     SysScanDesc sd;
     HeapTuple tup;
-    bool isReferencedByForeignKey = false; 
+    bool isReferencedByForeignKey = false;
 
     rbRel = heap_open(ConstraintRelationId, AccessShareLock);
 
@@ -142,8 +140,6 @@ static bool TvFeatureSupport(Oid relid, char **errstr, bool isTimecapsuleTable)
         *errstr = "timecapsule feature does not support non-permanent table";
     } else if (rel->rd_tam_ops == TableAmHeap) {
         *errstr = "timecapsule feature does not support heap table";
-    } else if ((RELATION_HAS_BUCKET(rel) || RELATION_OWN_BUCKET(rel))) {
-        *errstr = "timecapsule feature does not support hash-bucket table";
     } else if (!RelationIsRowFormat(rel)) {
         *errstr = "timecapsule feature does not support non-row oriented table";
     } else if (classForm->relisshared) {
@@ -179,7 +175,7 @@ void TvCheckVersionScan(RangeTblEntry *rte)
     if (!TvFeatureSupport(rte->relid, &errstr, false)) {
         ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                (errmsg("%s", errstr)))); 
+                (errmsg("%s", errstr))));
     }
 
     return;
@@ -219,7 +215,7 @@ Node *TvTransformVersionExpr(ParseState *pstate, TvVersionType tvtype, Node *tvv
     if (checkExprHasSubLink(verExpr)) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_OPERATION), errmsg("timecapsule clause not support sublink.")));
     }
-    
+
     if (tvtype == TV_VERSION_TIMESTAMP) {
         verExpr = coerce_to_specific_type(pstate, verExpr, TIMESTAMPTZOID, "TIMESTAMP");
     } else {
@@ -242,7 +238,7 @@ static Const *TvEvalVerExpr(TvVersionType tvtype, Node *tvver)
         verExpr = TvTransformVersionExpr(pstate, tvtype, tvver);
         free_parsestate(pstate);
 
-        result = (Const *)evaluate_expr((Expr *)verExpr, exprType(verExpr), 
+        result = (Const *)evaluate_expr((Expr *)verExpr, exprType(verExpr),
             exprTypmod(verExpr), exprCollation(verExpr));
     }
 
@@ -309,13 +305,13 @@ static void TvFetchSnapTz(TimestampTz tz, Snapshot snap)
     char *snapstr = NULL;
 
     if (timestamptz_cmp_internal(tz, GetCurrentTimestamp()) > 0) {
-        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
             errmsg("invalid timestamp specified")));
     }
 
     rel = heap_open(SnapshotRelationId, AccessShareLock);
 
-    ScanKeyInit(&skey[0], Anum_pg_snapshot_snptime, BTLessEqualStrategyNumber, 
+    ScanKeyInit(&skey[0], Anum_pg_snapshot_snptime, BTLessEqualStrategyNumber,
         F_TIMESTAMP_LE, TimestampTzGetDatum(tz));
 
     sd = systable_beginscan(rel, SnapshotTimeCsnIndexId, true, NULL, 1, skey);
@@ -355,13 +351,13 @@ static void TvFetchSnapCsn(int64 csn, Snapshot snap)
     char *snapstr = NULL;
 
     if (csn < 0 || (CommitSeqNo)csn > t_thrd.xact_cxt.ShmemVariableCache->nextCommitSeqNo) {
-        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
             errmsg("invalid csn specified")));
     }
 
     rel = heap_open(SnapshotRelationId, AccessShareLock);
 
-    ScanKeyInit(&skey[0], Anum_pg_snapshot_snpcsn, BTLessEqualStrategyNumber, 
+    ScanKeyInit(&skey[0], Anum_pg_snapshot_snpcsn, BTLessEqualStrategyNumber,
         F_INT8LE, Int64GetDatum(csn));
 
     sd = systable_beginscan(rel, SnapshotCsnXminIndexId, true, NULL, 1, skey);
@@ -381,9 +377,9 @@ static void TvFetchSnapCsn(int64 csn, Snapshot snap)
     /*
      * Use user-specified CSN if not exactly snapshot matched.
      *
-     * Notice: Inexact user-specified CSN expands the scope of earlier versions 
-     * that must be checked for visibility. The round-down way enables 
-     * the snap.xmin as the left boundary of visibility check. However, snap.xmax 
+     * Notice: Inexact user-specified CSN expands the scope of earlier versions
+     * that must be checked for visibility. The round-down way enables
+     * the snap.xmin as the left boundary of visibility check. However, snap.xmax
      * must be set to MaxTransactionId to ensure the correctness.
      */
     if ((CommitSeqNo)csn != snap->snapshotcsn) {
@@ -426,7 +422,7 @@ static Snapshot TvGetSnap(Relation relation, TvVersionType tvtype, Node *tvver)
     snap = TvFetchSnap(tvtype, value);
 
     if (!tableam_tcap_validate_snap(relation, snap)) {
-        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
             errmsg("Restore point too old")));
     }
 
@@ -442,7 +438,7 @@ static void TvValidateRelDDL(Oid relid, CommitSeqNo snapcsn, TransactionId snapx
     }
 
     if (TransactionIdPrecedes(snapxmin, g_instance.undo_cxt.globalRecycleXid)) {
-        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
             errmsg("Snapshot too old, snapshot csn is %lu, xmin is %lu, less than globalRecycleXid %lu, "
                 "globalOldestXminInFlashback is %lu,",
                 snapcsn, snapxmin, g_instance.undo_cxt.globalRecycleXid,
@@ -450,8 +446,8 @@ static void TvValidateRelDDL(Oid relid, CommitSeqNo snapcsn, TransactionId snapx
     }
 
     if (RelationGetChangecsn(rel) >= snapcsn) {
-        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), 
-            errmsg("The table definition of \"%s\" has been changed.", 
+        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
+            errmsg("The table definition of \"%s\" has been changed.",
                 RelationGetRelationName(rel))));
     }
 
@@ -461,7 +457,7 @@ static void TvValidateRelDDL(Oid relid, CommitSeqNo snapcsn, TransactionId snapx
 }
 
 /*
- * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+ * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
  * estate->es_snapshot instead.
  */
 Snapshot TvChooseScanSnap(Relation relation, Scan *scan, ScanState *ss)
@@ -482,9 +478,9 @@ Snapshot TvChooseScanSnap(Relation relation, Scan *scan, ScanState *ss)
         Const *con;
 
         econtext = CreateExprContext(estate);
-        val = ExecEvalExprSwitchContext(ExecInitExpr((Expr *)tcc->tvver, &ss->ps), 
+        val = ExecEvalExprSwitchContext(ExecInitExpr((Expr *)tcc->tvver, &ss->ps),
             econtext, &isnull);
-        con = makeConst((tcc->tvtype == TV_VERSION_TIMESTAMP) ? TIMESTAMPTZOID : INT8OID, 
+        con = makeConst((tcc->tvtype == TV_VERSION_TIMESTAMP) ? TIMESTAMPTZOID : INT8OID,
             -1, InvalidOid, 8, val, isnull, true);
 
         snap = TvGetSnap(relation, tcc->tvtype, (Node *)con);
@@ -499,7 +495,7 @@ Snapshot TvChooseScanSnap(Relation relation, Scan *scan, ScanState *ss)
         pfree(con);
     }
 
-    return snap;    
+    return snap;
 }
 
 void TvDeleteDelta(Oid relid, Snapshot snap)
@@ -676,7 +672,6 @@ static void TvBatchInsert(Relation rel, EState *estate, CommandId mycid,
                 estate,
                 NULL,
                 NULL,
-                InvalidBktId,
                 NULL,
                 NULL);
 
@@ -765,7 +760,7 @@ static void TvInsertLostImpl(Relation rel, Snapshot snap, TvFetchTupleHook fetch
          * the tuples are exceptionally wide.
          */
         if (nBufferedTuples == MAX_BUFFERED_TUPLES_TCAP || bufferedTuplesSize > MAX_BUFFERED_TUPLES_NUM_TCAP) {
-            TvBatchInsert(rel, estate, mycid, hiOptions, resultRelInfo, myslot, bistate, nBufferedTuples, 
+            TvBatchInsert(rel, estate, mycid, hiOptions, resultRelInfo, myslot, bistate, nBufferedTuples,
                 bufferedTuples);
 
             nBufferedTuples = 0;
@@ -779,7 +774,7 @@ static void TvInsertLostImpl(Relation rel, Snapshot snap, TvFetchTupleHook fetch
     }
 
     FreeBulkInsertState(bistate);
-    
+
     MemoryContextSwitchTo(oldcontext);
 
     ExecResetTupleTable(estate->es_tupleTable, false);
@@ -840,7 +835,7 @@ static void TvUheapInsertLostImpl(Relation rel, Relation partRel, Partition p,
         UHeapInsert(relRel, tuple, mycid, NULL);
 
         List *recheckIndexes = NULL;
-        recheckIndexes = ExecInsertIndexTuples(myslot, &tuple->ctid, estate, partRel, p, InvalidBktId, NULL, NULL);
+        recheckIndexes = ExecInsertIndexTuples(myslot, &tuple->ctid, estate, partRel, p, NULL, NULL);
         if (relRel != NULL && relRel->rd_mlogoid != InvalidOid) {
             HeapTuple htup = NULL;
             Assert(relRel->rd_tam_ops == TableAmUstore);
@@ -906,7 +901,7 @@ void TvUheapInsertLostPart(Relation rel, Oid relid, Snapshot snap)
     ListCell* partCell = NULL;
 
     /* Open partition table, find all partition names based on the parentId.
-     * partitioned table unspport the unlogged table 
+     * partitioned table unspport the unlogged table
      */
     Assert(rel->rd_rel->relpersistence != RELPERSISTENCE_UNLOGGED);
 
@@ -965,7 +960,7 @@ static void TvCheckVersionRestore(Relation rel)
     if (!TvFeatureSupport(RelationGetRelid(rel), &errstr, true)) {
         ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                (errmsg("%s", errstr)))); 
+                (errmsg("%s", errstr))));
     }
 
     /*
@@ -1003,7 +998,7 @@ void TvRestoreVersion(TimeCapsuleStmt *stmt)
     tableam_tcap_delete_delta(rel, snap);
 
     /*
-     * 4. Insert lost tuples that inserted before restore point 
+     * 4. Insert lost tuples that inserted before restore point
      *    and deleted after restore point.
      */
     snap->satisfies = SNAPSHOT_LOST;
@@ -1023,4 +1018,3 @@ void TvRestoreVersion(TimeCapsuleStmt *stmt)
 
     return;
 }
-

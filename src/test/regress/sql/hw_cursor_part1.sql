@@ -860,6 +860,43 @@ $$;
  -- expect no error
 select function0();
 
+-- Reopening an independent cursor must preserve the FOR loop's position.
+CREATE PROCEDURE test_loop_cursor_reopen() AS
+    CURSOR loop_cur IS SELECT n FROM generate_series(1, 3) AS s(n) ORDER BY n;
+    CURSOR lookup_cur IS SELECT n FROM generate_series(4, 5) AS s(n) ORDER BY n;
+    val integer;
+    total integer := 0;
+BEGIN
+    FOR item IN loop_cur LOOP
+        OPEN lookup_cur;
+        FETCH lookup_cur INTO val;
+        OPEN lookup_cur;
+        FETCH lookup_cur INTO val;
+        total := total + item.n * val;
+        CLOSE lookup_cur;
+    END LOOP;
+
+    BEGIN
+        FOR item IN loop_cur LOOP
+            -- A held portal can survive the exception that exits its loop.
+            COMMIT;
+            RAISE no_data_found;
+        END LOOP;
+    EXCEPTION WHEN no_data_found THEN
+        NULL;
+    END;
+
+    OPEN loop_cur;
+    FETCH loop_cur INTO val;
+    CLOSE loop_cur;
+    RAISE NOTICE 'loop total %, first row after reopening %', total, val;
+END;
+/
+\pset format unaligned
+CALL test_loop_cursor_reopen();
+\pset format aligned
+DROP PROCEDURE test_loop_cursor_reopen;
+
  -- clean up
 DROP SCHEMA hw_cursor_part1 CASCADE;
 \c regression;

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeHashjoin.cpp
  *	  Routines to handle hash join nodes
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -116,7 +126,7 @@ static TupleTableSlot* ExecHashJoin(PlanState* state)
          * each time through.
          */
         CHECK_FOR_INTERRUPTS();
-        
+
         switch (node->hj_JoinState) {
             case HJ_BUILD_HASHTABLE: {
                 /*
@@ -166,7 +176,7 @@ static TupleTableSlot* ExecHashJoin(PlanState* state)
                         /*
                          * If the outer relation is completely empty, and it's not right/full join,
                          * we should deinit the consumer in right tree earlier.
-                         * It should be noticed that we can not do early deinit 
+                         * It should be noticed that we can not do early deinit
                          * within predpush.
                          */
                         if (((PlanState*)node) != NULL && !CheckParamWalker((PlanState*)node)) {
@@ -201,12 +211,12 @@ CREATE_HASH_TABLE:
 #else
                 hashtable = ExecHashTableCreate((Hash*)hashNode->ps.plan, node->hj_HashOperators,
                     HJ_FILL_INNER(node) || node->js.nulleqqual != NIL, node->hj_hashCollations);
-#endif                    
+#endif
                 if (oldcxt) {
                     /* enable_memory_limit */
                     MemoryContextSwitchTo(oldcxt);
                 }
-                
+
                 node->hj_HashTable = hashtable;
 #ifdef USE_SPQ
                 if (IS_SPQ_RUNNING) {
@@ -218,7 +228,6 @@ CREATE_HASH_TABLE:
                  */
                 WaitState oldStatus = pgstat_report_waitstatus(STATE_EXEC_HASHJOIN_BUILD_HASH);
                 hashNode->hashtable = hashtable;
-                hashNode->ps.hbktScanSlot.currSlot = node->js.ps.hbktScanSlot.currSlot;
                 (void)MultiExecProcNode((PlanState*)hashNode);
                 (void)pgstat_report_waitstatus(oldStatus);
 
@@ -241,7 +250,7 @@ CREATE_HASH_TABLE:
                     /*
                      * When hash table size is zero, no need to fetch left tree any more and
                      * should deinit the consumer in left tree earlier.
-                     * It should be noticed that we can not do early deinit 
+                     * It should be noticed that we can not do early deinit
                      * within predpush.
                      */
                     if (((PlanState*)node) != NULL && !CheckParamWalker((PlanState*)node)) {
@@ -396,7 +405,7 @@ CREATE_HASH_TABLE:
 
                     if (otherqual == NIL || ExecQual(otherqual, econtext, false)) {
                         TupleTableSlot* result = NULL;
-                        
+
                         result = ExecProject(node->js.ps.ps_ProjInfo, &isDone);
                         if (isDone != ExprEndResult) {
                             node->js.ps.ps_vec_TupFromTlist = (isDone == ExprMultipleResult);

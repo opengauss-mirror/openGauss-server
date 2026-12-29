@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  *
  * AutonomousSession.cpp
@@ -38,6 +36,11 @@
 #include "commands/user.h"
 #define MAX_LINESIZE 32767
 
+/* Bits used to split a 64-bit session id into two 32-bit advisory lock tag fields. */
+static const uint32 UINT32_BITS = 32;
+/* LOCKTAG_ADVISORY field 4 variant: the tag is built from two 32-bit keys. */
+static const uint32 ADVISORY_LOCKTAG_TWO_KEYS = 2;
+
 extern bool PQsendQueryStart(PGconn *conn);
 extern Datum RecordCstringGetDatum(TupleDesc tupdesc, char* string);
 extern void send_only_message_to_frontend(const char* message, bool is_putline);
@@ -55,7 +58,7 @@ pg_atomic_uint32 AutonomousSession::m_sessioncnt = 0;
 
 /*
  * AddSessionCount()
- * m_sessioncnt Number of sessions started by 
+ * m_sessioncnt Number of sessions started by
  * autonomous transactions on the current node
  */
 void AutonomousSession::AddSessionCount(bool isWait)
@@ -73,7 +76,7 @@ void AutonomousSession::AddSessionCount(bool isWait)
                     m_sessioncnt)));
                 break;
             }
-            
+
             CHECK_FOR_INTERRUPTS();
             if (step++ > autonomous_wait_count) {
                 LWLockRelease(m_autonomous_lock);
@@ -209,11 +212,11 @@ void AutonomousSession::ReSetDeadLockTimeOut(void)
 
 /*
  * ExecSimpleQuery
- * Entry for executing concatenation statements. 
- * If the execution is successful, the execution result is returned. 
+ * Entry for executing concatenation statements.
+ * If the execution is successful, the execution result is returned.
  * An error message is displayed.
  */
-ATResult AutonomousSession::ExecSimpleQuery(const char* query, TupleDesc resultTupleDesc, 
+ATResult AutonomousSession::ExecSimpleQuery(const char* query, TupleDesc resultTupleDesc,
                                             int64 currentXid, bool isLockWait, bool is_plpgsql_func_with_outparam)
 {
     if (unlikely(query == NULL)) {
@@ -236,8 +239,8 @@ ATResult AutonomousSession::ExecSimpleQuery(const char* query, TupleDesc resultT
 
 /*
  * GetConnStatus()
- * Obtain the link status. 
- * If the link status is normal, the value 1 is returned. 
+ * Obtain the link status.
+ * If the link status is normal, the value 1 is returned.
  * If the link status is faulty, the value 0 is returned.
  */
 bool AutonomousSession::GetConnStatus(void)
@@ -258,7 +261,7 @@ bool AutonomousSession::ReConnSession(void)
 
 /*
  * CreateAutonomousSession()
- * Creates a new autonomous transaction session. 
+ * Creates a new autonomous transaction session.
  * If the session exists, the session is not processed.
  */
 void CreateAutonomousSession(void)
@@ -274,7 +277,7 @@ void CreateAutonomousSession(void)
             pg_catalog.pg_current_sessid();", NULL, 0);
         u_sess->SPI_cxt.autonomous_session->current_attach_sessionid = res.ResTup;
     } else {
-        if (!u_sess->SPI_cxt.autonomous_session->GetConnStatus() 
+        if (!u_sess->SPI_cxt.autonomous_session->GetConnStatus()
             && !u_sess->SPI_cxt.autonomous_session->ReConnSession()) {
             ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR), errmsg("connection to server was lost !")));
         }
@@ -283,7 +286,7 @@ void CreateAutonomousSession(void)
 
 /*
  * DestoryAutonomousSession
- * You are the top-level procedure 
+ * You are the top-level procedure
  * and have completed the execution.
  */
 void DestoryAutonomousSession(bool force)
@@ -316,7 +319,7 @@ Datum HandleResInfo(PGconn *conn, const PGresult *result, TupleDesc resultTupleD
     Datum res;
     *resisnull = false;
     if ((nColumns > 1 || nRows > 1) && !is_plpgsql_func_with_outparam) {
-        ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR),
             errmsg("Invalid autonomous transaction return datatypes"),
             errdetail("nColumns = %d, nRows = %d", nColumns, nRows),
             errcause("PL/SQL uses unsupported feature."),
@@ -373,7 +376,7 @@ ATResult HandlePGResult(PGconn* conn, PGresult* pgresult, TupleDesc resultTupleD
     ATResult res;
     ExecStatusType status = PQresultStatus(pgresult);
     int errorCode = 0;
-    
+
     switch (status) {
         /* successful completion of a command returning no data */
         case PGRES_COMMAND_OK:
@@ -383,7 +386,7 @@ ATResult HandlePGResult(PGconn* conn, PGresult* pgresult, TupleDesc resultTupleD
             res.resisnull = true;
             break;
         /*
-         * contains a single result tuple from the current command. 
+         * contains a single result tuple from the current command.
          * this status occurs only when single-row mode has been selected for the query
          */
          /* We do not handle this type of return. */
@@ -412,8 +415,8 @@ ATResult HandlePGResult(PGconn* conn, PGresult* pgresult, TupleDesc resultTupleD
             if (hint == NULL) {  // this a error associated with connection in stead of query command
                 hint = PQerrorMessage(conn);
             }
-            errorCode = MAKE_SQLSTATE((unsigned char)conn->last_sqlstate[0], (unsigned char)conn->last_sqlstate[1], 
-                                      (unsigned char)conn->last_sqlstate[2], (unsigned char)conn->last_sqlstate[3], 
+            errorCode = MAKE_SQLSTATE((unsigned char)conn->last_sqlstate[0], (unsigned char)conn->last_sqlstate[1],
+                                      (unsigned char)conn->last_sqlstate[2], (unsigned char)conn->last_sqlstate[3],
                                       (unsigned char)conn->last_sqlstate[4]);
 
             ereport(ERROR, (errcode(errorCode), errmsg("%s", hint)));
@@ -443,7 +446,7 @@ ATResult HandlePGResult(PGconn* conn, PGresult* pgresult, TupleDesc resultTupleD
 /* ----------
  * IsAutonomousTransaction
  *
- * Check whether a new session needs to be started 
+ * Check whether a new session needs to be started
  *    for the current stored procedure.
  * ----------
  */
@@ -457,8 +460,8 @@ bool IsAutonomousTransaction(bool isAutonomous)
     if (u_sess->is_autonomous_session == false) {
         return true;
     }
-    /* The current stored procedure is transferred 
-     * through the Autonm interface of libpq and is a called function. 
+    /* The current stored procedure is transferred
+     * through the Autonm interface of libpq and is a called function.
      */
     if (u_sess->is_autonomous_session == true && u_sess->SPI_cxt._connected > 0) {
         return true;
@@ -488,7 +491,7 @@ static void ProcessorNotice(void* arg, const char* message)
     (void)arg; /* not used */
     StringInfoData ds;
     bool isPutline = true;
-    
+
     uint32 lineSize = strlen(message);
     if (lineSize > MAX_LINESIZE)
         ereport(ERROR,
@@ -524,7 +527,7 @@ int PQsendQueryAutonm(PGconn* conn, const char* query)
         } else {
             conn->client_logic->disable_once  = false;
         }
-    } else { 
+    } else {
         char *temp_query = del_blanks(const_cast<char*>(query), strlen(query));
         const char *global_setting_str = "createclientmasterkey";
         const char *column_setting_str = "createcolumnencryptionkey";
@@ -542,7 +545,7 @@ int PQsendQueryAutonm(PGconn* conn, const char* query)
             free(temp_query);
             temp_query = NULL;
         }
-    } 
+    }
 #endif
 
     Oid currentId = GetCurrentUserId();
@@ -598,10 +601,36 @@ PGresult* PQexecAutonm(PGconn* conn, const char* query, int64 automnXid, bool is
         return NULL;
     }
     if (isLockWait) {
+        /*
+         * The autonomous session keeps the first transaction (opened by the
+         * startup query 'start transaction') alive during the whole CALL, and
+         * the parent session waits here until that transaction commits or
+         * aborts. Once an explicit COMMIT is issued inside the autonomous
+         * block, the autonomous session starts a new transaction which may
+         * wait on a row lock held by the parent transaction. That yields only
+         * a one-way child->parent wait edge, so deadlock detection cannot
+         * find any cycle and the parent/child sessions hang forever.
+         *
+         * Request a shared advisory lock keyed by the parent session id. It
+         * conflicts with the exclusive advisory lock that the autonomous
+         * session takes per message in ProcessCommandLowerU. The blocking
+         * LockAcquire registers a parent->child wait edge in the lock
+         * manager, so the autonomous session can detect the cycle within its
+         * deadlock_timeout and report 40P01. Release the lock as soon as the
+         * CALL result is fetched.
+         */
+        LOCKTAG autonmLockTag;
+        uint64 parentSessionId = IS_THREAD_POOL_WORKER ? u_sess->session_id : t_thrd.proc_cxt.MyProcPid;
+        SET_LOCKTAG_ADVISORY(autonmLockTag, u_sess->proc_cxt.MyDatabaseId, (uint32)(parentSessionId >> UINT32_BITS),
+            (uint32)parentSessionId, ADVISORY_LOCKTAG_TWO_KEYS);
         u_sess->SPI_cxt.autonomous_session->SetDeadLockTimeOut();
         XactLockTableWait(automnXid);
-        u_sess->SPI_cxt.autonomous_session->ReSetDeadLockTimeOut();
         CHECK_FOR_INTERRUPTS();
+        (void)LockAcquire(&autonmLockTag, ShareLock, false, false);
+        u_sess->SPI_cxt.autonomous_session->ReSetDeadLockTimeOut();
+        PGresult* result = PQexecAutonmFinish(conn);
+        (void)LockRelease(&autonmLockTag, ShareLock, false);
+        return result;
     }
     return PQexecAutonmFinish(conn);
 }
@@ -650,7 +679,7 @@ static bool PQexecStart(PGconn* conn)
             } else {
                 /* In older protocols we have to punt */
                 printfPQExpBuffer(&conn->errorMessage,
-                    libpq_gettext("COPY OUT state must be terminated first, remote datanode %s, err: %s\n"), 
+                    libpq_gettext("COPY OUT state must be terminated first, remote datanode %s, err: %s\n"),
                     conn->remote_nodename, strerror(errno));
                 return false;
             }
@@ -714,7 +743,7 @@ static PGresult* PQexecAutonmFinish(PGconn* conn)
         }
         if (lastResult == NULL) {
             lastResult = result;
-        } 
+        }
         if (lastResult->resultStatus == PGRES_COPY_IN || lastResult->resultStatus == PGRES_COPY_OUT ||
             lastResult->resultStatus == PGRES_COPY_BOTH || conn->status == CONNECTION_BAD)
             break;

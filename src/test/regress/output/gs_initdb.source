@@ -32,6 +32,7 @@ Options:
   -S, --security            remove normal user's privilege on public schema in security mode
 
 Less commonly used options:
+  -c, --set NAME=VALUE      override default setting for server parameter
   -d, --debug               generate lots of debugging output
   -L DIRECTORY              where to find the input files
   -m, --multixact-id=START_MX_ID
@@ -109,3 +110,28 @@ freezing database postgres ... ok
 Success. You can now start the database server of single node using:
 \! rm -f @abs_bindir@/test_initdb9.log
 \! rm -rf @testtablespace@/test9
+-- test -c/--set GUC overrides
+\! mkdir -p @testtablespace@/test_guc
+\! @abs_bindir@/gs_initdb -S -D @testtablespace@/test_guc --nodename coorn_guc -U test_initdb -w test@123 -c shared_buffers=128MB --set max_connections=300 -c "application_name=dbc3 test" >> @abs_bindir@/test_initdb_guc.log 2>&1
+\! grep -q "^shared_buffers = 128MB" @testtablespace@/test_guc/postgresql.conf && echo shared_buffers_override_ok
+shared_buffers_override_ok
+\! grep -q "^max_connections = 300" @testtablespace@/test_guc/postgresql.conf && echo max_connections_override_ok
+max_connections_override_ok
+\! grep -q "^application_name = 'dbc3 test'$" @testtablespace@/test_guc/postgresql.conf && echo application_name_override_ok
+application_name_override_ok
+\! grep -q "^#enable_nls = off$" @testtablespace@/test_guc/postgresql.conf && echo next_line_preserved_ok
+next_line_preserved_ok
+\! @abs_bindir@/gs_initdb --nodename coorn_guc -c shared_buffers >> @abs_bindir@/test_initdb_guc.log 2>&1 || true
+\! grep -q "requires a value" @abs_bindir@/test_initdb_guc.log && echo missing_value_ok
+missing_value_ok
+\! mkdir -p @testtablespace@/test_guc_hash
+\! @abs_bindir@/gs_initdb -S -D @testtablespace@/test_guc_hash --nodename coorn_guc_hash -U test_initdb -w test@123 -c "application_name=a#b" -c "application_name=c#d" >> @abs_bindir@/test_initdb_guc.log 2>&1
+\! grep -q "^application_name = 'c#d'$" @testtablespace@/test_guc_hash/postgresql.conf && echo guc_repeat_hash_override_ok
+guc_repeat_hash_override_ok
+\! rm -rf @testtablespace@/test_guc_hash
+\! mkdir -p @testtablespace@/test_guc_bad
+\! @abs_bindir@/gs_initdb -S -D @testtablespace@/test_guc_bad --nodename coorn_guc_bad -U test_initdb -w test@123 -c shared_buffers=notavalidvalue >> @abs_bindir@/test_initdb_guc.log 2>&1 || true
+\! test -d @testtablespace@/test_guc_bad && test -z "$(ls -A @testtablespace@/test_guc_bad)" && echo guc_probe_failure_cleanup_ok
+guc_probe_failure_cleanup_ok
+\! rm -f @abs_bindir@/test_initdb_guc.log
+\! rm -rf @testtablespace@/test_guc @testtablespace@/test_guc_bad

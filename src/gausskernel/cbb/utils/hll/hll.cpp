@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * hll.cpp
@@ -850,8 +848,16 @@ void Hll::HllExplicitToSparse()
             continue;
         }
 
-        /* the hashvalue is in order, and we get the head bits as index, so must be in order too */
-        Assert((int)index >= lastindex);
+        /*
+         * the hashvalue is in order, and we get the head bits as index, so must be in order too.
+         * A malformed explicit hll value may violate this: reject it instead of letting the
+         * unsigned subtraction below wrap around and hand a huge length to HllSetSparseZero().
+         */
+        if ((int)index < lastindex) {
+            ereport(ERROR,
+                (errcode(ERRCODE_DATA_EXCEPTION),
+                    errmsg("invalid HLL data, register indexes are out of order")));
+        }
         uint8_t newvalue = SET_DENSE_VALUE(value);
         if ((int)index == lastindex) { /* if index is same, simply update value */
             if (newdata[sparseindex - 1] < newvalue) {

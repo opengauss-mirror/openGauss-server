@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * threadpool_listener.cpp
@@ -138,7 +136,7 @@ ThreadPoolListener::ThreadPoolListener(ThreadPoolGroup* group)
         }
         m_match_search = 0;
         m_uninit_count = 0;
-        
+
     } else {
         m_session_nbucket = 0;
         m_session_bucket = NULL;
@@ -209,7 +207,10 @@ void ThreadPoolListener::CreateEpoll()
 void ThreadPoolListener::dispatch_socked_closed_session(knl_session_context* session)
 {
     Assert(session->status != KNL_SESS_UNINIT);
-    m_idleSessionList->Remove(&session->elem);
+    if (!m_idleSessionList->RemoveConfirm(&session->elem)) {
+        /* session removed by other thread */
+        return;
+    }
     if (unlikely(session->status == KNL_SESS_UNINIT)) {
         session->status = KNL_SESS_CLOSERAW;
     } else {
@@ -238,9 +239,9 @@ void ThreadPoolListener::AddEpoll(knl_session_context* session)
 #ifndef ENABLE_MULTIPLE_NODES
     if (session->proc_cxt.MyProcPort->protocol_config->server_handshake_first && session->status == KNL_SESS_UNINIT) {
         ev.events |= EPOLLOUT;
-    } 
+    }
 #endif
-    
+
     ev.data.ptr = (void*)session;
     if (session->status != KNL_SESS_UNINIT) {
         /* CommProxy Support */
@@ -296,8 +297,8 @@ void ThreadPoolListener::AddNewSession(knl_session_context* session)
 {
     AddEpoll(session);
     (void)pg_atomic_fetch_add_u32((volatile uint32*)&m_group->m_sessionCount, 1);
-    ereport(DEBUG2, 
-        (errmodule(MOD_THREAD_POOL), 
+    ereport(DEBUG2,
+        (errmodule(MOD_THREAD_POOL),
             errmsg("This group add a session, and now sessionCount is %d, ",
                 m_group->m_sessionCount)));
 }
@@ -448,7 +449,7 @@ knl_session_context* ThreadPoolListener::GetSessionBaseOnEvent(struct epoll_even
 #ifndef ENABLE_MULTIPLE_NODES
     } else if (ev->events & (EPOLLIN | EPOLLOUT)) {
 #else
-    } else if (ev->events & EPOLLIN) { 
+    } else if (ev->events & EPOLLIN) {
 #endif
         return session;
     }
@@ -558,7 +559,8 @@ Dlelem* ThreadPoolListener::TryRemoveReadySessListHead()
 {
     Dlelem *elem = NULL;
     if (m_group->m_idleWorkerNum > 0) {
-        elem = m_readySessionList->RemoveHead();
+        /* Take the head without cache matching, and remove its session bucket entry. */
+        elem = GetReadySession(NULL);
     }
     return elem;
 }
@@ -582,7 +584,7 @@ void ThreadPoolListener::WakeupReadySessionList() {
 
 Dlelem *ThreadPoolListener::GetFreeWorker(knl_session_context* session)
 {
-    /* only lite mode need find right threadworker, 
+    /* only lite mode need find right threadworker,
      * otherwise since there are so many requests, we dont have any freeworkers. so optimization is not necessary */
 #ifdef ENABLE_LITE_MODE
     if (!EnableLocalSysCache()) {
@@ -676,7 +678,7 @@ Dlelem *ThreadPoolListener::GetReadySession(ThreadPoolWorker *worker)
     if (!EnableLocalSysCache()) {
         return m_readySessionList->RemoveHead();
     }
-    Dlelem *elt = GetSessFromReadySessionList(worker);
+    Dlelem *elt = worker == NULL ? m_readySessionList->RemoveHead() : GetSessFromReadySessionList(worker);
     if (elt == NULL) {
         return NULL;
     }

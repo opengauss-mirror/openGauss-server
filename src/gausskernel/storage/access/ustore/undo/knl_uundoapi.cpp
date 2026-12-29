@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * knl_uundoapi.cpp
  * c++ code
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -56,7 +66,7 @@ bool CheckNeedSwitch(UndoPersistence upersistence)
     if (uzone == NULL) {
         ereport(PANIC, (errmsg("CheckNeedSwitch: uzone is NULL")));
     }
-    
+
     return uzone->CheckNeedSwitch();
 }
 
@@ -148,8 +158,8 @@ void PrepareUndoMeta(XlogUndoMeta *meta, UndoPersistence upersistence, UndoRecPt
     uzone->GetSlotBuffer().Lock();
     BufferDesc *buf = GetBufferDescriptor(uzone->GetSlotBuffer().Buf() - 1);
     if (!UndoSlotBuffer::IsSlotBufferValid(buf, zid, meta->slotPtr)) {
-        ereport(PANIC, (errmodule(MOD_UNDO), 
-            errmsg(UNDOFORMAT("invalid cached slot buffer %d slot ptr %lu."), 
+        ereport(PANIC, (errmodule(MOD_UNDO),
+            errmsg(UNDOFORMAT("invalid cached slot buffer %d slot ptr %lu."),
             uzone->GetSlotBuffer().Buf(), meta->slotPtr)));
     }
     return;
@@ -971,8 +981,8 @@ bool CheckUndoSpace(char *undoMeta, UndoSpaceType type)
             }
             /* Get page CRC from uspMetaBuffer. */
             pageCrcVal = *(pg_crc32 *)(uspMetaBuffer + sizeof(undo::UndoSpaceMetaInfo) * count);
-            /* 
-             * Calculate the CRC value based on all undospace meta information stored on the page. 
+            /*
+             * Calculate the CRC value based on all undospace meta information stored on the page.
              * Then compare with pageCrcVal.
              */
             INIT_CRC32C(comCrcVal);

@@ -619,8 +619,6 @@ src/gausskernel/optimizer/rewrite/rewriteRemove.cpp
 src/gausskernel/optimizer/rewrite/rewriteRlsPolicy.cpp
 src/gausskernel/optimizer/rewrite/rewriteSupport.cpp
 src/gausskernel/optimizer/util/autoanalyzer.cpp
-src/gausskernel/optimizer/util/bucketinfo.cpp
-src/gausskernel/optimizer/util/bucketpruning.cpp
 src/gausskernel/optimizer/util/clauses.cpp
 src/gausskernel/optimizer/util/dataskew.cpp
 src/gausskernel/optimizer/util/joininfo.cpp

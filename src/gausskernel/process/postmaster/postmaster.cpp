@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * postmaster.cpp
@@ -32,7 +43,6 @@
  *	  clients.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2010-2012 Postgres-XC Development Group
@@ -224,8 +234,8 @@
 #include "storage/spin.h"
 #include "threadpool/threadpool.h"
 #include "utils/guc.h"
-#include "utils/guc_storage.h"
 #include "utils/guc_security.h"
+#include "utils/guc_storage.h"
 #include "utils/guc_tables.h"
 #include "utils/mmpool.h"
 #include "utils/pg_locale.h"
@@ -244,7 +254,6 @@
 #endif
 #include "cjson/cJSON.h"
 
-#include "tcop/stmt_retry.h"
 #include "gaussdb_version.h"
 #include "hotpatch/hotpatch.h"
 #include "hotpatch/hotpatch_backend.h"
@@ -2303,7 +2312,10 @@ int PostmasterMain(int argc, char* argv[])
                                 (errcode(ERRCODE_SYNTAX_ERROR), errmsg("-c %s requires a value", optCtxt.optarg)));
                     }
 
+                    /* Check password settings together after command-line and file options are loaded. */
+                    t_thrd.utils_cxt.restoringGucOptions = true;
                     SetConfigOption(name, value, PGC_POSTMASTER, PGC_S_ARGV);
+                    t_thrd.utils_cxt.restoringGucOptions = false;
                 }
                 pfree(name);
 
@@ -2365,6 +2377,8 @@ int PostmasterMain(int argc, char* argv[])
     }
 #else
     if (FencedUDFMasterMode) {
+        /* This mode skips SelectConfigFiles(). */
+        (void)ValidatePasswordLenConfig(true);
 #ifdef ENABLE_BBOX
         /* disable bbox for fenced UDF process */
         SetConfigOption("enable_bbox_dump", "false", PGC_POSTMASTER, PGC_S_ARGV);
@@ -2450,6 +2464,12 @@ int PostmasterMain(int argc, char* argv[])
 #ifdef ENABLE_BBOX
     /* core dump injection */
     bbox_initialize();
+#endif
+
+#ifdef ENABLE_NEON
+    /* The compute launcher can request FD pre-expansion before starting threads. */
+    if (output_config_variable == NULL && !FencedUDFMasterMode)
+        neon_preexpand_fds();
 #endif
 
     gs_signal_monitor_startup();
@@ -3135,6 +3155,32 @@ int PostmasterMain(int argc, char* argv[])
         InitDBSD();
     }
 
+    /* A TDE startup failure can detach shared memory while an auditor holds AuditIndexFileLock. */
+    if (g_instance.attr.attr_security.enable_tde) {
+        if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_KMS) {
+            /* init cloud KMS message instance */
+            TDE::CKMSMessage::get_instance().init();
+            TDE::CKMSMessage::get_instance().load_user_info();
+        }
+        /* KMS uses the shared plaintext-DEK cache; both providers use the relation metadata cache. */
+        if (IS_PGXC_DATANODE) {
+            if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_KMS) {
+                TDE::TDEKeyStorage::get_instance().init();
+            }
+            TDE::TDEBufferCache::get_instance().init();
+        }
+        if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_SDF) {
+            char error[512] = {0};
+            if (!SdfTdeInitialize(error, sizeof(error))) {
+                ereport(FATAL, (errmsg("could not initialize SDF TDE provider"), errdetail("%s", error),
+                    errhint("Check tde_config/sdf_info.json under the data directory. Required fields: "
+                        "kek_index (1-1000), library_path, password_file. "
+                        "Example: {\"kek_index\":106,\"library_path\":\"/usr/lib64/libsdf.so\","
+                        "\"password_file\":\"/data/ss_env/tde_sdf.password\"}.")));
+            }
+        }
+    }
+
     /* Database Security: Support database audit */
     /*  start auditor process */
     /* start the audit collector as needed. */
@@ -3168,36 +3214,6 @@ int PostmasterMain(int argc, char* argv[])
 #if defined(ENABLE_HTAP) && defined(USE_SPQ)
         g_instance.imcstore_cxt.loadedSPQPlugin = true;
 #endif
-    }
-    if (g_instance.attr.attr_security.enable_tde) {
-        if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_KMS) {
-            /* init cloud KMS message instance */
-            TDE::CKMSMessage::get_instance().init();
-            TDE::CKMSMessage::get_instance().load_user_info();
-        }
-        /* KMS uses the shared plaintext-DEK cache; both providers use the relation metadata cache. */
-        if (IS_PGXC_DATANODE) {
-            if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_KMS) {
-                TDE::TDEKeyStorage::get_instance().init();
-            }
-            TDE::TDEBufferCache::get_instance().init();
-        }
-        if (g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_SDF) {
-            if (!ENABLE_DMS || !ENABLE_DSS) {
-                ereport(FATAL, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("SDF TDE requires resource pooling with DMS and DSS enabled"),
-                    errdetail("ss_enable_dms and ss_enable_dss must both be enabled."),
-                    errhint("Use tde_key_provider = kms for deployments without resource pooling.")));
-            }
-            char error[512] = {0};
-            if (!SdfTdeInitialize(error, sizeof(error))) {
-                ereport(FATAL, (errmsg("could not initialize SDF TDE provider"), errdetail("%s", error),
-                    errhint("Check tde_config/sdf_info.json under the data directory. Required fields: "
-                        "kek_index (1-1000), library_path, password_file. "
-                        "Example: {\"kek_index\":106,\"library_path\":\"/usr/lib64/libsdf.so\","
-                        "\"password_file\":\"/data/ss_env/tde_sdf.password\"}.")));
-            }
-        }
     }
 
 #ifndef ENABLE_LITE_MODE
@@ -3883,11 +3899,14 @@ static void CheckShareStorageConfigConflicts(void)
             (errcode(ERRCODE_SYSTEM_ERROR),
                 errmsg("ss_enable_dms and ss_enable_dss must be turned on or off simultaneously.")));
     }
-}
 
-static void CheckPasswordLenConfigConflicts(void)
-{
-    (void)ValidatePasswordLenConfig(true);
+    if (g_instance.attr.attr_security.enable_tde &&
+        g_instance.attr.attr_security.tde_key_provider == TDE_KEY_PROVIDER_SDF && (!ENABLE_DMS || !ENABLE_DSS)) {
+        ereport(FATAL, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("SDF TDE requires resource pooling with DMS and DSS enabled"),
+            errdetail("ss_enable_dms and ss_enable_dss must both be enabled."),
+            errhint("Use tde_key_provider = kms for deployments without resource pooling.")));
+    }
 }
 
 /*
@@ -3945,7 +3964,6 @@ static void CheckGUCConflicts(void)
     }
     CheckExtremeRtoGUCConflicts();
     CheckShareStorageConfigConflicts();
-    CheckPasswordLenConfigConflicts();
 #if ((defined(USE_SSL)) && (defined(USE_TASSL)))
     CheckSSLConflict();
 #endif
@@ -4142,6 +4160,15 @@ static bool IsNeedStartXlogCopyer()
     return false;
 }
 
+postmaster_worker_tick_hook_type RegisterPostmasterWorkerTickHook(postmaster_worker_tick_hook_type hook)
+{
+    postmaster_worker_tick_hook_type previous = t_thrd.postmaster_cxt.worker_tick_hook;
+    t_thrd.postmaster_cxt.worker_tick_hook = hook;
+    return previous;
+}
+
+static volatile sig_atomic_t g_extensionWorkerReloadPending = false;
+
 /*
  * Main idle loop of postmaster
  */
@@ -4191,6 +4218,18 @@ static int ServerLoop(void)
     for (;;) {
         fd_set rmask;
         int selres;
+
+        postmaster_worker_tick_hook_type workerTickHook = t_thrd.postmaster_cxt.worker_tick_hook;
+        if (workerTickHook != NULL) {
+            bool reload = g_extensionWorkerReloadPending;
+            g_extensionWorkerReloadPending = false;
+            workerTickHook(pmState == PM_RUN && g_instance.status == NoShutdown &&
+                               g_instance.demotion == NoDemote &&
+                               (t_thrd.postmaster_cxt.HaShmData->current_mode == NORMAL_MODE ||
+                                t_thrd.postmaster_cxt.HaShmData->current_mode == PRIMARY_MODE) &&
+                               !SS_STANDBY_MODE && !SS_IN_REFORM,
+                           reload);
+        }
 
         if (t_thrd.postmaster_cxt.HaShmData->current_mode != NORMAL_MODE || IS_SHARED_STORAGE_MODE || SS_DISASTER_CLUSTER) {
             check_and_reset_ha_listen_port();
@@ -4309,7 +4348,7 @@ static int ServerLoop(void)
             /* must set timeout each time; some OSes change it! */
             struct timeval timeout;
 
-            timeout.tv_sec = PM_POLL_TIMEOUT_SECOND;
+            timeout.tv_sec = workerTickHook != NULL ? 1 : PM_POLL_TIMEOUT_SECOND;
             timeout.tv_usec = 0;
 
             ereport(DEBUG4, (errmsg("postmaster poll start, fd nums:%d", nSockets)));
@@ -6262,6 +6301,7 @@ static void SIGHUP_handler(SIGNAL_ARGS)
 
         sync_config_file();
         ProcessConfigFile(PGC_SIGHUP);
+        g_extensionWorkerReloadPending = true;
         release_file_lock(&filelock);
         LWLockRelease(ConfigFileLock);
         NotifyGscSigHup();
@@ -7942,6 +7982,7 @@ static void reaper(SIGNAL_ARGS)
         }
 
         if (g_threadPoolControler != NULL && pmState == PM_RUN &&
+            g_threadPoolControler->GetScheduler() != NULL &&
             pid == g_threadPoolControler->GetScheduler()->GetThreadId() &&
             g_threadPoolControler->GetScheduler()->HasShutDown() == true) {
             g_threadPoolControler->GetScheduler()->StartUp();
@@ -10614,6 +10655,12 @@ static void handle_begin_hot_standby()
 
         ereport(LOG, (errmsg("database system is ready to accept read only connections")));
         pmState = PM_HOT_STANDBY;
+#ifdef ENABLE_NEON
+        /* compute_ctl waits for this status before publishing the endpoint. */
+        if (NeonRecoveryRequested) {
+            AddToDataDirLockFile(LOCK_FILE_LINE_PM_STATUS, PM_STATUS_READY);
+        }
+#endif
     }
 }
 
@@ -15143,6 +15190,7 @@ static void InvokeOggitWorkerMain()
 template <knl_thread_role thread_role>
 int GaussDbThreadMain(knl_thread_arg* arg)
 {
+    t_thrd.threadpool_cxt.payload = arg->payload;
     Port port;
     char* p_name_thread = NULL;
     /* Do this sooner rather than later... */
@@ -15183,6 +15231,8 @@ int GaussDbThreadMain(knl_thread_arg* arg)
     init_ps_display(GetThreadName(arg->role), "", "", "");
 
     SetExtraThreadInfo<thread_role>(arg);
+    Assert((thread_role != THREADPOOL_STREAM && thread_role != STREAM_WORKER) || t_thrd.threadpool_cxt.payload != NULL);
+    t_thrd.threadpool_cxt.payload = NULL;
 
     /* Lose the postmaster's on-exit routines (really a no-op) */
     on_exit_reset();

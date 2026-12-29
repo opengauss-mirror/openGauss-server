@@ -1,10 +1,19 @@
-
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * knl_uscan.cpp
  * Scan logic for inplace update engine
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -77,7 +86,7 @@ static void UHeapGetPagePrune(UHeapScanDesc scan, Buffer buffer)
 static inline AttrNumber UHeapCheckScanDesc(const TableScanDesc sscan)
 {
     /* lastVar only valid if partial seqscan enabled, scan is initialized, and table is not partition(ed) */
-    if ((!u_sess->attr.attr_storage.enable_ustore_partial_seqscan) || (sscan->lastVar < 0) || 
+    if ((!u_sess->attr.attr_storage.enable_ustore_partial_seqscan) || (sscan->lastVar < 0) ||
         (!(sscan->rs_inited)) || (!RelationIsNonpartitioned(sscan->rs_rd)) ||
         (RelationIsPartition(sscan->rs_rd))) {
         return UHEAP_SCAN_FALLBACK;
@@ -444,7 +453,7 @@ get_next_tuple:
                         scan->rs_base.rs_cbuf, scan->xc_undo_scan);
                 } else {
                     undoChainEnd = UHeapSearchBufferShowAnyTuplesFromUndo(&scan->curTid, scan->rs_base.rs_rd,
-                        scan->rs_base.rs_cbuf, scan->xc_undo_scan);     
+                        scan->rs_base.rs_cbuf, scan->xc_undo_scan);
                 }
                 tuple = scan->xc_undo_scan->currentUHeapTuple;
                 scan->xs_continue_undo = !undoChainEnd;
@@ -1106,7 +1115,7 @@ bool UHeapScanBitmapNextBlock(TableScanDesc sscan, const TBMIterateResult *tbmre
             ItemPointerData tid;
 
             RowPtr *lpp = UPageGetRowPtr(dp, offnum);
-            if (!RowPtrIsNormal(lpp)) {
+            if (!(RowPtrIsNormal(lpp) || RowPtrIsDeleted(lpp))) {
                 continue;
             }
 
@@ -1200,7 +1209,7 @@ void UHeapRestRpos(TableScanDesc sscan)
          * reset it to true to keep heapgettup from doing the wrong thing.
          */
         scan->rs_base.rs_inited = true;
-        
+
         UHeapTuple utuple;
         UHeapTupleData uheaptupdata;
         utuple = &uheaptupdata;

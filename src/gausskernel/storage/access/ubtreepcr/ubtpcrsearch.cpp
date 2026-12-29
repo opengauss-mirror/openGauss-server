@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2024 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * --------------------------------------------------------------------------------------
  *
  * ubtpcrinsert.cpp
@@ -1131,7 +1129,7 @@ IndexTuple UBTreePCRCheckKeys(IndexScanDesc scan, Page page, OffsetNumber offnum
     ScanKey key;
     bool showAnyTupleMode = u_sess->attr.attr_common.XactReadOnly &&
             u_sess->attr.attr_storage.enable_show_any_tuples;
-    
+
     *continuescan = true; /* default assumption */
 
     /*
@@ -1760,7 +1758,7 @@ choose_scan_mode:
     ereport(DEBUG5, (errmsg("pcr readpage relfilenode:%u, blkno:%u, snapshot:%u, scanMode:%d (0:PCR 1:PBRCR) ",
         scan->indexRelation->rd_node.relNode, BufferGetBlockNumber(so->currPos.buf),
         snapshot->satisfies, so->scanMode)));
-    
+
     if (ScanDirectionIsForward(dir)) {
         /* load items[] in ascending order */
         itemIndex = 0;
@@ -1833,7 +1831,7 @@ choose_scan_mode:
                     }
                 }
             }
-            
+
             if (!continuescan) {
                 /* there can't be any more matches, so stop */
                 so->currPos.moreLeft = false;
@@ -1848,7 +1846,7 @@ choose_scan_mode:
         so->currPos.lastItem = MaxIndexTuplesPerPage - 1;
         so->currPos.itemIndex = MaxIndexTuplesPerPage - 1;
     }
-    
+
     if (so->scanMode == PBRCR_SCAN_MODE) {
         if (ScanDirectionIsForward(dir)) {
             int itemIndex = 0;
@@ -1945,7 +1943,7 @@ static void GetItupTransInfo(IndexScanDesc scan, Page page, IndexTuple itup, Off
         transInfo->xmax = (deleted ? FrozenTransactionId : InvalidTransactionId);
         return;
     }
-    
+
     UBTreeTD td = UBTreePCRGetTD(page, tdid);
     if (UBTreePCRTDIsFrozen(td) || (IsUBTreePCRTDReused(iid) &&
         TransactionIdPrecedes(opaque->last_commit_xid, pg_atomic_read_u64(&g_instance.undo_cxt.globalRecycleXid)))) {
@@ -2068,7 +2066,6 @@ static void UBTreePCRKillItems(IndexScanDesc scan)
         BTScanPosItem *kitem = &so->currPos.items[itemIndex];
         OffsetNumber offnum = kitem->indexOffset;
         Oid partOid = kitem->partitionOid;
-        int2 bucketid = kitem->bucketid;
 
         Assert(itemIndex >= so->currPos.firstItem && itemIndex <= so->currPos.lastItem);
         if (offnum < minoff) {
@@ -2094,9 +2091,7 @@ static void UBTreePCRKillItems(IndexScanDesc scan)
                     killtuple = true;
             } else if (ItemPointerEquals(&ituple->t_tid, &kitem->heapTid)) {
                 Oid currPartOid = scan->xs_want_ext_oid ? index_getattr_tableoid(scan->indexRelation, ituple) : heapOid;
-                int2 currbktid =
-                    scan->xs_want_bucketid ? index_getattr_bucketid(scan->indexRelation, ituple) : bucketid;
-                if (currPartOid == partOid && currbktid == bucketid) {
+                if (currPartOid == partOid) {
                     killtuple = true;
                 }
             }
@@ -2626,7 +2621,7 @@ loop:
     }
 
     binaryheap_build(maxHeap);
-    
+
     UBTPCRPageOpaque opaque = (UBTPCRPageOpaque)PageGetSpecialPointer(crPage);
     IndexTuple firstTuple = UBTreePCRGetIndexTuple(crPage, P_FIRSTDATAKEY(opaque));
     Size itupsz = IndexTupleSize(firstTuple);

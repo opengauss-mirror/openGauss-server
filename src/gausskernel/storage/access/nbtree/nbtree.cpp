@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nbtree.cpp
@@ -8,7 +19,6 @@
  *	  This file contains only the public interface routines.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -406,7 +416,6 @@ int64 btgetbitmap_internal(IndexScanDesc scan, TIDBitmap *tbm)
     int64 ntids = 0;
     ItemPointer heapTid;
     Oid currPartOid;
-    int2 bucketid;
     TBMHandler tbm_handler = tbm_get_handler(tbm);
 
     /*
@@ -428,8 +437,7 @@ int64 btgetbitmap_internal(IndexScanDesc scan, TIDBitmap *tbm)
             /* Save tuple ID, and continue scanning */
             heapTid = &scan->xs_ctup.t_self;
             currPartOid = so->currPos.items[so->currPos.itemIndex].partitionOid;
-            bucketid = so->currPos.items[so->currPos.itemIndex].bucketid;
-            tbm_handler._add_tuples(tbm, heapTid, 1, false, currPartOid, bucketid);
+            tbm_handler._add_tuples(tbm, heapTid, 1, false, currPartOid);
             ntids++;
 
             for (;;) {
@@ -447,14 +455,13 @@ int64 btgetbitmap_internal(IndexScanDesc scan, TIDBitmap *tbm)
                 /* Save tuple ID, and continue scanning */
                 heapTid = &so->currPos.items[so->currPos.itemIndex].heapTid;
                 currPartOid = so->currPos.items[so->currPos.itemIndex].partitionOid;
-                bucketid = so->currPos.items[so->currPos.itemIndex].bucketid;
-                tbm_handler._add_tuples(tbm, heapTid, 1, false, currPartOid, bucketid);
+                tbm_handler._add_tuples(tbm, heapTid, 1, false, currPartOid);
                 ntids++;
             }
         }
         /* Now see if we have more array keys to deal with */
     } while (so->numArrayKeys && _bt_advance_array_keys(scan, ForwardScanDirection));
-    
+
     return ntids;
 }
 
@@ -571,6 +578,8 @@ IndexScanDesc btbeginscan_internal(Relation rel, int nkeys, int norderbys)
     /* used only in ubtree */
     so->lastSelfModifiedItup = NULL;
     so->lastSelfModifiedItupBufferSize = 0;
+    so->markSelfModifiedItup = NULL;
+    so->markSelfModifiedItupBufferSize = 0;
     so->indexInfo = NULL;
     so->fakeEstate = NULL;
 
@@ -692,7 +701,7 @@ void btendscan_internal(IndexScanDesc scan)
     FREE_POINTER(so->currTuples);
 
     /* so->markTuples should not be pfree'd, see btrescan */
-    pfree(so);    
+    pfree(so);
 }
 
 /*
@@ -730,7 +739,7 @@ void btmarkpos_internal(IndexScanDesc scan)
     /* Also record the current positions of any array keys */
     if (so->numArrayKeys) {
         _bt_mark_array_keys(scan);
-    }    
+    }
 }
 /*
  *	btrestrpos() -- restore scan to last saved position
@@ -854,7 +863,7 @@ bool _bt_parallel_seize(IndexScanDesc scan, BlockNumber *pageno)
     *pageno = P_NONE;
 
     btscan = (BTParallelScanDesc) (parallel_scan->psBtpscan);
-    
+
     while (1) {
         LWLockAcquire(ParallelIndexScanLock, LW_EXCLUSIVE);
         pageStatus = btscan->btpsPageStatus;
@@ -1022,7 +1031,7 @@ Datum btvacuumcleanup(PG_FUNCTION_ARGS)
 }
 
 IndexBulkDeleteResult *btvacuumcleanup_internal(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
-{   
+{
   /* No-op in ANALYZE ONLY mode */
     if (info->analyze_only) {
         return stats;
@@ -1304,9 +1313,6 @@ restart:
                 if (RelationIsGlobalIndex(rel)) {
                     partOid = index_getattr_tableoid(rel, itup);
                 }
-                if (RelationIsCrossBucketIndex(rel)) {
-                    bktId = index_getattr_bucketid(rel, itup);
-                }
                 Assert(!btree_tuple_is_pivot(itup));
                 if (!btree_tuple_is_posting(itup)) {
                     if (callback(htup, callback_state, partOid, bktId)) {
@@ -1569,22 +1575,17 @@ IndexBuildResult *btmerge_internal(Relation dstIdxRel, List *srcIdxRelScans, Lis
 
 static IndexTuple btgetindextuple(IndexScanDesc scan, ScanDirection dir, BlockNumber heapTupleBlkOffset)
 {
-    while (true) {
-        bool found = _bt_gettuple_internal(scan, dir);
-        /* Reset kill flag immediately for safety */
-        scan->kill_prior_tuple = false;
-        /* If we're out of index entries, we're done */
-        if (!found) {
-            /* ... but first, release any held pin on a heap page */
-            if (BufferIsValid(scan->xs_cbuf)) {
-                ReleaseBuffer(scan->xs_cbuf);
-                scan->xs_cbuf = InvalidBuffer;
-            }
-            return NULL;
+    bool found = _bt_gettuple_internal(scan, dir);
+    /* Reset kill flag immediately for safety */
+    scan->kill_prior_tuple = false;
+    /* If we're out of index entries, we're done */
+    if (!found) {
+        /* ... but first, release any held pin on a heap page */
+        if (BufferIsValid(scan->xs_cbuf)) {
+            ReleaseBuffer(scan->xs_cbuf);
+            scan->xs_cbuf = InvalidBuffer;
         }
-        if (!scan->xs_want_bucketid || scan->xs_cbi_scan->mergingBktId == scan->xs_cbi_scan->bucketid) {
-            break;
-        }
+        return NULL;
     }
 
     /* Return the index tuple we found. */

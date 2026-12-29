@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /*-------------------------------------------------------------------------
  *
  * dir.c: directory operation utility.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 2009-2013, NIPPON TELEGRAPH AND TELEPHONE CORPORATION
  * Portions Copyright (c) 2015-2019, Postgres Professional
  *
@@ -107,7 +117,7 @@ typedef struct TablespaceCreatedListCell
     char    linked_dir[MAXPGPATH];
 } TablespaceCreatedListCell;
 
-/*is not used now 
+/*is not used now
 typedef struct TablespaceCreatedList
 {
     TablespaceCreatedListCell *head;
@@ -666,7 +676,7 @@ dir_check_file(pgFile *file, bool backup_logs, bool backup_replslots)
                 return CHECK_EXCLUDE_FALSE;
             }
         } else {
-            /* 
+            /*
              * Check file that under pg_replslot and judge whether it
              * belonged to logical replication slots for subscriptions.
              */

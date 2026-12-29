@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * knl_uundofile.cpp
  *    c++ code
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -580,18 +590,18 @@ void UnlinkUndoFile(const RelFileNodeBackend& rnode, ForkNumber forkNum, bool is
         Assert(uzone != NULL);
         GetUndoFilePath(zid, rnode.node.dbNode, segno - 1, prev_path, UNDO_FILE_PATH_LEN);
         if (access(prev_path, F_OK) == 0) {
-            ereport(WARNING, (errmodule(MOD_UNDO), 
+            ereport(WARNING, (errmodule(MOD_UNDO),
                 errmsg(UNDOFORMAT("Undo unlink file discontunue: path %s, prevPath %s."
                 "spaceInfo: head %lu, tail %lu, lsn %lu."
                 "slotSpaceInfo: head %lu, tail %lu, lsn %lu."
                 "zoneInfo: insertURecPtr %lu, forceDiscardURecPtr %lu, discardURecPtr %lu, allcateTSlotPtr %lu,"
                 "recycleTSlotPtr %lu, recycleXid %lu, frozenXid %lu, lsn %lu."
                 ),
-                path, prev_path, 
-                uzone->GetUndoSpace()->Head(), uzone->GetUndoSpace()->Tail(), uzone->GetUndoSpace()->LSN(), 
+                path, prev_path,
+                uzone->GetUndoSpace()->Head(), uzone->GetUndoSpace()->Tail(), uzone->GetUndoSpace()->LSN(),
                 uzone->GetSlotSpace()->Head(), uzone->GetSlotSpace()->Tail(), uzone->GetSlotSpace()->LSN(),
-                uzone->GetInsertURecPtr(), uzone->GetForceDiscardURecPtr(), 
-                uzone->GetDiscardURecPtr(), uzone->GetAllocateTSlotPtr(), 
+                uzone->GetInsertURecPtr(), uzone->GetForceDiscardURecPtr(),
+                uzone->GetDiscardURecPtr(), uzone->GetAllocateTSlotPtr(),
                 uzone->GetRecycleTSlotPtr(), uzone->GetRecycleXid(), uzone->GetFrozenXid(), uzone->GetLSN()
                )));
         }

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 
 /* -------------------------------------------------------------------------
  *
@@ -167,6 +179,10 @@ bool u_sess->attr.attr_sql.optimize_bounded_sort = true;
  * case where the first key determines the comparison result.  Note that
  * for a pass-by-reference datatype, datum1 points into the "tuple" storage.
  *
+ * During final in-memory heap sorting, a group with a known equal prefix
+ * may reuse datum1/isnull1 for its next key.  No caller reads these fields
+ * after that point for a non-abbreviated MinimalTuple.
+ *
  * When sorting single Datums, the data value is represented directly by
  * datum1/isnull1.	If the datatype is pass-by-reference and isnull1 is false,
  * then datum1 points to a separately palloc'd data value that is also pointed
@@ -178,8 +194,9 @@ bool u_sess->attr.attr_sql.optimize_bounded_sort = true;
  * While building initial runs, tupindex holds the tuple's run number.  During
  * merge passes, we re-use it to hold the input tape number that each tuple in
  * the heap was read from, or to hold the index of the next tuple pre-read
- * from the same tape in the case of pre-read entries.	tupindex goes unused
- * if the sort occurs entirely in memory.
+ * from the same tape in the case of pre-read entries.  A final in-memory
+ * multikey group sort needs no tape index, so it reuses tupindex to mark
+ * rows whose current key equals the preceding row's key.
  */
 typedef struct {
     Tuple tuple;  /* the tuple proper */
@@ -187,6 +204,9 @@ typedef struct {
     bool isnull1; /* is first key column NULL? */
     int tupindex; /* see notes above */
 } SortTuple;
+
+/* Bound recursion through equal prefixes independently of the input size. */
+static const int MAX_PREFIX_SORT_KEYS = 8;
 
 #define SLAB_SLOT_SIZE 1024
 
@@ -432,6 +452,8 @@ struct Tuplesortstate {
      */
     int64 abbrevNext; /* Tuple # at which to next check applicability */
 
+    bool tryMultikeyGroupSort; /* A private heap sort with dop 1 may reuse datum1, even in a Stream plan. */
+    bool usedMultikeyGroupSort; /* At least one group advanced to the next key. */
     bool specializeRoutine; /* Use this to bypass first key comparator only for heap/index btree */
 
     /*
@@ -830,6 +852,104 @@ static inline int QSortTupleInt32Compare(SortTuple *a, SortTuple *b, Tuplesortst
 #define ST_DEFINE
 #include "lib/sort_template.h"
 
+/* The class below defines its methods in place. */
+#undef ST_DECLARE
+
+/* One stack frame per key. Never change the shared first-key comparator. */
+struct SortKeyLevel {
+    Tuplesortstate* state;
+    SortSupport key;
+};
+
+static void TuplesortSortLevel(SortTuple* tuples, size_t count, SortKeyLevel* level);
+
+/* A partition is final for this key. Only this group can need the next one. */
+static void TuplesortSortEqualGroup(SortTuple* tuples, size_t count, SortKeyLevel* level)
+{
+    Tuplesortstate* state = level->state;
+    SortKeyLevel next = {state, level->key + 1};
+    Assert(count > 1 && next.key < state->sortKeys + state->nKeys);
+    state->usedMultikeyGroupSort = true;
+    for (size_t i = 0; i < count; ++i) {
+        CHECK_FOR_INTERRUPTS();
+        MinimalTuple tuple = (MinimalTuple)tuples[i].tuple;
+        HeapTupleData heapTuple;
+        heapTuple.t_len = tuple->t_len + MINIMAL_TUPLE_OFFSET;
+        heapTuple.t_data = (HeapTupleHeader)((char*)tuple - MINIMAL_TUPLE_OFFSET);
+        tuples[i].datum1 = tableam_tops_tuple_getattr(
+            &heapTuple, next.key->ssup_attno, state->tupDesc, &tuples[i].isnull1);
+    }
+
+    if (next.key + 1 == state->sortKeys + state->nKeys) {
+        qsort_ssup(tuples, count, next.key);
+        return;
+    }
+    TuplesortSortLevel(tuples, count, &next);
+}
+
+/* Each level writes its own marks before scanning a completed range. */
+static inline void SetEqualToPrev(SortTuple* row, bool equal)
+{
+    row->tupindex = equal ? 1 : 0;
+}
+
+static inline bool IsEqualToPrev(const SortTuple* row)
+{
+    Assert(row->tupindex == 0 || row->tupindex == 1);
+    return row->tupindex != 0;
+}
+
+/* Both short and presorted ranges have marked adjacent ties in final order.
+ * Find each complete run before replacing its keys. The first flag is unused. */
+static void TuplesortSortRuns(SortTuple* tuples, size_t count, SortKeyLevel* level)
+{
+    size_t start = 0;
+    for (size_t end = 1; end <= count; ++end) {
+        CHECK_FOR_INTERRUPTS();
+        if (end < count && IsEqualToPrev(&tuples[end])) {
+            continue;
+        }
+        if (end - start > 1) {
+            TuplesortSortEqualGroup(tuples + start, end - start, level);
+        }
+        start = end;
+    }
+}
+
+/* Specialize once per level, including when a later key has a different type. */
+template<int (*Apply)(Datum, bool, Datum, bool, SortSupport)>
+struct PrefixSorter {
+    static inline int Compare(const SortTuple* left, const SortTuple* right, SortKeyLevel* level)
+    {
+        return Apply(left->datum1, left->isnull1, right->datum1, right->isnull1, level->key);
+    }
+
+#define ST_SORT Sort
+#define ST_ELEMENT_TYPE SortTuple
+#define ST_COMPARE Compare
+#define ST_COMPARE_ARG_TYPE SortKeyLevel
+#define ST_SORT_EQUAL TuplesortSortEqualGroup
+#define ST_SET_EQUAL SetEqualToPrev
+#define ST_SORT_RUNS TuplesortSortRuns
+#define ST_CHECK_FOR_INTERRUPTS
+#define ST_SCOPE static
+#define ST_DEFINE
+#include "lib/sort_template.h"
+};
+
+static void TuplesortSortLevel(SortTuple* tuples, size_t count, SortKeyLevel* level)
+{
+    if (level->key->comparator == ssup_datum_signed_cmp) {
+        PrefixSorter<ApplySignedSortComparator>::Sort(tuples, count, level);
+    } else if (level->key->comparator == ssup_datum_int32_cmp) {
+        PrefixSorter<ApplyInt32SortComparator>::Sort(tuples, count, level);
+    } else if (level->key->comparator == ssup_datum_unsigned_cmp) {
+        PrefixSorter<ApplyUnsignedSortComparator>::Sort(tuples, count, level);
+    } else {
+        PrefixSorter<ApplySortComparator>::Sort(tuples, count, level);
+    }
+}
+
 void sort_count(Tuplesortstate* state)
 {
     switch (state->status) {
@@ -887,7 +1007,7 @@ static Tuplesortstate* tuplesort_begin_common(int64 workMem, bool randomAccess, 
      */
     sortcontext = AllocSetContextCreate(CurrentMemoryContext, "TupleSort main", ALLOCSET_DEFAULT_MINSIZE,
         ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE, STANDARD_CONTEXT, workMem * 1024L);
-    
+
     tuplecontext = AllocSetContextCreate(sortcontext,
                                          "Caller tuples",
                                          ALLOCSET_DEFAULT_MINSIZE,
@@ -1002,6 +1122,8 @@ Tuplesortstate* tuplesort_begin_heap(TupleDesc tupDesc, int nkeys, AttrNumber* a
 
     state->comparetup = comparetup_heap<false>;
     state->comparetupTiebreak = comparetup_heap<true>;
+    state->tryMultikeyGroupSort = u_sess->attr.attr_sql.enable_multikey_group_sort && nkeys > 1 &&
+        nkeys <= MAX_PREFIX_SORT_KEYS && dop == 1;
     state->copytup = copytup_heap;
     state->writetup = writetup_heap;
     state->readtup = readtup_heap;
@@ -1474,7 +1596,7 @@ static bool grow_memtuples(Tuplesortstate* state)
     /* Must enlarge array by at least one element, else report failure */
     if (newmemtupsize <= memtupsize) {
         needAutoSpread = true;
-    } else { 
+    } else {
         growRatio = unspreadGrowRatio;
     }
 
@@ -1871,8 +1993,13 @@ void tuplesort_performsort(Tuplesortstate* state)
              * amount of memory, or leader to take over worker tapes
              */
             if (SERIAL(state)) {
-            /* Just qsort 'em and we're done */
-                tuplesort_sort_memtuples(state);
+                /* Abbreviated keys need full-value rechecks and may be returned to the caller. */
+                if (state->tryMultikeyGroupSort && state->memtupcount > 1 && !state->sortKeys->abbrev_converter) {
+                    SortKeyLevel first = {state, state->sortKeys};
+                    TuplesortSortLevel(state->memtuples, state->memtupcount, &first);
+                } else {
+                    tuplesort_sort_memtuples(state);
+                }
                 state->status = TSS_SORTEDINMEM;
             } else if (WORKER(state)) {
                 /*
@@ -2126,7 +2253,7 @@ static bool tuplesort_gettuple_common(Tuplesortstate* state, bool forward, SortT
                  */
                 state->lastReturnedTuple = stup->tuple;
 
-                
+
                 /*
                  * Pull next tuple from tape, and replace the returned tuple
                  * at top of the heap with it.
@@ -3065,13 +3192,14 @@ void tuplesort_restorepos(Tuplesortstate* state)
 }
 
 /*
- * tuplesort_get_stats - extract summary statistics
+ * TuplesortGetStats - extract summary statistics
  *
  * This can be called after tuplesort_performsort() finishes to obtain
  * printable summary information about how the sort was performed.
  * spaceUsed is measured in kilobytes.
+ * Returns true if the sort reused datum1 for a subsequent key.
  */
-void tuplesort_get_stats(Tuplesortstate* state, int* sortMethodId, int* spaceTypeId, long* spaceUsed)
+bool TuplesortGetStats(Tuplesortstate* state, int* sortMethodId, int* spaceTypeId, long* spaceUsed)
 {
     /*
      * Note: it might seem we should provide both memory and disk usage for a
@@ -3109,6 +3237,8 @@ void tuplesort_get_stats(Tuplesortstate* state, int* sortMethodId, int* spaceTyp
             *sortMethodId = (int)STILLINPROGRESS;
             break;
     }
+
+    return state->usedMultikeyGroupSort;
 }
 
 /*
@@ -3925,19 +4055,6 @@ static int comparetup_index_btree(const SortTuple* a, const SortTuple* b, Tuples
         if (partOid1 != partOid2) {
             return (partOid1 < partOid2) ? -1 : 1;
         }
-    }
-
-    if (RelationIsCrossBucketIndex(state->indexRel)) {
-        /* only index has crossbucket semantics */
-        int2 bucketid1 = index_getattr_bucketid(state->indexRel, tuple1);
-        Assert(bucketid1 != InvalidBktId);
-        int2 bucketid2 = index_getattr_bucketid(state->indexRel, tuple2);
-        Assert(bucketid2 != InvalidBktId);
-
-        if (bucketid1 != bucketid2) {
-            return (bucketid1 < bucketid2) ? -1 : 1;
-        }
-
     }
 
     return 0;

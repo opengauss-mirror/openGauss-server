@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * execJunk.cpp
  *	  Junk attribute support stuff....
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -288,18 +298,6 @@ void ExecInitJunkAttr(EState* estate, CmdType operation, List* targetlist, Resul
                 j->jf_xc_part_id = result_rel_info->ri_partOidAttNum;
             }
 
-            if (RELATION_HAS_BUCKET(result_rel_info->ri_RelationDesc)) {
-                AttrNumber bucketIdAttNum = ExecFindJunkAttribute(j, "tablebucketid");
-                if (!AttributeNumberIsValid(bucketIdAttNum)) {
-                    ereport(ERROR,
-                        (errmodule(MOD_EXECUTOR),
-                            (errcode(ERRCODE_INVALID_ATTRIBUTE),
-                                errmsg("could not find junk bucketid column for bucketed table."))));
-                }
-
-                result_rel_info->ri_bucketIdAttNum = bucketIdAttNum;
-                j->jf_xc_bucket_id = result_rel_info->ri_bucketIdAttNum;
-            }
 #ifdef PGXC
             if (IS_PGXC_COORDINATOR && RelationGetLocInfo(result_rel_info->ri_RelationDesc)) {
                 /*

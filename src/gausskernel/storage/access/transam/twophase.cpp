@@ -1,9 +1,19 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+/*
  *
  * twophase.cpp
  *		Two-phase commit support functions.
  *
- * Portions Copyright (c) 2020, Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2010-2012 Postgres-XC Development Group
@@ -269,7 +279,7 @@ void TwoPhaseShmemInit(void)
 {
     int i;
     MemoryContext old = MemoryContextSwitchTo(THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_DEFAULT));
-    t_thrd.xact_cxt.TwoPhaseState = 
+    t_thrd.xact_cxt.TwoPhaseState =
         (TwoPhaseStateData**)palloc0(NUM_TWOPHASE_PARTITIONS * sizeof(TwoPhaseStateData*));
     (void)MemoryContextSwitchTo(old);
     for (i = 0; i < NUM_TWOPHASE_PARTITIONS; i++) {
@@ -1101,7 +1111,7 @@ void SetLocalSnapshotPreparedArray(Snapshot snapshot)
         AllocPrepareListMemory(snapshot, numTotalPrepXids + numPrepXid, isOverflow ? NULL : prepXid);
 
         Size size = mul_size(numPrepXid, sizeof(TransactionId));
-        if (!isOverflow) {     
+        if (!isOverflow) {
             rc = memcpy_s(snapshot->prepared_array + numTotalPrepXids, size, prepXid->validPrepXid, size);
             if (rc != EOK) {
                 /* release refcount before ereport */
@@ -3896,4 +3906,3 @@ void RemoveStaleTwophaseState(TransactionId xid)
 
     return;
 }
-

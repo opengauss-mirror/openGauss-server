@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * nvmbuffer.cpp
@@ -427,8 +425,12 @@ restart:
                                     /* todo DMS */
                                     buf_state &= ~(BM_VALID | BM_DIRTY | BM_JUST_DIRTIED | BM_CHECKPOINT_NEEDED |
                                         BM_IO_ERROR | BM_PERMANENT | BUF_USAGECOUNT_MASK);
+#ifdef ENABLE_MULTIPLE_NODES
                                     if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM ||
                                         ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
+#else
+                                    if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM) {
+#endif
                                         buf_state |= BM_VALID | BM_TAG_VALID | BM_PERMANENT | BUF_USAGECOUNT_ONE;
                                     } else {
                                         buf_state |= BM_VALID | BM_TAG_VALID | BUF_USAGECOUNT_ONE;
@@ -466,8 +468,12 @@ restart:
                                 /* this buf is not in hashtable */
                                 buf->state &= ~(BM_VALID | BM_DIRTY | BM_JUST_DIRTIED | BM_CHECKPOINT_NEEDED |
                                     BM_IO_ERROR | BM_PERMANENT | BUF_USAGECOUNT_MASK);
+#ifdef ENABLE_MULTIPLE_NODES
                                 if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM ||
                                     ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
+#else
+                                if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM) {
+#endif
                                     buf->state |= BM_VALID | BM_TAG_VALID | BM_PERMANENT | BUF_USAGECOUNT_ONE;
                                 } else {
                                     buf->state |= BM_VALID | BM_TAG_VALID | BUF_USAGECOUNT_ONE;
@@ -751,8 +757,12 @@ restart:
     ((BufferDesc *)buf)->tag = new_tag;
     buf_state &= ~(BM_VALID | BM_DIRTY | BM_JUST_DIRTIED | BM_CHECKPOINT_NEEDED | BM_IO_ERROR | BM_PERMANENT |
                    BUF_USAGECOUNT_MASK);
+#ifdef ENABLE_MULTIPLE_NODES
     if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM ||
         ((relpersistence == RELPERSISTENCE_TEMP) && STMT_RETRY_ENABLED)) {
+#else
+    if (relpersistence == RELPERSISTENCE_PERMANENT || fork_num == INIT_FORKNUM) {
+#endif
         buf_state |= BM_TAG_VALID | BM_PERMANENT | BUF_USAGECOUNT_ONE;
     } else {
         buf_state |= BM_TAG_VALID | BUF_USAGECOUNT_ONE;

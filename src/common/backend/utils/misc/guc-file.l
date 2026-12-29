@@ -19,6 +19,7 @@
 #include "miscadmin.h"
 #include "storage/smgr/fd.h"
 #include "utils/guc.h"
+#include "utils/guc_security.h"
 
 
 /*
@@ -207,6 +208,10 @@ ProcessConfigFile(GucContext context)
 	/* Otherwise, set flag that we're beginning to apply changes */
 	apply = true;
 
+	/* At startup, check password settings together once all values are applied. */
+	if (context == PGC_POSTMASTER)
+		t_thrd.utils_cxt.restoringGucOptions = true;
+
 	/*
 	 * Check for variables having been removed from the config file, and
 	 * revert their reset values (and perhaps also effective values) to the
@@ -375,6 +380,8 @@ ProcessConfigFile(GucContext context)
 	t_thrd.time_cxt.pg_reload_time = GetCurrentTimestamp();
 
  cleanup_list:
+	if (context == PGC_POSTMASTER)
+		t_thrd.utils_cxt.restoringGucOptions = false;
 	FreeConfigVariables(head);
 
 	if (error)
@@ -396,6 +403,8 @@ ProcessConfigFile(GucContext context)
 					 errmsg("configuration file \"%s\" contains errors; no changes were applied",
 							g_instance.attr.attr_common.ConfigFileName)));
 	}
+	else if (context == PGC_POSTMASTER)
+		(void) ValidatePasswordLenConfig(true);
 }
 
 /*

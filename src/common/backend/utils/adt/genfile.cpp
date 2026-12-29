@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * genfile.c
@@ -858,9 +870,9 @@ Datum compress_ratio_info(PG_FUNCTION_ARGS)
 
     // get Oid by RelFileNode
     Oid relid = DatumGetObjectId(DirectFunctionCall2Coll(
-                                        pg_filenode_relation, 
-                                        InvalidOid, 
-                                        ObjectIdGetDatum(relfilenode.rnode.node.spcNode), 
+                                        pg_filenode_relation,
+                                        InvalidOid,
+                                        ObjectIdGetDatum(relfilenode.rnode.node.spcNode),
                                         ObjectIdGetDatum(relfilenode.rnode.node.relNode)));
     Relation relation = try_relation_open(relid, AccessShareLock);
     if (!RelationIsValid(relation)) {
@@ -883,8 +895,8 @@ Datum compress_ratio_info(PG_FUNCTION_ARGS)
         ListCell *cell;
         RelFileNode rnode = relfilenode.rnode.node;
         foreach (cell, partid_list) {
-            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode, 
-                                                                    InvalidOid, 
+            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode,
+                                                                    InvalidOid,
                                                                     ObjectIdGetDatum(lfirst_oid(cell))));
             if (!rnode.relNode) {
                 PG_RETURN_NULL();
@@ -898,8 +910,8 @@ Datum compress_ratio_info(PG_FUNCTION_ARGS)
         ListCell *cell;
         RelFileNode rnode = relfilenode.rnode.node;
         foreach (cell, subpartid_list) {
-            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode, 
-                                                                    InvalidOid, 
+            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode,
+                                                                    InvalidOid,
                                                                     ObjectIdGetDatum(lfirst_oid(cell))));
             if (!rnode.relNode) {
                 PG_RETURN_NULL();
@@ -1032,9 +1044,9 @@ Datum compress_statistic_info(PG_FUNCTION_ARGS)
     RelFileNodeForkNum relfilenode = relpath_to_filenode(path);
 
     // get Oid by RelFileNode
-    Oid relid = DatumGetObjectId(DirectFunctionCall2Coll(pg_filenode_relation, 
-                                                        InvalidOid, 
-                                                        ObjectIdGetDatum(relfilenode.rnode.node.spcNode), 
+    Oid relid = DatumGetObjectId(DirectFunctionCall2Coll(pg_filenode_relation,
+                                                        InvalidOid,
+                                                        ObjectIdGetDatum(relfilenode.rnode.node.spcNode),
                                                         ObjectIdGetDatum(relfilenode.rnode.node.relNode)));
     Relation relation = try_relation_open(relid, AccessShareLock);
     if (!RelationIsValid(relation)) {
@@ -1067,8 +1079,8 @@ Datum compress_statistic_info(PG_FUNCTION_ARGS)
         ListCell *cell;
         RelFileNode rnode = relfilenode.rnode.node;
         foreach (cell, partid_list) {
-            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode, 
-                                                                    InvalidOid, 
+            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode,
+                                                                    InvalidOid,
                                                                     ObjectIdGetDatum(lfirst_oid(cell))));
             if (!rnode.relNode) {
                 PG_RETURN_NULL();
@@ -1082,8 +1094,8 @@ Datum compress_statistic_info(PG_FUNCTION_ARGS)
         ListCell *cell;
         RelFileNode rnode = relfilenode.rnode.node;
         foreach (cell, subpartid_list) {
-            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode, 
-                                                                    InvalidOid, 
+            rnode.relNode = DatumGetObjectId(DirectFunctionCall1Coll(pg_partition_filenode,
+                                                                    InvalidOid,
                                                                     ObjectIdGetDatum(lfirst_oid(cell))));
             if (!rnode.relNode) {
                 PG_RETURN_NULL();

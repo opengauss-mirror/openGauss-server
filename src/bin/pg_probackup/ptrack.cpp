@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /*-------------------------------------------------------------------------
  *
  * ptrack.c: support functions for ptrack backups
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2019 Postgres Professional
  *
  *-------------------------------------------------------------------------
@@ -79,7 +89,7 @@ pg_ptrack_get_pagemapset(PGconn *backup_conn, XLogRecPtr lsn)
     elog(INFO, "change bitmap start lsn location is %s", params[0]);
 
     for (;;) {
-        char *temp_lsn = NULL;        
+        char *temp_lsn = NULL;
         res = pgut_execute(backup_conn, "SELECT pg_cbm_tracked_location()", 0, NULL);
         if (PQnfields(res) != 1) {
             elog(ERROR, "cannot get cbm tracked lsn location, maybe enable_cbm_tracking is off");
@@ -108,7 +118,7 @@ pg_ptrack_get_pagemapset(PGconn *backup_conn, XLogRecPtr lsn)
 
     res = pgut_execute_extended(backup_conn, query,
                                 2, (const char **) params, true, true);
-    
+
     switch (PQresultStatus(res))
     {
         case PGRES_TUPLES_OK:
@@ -117,7 +127,7 @@ pg_ptrack_get_pagemapset(PGconn *backup_conn, XLogRecPtr lsn)
             break;
         default:
             elog(ERROR, "query failed: %s query was: %s\n"
-                 "Please check the replication slots, if it has slots useless," 
+                 "Please check the replication slots, if it has slots useless,"
                  "delete it and try again.",
                  PQerrorMessage(backup_conn), query);
             break;

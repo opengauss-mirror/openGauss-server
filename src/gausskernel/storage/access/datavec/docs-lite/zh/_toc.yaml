@@ -22,7 +22,7 @@ sections:
       - label: 概述
         href: ./datavec_architecture.md
       - label: RABITQ
-        href: ./Rabitq.md          
+        href: ./rabitq.md          
       - label: PQ
         href: ./pq.md
       - label: IVFFLAT-NPU
@@ -38,7 +38,7 @@ sections:
   - label: 全文检索索引
     sections:
       - label: 简介
-        href: ./fulltext.md
+        href: ./full_text.md
       - label: BM25索引
         sections:  
           - label: 索引介绍
@@ -52,7 +52,7 @@ sections:
       - label: GIN索引
         sections:
           - label: 介绍
-            href: ./introduction_19.md
+            href: ./introduction_gin.md
           - label: 扩展性
             href: ./expansibility.md
           - label: 实现
@@ -106,7 +106,7 @@ sections:
           - label: Nomic
             href: ./embedding_nomic.md
           - label: openGauss-SentenceTransformer实践
-            href: ./sentencetransformer.md
+            href: ./sentence_transformer.md
       - label: Agents
         sections:
           - label: MCP
@@ -124,23 +124,23 @@ sections:
       - label: API Reference
         sections:
           - label: Python SDK
-            href: ./integrationpython.md
+            href: ./integration_python.md
           - label: Python SDK OpenSearch 适配
             href: ./opensearch_python_sdk.md
           - label: Java SDK
-            href: ./integrationjava.md
+            href: ./integration_java.md
           - label: Node.js SDK
-            href: ./integrationjavascript.md
+            href: ./integration_java_script.md
           - label: Go SDK
-            href: ./integrationgo.md
+            href: ./integration_go.md
           - label: C# SDK
-            href: ./integrationcsharp.md
+            href: ./integration_csharp.md
           - label: C++ SDK
-            href: ./integrationcpp.md
+            href: ./integration_cpp.md
       - label: 性能测试
         sections:
           - label: VectorDBBench
-            href: ./opengauss_vectordbbench.md
+            href: ./opengauss_vector_dbb_ench.md
           - label: AnnBenchmark
             href: ./testtool_annbenchmark.md
   - label: 教程案例指导
@@ -166,4 +166,4 @@ sections:
       - label: 适配详情
         href: ./apache_age_adaptation.md
   - label: 推理加速
-    href: ./inferenceacceleration.md
+    href: ./inference_acceleration.md

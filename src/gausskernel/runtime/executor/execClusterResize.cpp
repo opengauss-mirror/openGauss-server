@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * execClusterResize.cpp
  *	  MPPDB ClusterResizing relevant routines
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -127,7 +137,7 @@ static inline bool redis_ctid_retrive_function(const char* funcname, Oid rettype
  * - Return:
  *      no return value
  */
-void RecordDeletedTuple(Oid relid, int2 bucketid, const ItemPointer tupleid, const Relation deldelta_rel)
+void RecordDeletedTuple(Oid relid, const ItemPointer tupleid, const Relation deldelta_rel)
 {
     Datum values[Natts_pg_delete_delta];
     bool nulls[Natts_pg_delete_delta];
@@ -142,13 +152,10 @@ void RecordDeletedTuple(Oid relid, int2 bucketid, const ItemPointer tupleid, con
         nulls[i] = false;
         values[i] = (Datum)0;
     }
-    values[Anum_pg_delete_delta_xcnodeid_and_dntableoid - 1] = 
+    values[Anum_pg_delete_delta_xcnodeid_and_dntableoid - 1] =
         UInt64GetDatum(((uint64)u_sess->pgxc_cxt.PGXCNodeIdentifier << 32) | relid);
     values[Anum_pg_delete_delta_tablebucketid_and_ctid - 1] =
         UInt64GetDatum(((uint64)ItemPointerGetBlockNumber(tupleid) << 16) | ItemPointerGetOffsetNumber(tupleid));
-    if (BUCKET_NODE_IS_VALID(bucketid)) {
-        values[Anum_pg_delete_delta_tablebucketid_and_ctid - 1] |= ((uint64)bucketid << 48);
-    }
     /* Record delta */
     tup = heap_form_tuple(RelationGetDescr(deldelta_rel), values, nulls);
     (void)simple_heap_insert(deldelta_rel, tup);
@@ -369,10 +376,10 @@ static inline void RelationGetDeleteDeltaTableName(Relation rel, char* delete_de
             securec_check_ss(rc, "\0", "\0");
         } else {
             elog(LOG, "rel %s doesn't exist in redistributing", RelationGetRelationName(rel));
-            rc = snprintf_s(delete_delta_name, 
-                            NAMEDATALEN, 
-                            NAMEDATALEN - 1, 
-                            REDIS_DELETE_DELTA_TABLE_PREFIX "%s", 
+            rc = snprintf_s(delete_delta_name,
+                            NAMEDATALEN,
+                            NAMEDATALEN - 1,
+                            REDIS_DELETE_DELTA_TABLE_PREFIX "%s",
                             RelationGetRelationName(rel));
             securec_check_ss(rc, "\0", "\0");
         }
@@ -1236,4 +1243,3 @@ bool RelationInClusterResizingWriteErrorMode(const Relation rel)
     return RelationInClusterResizingReadOnly(rel) ||
         (RelationInClusterResizingEndCatchup(rel) && !pg_try_advisory_lock_for_redis(rel));
 }
-

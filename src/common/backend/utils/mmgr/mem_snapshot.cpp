@@ -1,16 +1,14 @@
 /*
-* Copyright (c) 2022 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
 *
-* openGauss is licensed under Mulan PSL v2.
-* You can use this software according to the terms and conditions of the Mulan PSL v2.
-* You may obtain a copy of Mulan PSL v2 at:
-*
-*          http://license.coscl.org.cn/MulanPSL2
-*
-* THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-* EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-* MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-* See the Mulan PSL v2 for more details.
 * ---------------------------------------------------------------------------------------
 *
 * mem_snapshot.cpp
@@ -844,9 +842,9 @@ static int memoryUsageCompare(const void* p1, const void* p2)
     SessMemoryUsage* m2 = (SessMemoryUsage*)p2;
     /* release idle session first */
     if (m1->state != m2->state) {
-        return m1->state < m2->state;
+        return m1->state - m2->state;
     }
-    return m1->usedSize > m2->usedSize;
+    return m2->usedSize - m1->usedSize;
 }
 
 /*

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * security_cmkem_comm.cpp
@@ -111,7 +109,7 @@ void write_cmkem_errmsg(const char *errmsg)
     if (cmkem_errmsg_buf == NULL) {
         return;
     }
-    
+
     rc = memset_s(cmkem_errmsg_buf, MAX_CMKEM_ERRMSG_BUF_SIZE, 0, sizeof(cmkem_errmsg_buf));
     km_securec_check(rc, "", "");
 
@@ -124,18 +122,18 @@ const char *get_cmkem_errmsg(CmkemErrCode err_code)
     if (cmkem_errmsg_buf == NULL) {
         return NULL;
     }
-    
+
     if (strlen(cmkem_errmsg_buf) == 0) {
         return simple_errmsg_list[err_code].err_msg;
     }
-    
+
     return (const char *)cmkem_errmsg_buf;
 }
 
 void erase_data(void *data, size_t data_len)
 {
     errno_t rc = 0;
-    
+
     if (data == NULL) {
         return;
     }
@@ -159,7 +157,7 @@ CmkemUStr *malloc_cmkem_ustr(size_t ust_buf_len)
     if (ust_buf_len == 0) {
         return NULL;
     }
-    
+
     CmkemUStr *key_str = (CmkemUStr *)km_alloc_zero(sizeof(CmkemUStr));
     if (key_str == NULL) {
         return NULL;

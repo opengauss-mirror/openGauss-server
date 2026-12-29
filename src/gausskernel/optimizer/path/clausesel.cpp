@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * clausesel.cpp
  *	  Routines to compute clause selectivities
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -787,7 +797,7 @@ Selectivity clause_selectivity(PlannerInfo* root, Node* clause, int varRelid, Jo
         if (use_poisson &&
             ((RatioType_Filter == ratiotype && varratio_cached) || (jointype == JOIN_SEMI) || (jointype == JOIN_ANTI)) &&
             (!check_scalarop || !is_rangequery_contain_scalarop(clause, rinfo))) {
-                get_vardata_for_filter_or_semijoin(root, clause, varRelid, s1, sjinfo, ratiotype); 
+                get_vardata_for_filter_or_semijoin(root, clause, varRelid, s1, sjinfo, ratiotype);
             }
     }
 
@@ -840,15 +850,23 @@ static List* switch_arg_items(Node* funExpr, Const* cnst, Oid* eqlOprOid, Oid* i
             PG_TRY();
             {
                 /*
-                 * Fix stack-buffer-overflow for 2-argument cast functions
-                 * (e.g. numbertoset(numeric, oid) -> anyset, pronargs=2).
+                 * Fix stack-buffer-overflow for 2- and 3-argument cast functions.
                  * OidFunctionCall1 allocates LOCAL_FCINFO(fcinfo, 1) on the
-                 * stack; reading PG_GETARG_OID(1) overflows the frame.
+                 * stack. Both PG_GETARG_OID(1) in numbertoset (pronargs=2) and
+                 * PG_GETARG_INT32(1) in int4varbinary (pronargs=3) would read
+                 * past the end of that frame.
                  */
-                if (get_func_nargs(funcId) == 2)
-                    constValue = OidFunctionCall2(funcId, ((Const*)cnst)->constvalue, ObjectIdGetDatum(argType));
-                else
-                    constValue = OidFunctionCall1(funcId, ((Const*)cnst)->constvalue);
+                int nargs = get_func_nargs(funcId);
+                if (nargs == 3) {
+                    /* Pass the target typmod and mark the cast as implicit. */
+                    constValue = OidFunctionCall3(
+                        funcId, cnst->constvalue, Int32GetDatum(exprTypmod(arg)), BoolGetDatum(false));
+                } else if (nargs == 2) {
+                    /* Set casts such as numbertoset take the target type OID. */
+                    constValue = OidFunctionCall2(funcId, cnst->constvalue, ObjectIdGetDatum(argType));
+                } else {
+                    constValue = OidFunctionCall1(funcId, cnst->constvalue);
+                }
             }
             PG_CATCH();
             {
@@ -861,7 +879,7 @@ static List* switch_arg_items(Node* funExpr, Const* cnst, Oid* eqlOprOid, Oid* i
                     u_sess->opt_cxt.is_stream_support = outer_is_stream_support;
                 }
 
-                /* release resource applied in OidFunctionCall1 of the PG_TRY. */
+                /* Release resources acquired by the cast function. */
                 ResourceOwnerRelease(tempOwner, RESOURCE_RELEASE_BEFORE_LOCKS, false, false);
                 ResourceOwnerRelease(tempOwner, RESOURCE_RELEASE_LOCKS, false, false);
                 ResourceOwnerRelease(tempOwner, RESOURCE_RELEASE_AFTER_LOCKS, false, false);
@@ -1015,7 +1033,7 @@ void getVardataFromScalarArray(Node* node, get_vardata_for_filter_or_semijoin_co
     Node* left = NULL;
     if (RatioType_Join == context->ratiotype) {
         bool join_is_reversed = false;
-        get_join_variables(context->root, ((ScalarArrayOpExpr*)node)->args, context->sjinfo, 
+        get_join_variables(context->root, ((ScalarArrayOpExpr*)node)->args, context->sjinfo,
             &context->semijoin_vardata1, &context->semijoin_vardata2, &join_is_reversed);
     } else {
         left = (Node*)linitial(((ScalarArrayOpExpr*)node)->args);

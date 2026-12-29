@@ -1,9 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeAnnIndexscan.cpp
  *	  Routines to support indexed scans of relations
- *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  *
  *
  * IDENTIFICATION
@@ -99,12 +108,9 @@ static TupleTableSlot* AnnIndexNext(AnnIndexScanState* node)
                 break;
             }
         } else {
-            if ((tuple = scan_handler_idx_getnext(scandesc, direction, InvalidOid, InvalidBktId,
-                                                  &node->ss.ps.state->have_current_xact_date)) == NULL) {
+            if ((tuple = scan_handler_idx_getnext(scandesc, direction, &estate->have_current_xact_date)) == NULL) {
                 break;
             }
-            /* Update indexScan, because hashbucket may switch current index in scan_handler_idx_getnext */
-            indexScan = GetIndexScanDesc(scandesc);
             /*
              * Store the scanned tuple in the scan tuple slot of the scan state.
              * Note: we pass 'false' because tuples returned by amgetnext are
@@ -666,7 +672,7 @@ AnnIndexScanState* ExecInitAnnIndexScan(AnnIndexScan* node, EState* estate, int 
     if (index_state->iss_ScanDesc == NULL) {
         index_state->ss.ps.stubType = PST_Scan;
     } else if (index_state->iss_NumRuntimeKeys == 0) {
-        scan_handler_idx_rescan_local(index_state->iss_ScanDesc,
+        scan_handler_idx_rescan(index_state->iss_ScanDesc,
             index_state->iss_ScanKeys,
             index_state->iss_NumScanKeys,
             index_state->iss_OrderByKeys,
@@ -762,7 +768,7 @@ static void ExecInitNextPartitionForAnnIndexScan(AnnIndexScanState* node)
         (ScanState*)node);
 
     if (node->iss_ScanDesc != NULL) {
-        scan_handler_idx_rescan_local(
+        scan_handler_idx_rescan(
             node->iss_ScanDesc, node->iss_ScanKeys, node->iss_NumScanKeys,
             node->iss_OrderByKeys, node->iss_NumOrderByKeys);
     }
@@ -809,15 +815,15 @@ void ExecInitPartitionForAnnIndexScan(AnnIndexScanState* index_state, EState* es
         lock = (relisTarget ? RowExclusiveLock : AccessShareLock);
         index_state->ss.lockMode = lock;
         index_state->lockMode = lock;
-        
+
         PruningResult* resultPlan = NULL;
-        
+
         if (plan->scan.pruningInfo->expr != NULL) {
             resultPlan = GetPartitionInfo(plan->scan.pruningInfo, estate, current_relation);
         } else {
             resultPlan = plan->scan.pruningInfo;
         }
-        
+
         if (resultPlan->ls_rangeSelectedPartitions != NULL) {
             index_state->ss.part_id = resultPlan->ls_rangeSelectedPartitions->length;
         } else {

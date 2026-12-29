@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * fatal_err.cpp
@@ -43,6 +41,18 @@
         do { \
             return false; \
         } while (0)
+
+/*
+ * Crash dump must read raw stack bytes, including ASan stack redzones.
+ * Keep this helper free of address sanitizer checks so FFIC can finish.
+ */
+#if defined(__clang__)
+#define FFIC_NO_SANITIZE_ADDRESS __attribute__((no_sanitize("address")))
+#elif defined(__GNUC__)
+#define FFIC_NO_SANITIZE_ADDRESS __attribute__((no_sanitize_address))
+#else
+#define FFIC_NO_SANITIZE_ADDRESS
+#endif
 
 #define SIG_BUFLEN 1024
 #define STACK_PRINT_LIMIT 128
@@ -303,6 +313,7 @@ static void print_registers(int fd, const ucontext_t *uc)
 /*
  * Print top of stack data
  */
+FFIC_NO_SANITIZE_ADDRESS
 static void print_top_stack(int fd, uintptr_t sp)
 {
     output(fd, "====== Top of stack ======\nsp = 0x016%lx\n", sp);
@@ -311,7 +322,7 @@ static void print_top_stack(int fd, uintptr_t sp)
         output(fd, "Invalid stack pointer\n");
         return;
     }
-    
+
     uint64 *start = (uint64 *)sp;
     uint64 *end = start + 64;
 

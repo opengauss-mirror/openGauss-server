@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeAgg.cpp
@@ -112,7 +123,6 @@
  *
  *	  AGG_HASHED doesn't support multiple grouping sets yet.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -710,7 +720,7 @@ static bool ExecKeepDatum(AggState* aggstate, AggStatePerAgg peraggstate, int se
             compare = ApplySortComparator(preSlot->tts_values[0], preSlot->tts_isnull[0],
                                           cur_slot->tts_values[inputoff], cur_slot->tts_isnull[inputoff], sortKey);
         }
- 
+
         if (compare == 0) {
             keep = true;
         } else if ((compare > 0) == peraggstate->aggref->aggkpfirst) {
@@ -1497,7 +1507,7 @@ uint32 ComputeHashValue(TupleHashTable hashtbl)
         hashkey = (hashkey << 1) | ((hashkey & 0x80000000) ? 1 : 0);
 
         attr = tableam_tslot_getattr(slot, att, &isNull);
-        
+
         /* treat nulls as having hash key 0 */
         if (!isNull) {
             uint32 hkey;
@@ -1619,7 +1629,7 @@ static bool prepare_data_source(AggState* node)
         }
         TempFileControl->m_hashAggSource = New(CurrentMemoryContext) hashOpSource(outerPlanState(node));
     /* get data from temp file */
-    } else if (TempFileControl->strategy == DIST_HASHAGG) { 
+    } else if (TempFileControl->strategy == DIST_HASHAGG) {
         TempFileControl->m_hashAggSource = TempFileControl->filesource;
         if (TempFileControl->curfile >= 0) {
             TempFileControl->filesource->close(TempFileControl->curfile);
@@ -1730,7 +1740,7 @@ static TupleTableSlot* ExecAgg(PlanState* state)
 
     if (!node->agg_done) {
         /* Dispatch based on strategy */
-        switch (((Agg*)node->ss.ps.plan)->aggstrategy) 
+        switch (((Agg*)node->ss.ps.plan)->aggstrategy)
         {
             case AGG_HASHED:
                 slot = agg_retrieve(node);
@@ -2130,7 +2140,7 @@ static TupleTableSlot *agg_sort_group_retrieve_direct(AggState *aggstate)
                 aggstate->grp_firstTuple = ExecCopySlotTuple(outerslot);
             } else {
                 aggstate->agg_done = true;
-                return NULL;    
+                return NULL;
             }
         }
 
@@ -2184,7 +2194,7 @@ static TupleTableSlot *agg_sort_group_retrieve_direct(AggState *aggstate)
         /*
          * Use the representative input tuple for any references to
          * non-aggregated input columns in aggregate direct args, the node
-         * qual, and the tlist. 
+         * qual, and the tlist.
          */
         econtext->ecxt_outertuple = firstSlot;
 
@@ -2273,7 +2283,7 @@ static void agg_fill_hash_table(AggState* aggstate)
     }
 
     aggstate->table_filled = true;
-    if (HAS_INSTR(&aggstate->ss, true)) {        
+    if (HAS_INSTR(&aggstate->ss, true)) {
         AggWriteFileControl *aggTempFileControl = (AggWriteFileControl*)aggstate->aggTempFileControl;
         if (aggTempFileControl->spillToDisk == false && aggTempFileControl->inmemoryRownum > 0)
             aggstate->hashtable->width /= aggTempFileControl->inmemoryRownum;
@@ -4762,7 +4772,7 @@ static void exec_lookups_agg_flattened(AggState *aggstate, Agg *node, EState *es
             }
 #endif
             numArguments = get_aggregate_argtypes(peragg->aggref, inputTypes, FUNC_MAX_ARGS);
-            pertrans->aggtranstype = 
+            pertrans->aggtranstype =
                 resolve_aggregate_transtype(aggfnoid, pertrans->aggtranstype, inputTypes, numArguments);
 
             build_pertrans_for_aggref(pertrans, aggstate, estate, peragg->aggref, pertrans->transfn_oid,

@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /*-------------------------------------------------------------------------
  *
  * file.c
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2018, PostgreSQL Global Development Group
  *
  *-------------------------------------------------------------------------
@@ -2087,6 +2097,12 @@ static void fio_list_dir_impl(int out, char* buf)
     */
     instance_config.logger.log_level_console = ERROR;
     exclusive_backup = req->exclusive_backup;
+
+    /* the exclusion rules compare names with the tablespace version directory */
+    if (req->exclude && TABLESPACE_VERSION_DIRECTORY_REAL == NULL) {
+        elog(ERROR, "Cannot list directory \"%s\": the remote agent was started without the node name",
+             req->path);
+    }
 
     dir_list_file(file_files, req->path, req->exclude, req->follow_symlink,
                         req->add_root, req->backup_logs, req->skip_hidden,

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * initdb --- initialize a PostgreSQL installation
@@ -85,6 +97,25 @@
 #define BUF_LENGTH 64
 #define PG_CAST_CHAR_LENGTH 1024
 #define INFO_VERSION_LENGTH 100
+#define OPTION_ENABLE_DCF 20
+#define TAB_WIDTH 8
+#define GUC_ASSIGN_OPERATOR_LEN 3
+#define GUC_VALUE_QUOTE_LEN 2
+#define GUC_LINE_END_LEN 2
+#define SHELL_QUOTE_PAIR_LEN 2
+#define SHELL_ESCAPED_QUOTE_LEN 4
+#define SHELL_WIN_ESCAPED_QUOTE_LEN 2
+#define CMD_EXTRA_LENGTH 64
+#define STRING_ARRAY_EXTRA_SLOTS 2
+#define TRIAL_BUFFER_BLOCK_SIZE 8192
+
+typedef struct GucSettingList {
+    char* value;
+    struct GucSettingList* next;
+} GucSettingList;
+
+static GucSettingList* g_extraGucNames = NULL;
+static GucSettingList* g_extraGucValues = NULL;
 
 /* Ideally this would be in a .h file, but it hardly seems worth the trouble */
 extern const char* select_default_timezone(const char* share_path);
@@ -571,6 +602,328 @@ char** replace_token(char** lines, const char* token, const char* replacement)
     return result;
 }
 
+static void AddStringlistItem(GucSettingList** listHead, const char* str)
+{
+    GucSettingList* newEntry = (GucSettingList*)pg_malloc(sizeof(GucSettingList));
+    GucSettingList* oldEntry = NULL;
+
+    newEntry->value = xstrdup(str);
+    newEntry->next = NULL;
+    if (*listHead == NULL) {
+        *listHead = newEntry;
+    } else {
+        oldEntry = *listHead;
+        while (oldEntry->next != NULL) {
+            oldEntry = oldEntry->next;
+        }
+        oldEntry->next = newEntry;
+    }
+}
+
+static bool IsValidGucName(const char* gucName)
+{
+    if (gucName == NULL || *gucName == '\0') {
+        return false;
+    }
+
+    int dotCount = 0;
+    for (const char* ptr = gucName; *ptr != '\0'; ptr++) {
+        if (*ptr == '.') {
+            dotCount++;
+            if (dotCount > 1 || ptr == gucName || *(ptr + 1) == '\0') {
+                return false;
+            }
+            continue;
+        }
+
+        bool isLetter = (*ptr >= 'a' && *ptr <= 'z') || (*ptr >= 'A' && *ptr <= 'Z') || *ptr == '_';
+        bool isDigit = (*ptr >= '0' && *ptr <= '9');
+        bool isSegmentStart = (ptr == gucName || *(ptr - 1) == '.');
+        if (isSegmentStart) {
+            if (!isLetter) {
+                return false;
+            }
+        } else if (!isLetter && !isDigit) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static const char* GetExtraGucValue(const char* gucName)
+{
+    const char* value = NULL;
+    GucSettingList* gucNames = NULL;
+    GucSettingList* gucValues = NULL;
+
+    for (gucNames = g_extraGucNames, gucValues = g_extraGucValues; gucNames != NULL;
+         gucNames = gucNames->next, gucValues = gucValues->next) {
+        if (pg_strcasecmp(gucNames->value, gucName) == 0) {
+            value = gucValues->value;
+        }
+    }
+    return value;
+}
+
+/*
+ * Decide if we should quote a replacement GUC value.  We aren't too tense
+ * here, but we'd like to avoid quoting simple identifiers and numbers
+ * with units, which are common cases.
+ */
+static bool GucValueRequiresQuotes(const char* gucValue)
+{
+#define LETTERS "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+#define DIGITS "0123456789"
+
+    /* Don't use <ctype.h> macros here, they might accept too much */
+    if (*gucValue == '\0') {
+        return true; /* empty string must be quoted */
+    }
+    if (strchr(LETTERS, *gucValue) != NULL) {
+        if (strspn(gucValue, LETTERS DIGITS) == strlen(gucValue)) {
+            return false; /* it's an identifier */
+        }
+        return true;      /* nope */
+    }
+    if (strchr(DIGITS, *gucValue) != NULL) {
+        /* skip over digits */
+        gucValue += strspn(gucValue, DIGITS);
+        /* there can be zero or more unit letters after the digits */
+        if (strspn(gucValue, LETTERS) == strlen(gucValue)) {
+            return false; /* it's a number, possibly with units */
+        }
+        return true;      /* nope */
+    }
+    return true; /* all else must be quoted */
+#undef LETTERS
+#undef DIGITS
+}
+
+/*
+ * Build an assignment line for the given GUC.
+ * The returned line is not newline-terminated; its length is stored in lineLen.
+ */
+static char* BuildGucAssignmentLine(const char* gucName, const char* gucValue, size_t* lineLen)
+{
+    size_t nameLen = strlen(gucName);
+    char* escaped = NULL;
+    const char* value = gucValue;
+    size_t valueLen = 0;
+    size_t quoteLen = 0;
+    size_t offset = 0;
+    char* line = NULL;
+    errno_t rc = 0;
+
+    if (GucValueRequiresQuotes(gucValue)) {
+        escaped = escape_quotes(gucValue);
+        value = escaped;
+        quoteLen = GUC_VALUE_QUOTE_LEN;
+    }
+    valueLen = strlen(value);
+    *lineLen = nameLen + GUC_ASSIGN_OPERATOR_LEN + quoteLen + valueLen;
+    line = (char*)pg_malloc(*lineLen + GUC_LINE_END_LEN);
+    rc = memcpy_s(line + offset, *lineLen + GUC_LINE_END_LEN - offset, gucName, nameLen);
+    if (rc != EOK) {
+        securec_check_c(rc, "\0", "\0");
+    }
+    offset += nameLen;
+    rc = strcpy_s(line + offset, *lineLen + GUC_LINE_END_LEN - offset, " = ");
+    if (rc != EOK) {
+        securec_check_c(rc, "\0", "\0");
+    }
+    offset += GUC_ASSIGN_OPERATOR_LEN;
+    if (escaped != NULL) {
+        line[offset++] = '\'';
+    }
+    rc = memcpy_s(line + offset, *lineLen + GUC_LINE_END_LEN - offset, value, valueLen);
+    if (rc != EOK) {
+        securec_check_c(rc, "\0", "\0");
+    }
+    offset += valueLen;
+    if (escaped != NULL) {
+        line[offset++] = '\'';
+    }
+    line[offset] = '\0';
+    FREE_AND_RESET(escaped);
+    return line;
+}
+
+/*
+ * Append the original trailing comment to a replacement assignment line,
+ * keeping the comment aligned as in the original line.
+ */
+static char* AppendGucComment(const char* assignmentLine, size_t assignmentLen,
+    const char* oldLine, const char* commentPos)
+{
+    const char* ptr = NULL;
+    char* replacement = NULL;
+    char* cursor = NULL;
+    int oldIndent = 0;
+    int newIndent = (int)assignmentLen;
+    size_t finalLen = 0;
+    errno_t rc = 0;
+
+    for (ptr = oldLine; ptr < commentPos; ptr++) {
+        if (*ptr == '\t') {
+            oldIndent += TAB_WIDTH - (oldIndent % TAB_WIDTH);
+        } else {
+            oldIndent++;
+        }
+    }
+    /* append appropriate tabs and spaces, forcing at least one */
+    oldIndent = Max(oldIndent, newIndent + 1);
+    finalLen = assignmentLen + (oldIndent - newIndent) + strlen(commentPos) + 1;
+    replacement = (char*)pg_malloc(finalLen);
+    rc = strcpy_s(replacement, finalLen, assignmentLine);
+    if (rc != EOK) {
+        securec_check_c(rc, "\0", "\0");
+    }
+    cursor = replacement + assignmentLen;
+    while (newIndent < oldIndent) {
+        int newIndentIfTab = newIndent + TAB_WIDTH - (newIndent % TAB_WIDTH);
+        if (newIndentIfTab <= oldIndent) {
+            *cursor++ = '\t';
+            newIndent = newIndentIfTab;
+        } else {
+            *cursor++ = ' ';
+            newIndent++;
+        }
+    }
+    rc = strcpy_s(cursor, finalLen - (cursor - replacement), commentPos);
+    if (rc != EOK) {
+        securec_check_c(rc, "\0", "\0");
+    }
+    return replacement;
+}
+
+/*
+ * Find the start of a trailing comment, ignoring '#' inside quoted values.
+ */
+static const char* FindGucLineComment(const char* where)
+{
+    bool inQuote = false;
+    const char* ptr = where;
+
+    while (*ptr != '\0') {
+        if (*ptr == '\'') {
+            if (inQuote && ptr[1] == '\'') {
+                ptr += sizeof("''") - 1;
+                continue;
+            }
+            inQuote = !inQuote;
+        } else if (*ptr == '#' && !inQuote) {
+            return ptr;
+        }
+        ptr++;
+    }
+    return NULL;
+}
+
+/*
+ * Check whether a config line assigns to gucName, ignoring leading
+ * whitespace and comment markers.  On success, report where the name starts
+ * and where a trailing comment starts, if any.
+ */
+static bool MatchGucAssignmentLine(const char* line, const char* gucName,
+    const char** nameStart, const char** commentPos)
+{
+    const char* where = line;
+    size_t nameLen = strlen(gucName);
+
+    while (*where == '#' || isspace((unsigned char)*where)) {
+        where++;
+    }
+    if (pg_strncasecmp(where, gucName, nameLen) != 0) {
+        return false;
+    }
+    *nameStart = where;
+    where += nameLen;
+    while (isspace((unsigned char)*where)) {
+        where++;
+    }
+    if (*where != '=') {
+        return false;
+    }
+    *commentPos = FindGucLineComment(where);
+    return true;
+}
+
+static int CountLines(char** lines)
+{
+    int count = 0;
+
+    while (lines[count] != NULL) {
+        count++;
+    }
+    return count;
+}
+
+/*
+ * Modify the array of lines, replacing the possibly-commented-out
+ * assignment of parameter gucName with a live assignment of gucValue.
+ * The value will be suitably quoted.
+ *
+ * We assume there's at most one matching assignment.  If we find no match,
+ * append a new line with the desired assignment.
+ *
+ * The array must be a malloc'd array of individually malloc'd strings.
+ * We free any discarded strings.
+ */
+static char** ReplaceGucValue(char** lines, const char* gucName, const char* gucValue)
+{
+    int numLines = CountLines(lines);
+    int i;
+    int out = 0;
+    char** result = NULL;
+    char* assignmentLine = NULL;
+    const char* nameStart = NULL;
+    const char* commentPos = NULL;
+    size_t assignmentLen = 0;
+    size_t nameLen = strlen(gucName);
+    bool found = false;
+
+    assignmentLine = BuildGucAssignmentLine(gucName, gucValue, &assignmentLen);
+    result = (char**)pg_malloc((numLines + STRING_ARRAY_EXTRA_SLOTS) * sizeof(char*));
+
+    for (i = 0; i < numLines; i++) {
+        char* replacement = NULL;
+
+        if (found || !MatchGucAssignmentLine(lines[i], gucName, &nameStart, &commentPos)) {
+            result[out++] = lines[i];
+            continue;
+        }
+        /* use the canonical casing shown in the file */
+        if (nameLen > 0) {
+            errno_t rc = memcpy_s(assignmentLine, assignmentLen + GUC_LINE_END_LEN, nameStart, nameLen);
+            if (rc != EOK) {
+                securec_check_c(rc, "\0", "\0");
+            }
+        }
+        if (commentPos != NULL) {
+            replacement = AppendGucComment(assignmentLine, assignmentLen, lines[i], commentPos);
+        } else {
+            assignmentLine[assignmentLen] = '\n';
+            assignmentLine[assignmentLen + 1] = '\0';
+            replacement = assignmentLine;
+            assignmentLine = NULL;
+        }
+        FREE_AND_RESET(lines[i]);
+        result[out++] = replacement;
+        found = true;
+    }
+
+    if (!found) {
+        assignmentLine[assignmentLen] = '\n';
+        assignmentLine[assignmentLen + 1] = '\0';
+        result[out++] = assignmentLine;
+        assignmentLine = NULL;
+    }
+    result[out] = NULL;
+    FREE_AND_RESET(assignmentLine);
+    free(lines);
+    return result;
+}
+
 static char** append_token(char** lines, const char* token)
 {
     int numlines = 0;
@@ -664,7 +1017,7 @@ static char** readfile(const char* path)
     if (linelen) {
         nlines++;
     }
-        
+
     if (linelen > maxlength) {
         maxlength = linelen;
     }
@@ -760,21 +1113,21 @@ walkdir(char *path, void (*action) (char *fname, bool isdir))
 
     while (errno = 0, (direntry = readdir(dir)) != NULL) {
         struct stat fst;
-    
+
         if (strcmp(direntry->d_name, ".") == 0 ||
             strcmp(direntry->d_name, "..") == 0)
             continue;
-    
+
         nRet = snprintf_s(subpath, MAXPGPATH, MAXPGPATH - 1, "%s/%s", path, direntry->d_name);
         securec_check_ss_c(nRet, "\0", "\0");
-    
+
         if (lstat(subpath, &fst) < 0)
         {
             fprintf(stderr, _("%s: could not stat file \"%s\": %s\n"),
             progname, subpath, strerror(errno));
             exit_nicely();
         }
-    
+
         if (S_ISDIR(fst.st_mode))
             walkdir(subpath, action);
         else if (S_ISREG(fst.st_mode))
@@ -815,7 +1168,7 @@ pre_sync_fname(char *fname, bool isdir)
 {
 #if defined(HAVE_SYNC_FILE_RANGE) || (defined(USE_POSIX_FADVISE) && defined(POSIX_FADV_DONTNEED))
     int fd;
-    
+
     fd = open(fname, O_RDONLY | PG_BINARY, 0);
 
     /*
@@ -1365,6 +1718,225 @@ static char** set_buffer_param(char** conflines, const char* old_setting, const 
 }
 
 /*
+ * Format a value for the shell used by system(). If output is NULL, only
+ * return the formatted length.
+ */
+#if defined(WIN32) && !defined(__CYGWIN__)
+static size_t FormatShellQuotedValue(const char* value, char* output)
+{
+    const char* input = value;
+    char* cursor = output;
+    size_t length = SHELL_QUOTE_PAIR_LEN;
+
+    if (cursor != NULL) {
+        *cursor++ = '"';
+    }
+    while (*input != '\0') {
+        size_t slashCount = 0;
+        while (*input == '\\') {
+            slashCount++;
+            input++;
+        }
+        bool quoteFollows = (*input == '"');
+        if (slashCount > 0 && (quoteFollows || *input == '\0')) {
+            slashCount += slashCount;
+        }
+        length += slashCount;
+        while (slashCount-- > 0) {
+            if (cursor != NULL) {
+                *cursor++ = '\\';
+            }
+        }
+        if (quoteFollows) {
+            length += SHELL_WIN_ESCAPED_QUOTE_LEN;
+            if (cursor != NULL) {
+                *cursor++ = '\\';
+                *cursor++ = '"';
+            }
+            input++;
+        } else if (*input != '\0') {
+            length++;
+            if (cursor != NULL) {
+                *cursor++ = *input;
+            }
+            input++;
+        }
+    }
+    if (cursor != NULL) {
+        *cursor++ = '"';
+    }
+    return length;
+}
+#else
+static size_t FormatShellQuotedValue(const char* value, char* output)
+{
+    const char* input = NULL;
+    char* cursor = output;
+    size_t length = SHELL_QUOTE_PAIR_LEN;
+
+    if (cursor != NULL) {
+        *cursor++ = '\'';
+    }
+    for (input = value; *input != '\0'; input++) {
+        if (*input == '\'') {
+            if (cursor != NULL) {
+                *cursor++ = '\'';
+                *cursor++ = '\\';
+                *cursor++ = '\'';
+                *cursor++ = '\'';
+            }
+            length += SHELL_ESCAPED_QUOTE_LEN;
+        } else {
+            if (cursor != NULL) {
+                *cursor++ = *input;
+            }
+            length++;
+        }
+    }
+    if (cursor != NULL) {
+        *cursor++ = '\'';
+    }
+    return length;
+}
+#endif
+
+/*
+ * Quote a value for passing to the shell.
+ */
+static char* QuoteShellValue(const char* value)
+{
+    size_t length = FormatShellQuotedValue(value, NULL);
+    char* result = (char*)pg_malloc(length + 1);
+
+    (void)FormatShellQuotedValue(value, result);
+    result[length] = '\0';
+    return result;
+}
+
+static void AppendCommandText(char* cmd, size_t cmdSize, size_t* offset, const char* text)
+{
+    errno_t rc = strcpy_s(cmd + *offset, cmdSize - *offset, text);
+    if (rc != EOK) {
+        securec_check_c(rc, "\0", "\0");
+    }
+    *offset += strlen(text);
+}
+
+static size_t GetExtraGucOverridesLength(void)
+{
+    size_t length = 0;
+    GucSettingList* gucNames = NULL;
+    GucSettingList* gucValues = NULL;
+
+    for (gucNames = g_extraGucNames, gucValues = g_extraGucValues; gucNames != NULL;
+         gucNames = gucNames->next, gucValues = gucValues->next) {
+        length += strlen(" -c ") + FormatShellQuotedValue(gucNames->value, NULL) + strlen("=") +
+            FormatShellQuotedValue(gucValues->value, NULL);
+    }
+    return length;
+}
+
+static void AppendExtraGucOverrides(char* cmd, size_t cmdSize, size_t* offset)
+{
+    GucSettingList* gucNames = NULL;
+    GucSettingList* gucValues = NULL;
+    char* quotedName = NULL;
+    char* quotedValue = NULL;
+
+    for (gucNames = g_extraGucNames, gucValues = g_extraGucValues; gucNames != NULL;
+         gucNames = gucNames->next, gucValues = gucValues->next) {
+        quotedName = QuoteShellValue(gucNames->value);
+        quotedValue = QuoteShellValue(gucValues->value);
+        AppendCommandText(cmd, cmdSize, offset, " -c ");
+        AppendCommandText(cmd, cmdSize, offset, quotedName);
+        AppendCommandText(cmd, cmdSize, offset, "=");
+        AppendCommandText(cmd, cmdSize, offset, quotedValue);
+        FREE_AND_RESET(quotedName);
+        FREE_AND_RESET(quotedValue);
+    }
+}
+
+/*
+ * Append a "-c name=value" option for a server setting used during probing.
+ */
+static void AppendProbeGucSetting(
+    char* base, size_t baseSize, size_t* baseLen, const char* gucName, int value)
+{
+    size_t offset = *baseLen;
+    int nRet = snprintf_s(
+        base + offset, baseSize - offset, baseSize - offset - 1, " -c %s=%d", gucName, value);
+    if (nRet < 0) {
+        securec_check_ss_c(nRet, "\0", "\0");
+    }
+    *baseLen = offset + strlen(base + offset);
+}
+
+/*
+ * Run the backend with the given settings to see if they work, including
+ * any command-line GUC overrides supplied via -c/--set.
+ */
+static bool TestSpecificConfigSettings(int testConns, int testBuffs, bool showStderr = false)
+{
+    char base[MAXPGPATH];
+    char* cmd = NULL;
+    size_t baseLen = 0;
+    size_t totalLen = 0;
+    size_t redirectLen = 0;
+    size_t offset = 0;
+    int nRet = 0;
+    int status;
+
+    nRet = snprintf_s(base, sizeof(base), sizeof(base) - 1,
+        SYSTEMQUOTE "\"%s\" --boot -x0 %s", backend_exec, boot_options);
+    if (nRet < 0) {
+        securec_check_ss_c(nRet, "\0", "\0");
+    }
+    baseLen = strlen(base);
+
+    if (GetExtraGucValue("max_connections") == NULL) {
+        AppendProbeGucSetting(base, sizeof(base), &baseLen, "max_connections", testConns);
+    }
+    if (GetExtraGucValue("shared_buffers") == NULL) {
+        AppendProbeGucSetting(base, sizeof(base), &baseLen, "shared_buffers", testBuffs);
+    }
+
+    redirectLen = strlen(" < \"\"") + strlen(DEVNULL) + strlen(SYSTEMQUOTE);
+    if (!showStderr) {
+        redirectLen += strlen(" > \"\" 2>&1") + strlen(DEVNULL);
+    }
+    totalLen = baseLen + redirectLen + CMD_EXTRA_LENGTH + GetExtraGucOverridesLength();
+    cmd = (char*)pg_malloc(totalLen + 1);
+    nRet = strcpy_s(cmd, totalLen + 1, base);
+    if (nRet != EOK) {
+        securec_check_c(nRet, "\0", "\0");
+    }
+    offset = baseLen;
+
+    AppendExtraGucOverrides(cmd, totalLen + 1, &offset);
+    AppendCommandText(cmd, totalLen + 1, &offset, " < \"");
+    AppendCommandText(cmd, totalLen + 1, &offset, DEVNULL);
+    AppendCommandText(cmd, totalLen + 1, &offset, "\"");
+    if (!showStderr) {
+        AppendCommandText(cmd, totalLen + 1, &offset, " > \"");
+        AppendCommandText(cmd, totalLen + 1, &offset, DEVNULL);
+        AppendCommandText(cmd, totalLen + 1, &offset, "\" 2>&1");
+    }
+    AppendCommandText(cmd, totalLen + 1, &offset, SYSTEMQUOTE);
+
+    (void)fflush(stdout);
+    status = system(cmd);
+    FREE_AND_RESET(cmd);
+    return status == 0;
+}
+
+static void ReportGucProbeFailure(int testConns, int testBuffs)
+{
+    write_stderr(_("\nThe backend could not start with the specified GUC settings.\n"));
+    (void)TestSpecificConfigSettings(testConns, testBuffs, true);
+    exit_nicely();
+}
+
+/*
  * Determine platform-specific config settings
  *
  * Use reasonable values if kernel will let us, else scale back.  Probe
@@ -1383,11 +1955,18 @@ static void test_config_settings(void)
     static const int trial_bufs[] = {
         131072, 4096, 3584, 3072, 2560, 2048, 1536, 1000, 900, 800, 700, 600, 500, 400, 300, 200, 100, 50};
 
-    char cmd[MAXPGPATH];
     const int connslen = sizeof(trial_conns) / sizeof(int);
     const int bufslen = sizeof(trial_bufs) / sizeof(int);
     int nRet = 0;
-    int i, status, test_conns, test_buffs, ok_buffers = 0;
+    int i;
+    int testConns;
+    int testBuffs;
+    int okBuffers = 0;
+    bool foundSetting = false;
+    const char* maxConnectionsValue = GetExtraGucValue("max_connections");
+    const char* sharedBuffersValue = GetExtraGucValue("shared_buffers");
+    bool hasMaxConnectionsOverride = (maxConnectionsValue != NULL);
+    bool hasSharedBuffersOverride = (sharedBuffersValue != NULL);
     char** conflines;
     char path[MAXPGPATH];
     char repltok[TZ_STRLEN_MAX + 100];
@@ -1395,81 +1974,86 @@ static void test_config_settings(void)
     printf(_("selecting default max_connections ... "));
     (void)fflush(stdout);
 
-    for (i = 0; i < connslen; i++) {
-        test_conns = trial_conns[i];
-        test_buffs = MIN_BUFS_FOR_CONNS(test_conns);
+    if (hasMaxConnectionsOverride) {
+        printf("%s\n", maxConnectionsValue);
+    } else {
+        for (i = 0; i < connslen; i++) {
+            testConns = trial_conns[i];
+            testBuffs = MIN_BUFS_FOR_CONNS(testConns);
 
-        nRet = snprintf_s(cmd,
-            sizeof(cmd),
-            sizeof(cmd) - 1,
-            SYSTEMQUOTE "\"%s\" --boot -x0 %s "
-                        "-c max_connections=%d "
-                        "-c shared_buffers=%d "
-                        "< \"%s\" > \"%s\" 2>&1" SYSTEMQUOTE,
-            backend_exec,
-            boot_options,
-            test_conns,
-            test_buffs,
-            DEVNULL,
-            DEVNULL);
-        securec_check_ss_c(nRet, "\0", "\0");
-        status = system(cmd);
-        if (status == 0) {
-            ok_buffers = test_buffs;
-            break;
+            if (TestSpecificConfigSettings(testConns, testBuffs)) {
+                okBuffers = testBuffs;
+                foundSetting = true;
+                break;
+            }
         }
-    }
-    if (i >= connslen) {
-        i = connslen - 1;
-    }
+        if (!foundSetting && g_extraGucNames != NULL) {
+            ReportGucProbeFailure(trial_conns[connslen - 1], MIN_BUFS_FOR_CONNS(trial_conns[connslen - 1]));
+        }
+        if (i >= connslen) {
+            i = connslen - 1;
+        }
 
-    n_connections = trial_conns[i];
+        n_connections = trial_conns[i];
 
-    printf("%d\n", n_connections);
+        printf("%d\n", n_connections);
+    }
 
     nRet = sprintf_s(path, sizeof(path), "%s/postgresql.conf", pg_data);
     securec_check_ss_c(nRet, "\0", "\0");
 
     /* read postgresql.conf in pg_data, so the config setting can be retained */
     conflines = readfile(path);
-    nRet = sprintf_s(repltok, sizeof(repltok), "max_connections = %d", n_connections);
-    securec_check_ss_c(nRet, "\0", "\0");
-    conflines = replace_token(conflines, "#max_connections = 100", repltok);
+    if (!hasMaxConnectionsOverride) {
+        nRet = sprintf_s(repltok, sizeof(repltok), "max_connections = %d", n_connections);
+        securec_check_ss_c(nRet, "\0", "\0");
+        conflines = replace_token(conflines, "#max_connections = 100", repltok);
+    }
 
     printf(_("selecting default shared_buffers ... "));
     (void)fflush(stdout);
 
-    for (i = 0; i < bufslen; i++) {
-        /* Use same amount of memory, independent of BLCKSZ */
-        test_buffs = (trial_bufs[i] * 8192) / BLCKSZ;
-        if (test_buffs <= ok_buffers) {
-            test_buffs = ok_buffers;
-            break;
+    if (hasSharedBuffersOverride) {
+        printf("%s\n", sharedBuffersValue);
+        if (hasMaxConnectionsOverride) {
+            testConns = trial_conns[0];
+            testBuffs = MIN_BUFS_FOR_CONNS(testConns);
+            if (!TestSpecificConfigSettings(testConns, testBuffs)) {
+                ReportGucProbeFailure(testConns, testBuffs);
+            }
         }
+        size_t lineLen = 0;
+        char* bufferParam = BuildGucAssignmentLine("clog_buffers", sharedBuffersValue, &lineLen);
+        conflines = replace_token(conflines, "#clog_buffers = 32MB", bufferParam);
+        FREE_AND_RESET(bufferParam);
+        bufferParam = BuildGucAssignmentLine("csnlog_buffers", sharedBuffersValue, &lineLen);
+        conflines = replace_token(conflines, "#csnlog_buffers = 32MB", bufferParam);
+        FREE_AND_RESET(bufferParam);
+    } else {
+        foundSetting = false;
+        for (i = 0; i < bufslen; i++) {
+            /* Use same amount of memory, independent of BLCKSZ */
+            testBuffs = (trial_bufs[i] * TRIAL_BUFFER_BLOCK_SIZE) / BLCKSZ;
+            if (testBuffs <= okBuffers) {
+                testBuffs = okBuffers;
+                foundSetting = true;
+                break;
+            }
 
-        nRet = snprintf_s(cmd,
-            sizeof(cmd),
-            sizeof(cmd) - 1,
-            SYSTEMQUOTE "\"%s\" --boot -x0 %s "
-                        "-c max_connections=%d "
-                        "-c shared_buffers=%d "
-                        "< \"%s\" > \"%s\" 2>&1" SYSTEMQUOTE,
-            backend_exec,
-            boot_options,
-            n_connections,
-            test_buffs,
-            DEVNULL,
-            DEVNULL);
-        securec_check_ss_c(nRet, "\0", "\0");
-        status = system(cmd);
-        if (status == 0)
-            break;
+            if (TestSpecificConfigSettings(n_connections, testBuffs)) {
+                foundSetting = true;
+                break;
+            }
+        }
+        if (!foundSetting && g_extraGucNames != NULL) {
+            ReportGucProbeFailure(n_connections, testBuffs);
+        }
+        n_buffers = testBuffs;
+        int buffersKb = n_buffers * (BLCKSZ / 1024);
+        conflines = set_buffer_param(conflines, "#shared_buffers = 32MB", "shared_buffers", buffersKb);
+        conflines = set_buffer_param(conflines, "#clog_buffers = 32MB", "clog_buffers", buffersKb);
+        conflines = set_buffer_param(conflines, "#csnlog_buffers = 32MB", "csnlog_buffers", buffersKb);
     }
-    n_buffers = test_buffs;
-    int buffers_kb = n_buffers * (BLCKSZ / 1024);
-    conflines = set_buffer_param(conflines, "#shared_buffers = 32MB", "shared_buffers", buffers_kb);
-    conflines = set_buffer_param(conflines, "#clog_buffers = 32MB", "clog_buffers", buffers_kb);
-    conflines = set_buffer_param(conflines, "#csnlog_buffers = 32MB", "csnlog_buffers", buffers_kb);
     writefile(path, conflines);
     (void)chmod(path, S_IRUSR | S_IWUSR);
     FREE_AND_RESET(conflines);
@@ -1494,6 +2078,8 @@ static void setup_config(void)
     char* buf_nodename = NULL;
     char* buf_default_timezone = NULL;
     char* buf_socketpath = NULL;
+    GucSettingList* gucNames = NULL;
+    GucSettingList* gucValues = NULL;
 
     fputs(_("creating configuration files ... "), stdout);
     (void)fflush(stdout);
@@ -1629,6 +2215,12 @@ static void setup_config(void)
         nRet = strcpy_s(repltok, sizeof(repltok), "wal_buffers = 1GB");
         securec_check_c(nRet, "\0", "\0");
         conflines = replace_token(conflines, "#wal_buffers = 16MB", repltok);
+    }
+
+    /* apply any values specified on the command line with -c/--set */
+    for (gucNames = g_extraGucNames, gucValues = g_extraGucValues; gucNames != NULL;
+         gucNames = gucNames->next, gucValues = gucValues->next) {
+        conflines = ReplaceGucValue(conflines, gucNames->value, gucValues->value);
     }
 
     nRet = sprintf_s(path, sizeof(path), "%s/postgresql.conf", pg_data);
@@ -1873,7 +2465,7 @@ static void bootstrap_template1(void)
     securec_check_ss_c(nRet, "\0", "\0");
 
     PG_CMD_OPEN;
-    
+
     for (line = bki_lines; *line != NULL; line++) {
         PG_CMD_PUTS(*line);
         FREE_AND_RESET(*line);
@@ -2012,7 +2604,7 @@ static void get_set_pwd(void)
                 FREE_AND_RESET(pwd1);
             }
         }
-        
+
         if (i == 3) {
             exit_nicely();
         }
@@ -2362,9 +2954,9 @@ static bool is_valid_nodename(const char* nodename)
     /*
      * The node name must contain lowercase letters (a-z), underscores (_),
      * special characters #, digits (0-9), or dollar ($).
-     * 
+     *
      * The node name must start with a lowercase letter (a-z), or an underscore (_).
-     * 
+     *
      * The max length of nodename is 64.
      */
     int len = strlen(nodename);
@@ -3012,15 +3604,15 @@ static void load_packages_extension(void)
 
     PG_CMD_CLOSE;
 
-    check_ok();   
+    check_ok();
 }
 #endif
 
 #ifdef ENABLE_MULTIPLE_NODES
 /*
  * the gsredistribute extenstion used in OM command gs_expand, it will revoke kernel command gs_redis,
- * some function used in gs_redis, some functions for tsdb used in gs_expand, you can use 
- * drop extension gsredistribute cascade;create extension if not exists gsredistribute; 
+ * some function used in gs_redis, some functions for tsdb used in gs_expand, you can use
+ * drop extension gsredistribute cascade;create extension if not exists gsredistribute;
  * in upgrade sql file to upgrade it, add by upgrade version 20205
  */
 static void load_gsredistribute_extension(void)
@@ -3041,7 +3633,7 @@ static void load_gsredistribute_extension(void)
 
     PG_CMD_CLOSE;
 
-    check_ok();   
+    check_ok();
 }
 
 /*
@@ -3199,7 +3791,7 @@ static void load_supported_extension(void)
     load_gc_fdw();
 #endif
 
-#if ((defined(ENABLE_MULTIPLE_NODES)) || (defined(ENABLE_PRIVATEGAUSS)))    
+#if ((defined(ENABLE_MULTIPLE_NODES)) || (defined(ENABLE_PRIVATEGAUSS)))
     /* loading packages extension */
     load_packages_extension();
 #endif
@@ -3834,7 +4426,7 @@ static void usage(const char* prog_name)
     printf(_("      --auth-host=METHOD    default authentication method for local TCP/IP connections\n"));
     printf(_("      --auth-local=METHOD   default authentication method for local-socket connections\n"));
 #ifndef ENABLE_MULTIPLE_NODES
-    printf(_("  -c, --enable-dcf          enable DCF mode\n"));
+    printf(_("      --enable-dcf          enable DCF mode\n"));
 #endif
 #ifndef ENABLE_LITE_MODE
     printf(_("      --enable-dss          enable shared storage mode\n"));
@@ -3871,6 +4463,7 @@ static void usage(const char* prog_name)
     printf(_("  -S, --security            remove normal user's privilege on public schema in security mode\n"));
     printf(_("  -g, --xlogpath=XLOGPATH   xlog file path of shared storage\n"));
     printf(_("\nLess commonly used options:\n"));
+    printf(_("  -c, --set NAME=VALUE      override default setting for server parameter\n"));
     printf(_("  -d, --debug               generate lots of debugging output\n"));
     printf(_("  -L DIRECTORY              where to find the input files\n"));
     printf(_("  -n, --noclean             do not clean up after errors\n"));
@@ -3983,6 +4576,7 @@ int main(int argc, char* argv[])
         {"auth", required_argument, NULL, 'A'},
         {"auth-local", required_argument, NULL, 10},
         {"auth-host", required_argument, NULL, 11},
+        {"set", required_argument, NULL, 'c'},
         {"pwprompt", no_argument, NULL, 'W'},
         {"pwpasswd", required_argument, NULL, 'w'},
         {"enpwdfiledir", required_argument, NULL, 'C'},
@@ -4000,7 +4594,7 @@ int main(int argc, char* argv[])
         {"security", no_argument, NULL, 'S'},
         {"host-ip", required_argument, NULL, 'H'},
 #ifndef ENABLE_MULTIPLE_NODES
-        {"enable-dcf", no_argument, NULL, 'c'},
+        {"enable-dcf", no_argument, NULL, OPTION_ENABLE_DCF},
 #endif
 #ifdef PGXC
         {"nodename", required_argument, NULL, 12},
@@ -4091,9 +4685,9 @@ int main(int argc, char* argv[])
 
     /* process command-line options */
 #ifdef ENABLE_LITE_MODE
-    while ((c = getopt_long(argc, argv, "cdD:E:L:nNU:WA:SsT:X:C:w:H:g:I:", long_options, &option_index)) != -1) {
+    while ((c = getopt_long(argc, argv, "c:dD:E:L:nNU:WA:SsT:X:C:w:H:g:I:", long_options, &option_index)) != -1) {
 #else
-    while ((c = getopt_long(argc, argv, "cdD:E:L:nU:WA:SsT:X:C:w:H:g:I:", long_options, &option_index)) != -1) {
+    while ((c = getopt_long(argc, argv, "c:dD:E:L:nU:WA:SsT:X:C:w:H:g:I:", long_options, &option_index)) != -1) {
 #endif
 #define FREE_NOT_STATIC_ZERO_STRING(s)        \
     do {                                      \
@@ -4133,10 +4727,39 @@ int main(int argc, char* argv[])
                 authmethodhost_tmp = xstrdup(optarg);
                 break;
 #ifndef ENABLE_MULTIPLE_NODES
-            case 'c':
+            case OPTION_ENABLE_DCF:
                 enableDCF = true;
                 break;
 #endif
+            case 'c': {
+                char* buf = xstrdup(optarg);
+                char* equals = strchr(buf, '=');
+
+                if (equals == NULL) {
+                    write_stderr(_("%s: -c %s requires a value\n"), progname, buf);
+                    write_stderr(_("Try \"%s --help\" for more information.\n"), progname);
+                    FREE_AND_RESET(buf);
+                    exit(1);
+                }
+                *equals++ = '\0';
+                if (!IsValidGucName(buf)) {
+                    write_stderr(_("%s: invalid parameter name \"%s\" for -c/--set\n"), progname, buf);
+                    write_stderr(_("Try \"%s --help\" for more information.\n"), progname);
+                    FREE_AND_RESET(buf);
+                    exit(1);
+                }
+                if (strchr(equals, '\n') != NULL || strchr(equals, '\r') != NULL) {
+                    write_stderr(_("%s: parameter value for -c/--set must not contain newline characters\n"),
+                        progname);
+                    write_stderr(_("Try \"%s --help\" for more information.\n"), progname);
+                    FREE_AND_RESET(buf);
+                    exit(1);
+                }
+                AddStringlistItem(&g_extraGucNames, buf);
+                AddStringlistItem(&g_extraGucValues, equals);
+                FREE_AND_RESET(buf);
+                break;
+            }
             case 'D':
                 FREE_NOT_STATIC_ZERO_STRING(pg_data);
                 check_input_spec_char(optarg);
@@ -4165,7 +4788,7 @@ int main(int argc, char* argv[])
                 securec_check_ss_c(ret, "\0", "\0");
                 if (!is_file_exist(cipher_key_file) || !is_file_exist(rand_file)) {
                     pwpasswd = NULL;
-                    printf(_("Read cipher or random parameter file failed." 
+                    printf(_("Read cipher or random parameter file failed."
                              "The password of the initial user is not set.\n"));
                     break;
                 }
@@ -4341,10 +4964,10 @@ int main(int argc, char* argv[])
         }
 #undef FREE_NOT_STATIC_ZERO_STRING
     }
-    
+
     /* check nodedata.cfg and node_id */
     ss_issharedstorage = ss_check_nodedatainfo(enable_dss);
-    
+
     if (default_text_search_config_tmp != NULL)
         default_text_search_config = default_text_search_config_tmp;
     if (authmethodhost_tmp != NULL)
@@ -4386,6 +5009,14 @@ int main(int argc, char* argv[])
                         "The node name must start with a lowercase letter (a-z),"
                         " or an underscore (_).\nThe max length of nodename is %d.\n"),
             progname, nodename, PGXC_NODENAME_LENGTH);
+        exit(1);
+    }
+
+    const char* gucNodeName = GetExtraGucValue("pgxc_node_name");
+    if (gucNodeName != NULL && strcmp(gucNodeName, nodename) != 0) {
+        write_stderr(_("%s: --nodename value \"%s\" conflicts with -c pgxc_node_name=%s\n"), progname, nodename,
+            gucNodeName);
+        write_stderr(_("Try \"%s --help\" for more information.\n"), progname);
         exit(1);
     }
 
@@ -4872,7 +5503,7 @@ int main(int argc, char* argv[])
                          "location in shared storage mode\n"), progname);
             exit_nicely();
         }
-        
+
         /* clean up xlog directory name, check it's absolute */
         canonicalize_path(xlog_dir);
         if (!is_absolute_path(xlog_dir)) {
@@ -4956,7 +5587,7 @@ int main(int argc, char* argv[])
         exit_nicely();
 #endif
     }
-    
+
     if (enable_dss && ss_issharedstorage) {
         ss_mkdirdir(pg_data, vgdata, vglog, need_create_data);
     } else {
@@ -5028,7 +5659,7 @@ int main(int argc, char* argv[])
                 write_log("create file:%s", new_xlog_file_path);
             } else {
                 char errBuffer[ERROR_LIMIT_LEN];
-                write_stderr(_("%s: could not access file \"%s\": %s\n"), progname, new_xlog_file_path, 
+                write_stderr(_("%s: could not access file \"%s\": %s\n"), progname, new_xlog_file_path,
                              pqStrerror(errno, errBuffer, ERROR_LIMIT_LEN));
                 exit_nicely();
             }

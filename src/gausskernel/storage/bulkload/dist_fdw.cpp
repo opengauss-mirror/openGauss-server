@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * dist_fdw.cpp
  *		  foreign-data wrapper for server-side flat files.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2010-2011, PostgreSQL Global Development Group
  * Portions Copyright (c) 2021, openGauss Contributors
  *
@@ -26,6 +36,7 @@
 #include "catalog/pg_foreign_table.h"
 #include "catalog/pg_trigger.h"
 #include "commands/copy.h"
+#include "fmgr.h"
 #include "commands/defrem.h"
 #include "commands/vacuum.h"
 #include "commands/tablecmds.h"
@@ -1629,6 +1640,18 @@ void InitDistImport(DistImportExecutionState *importstate, Relation rel, const c
     importstate->attr_encodings = attr_encodings;
     importstate->in_convert_funcs = in_convert_funcs;
 
+    importstate->attnums_count = list_length(importstate->attnumlist);
+    if (importstate->attnums_count > 0) {
+        ListCell* attCell = NULL;
+        int attIdx = 0;
+
+        importstate->attnums = (int*)palloc(importstate->attnums_count * sizeof(int));
+        foreach (attCell, importstate->attnumlist) {
+            importstate->attnums[attIdx++] = lfirst_int(attCell);
+        }
+    }
+    importstate->in_fcinfo = (FunctionCallInfo)palloc(SizeForFunctionCallInfo(COPY_INPUT_FCINFO_NARGS));
+
     importstate->filename = pstrdup(filename);
 
     /* init bulkload */
@@ -2229,4 +2252,3 @@ BlockNumber getPageCountForFt(void *additionalData)
 
     return totalPageCount;
 }
-

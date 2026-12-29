@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * stringinfo.h
@@ -172,6 +184,24 @@ extern void copyStringInfo(StringInfo to, StringInfo from);
  * Make sure a buffer can hold at least 'needed' more bytes.
  */
 void enlargeBuffer(int needed, int len, int* maxlen, char** data);
+
+/* ------------------------
+ * enlargeBufferIfNeeded
+ * Inline fast path for enlargeBuffer(): checks the same "enough space
+ * already" condition (len + needed + 1 <= maxlen) and only calls the
+ * extern enlargeBuffer() when the buffer must actually grow. Use this
+ * instead of hand-writing the capacity check so the condition stays in
+ * one place. Returns true if the buffer was enlarged.
+ * ------------------------
+ */
+static inline bool enlargeBufferIfNeeded(int needed, int len, int* maxlen, char** data)
+{
+    if (unlikely((Size)len + (Size)needed + 1 > (Size)*maxlen)) {
+        enlargeBuffer(needed, len, maxlen, data);
+        return true;
+    }
+    return false;
+}
 
 void enlargeBufferSize(int needed, int len, size_t* maxlen, char** data);
 

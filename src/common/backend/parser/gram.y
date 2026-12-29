@@ -240,6 +240,7 @@ static char* GetPkgName(char* pkgName);
 static Expr *makeNodeDecodeCondtion(Expr* firstCond,Expr* secondCond);
 static List *make_action_func(List *arguments);
 static List *get_func_args(char *sid);
+static int process_integer_literal(const char *token, core_YYSTYPE *lval);
 static char *pg_strsep(char **stringp, const char *delim);
 static long long get_pid(const char *strsid);
 static Node *MakeAnonyBlockFuncStmt(int flag, const char * str);
@@ -687,12 +688,12 @@ static bool is_temp_table(const char relpst);
 %type <node>	columnDef columnOptions
 %type <defelt>	def_elem tsconf_def_elem reloption_elem tblspc_option_elem old_aggr_elem cfoption_elem
 %type <node>	def_arg columnElem where_clause where_or_current_clause start_with_expr connect_by_expr
-                                a_expr b_expr c_expr c_expr_noparen AexprConst indirection_el siblings_clause
+                                a_expr b_expr c_expr c_expr_noparen AexprConst indirection_el opt_slice_bound siblings_clause
                                 columnref in_expr start_with_clause having_clause func_table array_expr xmltable set_ident_expr set_expr set_expr_extension
 				ExclusionWhereClause func_table_with_table default_on_err_expr
 %type <boolean> opt_ordinality
 %type <list>	ExclusionConstraintList ExclusionConstraintElem
-%type <list>	func_arg_list
+%type <list>	func_arg_list json_object_pairs json_object_pair
 %type <node>	func_arg_expr on_error_clause opt_on_error_clause
 %type <list>	row explicit_row implicit_row type_list array_expr_list
 %type <node>	case_expr case_arg when_clause case_default
@@ -2409,7 +2410,9 @@ VariableSetStmt:
 			SET set_rest
 				{
 					VariableSetStmt *n = $2;
-					n->is_local = false;
+					/* Keep plain SET TRANSACTION local in B mode. */
+					n->is_local = n->kind == VAR_SET_MULTI && DB_IS_CMPT(B_FORMAT) &&
+						strcmp(n->name, "TRANSACTION") == 0;
 					$$ = (Node *) n;
 				}
 			| SET LOCAL set_rest
@@ -3356,14 +3359,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show warnings feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_warnings";
-						n->offset = 0;
-						n->count = $4;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_warnings";
+					n->offset = 0;
+					n->count = $4;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW WARNINGS LIMIT Iconst ',' Iconst
@@ -3374,14 +3375,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show warnings feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_warnings";
-						n->offset = $4;
-						n->count = $6;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_warnings";
+					n->offset = $4;
+					n->count = $6;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW IDENT '(' '*' ')' WARNINGS
@@ -3392,18 +3391,16 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show count(*) warnings feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						if (strcmp($2, "count") != 0) {
-							const char* message = "Un-support feature";
-							InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc);
-							ereport(errstate, (errcode(ERRCODE_SYNTAX_ERROR),
-								errmsg("Un-support function \"%s\" for show warnings", $2)));
-						}
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_warnings_count";
-						$$ = (Node *) n;
+					BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					if (strcmp($2, "count") != 0) {
+						const char* message = "Un-support feature";
+						InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc);
+						ereport(errstate, (errcode(ERRCODE_SYNTAX_ERROR),
+							errmsg("Un-support function \"%s\" for show warnings", $2)));
 					}
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_warnings_count";
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW_ERRORS
@@ -3414,14 +3411,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show errors feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_errors";
-						n->offset = 0;
-						n->count = MAX_ERROR_COUNT;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_errors";
+					n->offset = 0;
+					n->count = MAX_ERROR_COUNT;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW_ERRORS LIMIT Iconst
@@ -3432,14 +3427,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show errors feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_errors";
-						n->offset = 0;
-						n->count = $3;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_errors";
+					n->offset = 0;
+					n->count = $3;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW_ERRORS LIMIT Iconst ',' Iconst
@@ -3450,14 +3443,12 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show errors feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_errors";
-						n->offset = $3;
-						n->count = $5;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_errors";
+					n->offset = $3;
+					n->count = $5;
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW IDENT '(' '*' ')' ERRORS
@@ -3468,18 +3459,16 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show count(*) errors feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						if (strcmp($2, "count") != 0) {
-							const char* message = "Un-support feature";
-							InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc);
-							ereport(errstate, (errcode(ERRCODE_SYNTAX_ERROR),
+					BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					if (strcmp($2, "count") != 0) {
+						const char* message = "Un-support feature";
+						InsertErrorMessage(message, u_sess->plsql_cxt.plpgsql_yylloc);
+						ereport(errstate, (errcode(ERRCODE_SYNTAX_ERROR),
 							errmsg("Un-support function \"%s\" for show errors", $2)));
-						}
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_errors_count";
-						$$ = (Node *) n;
 					}
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_errors_count";
+					$$ = (Node *) n;
 #endif
 				}
 			| SHOW var_name
@@ -3513,16 +3502,20 @@ VariableShowStmt:
 							errmsg("Un-support feature"),
 							errdetail("Show warnings feature is unsupported on distributed mode.")));
 #else
-					if (u_sess->attr.attr_sql.sql_compatibility == B_FORMAT)
-					{
-						VariableShowStmt *n = makeNode(VariableShowStmt);
-						n->name = "show_warnings";
-						n->offset = 0;
-						n->count = MAX_ERROR_COUNT;
-						$$ = (Node *) n;
-					}
+					BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					VariableShowStmt *n = makeNode(VariableShowStmt);
+					n->name = "show_warnings";
+					n->offset = 0;
+					n->count = MAX_ERROR_COUNT;
+					$$ = (Node *) n;
 #endif
 				} else {
+					/* ProcessUtility dispatches these names as diagnostics, even for SHOW var_name. */
+					if (pg_strcasecmp($2, "show_warnings") == 0 || pg_strcasecmp($2, "show_warnings_count") == 0) {
+						BCompatibilityOptionSupportCheck("SHOW WARNINGS");
+					} else if (pg_strcasecmp($2, "show_errors") == 0 || pg_strcasecmp($2, "show_errors_count") == 0) {
+						BCompatibilityOptionSupportCheck("SHOW ERRORS");
+					}
 					VariableShowStmt *n = makeNode(VariableShowStmt);
 					n->name = $2;
 					$$ = (Node *) n;
@@ -5025,12 +5018,7 @@ alter_table_cmd:
 				}
 			| ADD_P TABLE qualified_name
 				{
-					AlterTableCmd *n = makeNode(AlterTableCmd);
-					AddTableIntoCBIState *s = makeNode(AddTableIntoCBIState);
-					s->relation = $3;
-					n->def = (Node *)s;
-					n->subtype = AT_AddIntoCBI;
-					$$ = (Node *)n;
+					DISTRIBUTED_FEATURE_NOT_SUPPORTED();
 				}
 			/* ALTER TABLE <name> ALTER [COLUMN] <colname> {SET DEFAULT <expr>|DROP DEFAULT} */
 			| ALTER opt_column ColId alter_column_default
@@ -10262,6 +10250,32 @@ SnapshotVersion:
 					$$ = $2;
 				}
 			| '@' VCONST			{ $$ = $2; }
+			| SET_USER_IDENT
+				{
+					/* In B mode the scanner returns @1.2.3 as a single user variable.
+					 * Only accept the numeric snapshot version syntax in this form. */
+					char *part = $1;
+					for (;;) {
+						size_t len = strspn(part, "0123456789");
+						if (len == 0 || (part[len] != '\0' && part[len] != '.')) {
+							parser_yyerror("invalid snapshot version");
+							YYERROR;
+						}
+						if (part[len] == '\0') {
+							break;
+						}
+						part[len] = DB4AI_SNAPSHOT_VERSION_SEPARATOR;
+						part += len + 1;
+					}
+					/* Match the separate '@' Iconst/FCONST rules for a single component. */
+					if (part == $1) {
+						core_YYSTYPE value;
+						int token = process_integer_literal($1, &value);
+						$$ = token == ICONST ? psprintf("%d", value.ival) : value.str;
+					} else {
+						$$ = $1;
+					}
+				}
 			| '@' ColId_or_Sconst	{ $$ = $2; }
 		;
 
@@ -19523,7 +19537,7 @@ RenameStmt: ALTER AGGREGATE func_name aggr_args RENAME TO name
 			| ALTER DOMAIN_P any_name RENAME CONSTRAINT name TO name
 				{
 					RenameStmt *n = makeNode(RenameStmt);
-					n->renameType = OBJECT_CONSTRAINT;
+					n->renameType = OBJECT_DOMCONSTRAINT;
 					n->relationType = OBJECT_DOMAIN;
 					n->object = $3;
 					n->subname = $6;
@@ -24157,14 +24171,19 @@ ExplainStmt:
 						/*
 						 * While the inner statement is lexed, scan.l treats
 						 * '?' as a parameter placeholder -- but only when the
-						 * option list enables GENERIC_PLAN.  The mid-rule
-						 * action runs before the first token of
+						 * option list enables GENERIC_PLAN and only in
+						 * B-format databases, where '?' is the customary
+						 * placeholder (as in B-mode PBE queries).  In other
+						 * compatibility modes '?' keeps its operator
+						 * meaning, so '?'-named operators (jsonb '?', '?|',
+						 * '?&', ...) stay usable inside GENERIC_PLAN.  The
+						 * mid-rule action runs before the first token of
 						 * ExplainableStmt is scanned (only the lookahead
 						 * token, which cannot itself be a '?', may already
 						 * have been read).
 						 */
 						u_sess->parser_cxt.qmark_param_mode =
-							ExplainGenericPlanEnabled($3);
+							ExplainGenericPlanEnabled($3) && DB_IS_CMPT(B_FORMAT);
 						if (u_sess->parser_cxt.qmark_param_mode)
 							u_sess->parser_cxt.has_dollar = false;
 					}
@@ -26668,9 +26687,7 @@ table_ref_for_no_table_function:	relation_expr		%prec UMINUS
 				}
 			| relation_expr BUCKETS '(' bucket_list ')'
 				{
-					$1->buckets = $4;
-					$1->isbucket = true;
-					$$ = (Node *)$1;
+					DISTRIBUTED_FEATURE_NOT_SUPPORTED();
 				}
 			| relation_expr PARTITION_FOR '(' expr_list ')'
 				{
@@ -26700,10 +26717,7 @@ table_ref_for_no_table_function:	relation_expr		%prec UMINUS
 				}
 			| relation_expr BUCKETS '(' bucket_list ')' index_hint_list
 				{
-					$1->buckets = $4;
-					$1->isbucket = true;
-					$1->indexhints = $6;
-					$$ = (Node *)$1;
+					DISTRIBUTED_FEATURE_NOT_SUPPORTED();
 				}
 			| relation_expr PARTITION_FOR '(' expr_list ')' index_hint_list
 				{
@@ -30302,6 +30316,24 @@ func_application:	func_name '(' func_arg_list opt_sort_clause ')'
 					}
 					$$ = (Node *)n;
 				}
+			| func_name '(' json_object_pairs ')'
+				{
+					/* Keep regular function lookup for the legacy array overloads. */
+					if (list_length($1) != 1 ||
+						strcmp(strVal(linitial($1)), "json_object") != 0) {
+						ereport(ERROR,
+								(errcode(ERRCODE_SYNTAX_ERROR),
+								 errmsg("JSON key/value syntax is only valid in JSON_OBJECT"),
+								 parser_errposition(@1)));
+					}
+
+					FuncCall *n = makeNode(FuncCall);
+					n->funcname = SystemFuncName("json_build_object");
+					n->colname = pstrdup("json_object");
+					n->args = $3;
+					n->location = @1;
+					$$ = (Node *) n;
+				}
 			| func_application_special { $$ = $1; }
 		;
 
@@ -31662,6 +31694,19 @@ expr_list:	a_expr %prec higher_than_rotate
 				}
 		;
 
+/* SQL/JSON object pairs are passed to the builder as alternating arguments. */
+json_object_pairs:
+			json_object_pair
+					{ $$ = $1; }
+			| json_object_pairs ',' json_object_pair
+					{ $$ = list_concat($1, $3); }
+		;
+
+json_object_pair:
+			a_expr ':' a_expr
+					{ $$ = list_make2($1, $3); }
+		;
+
 /* function arguments can have names */
 func_arg_list:  func_arg_expr
 				{
@@ -31991,9 +32036,10 @@ indirection_el:
 					ai->uidx = $2;
 					$$ = (Node *) ai;
 				}
-			| '[' a_expr ':' a_expr ']'
+			| '[' opt_slice_bound ':' opt_slice_bound ']'
 				{
 					A_Indices *ai = makeNode(A_Indices);
+					ai->is_slice = ($2 == NULL || $4 == NULL);
 					ai->lidx = $2;
 					ai->uidx = $4;
 					$$ = (Node *) ai;
@@ -32005,6 +32051,11 @@ indirection_el:
 					ai->uidx = $4;
 					$$ = (Node *) ai;
 				}
+		;
+
+opt_slice_bound:
+			a_expr					{ $$ = $1; }
+			| /* EMPTY */			{ $$ = NULL; }
 		;
 
 indirection:
@@ -34251,8 +34302,6 @@ makeRangeVarFromAnyName(List *names, int position, core_yyscan_t yyscanner)
 	r->relpersistence = RELPERSISTENCE_PERMANENT;
 	r->location = position;
 	r->ispartition = false;
-	r->isbucket = false;
-	r->buckets = NIL;
 
 	return r;
 }

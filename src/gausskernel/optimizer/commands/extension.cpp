@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * extension.cpp
@@ -12,7 +23,6 @@
  * postgresql.conf and recovery.conf.  An extension also has an installation
  * script file, containing SQL commands to create the extension's objects.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -1276,11 +1286,11 @@ ObjectAddress CreateExtension(CreateExtensionStmt* stmt)
                     errmsg("extension \"%s\" already exists in schema \"%s\", skipping", stmt->extname, schemaName)));
             return InvalidObjectAddress;
         } else {
-#ifndef ENABLE_MULTIPLE_NODES		
+#ifndef ENABLE_MULTIPLE_NODES
             ereport(ERROR,
                 (errcode(ERRCODE_DUPLICATE_OBJECT),
                     errmsg("extension \"%s\" already exists in schema \"%s\"", stmt->extname, schemaName)));
-#else					
+#else
             /*
              * Currently extension only support postgis.
              */
@@ -1290,7 +1300,7 @@ ObjectAddress CreateExtension(CreateExtensionStmt* stmt)
                         errmsg("extension \"%s\" already exists in schema \"%s\"", stmt->extname, schemaName)));
             else
                 FEATURE_NOT_PUBLIC_ERROR("EXTENSION is not yet supported.");
-#endif				
+#endif
         }
     }
 
@@ -2560,7 +2570,7 @@ ObjectAddress AlterExtensionNamespace(List* names, const char* newschema)
     changeDependencyFor(ExtensionRelationId, extensionOid, NamespaceRelationId, oldNspOid, nspOid);
 
     ObjectAddressSet(extAddr, ExtensionRelationId, extensionOid);
- 
+
     return extAddr;
 }
 
@@ -2678,7 +2688,7 @@ ObjectAddress ExecAlterExtensionStmt(AlterExtensionStmt* stmt)
      */
     ApplyExtensionUpdates(extensionOid, control, oldVersionName, updateVersions);
     ObjectAddressSet(address, ExtensionRelationId, extensionOid);
-    
+
     return address;
 }
 
@@ -2855,7 +2865,7 @@ ObjectAddress ExecAlterExtensionContentsStmt(AlterExtensionContentsStmt* stmt, O
     Assert(object.objectSubId == 0);
     if (objAddr)
         *objAddr = object;
-    
+
     /* Permission check: must own target object, too */
     check_object_ownership(GetUserId(), stmt->objtype, object, stmt->objname, stmt->objargs, relation);
 
@@ -3011,7 +3021,7 @@ void AlterExtensionOwner_oid(Oid extensionOid, Oid newOwnerId)
     heap_close(rel, NoLock);
 }
 
-/* 
+/*
  * Expand the size of extension_session_vars_array_size by twice the number
  * of extensions each time if latter is bigger.
  */

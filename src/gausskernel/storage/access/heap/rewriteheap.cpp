@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * rewriteheap.cpp
@@ -92,7 +103,6 @@
  * heap's TOAST table will go through the normal bufmgr.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994-5, Regents of the University of California
  *
@@ -362,7 +372,7 @@ static void rewrite_write_one_page(RewriteState state, Page page)
         Assert(buf_desc->tag.blockNum == state->rs_blockno);
 #endif
         LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
-        XLogRecPtr xlog_ptr = log_newpage(&state->rs_new_rel->rd_node, MAIN_FORKNUM, state->rs_blockno, page, true, 
+        XLogRecPtr xlog_ptr = log_newpage(&state->rs_new_rel->rd_node, MAIN_FORKNUM, state->rs_blockno, page, true,
                                           &tde_info);
         errno_t rc = memcpy_s(BufferGetBlock(buf), BLCKSZ, page, BLCKSZ);
         securec_check(rc, "\0", "\0");
@@ -453,7 +463,7 @@ void end_heap_rewrite(RewriteState state)
      * occurring during the rewriteheap operation won't have fsync'd data we
      * wrote before the checkpoint.
      */
-    if (RelationNeedsWAL(state->rs_new_rel) && !RelationIsBucket(state->rs_new_rel))
+    if (RelationNeedsWAL(state->rs_new_rel))
         heap_sync(state->rs_new_rel);
 
     ADIO_RUN()
@@ -761,7 +771,7 @@ static void prepare_cmpr_buffer(RewriteState state, Size meta_size, const char *
             MarkBufferDirty(buf);
 
             UnlockReleaseBuffer(buf);
-        } 
+        }
         rewrite_write_one_page(state, page);
         state->rs_blockno++;
     }
@@ -1288,7 +1298,7 @@ static void raw_heap_insert(RewriteState state, HeapTuple tup)
         state->rs_buffer_valid = true;
         const char* algo = RelationGetAlgo(state->rs_new_rel);
         if (RelationisEncryptEnable(state->rs_new_rel) || (algo && *algo != '\0')) {
-            /* 
+            /*
              * For the reason of saving TdeInfo,
              * we need to move the pointer(pd_special) forward by the length of TdeInfo.
              */

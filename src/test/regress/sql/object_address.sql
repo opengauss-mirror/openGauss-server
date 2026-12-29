@@ -45,7 +45,7 @@ CREATE TYPE addr_nsp.gencomptype AS (a int);
 CREATE TYPE addr_nsp.genenum AS ENUM ('one', 'two');
 CREATE FOREIGN TABLE addr_nsp.genftable (a int) SERVER addr_fserv;
 CREATE AGGREGATE addr_nsp.genaggr(int4) (sfunc = int4pl, stype = int4);
-CREATE DOMAIN addr_nsp.gendomain AS int4 CONSTRAINT domconstr CHECK (value > 0);
+CREATE DOMAIN addr_nsp.gendomain AS int4 CONSTRAINT old_domconstr CHECK (value > 0);
 CREATE FUNCTION addr_nsp.trig() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN END; $$;
 CREATE TRIGGER t BEFORE INSERT ON addr_nsp.gentable FOR EACH ROW EXECUTE PROCEDURE addr_nsp.trig();
 CREATE SERVER "integer" FOREIGN DATA WRAPPER addr_fdw;
@@ -61,7 +61,10 @@ END
 $$ language plpgsql;
 create event trigger regress_event_trigger on ddl_command_start
    execute procedure test_event_trigger();
+-- Check the command tag and use the new constraint name in the address lookups below.
+ALTER DOMAIN addr_nsp.gendomain RENAME CONSTRAINT old_domconstr TO domconstr;
 -- test some error cases
+ALTER DOMAIN addr_nsp.missing_domain RENAME CONSTRAINT old_domconstr TO domconstr;
 SELECT * from pg_get_object_address('stone', '{}', '{}');
 SELECT * from pg_get_object_address('table', '{}', '{}');
 SELECT * from pg_get_object_address('table', '{NULL}', '{}');

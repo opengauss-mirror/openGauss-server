@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  *
  * pg_synonym.cpp
@@ -98,7 +96,7 @@ void CreateSynonym(CreateSynonymStmt* stmt)
     if (stmt->isPublic) {
         if (t_thrd.proc->workingVersionNum < PUBLIC_SYNONYM_VERSION_NUMBER) {
             ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmsg("Before GRAND VERSION NUM %u, we do not support public synonym.", 
+                errmsg("Before GRAND VERSION NUM %u, we do not support public synonym.",
                     PUBLIC_SYNONYM_VERSION_NUMBER)));
         }
         ownerId = InvalidOid;
@@ -144,7 +142,7 @@ void CreateSynonym(CreateSynonymStmt* stmt)
             objSchema = get_namespace_name(GetOidBySchemaName());
         }
 
-        /* 
+        /*
         * Check synonym name to ensure that it doesn't conflict with existing view, table, function, and procedure.
         */
         if (get_relname_relid(synName, synNamespace) != InvalidOid || get_func_oid(synName, synNamespace, NULL) != InvalidOid) {
@@ -189,7 +187,7 @@ void DropSynonym(DropSynonymStmt* stmt)
                     errmsg("permission denied to drop public synonym \"%s\"", synName),
                     errhint("must granted DROP_PUBLIC_SYNONYM privilege to drop a public synonym.")));
         }
-        
+
         Assert(list_length(stmt->synName) == 1 && "public synonym should not have schema name");
         synNamespace = PUB_SYNONYM_NSP_OID;
         synName = strVal(linitial(stmt->synName));
@@ -528,7 +526,7 @@ static bool IsSynonymExist(const RangeVar* relation)
     synName = relation->relname;
 
     if (SearchSysCacheExists2(SYNONYMNAMENSP, PointerGetDatum(synName), ObjectIdGetDatum(synNamespace))) {
-        return true; 
+        return true;
     }
     return false;
 }

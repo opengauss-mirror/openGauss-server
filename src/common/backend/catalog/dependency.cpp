@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * dependency.cpp
@@ -211,7 +223,7 @@ static void deleteObjectsInList(ObjectAddresses *targetObjects, Relation *depRel
                     int flags)
 {
     int i;
- 
+
     /*
      * Keep track of objects for event triggers, if necessary.
      */
@@ -221,20 +233,20 @@ static void deleteObjectsInList(ObjectAddresses *targetObjects, Relation *depRel
             const ObjectAddressExtra *extra = &targetObjects->extras[i];
             bool original = false;
             bool normal = false;
- 
+
             if (extra->flags & DEPFLAG_ORIGINAL)
                 original = true;
             if (extra->flags & DEPFLAG_NORMAL)
                 normal = true;
             if (extra->flags & DEPFLAG_REVERSE)
                 normal = true;
-            
+
             if (EventTriggerSupportsObjectClass(getObjectClass(thisobj))) {
                 EventTriggerSQLDropAddObject(thisobj, original, normal);
             }
         }
     }
- 
+
     MarkMlogColumnAsInvalidOid(targetObjects);
 
     /*
@@ -261,10 +273,10 @@ static bool IsBaseTableInTargets(ObjectAddresses* addresses, Oid baseTblOid)
 }
 
 /*
- * In the scenario of cascading deletion of tables, anonymous types will be 
+ * In the scenario of cascading deletion of tables, anonymous types will be
  * associated with deleting fields from the mlog table, resulting in conflicts
- * with deleting the mlog table when deleting the materialized view. 
- * Therefore, the associated field deletion operation is marked as invalid, 
+ * with deleting the mlog table when deleting the materialized view.
+ * Therefore, the associated field deletion operation is marked as invalid,
  * and it will not be deleted separately for subsequent deletions
  */
 static void MarkMlogColumnAsInvalidOid(ObjectAddresses* addresses)
@@ -354,7 +366,7 @@ static void MarkMlogColumnAsInvalidOid(ObjectAddresses* addresses)
  * a column default is dropped as an intermediate step while adding a new one,
  * that's an internal operation.  On the other hand, when the we drop something
  * because the user issued a DROP statement against it, that's not internal.
- * 
+ *
  * PERFORM_DELETION_CONCURRENT_LOCK: perform the drop normally but with a lock
  * as if it were concurrent. This is used by REINDEX CONCURRENTLY
  */
@@ -574,7 +586,7 @@ void deleteWhatDependsOn(const ObjectAddress* object, bool showNotices)
     targetObjects = new_object_addresses();
 
     findDependentObjects(object, DEPFLAG_ORIGINAL, NULL, /* empty stack */
-        targetObjects, NULL, /* no pendingObjects */ 
+        targetObjects, NULL, /* no pendingObjects */
         &depRel);
 
     /*
@@ -727,7 +739,7 @@ void findDependentObjects(const ObjectAddress* object, int flags, ObjectAddressS
                     otherObject.objectId == u_sess->cmd_cxt.CurrentExtensionObject) {
                     break;
                 }
-                
+
                 /* otherwise, treat this like an internal dependency */
                 /* fall through */
 
@@ -1662,7 +1674,7 @@ static void doDeletion(const ObjectAddress* object, int flags)
 #ifdef PGXC
         case OCLASS_PGXC_CLASS:
             RemovePgxcClass(object->objectId, IS_PGXC_DATANODE);
-            /* 
+            /*
              * pgxc_slice is the extended information for pgxc_class,
              * so need to delete the related tuples in pgxc_slice.
              */
@@ -2634,7 +2646,7 @@ void free_object_addresses(ObjectAddresses* addrs)
 ObjectClass getObjectClass(const ObjectAddress* object)
 {
     /* only pg_class entries can have nonzero objectSubId */
-    if (object->classId != PackageRelationId && object->classId != RelationRelationId 
+    if (object->classId != PackageRelationId && object->classId != RelationRelationId
                                              && object->objectSubId != 0)
         ereport(ERROR, (errmodule(MOD_OPT), errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("invalid objectSubId 0 for object class %u", object->classId)));
@@ -2649,7 +2661,7 @@ ObjectClass getObjectClass(const ObjectAddress* object)
 
          case PackageRelationId:
             return OCLASS_PACKAGE;
-            
+
         case TypeRelationId:
             return OCLASS_TYPE;
 
@@ -3403,7 +3415,7 @@ char* getObjectDescription(const ObjectAddress* object)
                 heap_close(dbPrivRel, AccessShareLock);
                 break;
             }
-            
+
             bool isNull = false;
             Datum datum = heap_getattr(
                 dbPrivTuple, Anum_gs_db_privilege_privilege_type, RelationGetDescr(dbPrivRel), &isNull);
@@ -3747,7 +3759,7 @@ void ReplaceTypeCheckRef(const ObjectAddress* object)
         targetObjects,
         NULL, /* no pendingObjects */
         &depRel);
-    
+
     heap_close(depRel, RowExclusiveLock);
 
     for (int i = targetObjects->numrefs - 1; i >= 0; i--) {
@@ -3765,7 +3777,7 @@ void ReplaceTypeCheckRef(const ObjectAddress* object)
                 ereport(NOTICE, (errcode(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
                     errmsg("%s depends on this type", format_procedure(refobj->objectId))));
                 break;
-            
+
             default:
                 break;
         }

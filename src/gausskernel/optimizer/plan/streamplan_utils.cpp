@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * streamplan_utils.cpp
@@ -1358,10 +1370,10 @@ static bool judge_lockrows_need_redistribute_keyLen_equal(
     }
 
     if (!need_redistribute && IsLocatorDistributedBySlice(rel->rd_locator_info->locatorType)) {
-        if (subplan->exec_nodes == NULL || 
+        if (subplan->exec_nodes == NULL ||
             !IsSliceInfoEqualByOid(subplan->exec_nodes->rangelistOid, rel->rd_locator_info->relid)) {
             need_redistribute = true;
-        } 
+        }
     }
 
     heap_close(rel, AccessShareLock);
@@ -2010,7 +2022,7 @@ void finalize_node_id(Plan* result_plan, int* plan_node_id, int* parent_node_id,
                     subplan_ids[subplan->plan_id] = subplan_ids[0];
 
                 if (!has_finalized) {
-#if defined(ENABLE_MULTIPLE_NODES) || defined(USE_SPQ) 
+#if defined(ENABLE_MULTIPLE_NODES) || defined(USE_SPQ)
                     /*
                      * subplan on dn and main plan on cn. In such case, we only
                      * support initplan, and gather the result to cn.

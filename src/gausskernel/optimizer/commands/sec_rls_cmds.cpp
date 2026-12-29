@@ -1,11 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * sec_rls_cmds.cpp
  *     Security Module.
  *     Variables and function commands used in Row Level Security Policy.
- *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2019, Huawei Tech. Co., Ltd.
  *
  * IDENTIFICATION
  *     src/gausskernel/optimizer/commands/sec_rls_cmds.cpp
@@ -197,10 +205,10 @@ void CreateRlsPolicy(CreateRlsPolicyStmt* stmt)
         existRlsNum++;
     }
 
-    /* 
-     * existRlsNum refers to the number of row level policies that already exist in the table, 
-     * excluding the new policy that will be inserted. When the existing number of policies in the 
-     * table already reach MaxRlsPolciesForRelation, excute exit in advance. 
+    /*
+     * existRlsNum refers to the number of row level policies that already exist in the table,
+     * excluding the new policy that will be inserted. When the existing number of policies in the
+     * table already reach MaxRlsPolciesForRelation, excute exit in advance.
      */
     if (existRlsNum >= MaxRlsPolciesForRelation) {
         ereport(ERROR,
@@ -465,7 +473,7 @@ void AlterRlsPolicy(AlterRlsPolicyStmt* stmt)
  */
 ObjectAddress RenameRlsPolicy(RenameStmt* renameStmt)
 {
-    Oid rlsp_id;    
+    Oid rlsp_id;
     ObjectAddress address;
 
     Assert(renameStmt != NULL);

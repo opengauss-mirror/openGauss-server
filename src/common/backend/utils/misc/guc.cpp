@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 
 /* --------------------------------------------------------------------
  * guc.c
@@ -22,7 +34,7 @@
 #include "postgres.h"
 #include "knl/knl_variable.h"
 
-#include <string.h> 
+#include <string.h>
 #include <float.h>
 #include <math.h>
 #include <limits.h>
@@ -413,6 +425,7 @@ const char* sync_guc_variable_namelist[] = {"work_mem",
     "gds_debug_mod",
 #endif
     "enable_compress_spill",
+    "enable_multikey_group_sort",
     "resource_track_level",
     "fault_mon_timeout",
     "trace_sort",
@@ -645,11 +658,7 @@ static char** read_shared_guc_file(const char *path);
 static bool isMatchOptionName(char* optLine, const char* paraName,
     int paraLength, int* paraOffset, int* valueLength, int* valueOffset, bool ignore_case)
 {
-    char* p = NULL;
-    char* q = NULL;
-    char* tmp = NULL;
-
-    p = optLine;
+    char* p = optLine;
 
     /* Skip all the blanks at the begin of the optLine */
     scape_space(&p);
@@ -683,34 +692,36 @@ static bool isMatchOptionName(char* optLine, const char* paraName,
 
     /* Skip all the blanks after '=' and before the value */
     scape_space(&p);
-    q = p + 1;
-    tmp = q;
-
-    while (*q && !('\n' == *q || '#' == *q)) {
-        if (!isspace((unsigned char)*q)) {
-            /* End of string */
-            if ('\'' == *q) {
-                tmp = ++q;
-                break;
-            } else {
-                tmp = ++q;
-            }
-        } else {
-            /*
-             * If paraName is a string, the ' ' is considered to
-             * be part of the string.
-             */
-            (*p == '\'') ? (tmp = ++q) : q++;
-        }
-    }
 
     if (valueOffset != NULL) {
         *valueOffset = p - optLine;
     }
 
-    if (valueLength != NULL) {
-        *valueLength = (NULL == tmp) ? 0 : (tmp - p);
+    if (valueLength == NULL) {
+        return true;
     }
+
+    /* Match guc-file.l so that only a '#' outside the quoted value starts a comment. */
+    const char* end = p;
+    if (*p == '\'') {
+        end++;
+        while (*end != '\0' && *end != '\n') {
+            if ((*end == '\\' && end[1] != '\0' && end[1] != '\n') || (*end == '\'' && end[1] == '\'')) {
+                end += 2;
+            } else if (*end == '\'') {
+                end++;
+                break;
+            } else {
+                end++;
+            }
+        }
+    } else {
+        end += strcspn(p, "#\n");
+        while (end > p && isspace((unsigned char)end[-1])) {
+            end--;
+        }
+    }
+    *valueLength = end - p;
 
     return true;
 }
@@ -2604,6 +2615,7 @@ static void InitConfigureNamesInt()
             NULL,
             NULL,
             NULL},
+#ifdef ENABLE_MULTIPLE_NODES
         {{"max_query_retry_times",
             PGC_USERSET,
             NODE_DISTRIBUTE,
@@ -2618,6 +2630,7 @@ static void InitConfigureNamesInt()
             NULL,
             NULL,
             NULL},
+#endif
         {{"statement_timeout",
             PGC_USERSET,
             NODE_ALL,
@@ -3889,7 +3902,7 @@ static void InitConfigureNamesString()
             CLIENT_CONN,
             gettext_noop("Spare Cpu that can not be used in thread pool stream."),
             NULL,
-            GUC_LIST_INPUT | GUC_LIST_QUOTE | GUC_SUPERUSER_ONLY},
+            GUC_LIST_INPUT | GUC_SUPERUSER_ONLY},
             &g_instance.attr.attr_common.thread_pool_stream_attr,
             "16, 0.2, 2, (nobind)",
             NULL,
@@ -5015,9 +5028,6 @@ static void ShowGUCConfigOption(const char* name, DestReceiver* dest);
 static void ShowAllGUCConfig(const char* likename, DestReceiver* dest);
 static char* _ShowOption(struct config_generic* record, bool use_units, bool is_show);
 static bool validate_option_array_item(const char* name, const char* value, bool skipIfNoPermissions);
-#ifndef ENABLE_MULTIPLE_NODES
-static void replace_config_value(char** optlines, char* name, char* value, config_type vartype, ConfFileLock* filelock);
-#endif
 
 /*
  * Some infrastructure for checking malloc/strdup/realloc calls
@@ -5324,10 +5334,8 @@ static void InitSingleNodeUnsupportGuc()
     u_sess->attr.attr_common.transaction_sync_timeout = 600;
     u_sess->attr.attr_storage.default_index_kind = DEFAULT_INDEX_KIND_GLOBAL;
     u_sess->attr.attr_sql.application_type = NOT_PERFECT_SHARDING_TYPE;
-    u_sess->attr.attr_common.max_query_retry_times = 0;
     /* for Double Guc Variables */
     u_sess->attr.attr_sql.stream_multiple = DEFAULT_STREAM_MULTIPLE;
-    u_sess->attr.attr_sql.max_cn_temp_file_size = 5 * 1024 * 1024;
     u_sess->attr.attr_sql.dngather_min_rows = 500.0;
 
 
@@ -5608,8 +5616,38 @@ static bool add_guc_variable(struct config_generic* var, int elevel)
         u_sess->utils_cxt.size_guc_variables = size_vars;
     }
 
+#ifdef ENABLE_NEON
+    /* The existing entries are sorted; insert only the new pointer. */
+    int num_vars = u_sess->num_guc_variables;
+    int insert_at = num_vars;
+
+    /* Avoid both a search and a move when the new name belongs at the end. */
+    if (num_vars > 0 && guc_name_compare(u_sess->guc_variables[num_vars - 1]->name, var->name) >= 0) {
+        int low = 0;
+        int high = num_vars;
+        while (low < high) {
+            int mid = low + (high - low) / 2;
+            if (guc_name_compare(u_sess->guc_variables[mid]->name, var->name) < 0)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+        insert_at = low;
+    }
+
+    if (insert_at < num_vars) {
+        errno_t rc = memmove_s(u_sess->guc_variables + insert_at + 1,
+            (u_sess->utils_cxt.size_guc_variables - insert_at - 1) * sizeof(struct config_generic*),
+            u_sess->guc_variables + insert_at,
+            (num_vars - insert_at) * sizeof(struct config_generic*));
+        securec_check(rc, "\0", "\0");
+    }
+    u_sess->guc_variables[insert_at] = var;
+    u_sess->num_guc_variables = num_vars + 1;
+#else
     u_sess->guc_variables[u_sess->num_guc_variables++] = var;
     qsort((void*)u_sess->guc_variables, u_sess->num_guc_variables, sizeof(struct config_generic*), guc_var_compare);
+#endif
     return true;
 }
 
@@ -5629,6 +5667,44 @@ static const char* find_reserved_guc_prefix(const char* name)
     }
 
     return NULL;
+}
+
+/* Reject dotted vector options before they become unrelated custom placeholders. */
+static void CheckPlaceholderPrefix(const char* name)
+{
+    static const char* const vectorPrefixes[] = {"hnsw", "ivfflat", "ivfpq", "diskann", "rbq", "bm25", "vbp"};
+    const char* prefix = find_reserved_guc_prefix(name);
+    const char* hint = NULL;
+
+    for (size_t i = 0; i < lengthof(vectorPrefixes); i++) {
+        size_t len = strlen(vectorPrefixes[i]);
+        if (pg_strncasecmp(name, vectorPrefixes[i], len) != 0 || name[len] != GUC_QUALIFIER_SEPARATOR) {
+            continue;
+        }
+        prefix = vectorPrefixes[i];
+        /* Look up the actual setting without creating another placeholder. */
+        if (strlen(name) < NAMEDATALEN && strchr(name + len + 1, GUC_QUALIFIER_SEPARATOR) == NULL) {
+            char candidate[NAMEDATALEN];
+            errno_t rc = strcpy_s(candidate, sizeof(candidate), name);
+            if (rc != EOK) {
+                securec_check(rc, "\0", "\0");
+            }
+            candidate[len] = '_';
+            struct config_generic* option = find_option(candidate, false, ERROR);
+            if (option != NULL) {
+                hint = option->name;
+            }
+        }
+        break;
+    }
+
+    if (prefix != NULL) {
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_NAME),
+                errmsg("invalid configuration parameter name \"%s\"", name),
+                errdetail("\"%s\" is a reserved prefix.", prefix),
+                hint != NULL ? errhint("Use \"%s\" instead.", hint) : 0));
+    }
 }
 
 static void register_reserved_guc_prefix(const char* prefix)
@@ -5725,13 +5801,7 @@ struct config_generic* find_option(const char* name, bool create_placeholders, i
         struct config_generic* variable = *res;
 
         if (create_placeholders && (variable->flags & GUC_CUSTOM_PLACEHOLDER) != 0) {
-            const char* prefix = find_reserved_guc_prefix(name);
-
-            if (prefix != NULL)
-                ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_NAME),
-                        errmsg("invalid configuration parameter name \"%s\"", name),
-                        errdetail("\"%s\" is a reserved prefix.", prefix)));
+            CheckPlaceholderPrefix(name);
         }
 
         return variable;
@@ -5752,13 +5822,7 @@ struct config_generic* find_option(const char* name, bool create_placeholders, i
          * Check if the name is qualified, and if so, add a placeholder.
          */
         if (strchr(name, GUC_QUALIFIER_SEPARATOR) != NULL) {
-            const char* prefix = find_reserved_guc_prefix(name);
-
-            if (prefix != NULL)
-                ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_NAME),
-                        errmsg("invalid configuration parameter name \"%s\"", name),
-                        errdetail("\"%s\" is a reserved prefix.", prefix)));
+            CheckPlaceholderPrefix(name);
 
             return add_placeholder_variable(name, elevel);
         }
@@ -5855,7 +5919,7 @@ void InitializePostmasterGUC()
     parseDmsInstanceCount();
 }
 
-/* True while restoring the postmaster's GUC snapshot. */
+/* True while loading the startup configuration or restoring the postmaster's GUC snapshot. */
 bool IsRestoringGUCOptions(void)
 {
     return t_thrd.utils_cxt.restoringGucOptions;
@@ -9248,62 +9312,57 @@ static char* flatten_set_variable_args(const char* name, List* args)
 }
 
 #ifndef ENABLE_MULTIPLE_NODES
-/*
- * This function takes list of all configuration parameters in
- * postgresql.conf and parameter to be updated as input arguments and
- * replace the updated configuration parameter value in a list. If the
- * parameter to be updated is new then it is appended to the list of
- * parameters.
- */
-static void replace_config_value(char** optlines, char* name, char* value, config_type vartype, ConfFileLock* filelock)
+/* Serialize the validated value as one configuration assignment before taking the file locks. */
+static void format_config_value(StringInfo line, const char* name, const char* value, config_type vartype)
+{
+    initStringInfo(line);
+    appendStringInfo(line, "%s = ", name);
+    if (vartype == PGC_STRING) {
+        /* GUC_scanstr decodes backslash escapes inside single quotes. */
+        appendStringInfoChar(line, '\'');
+        for (const char* p = value; *p != '\0'; p++) {
+            if (*p == '\n') {
+                appendStringInfoString(line, "\\n");
+            } else if (*p == '\r') {
+                appendStringInfoString(line, "\\r");
+            } else {
+                if (SQL_STR_DOUBLE(*p, true)) {
+                    appendStringInfoChar(line, '\\');
+                }
+                appendStringInfoChar(line, *p);
+            }
+        }
+        appendStringInfoChar(line, '\'');
+    } else {
+        appendStringInfoString(line, value);
+    }
+}
+
+/* Leave optlines unchanged on failure so the caller can release both locks before reporting the error. */
+static bool replace_config_value(char** optlines, const char* name, StringInfo line, size_t maxLineLen)
 {
     Assert(optlines != NULL);
 
-    int index = 0;
     int optvalue_off = 0;
     int optvalue_len = 0;
-    char* newline = (char*)pg_malloc(MAX_PARAM_LEN);
-    int rc = 0;
-
-    switch (vartype) {
-        case PGC_BOOL:
-        case PGC_INT:
-        case PGC_INT64:
-        case PGC_REAL:
-        case PGC_ENUM:
-            rc = snprintf_s(newline, MAX_PARAM_LEN, MAX_PARAM_LEN - 1, "%s = %s\n", name, value);
-            break;
-        case PGC_STRING:
-            if (strlen(name) + strlen(value) + 6 >= MAX_PARAM_LEN) {
-                pfree(newline);
-                release_file_lock(filelock);
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the length of GUC string type value exceed 1024.")));
-            }
-            rc = snprintf_s(newline, MAX_PARAM_LEN, MAX_PARAM_LEN - 1, "%s = '%s'\n", name, value);
-            break;
-    }
-    securec_check_ss(rc, "\0", "\0");
-
-    index = find_guc_option(optlines, name, NULL, NULL, &optvalue_off, &optvalue_len, true);
-
-    /* add or replace */
+    int index = find_guc_option(optlines, name, NULL, NULL, &optvalue_off, &optvalue_len, true);
+    const char* suffix = "\n";
     if (index == INVALID_LINES_IDX) {
-        /* find the first NULL point reserved. */
         for (index = 0; optlines[index] != NULL; index++);
-
     } else {
-        /* copy comment to newline and pfree old line */
-        rc = strncpy_s(newline + rc - 1, MAX_PARAM_LEN - rc,
-                       optlines[index] + optvalue_off + optvalue_len, MAX_PARAM_LEN - rc - 1);
-        securec_check(rc, "\0", "\0");
-        if (optlines[index] != NULL) {
-            pfree(optlines[index]);
-            optlines[index] = NULL;
+        const char* oldSuffix = optlines[index] + optvalue_off + optvalue_len;
+        if (*oldSuffix != '\0') {
+            suffix = oldSuffix;
         }
-
     }
 
-    optlines[index] = newline;
+    if (line->len + strlen(suffix) > maxLineLen) {
+        return false;
+    }
+    appendStringInfoString(line, suffix);
+    pfree_ext(optlines[index]);
+    optlines[index] = line->data;
+    return true;
 }
 
 /*
@@ -9588,9 +9647,20 @@ void AlterSystemSetConfigFile(AlterSystemStmt * altersysstmt)
     char** opt_lines = NULL;
     struct config_generic *record = NULL;
 
+    StringInfoData line;
     ConfFileLock filelock = {NULL, 0};
 
     CheckAndGetAlterSystemSetParam(altersysstmt, &name, &value, &record);
+    format_config_value(&line, name, value, record->vartype);
+
+    /* Reserve the terminator and, for standby-local settings, the '#' added by comment_guc_lines. */
+    size_t maxLineLen = MAX_PARAM_LEN - 1;
+    for (int i = 0; i < g_reserve_param_num; i++) {
+        if (g_reserve_param[i] != NULL && guc_name_compare(name, g_reserve_param[i]) == 0) {
+            maxLineLen--;
+            break;
+        }
+    }
 
     ConfFileNameCat(ConfFileName, ConfTmpFileName, ConfTmpBakFileName, ConfLockFileName);
 
@@ -9608,7 +9678,15 @@ void AlterSystemSetConfigFile(AlterSystemStmt * altersysstmt)
      * exists OR add it as a new cofiguration parameter in the file.
      * and we should leave postgresql.conf.bak like gs_guc.
      */
-    replace_config_value(opt_lines, name, value, record->vartype, &filelock);
+    if (!replace_config_value(opt_lines, name, &line, maxLineLen)) {
+        LWLockRelease(ConfigFileLock);
+        release_file_lock(&filelock);
+        release_opt_lines(opt_lines);
+        FreeStringInfo(&line);
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg("configuration line for parameter \"%s\" would exceed %zu bytes including comments and newline",
+                name, maxLineLen)));
+    }
     WriteAlterSystemSetGucFile(ConfTmpFileName, opt_lines, &filelock);
     opt_lines = read_guc_file(ConfTmpFileName);
     WriteAlterSystemSetGucFile(ConfTmpBakFileName, opt_lines, &filelock);
@@ -11230,7 +11308,7 @@ static char* _ShowOption(struct config_generic* record, bool use_units, bool is_
                 val = *conf->variable;
             } else {
                 val = "";
-            }  
+            }
         } break;
 
         case PGC_ENUM: {
@@ -12210,7 +12288,7 @@ static bool check_client_min_messages(int* newval, void** extra, GucSource sourc
 }
 
 static bool check_enable_atf(bool *newval, void **extra, GucSource source)
-{   
+{
     if (source == PGC_S_FILE && *newval) {
         ereport(ERROR, (errmsg("enable_atf cannot be set in postgresql.conf")));
         return false;
@@ -12235,7 +12313,7 @@ static bool check_atf_recovery(bool *newval, void **extra, GucSource source)
             "please configure this parameter in postgresql.conf first")));
         return false;
     }
-    
+
     return true;
 }
 
@@ -13534,7 +13612,7 @@ static int copy_file_dss(char *scpath, char *despath)
         fclose(srcFile);
         return -1;
     }
-    
+
     struct stat statbuf;
     if (stat(scpath, &statbuf) == 0) {
         need_write_size = statbuf.st_size;
@@ -13551,7 +13629,7 @@ static int copy_file_dss(char *scpath, char *despath)
         fclose(destFile);
         return -1;
     }
-    
+
     /* not use read size because of the read size of file in dss is not the same as the file size */
     if (fwrite(buffer, 1, need_write_size, destFile) <= 0 ) {
         ereport(WARNING, (errmsg("write error to destination file: %s:%s", despath, TRANSLATE_ERRNO)));
@@ -13615,7 +13693,7 @@ static int update_hba_file(char *scpath, char *despath)
     return 0;
 }
 
-static char** read_shared_guc_file(const char *path) 
+static char** read_shared_guc_file(const char *path)
 {
     int infileFd = 0;
     int maxlength = 1, linelen = 0;
@@ -13729,7 +13807,7 @@ static int write_shared_guc_file(char *path, char *buffer, int size)
     off_t offset = 0;
     struct stat statbuf;
     int res = 0;
- 
+
     if (lstat(path, &statbuf) == 0) {
         if (remove(path) != 0) {
             ereport(LOG, (errmsg("could not remove file: %s", path)));
@@ -13915,9 +13993,9 @@ void sync_config_file()
             ereport(LOG, (errmsg("new primary node synchronize configuration files failed")));
         }
     } else if (SS_PRIMARY_MODE && ENABLE_DSS && ENABLE_DMS) {
-        /* 
+        /*
          * primary node updates the shared configuration file
-         * with the contents of the local configuration file 
+         * with the contents of the local configuration file
          */
         if (update_shared_guc_file(POSTGRESQL_CONF_SHARED) == 0 &&
             update_hba_file(HBA_CONF_LOCAL, HBA_CONF_SHARED) == 0) {
@@ -13926,9 +14004,9 @@ void sync_config_file()
             ereport(LOG, (errmsg("primary node synchronize configuration files failed")));
         }
     } else if (SS_STANDBY_MODE && ENABLE_DSS && ENABLE_DMS) {
-        /* 
+        /*
          * standby node updates the local configuration file
-         * with the contents of the shared configuration file 
+         * with the contents of the shared configuration file
          */
         if (update_local_guc_file(POSTGRESQL_CONF_LOCAL) == 0 &&
             update_hba_file(HBA_CONF_SHARED, HBA_CONF_LOCAL) == 0) {

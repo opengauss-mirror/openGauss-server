@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * makefuncs.cpp
@@ -479,12 +491,10 @@ RangeVar* makeRangeVar(char* schemaname, char* relname, int location)
     r->ispartition = false;
     r->issubpartition = false;
     r->partitionKeyValuesList = NIL;
-    r->isbucket = false;
-    r->buckets = NIL;
     r->length = 0;
     r->withVerExpr = false;
     r->partitionNameList = NIL;
-    
+
     return r;
 }
 
@@ -591,8 +601,8 @@ DefElem* MakeDefElemWithLoc(char* name, Node* arg, int begin_loc, int end_loc)
 
     res->begin_location = begin_loc;
     res->end_location = end_loc;
-    
-    return res;    
+
+    return res;
 }
 
 

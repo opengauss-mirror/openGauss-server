@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
- * http://license.coscl.org.cn/MulanPSL2
- *
+ *          http://license.coscl.org.cn/MulanPSL2
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * xlogreader_common.cpp
@@ -121,7 +119,7 @@ void RestoreBlockImage(const char *bkp_image, uint16 hole_offset, uint16 hole_le
     }
 }
 
-void XLogRecGetPhysicalBlock(const XLogReaderState *record, uint8 blockId, 
+void XLogRecGetPhysicalBlock(const XLogReaderState *record, uint8 blockId,
                              uint8 *segFileno, BlockNumber *segBlockno)
 {
     const DecodedBkpBlock *bkpb = &record->blocks[blockId];
@@ -161,7 +159,7 @@ void XLogRecGetVMPhysicalBlock(const XLogReaderState *record, uint8 blockId,
 
     if (!bkpb->in_use)
         return;
-    
+
     if (bkpb->has_vm_loc) {
         if (vmFileno != NULL) {
             *vmFileno = bkpb->vm_seg_fileno;

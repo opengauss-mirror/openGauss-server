@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2024 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * utils.cpp
@@ -105,7 +103,7 @@ void VectorSumCenter(Pointer v, float *x)
 
     for (int k = 0; k < vec->dim; k++) {
         x[k] += vec->x[k];
-    } 
+    }
 }
 
 void HalfvecSumCenter(Pointer v, float *x)
@@ -155,7 +153,7 @@ void VectorArrayFree(VectorArray arr)
     pfree(arr);
 }
 
-Size MmapShmemSize() 
+Size MmapShmemSize()
 {
     ereport(WARNING, (errmsg("MMap is on")));
     g_mmapOff = InitMmapOff();
@@ -620,7 +618,7 @@ HnswCandidate *MMapEntryCandidate(char *base, HnswElement entryPoint, Datum q, R
                                   PQSearchInfo *pqinfo, bool tryMmap)
 {
     if (index == NULL || !tryMmap || !entryPoint->fromMmap || !CanUseMmap(index)) {
-        return HnswEntryCandidate(base, entryPoint, q, index, procinfo, collation, loadVec, 
+        return HnswEntryCandidate(base, entryPoint, q, index, procinfo, collation, loadVec,
                                   enableRabitQ, rbqParams, rbqDiskParams, scan, enablePQ, pqinfo);
     }
     HnswCandidate *hc = (HnswCandidate *)palloc(sizeof(HnswCandidate));

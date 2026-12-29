@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * dataqueue.cpp
@@ -908,15 +906,15 @@ static void ClearBCMStatus(uint32 first, uint32 end)
         if (relation == NULL) {
             ereport(ERROR, (errmsg("Invalid relation while clearing BCM status: rnode[%u,%u,%u], blocknum[%u], "
                                    "pageoffset[%lu], size[%u], attid[%d]",
-                                   bcmhdr.rnode.spcNode, bcmhdr.rnode.dbNode, 
+                                   bcmhdr.rnode.spcNode, bcmhdr.rnode.dbNode,
                                    bcmhdr.rnode.relNode, bcmhdr.blocknum,
                                    bcmhdr.offset, bcmhdr.data_size, (int)GETATTID((uint32)bcmhdr.attid))));
         }
 
         ereport(DEBUG5, (errmsg("clear BCM status: rnode[%u,%u,%u], blocknum[%u], "
                                 "pageoffset[%lu], size[%u], attid[%d]",
-                                bcmhdr.rnode.spcNode, bcmhdr.rnode.dbNode, bcmhdr.rnode.relNode, 
-                                bcmhdr.blocknum, bcmhdr.offset, bcmhdr.data_size, 
+                                bcmhdr.rnode.spcNode, bcmhdr.rnode.dbNode, bcmhdr.rnode.relNode,
+                                bcmhdr.blocknum, bcmhdr.offset, bcmhdr.data_size,
                                 (int)GETATTID((uint32)bcmhdr.attid))));
 
         if (bcmhdr.type == ROW_STORE) {
@@ -997,7 +995,7 @@ static void ClearBCMStatus(uint32 first, uint32 end)
 }
 
 /*
- * Invaild the dropnode relfilenode block in the bcm element array
+ * Invalidte the dropnode relfilenode block in the bcm element array
  */
 static void BCMArrayDropBlock(uint32 first, uint32 end, const RelFileNode &dropnode)
 {

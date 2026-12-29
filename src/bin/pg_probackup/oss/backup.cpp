@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /*-------------------------------------------------------------------------
  *
  * backup.cpp: Backup api used by Backup/Recovery manager.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 2009-2013, NIPPON TELEGRAPH AND TELEPHONE CORPORATION
  * Portions Copyright (c) 2015-2018, Postgres Professional
  *
@@ -37,7 +47,7 @@ void initPerformBackup(backup_files_arg* arg, backupReaderThreadArgs* thread_arg
 }
 
 void backupDataFiles(backup_files_arg* arg)
-{    
+{
     FileAppender* appender = NULL;
     /* bucket name: instance_name; object name: /instance_name/backupset_name/file-%d.pbk
      * instance_name complies with the naming rules of object storage service

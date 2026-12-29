@@ -18,3 +18,5 @@ disable
 pub_subconflict
 bugs
 dump
+parallel_apply
+parallel_apply_ddl

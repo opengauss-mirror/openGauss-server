@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * postinit.c
@@ -37,7 +49,7 @@
 #include "catalog/pg_database.h"
 #include "catalog/pg_db_role_setting.h"
 #include "catalog/pg_tablespace.h"
-#include "catalog/pg_hashbucket_fn.h"
+#include "communication/commproxy_interface.h"
 #include "executor/executor.h"
 #include "executor/exec/execStream.h"
 #include "executor/node/nodeModifyTable.h"
@@ -316,29 +328,31 @@ static void PerformAuthentication(Port* port)
      * during authentication.  Since we're inside a transaction and might do
      * database access, we have to use the statement_timeout infrastructure.
      */
-    if (!enable_sig_alarm(u_sess->attr.attr_security.AuthenticationTimeout * 1000, true))
+    extern bool enable_sig_alarm(int delayms, bool isStatementTimeout, pgsocket authenticationSocket);
+    extern THR_LOCAL volatile bool g_authenticationTimedOut;
+    const int authTimeout = u_sess->attr.attr_security.AuthenticationTimeout;
+    const pgsocket socket = port->sock;
+    const bool useKernelSocket = IS_THREAD_POOL_WORKER && socket != PGINVALID_SOCKET && AmIKernelModeSockfd(socket);
+    g_authenticationTimedOut = false;
+    /* Convert the authentication timeout to milliseconds (1000 milliseconds per second). */
+    if (!enable_sig_alarm(authTimeout * 1000, true, useKernelSocket ? socket : PGINVALID_SOCKET))
         ereport(FATAL, (errmsg("could not set timer for authorization timeout")));
 
-    /*
-     * Unblock SIGUSR2 so that SIGALRM can be triggered when perform authentication timeout.
-     */
+    /* Unblock SIGUSR2 so the authentication timer can fire during the protocol exchange. */
     old_sigset = gs_signal_unblock_sigusr2();
-
-    /*
-     * Now perform authentication exchange.
-     */
     port->protocol_config->fn_authenticate(port);
-
-    /*
-     * recover the signal mask before call ClientAuthentication.
-     */
     gs_signal_recover_mask(old_sigset);
 
-    /*
-     * Done with authentication.  Disable the timeout, and log if needed.
-     */
+    /* Stop the timer before checking whether it shut down the socket. */
     if (!disable_sig_alarm(true))
         ereport(FATAL, (errmsg("could not disable timer for authorization timeout")));
+
+    if (g_authenticationTimedOut) {
+        /* The password may have arrived just before the read side was shut down. */
+        ereport(LOG, (errcode(ERRCODE_QUERY_CANCELED),
+            errmsg("terminate because authentication timeout(%ds)", authTimeout)));
+        proc_exit(0);
+    }
 
     if (u_sess->attr.attr_storage.Log_connections) {
         if (AM_WAL_SENDER)
@@ -425,16 +439,16 @@ static void SetEncordingInfo(Form_pg_database dbform, char* collate, char* ctype
                     errhint("Recreate the database with another locale or install the missing locale.")));
         }
 
-        /* Make the locale settings visible as GUC variables, too */
-        SetConfigOption("lc_collate", collate, PGC_INTERNAL, PGC_S_OVERRIDE);
-        SetConfigOption("lc_ctype", ctype, PGC_INTERNAL, PGC_S_OVERRIDE);
-
         /*
          * GNU gettext selects a default encoding for the messages it emits in a
          * platform-specific manner; it uses the Windows ANSI code page on Windows
          * and follows LC_CTYPE on other platforms.
          */
     }
+
+    /* GUCs are per-session; set them even when the thread-level locale cache hits */
+    SetConfigOption("lc_collate", NameStr(dbform->datcollate), PGC_INTERNAL, PGC_S_OVERRIDE);
+    SetConfigOption("lc_ctype", NameStr(dbform->datctype), PGC_INTERNAL, PGC_S_OVERRIDE);
 
     if (IS_THREAD_POOL_WORKER) {
         // save for next session time restore.
@@ -468,22 +482,22 @@ static void CheckMyDatabase(const char* name, bool am_superuser)
 
     /* Fetch our pg_database row normally, via syscache */
     tup = SearchSysCache1(DATABASEOID, ObjectIdGetDatum(u_sess->proc_cxt.MyDatabaseId));
-
     if (!HeapTupleIsValid(tup))
         ereport(ERROR,
             (errcode(ERRCODE_UNDEFINED_OBJECT),
                 errmsg("cache lookup failed for database %u", u_sess->proc_cxt.MyDatabaseId)));
 
+    /* Recheck that the database name still matches the catalog entry. */
     dbform = (Form_pg_database)GETSTRUCT(tup);
-
-    /* This recheck is strictly paranoia */
-    if (strcmp(name, NameStr(dbform->datname)) != 0)
-        ereport(FATAL,
+    if (strcmp(name, NameStr(dbform->datname)) != 0) {
+        int elevel = check_error_or_fatal_for_tplworker(u_sess);
+        ereport(elevel,
             (errcode(ERRCODE_UNDEFINED_DATABASE),
                 errmsg("database \"%s\" has disappeared from pg_database", name),
                 errdetail("Database OID %u now seems to belong to \"%s\".",
                     u_sess->proc_cxt.MyDatabaseId,
                     NameStr(dbform->datname))));
+    }
 
     /*
      * Check permissions to connect to the database.
@@ -510,11 +524,13 @@ static void CheckMyDatabase(const char* name, bool am_superuser)
          * and save a few cycles.)
          */
         if (!am_superuser &&
-            pg_database_aclcheck(u_sess->proc_cxt.MyDatabaseId, GetUserId(), ACL_CONNECT) != ACLCHECK_OK)
-            ereport(FATAL,
+            pg_database_aclcheck(u_sess->proc_cxt.MyDatabaseId, GetUserId(), ACL_CONNECT) != ACLCHECK_OK) {
+            int elevel = check_error_or_fatal_for_tplworker(u_sess);
+            ereport(elevel,
                 (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     errmsg("permission denied for database \"%s\"", name),
                     errdetail("User does not have CONNECT privilege.")));
+        }
 
         /*
          * Check connection limit for this database.
@@ -531,7 +547,8 @@ static void CheckMyDatabase(const char* name, bool am_superuser)
             CountDBBackends(u_sess->proc_cxt.MyDatabaseId) > dbform->datconnlimit) {
             ReportAlarmTooManyDatabaseConn(name);
 
-            ereport(FATAL,
+            int elevel = check_error_or_fatal_for_tplworker(u_sess);
+            ereport(elevel,
                 (errcode(ERRCODE_TOO_MANY_CONNECTIONS), errmsg("too many connections for database \"%s\"", name)));
         } else if (!am_superuser) {
             ReportResumeTooManyDatabaseConn(name);
@@ -556,7 +573,8 @@ static void CheckConnAuthority(const char* name, bool am_superuser)
         /* Database Security: Check privilege to connect to the database.
          * Only superuser on the local machine can connect to "template1".*/
         if (strcmp(name, "template1") == 0 && IsConnFromApp() && !(am_superuser && isLocalAddr)) {
-            ereport(FATAL,
+            int elevel = check_error_or_fatal_for_tplworker(u_sess);
+            ereport(elevel,
                 (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     errmsg("permission denied for database \"%s\"", name),
                     errdetail("User does not have CONNECT privilege.")));
@@ -643,7 +661,8 @@ void BaseInit(void)
     InitSync();
     smgrinit();
     InitBufferPoolAccess();
-    if (!ENABLE_DSS) {
+    /* Avoid reserving an exit callback slot when there are no undo zones to release. */
+    if (!ENABLE_DSS && g_instance.attr.attr_storage.enable_ustore) {
         undo::UndoLogInit();
     }
 }
@@ -818,12 +837,12 @@ static void process_startup_options(Port* port, bool am_superuser)
     /* sanity check for inner maintenance tools */
     if (u_sess->proc_cxt.IsInnerMaintenanceTools) {
         /* check 1 -- forbid outer-cluster connections, except for resizing and replace with gs_ctl build */
-        if (((IS_PGXC_COORDINATOR && !is_cluster_internal_connection(port)) || 
+        if (((IS_PGXC_COORDINATOR && !is_cluster_internal_connection(port)) ||
             (IS_SINGLE_NODE && !is_node_internal_connection(port))) &&
             !(u_sess->proc_cxt.clientIsGsCtl && AM_WAL_SENDER)) {
-            /* 
+            /*
              * Database Security: Support database audit Audit user login
-             * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+             * it's unsafe to deal with plugins hooks as dynamic lib may be released
              */
             if (!(g_instance.status > NoShutdown) && user_login_hook) {
                 user_login_hook(port->database_name, port->user_name, false, true);
@@ -2076,7 +2095,7 @@ void PostgresInitializer::InitWAL()
 
     LoadSysCache();
 
-    InitDatabase();    
+    InitDatabase();
 
     InitPGXCPort();
 
@@ -2268,7 +2287,7 @@ void PostgresInitializer::InitLoadLocalSysCache(Oid db_oid, const char *db_name)
         Assert(t_thrd.lsc_cxt.lsc != NULL);
         /* this function is called by threadworker, since we have inited u_sess, we can find the db_id */
         Assert(u_sess->proc_cxt.MyDatabaseId != InvalidOid);
-        
+
         t_thrd.lsc_cxt.lsc->tabdefcache.Init();
         t_thrd.lsc_cxt.lsc->tabdefcache.InitPhase2();
 
@@ -2413,8 +2432,6 @@ void PostgresInitializer::InitSysCache()
      * at least entries for pg_database and catalogs used for authentication.
      */
     RelationCacheInitializePhase2();
-
-    BucketCacheInitialize();
 
     InitCatalogCache();
     InitPlanCache();
@@ -2580,7 +2597,7 @@ void PostgresInitializer::CheckConnLimitation()
     if (u_sess->libpq_cxt.IsConnFromCmAgent) {
         if (currentCMAConn >= NUM_CMAGENT_PROCS) {
             tooManyConn = true;
-        } 
+        }
     } else {
          if (currentConn >= maxConn) {
              if (AM_WAL_SENDER || u_sess->proc_cxt.IsInnerMaintenanceTools) {
@@ -2666,7 +2683,7 @@ void PostgresInitializer::SetFencedMasterDatabase()
     u_sess->utils_cxt.RecentGlobalXmin = FirstNormalTransactionId;
     Assert(!u_sess->proc_cxt.DatabasePath);
     if (EnableLocalSysCache()) {
-        t_thrd.lsc_cxt.lsc->InitSessionDatabase(u_sess->proc_cxt.MyDatabaseId, 
+        t_thrd.lsc_cxt.lsc->InitSessionDatabase(u_sess->proc_cxt.MyDatabaseId,
             NULL, u_sess->proc_cxt.MyDatabaseTableSpace);
         t_thrd.lsc_cxt.lsc->InitDatabasePath(m_fullpath);
     }
@@ -2711,10 +2728,11 @@ void PostgresInitializer::SetDatabaseByName()
             m_indbname);
         securec_check_ss(rc, "\0", "\0");
         pgaudit_user_login(FALSE, (char*)m_indbname, m_details);
-        ereport(FATAL, (errcode(ERRCODE_UNDEFINED_DATABASE), errmsg("database \"%s\" does not exist", m_indbname)));
+        int elevel = check_error_or_fatal_for_tplworker(u_sess);
+        ereport(elevel, (errcode(ERRCODE_UNDEFINED_DATABASE), errmsg("database \"%s\" does not exist", m_indbname)));
     }
     dbform = (Form_pg_database)GETSTRUCT(tuple);
-    // Do not set u_sess->proc_cxt.MyDatabaseId before LockDatabase. 
+    // Do not set u_sess->proc_cxt.MyDatabaseId before LockDatabase.
     // Other processes will assume that the session is connected to this database.
     m_dboid = HeapTupleGetOid(tuple);
     u_sess->proc_cxt.MyDatabaseTableSpace = dbform->dattablespace;
@@ -2743,7 +2761,7 @@ void PostgresInitializer::SetDatabaseByOid()
         ereport(FATAL, (errcode(ERRCODE_UNDEFINED_DATABASE), errmsg("database %u does not exist", m_dboid)));
     }
     dbform = (Form_pg_database)GETSTRUCT(tuple);
-    // Do not set u_sess->proc_cxt.MyDatabaseId before LockDatabase. 
+    // Do not set u_sess->proc_cxt.MyDatabaseId before LockDatabase.
     // Other processes will assume that the session is connected to this database.
     u_sess->proc_cxt.MyDatabaseTableSpace = dbform->dattablespace;
     strlcpy(m_dbname, NameStr(dbform->datname), sizeof(m_dbname));
@@ -2777,7 +2795,7 @@ void PostgresInitializer::LockDatabase()
      */
 
     LockSharedObject(DatabaseRelationId, m_dboid, 0, RowExclusiveLock);
-    // Set u_sess->proc_cxt.MyDatabaseId here. It's safe. 
+    // Set u_sess->proc_cxt.MyDatabaseId here. It's safe.
     u_sess->proc_cxt.MyDatabaseId = m_dboid;
     /*
      * Now we can mark our PGPROC entry with the database ID.
@@ -2960,7 +2978,7 @@ void PostgresInitializer::InitExtensionVariable()
     libraryLock.RdLock();
 
     for (file_scanner = file_list; file_scanner != NULL; file_scanner = file_scanner->next) {
-        /* 
+        /*
         * If the library has a init_session_vars() function, call it for
         * initializing extension session variables.
         */
@@ -2970,8 +2988,8 @@ void PostgresInitializer::InitExtensionVariable()
     }
 
     libraryLock.UnLock();
-    
-    /* check whether the extension has been created 
+
+    /* check whether the extension has been created
     *  at most one will be true.
     */
 #if (!defined(ENABLE_MULTIPLE_NODES)) && (!defined(ENABLE_PRIVATEGAUSS))
@@ -3010,9 +3028,9 @@ void PostgresInitializer::FinishInit()
 void PostgresInitializer::AuditUserLogin()
 {
     if (NULL != m_username) {
-        /* 
-         * Audit user login 
-         * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+        /*
+         * Audit user login
+         * it's unsafe to deal with plugins hooks as dynamic lib may be released
          */
         if (!(g_instance.status > NoShutdown) && user_login_hook) {
             /* audit policy need databaseid to store policy info */
@@ -3096,7 +3114,7 @@ void PostgresInitializer::InitBarrierCreator()
     SetProcessExitCallback();
 
     StartXact();
-    
+
     SetSuperUserAndDatabase();
 
     SetDatabase();

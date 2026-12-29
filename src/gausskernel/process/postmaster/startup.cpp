@@ -1,4 +1,15 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+/*
  *
  * startup.cpp
  *
@@ -7,7 +18,6 @@
  * since the Startup process ends as soon as initialisation is complete.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  *
  *
@@ -304,7 +314,7 @@ void DeleteDisConnFileInClusterStandby()
 
     int ret = unlink(disable_conn_file);
     if (ret < 0) {
-        ereport(WARNING, (errcode_for_file_access(), errmsg("cluster standby mode, could not remove file \"%s\": %m", 
+        ereport(WARNING, (errcode_for_file_access(), errmsg("cluster standby mode, could not remove file \"%s\": %m",
                                                             disable_conn_file)));
     } else {
         ereport(LOG, (errcode_for_file_access(), errmsg("removed file \"%s\" success.", disable_conn_file)));
@@ -546,11 +556,10 @@ static void SetStaticConnNum(void)
 
     for (i = 1; i < MAX_REPLNODE_NUM; i++) {
         repl_list_num = (t_thrd.postmaster_cxt.ReplConnArray[i] != NULL) ? (repl_list_num + 1) : repl_list_num;
-        repl_list_num = 
+        repl_list_num =
             (t_thrd.postmaster_cxt.CrossClusterReplConnArray[i] != NULL) ? (repl_list_num + 1) : repl_list_num;
         SpinLockAcquire(&hashmdata->mutex);
         hashmdata->repl_list_num = repl_list_num;
         SpinLockRelease(&hashmdata->mutex);
     }
 }
-

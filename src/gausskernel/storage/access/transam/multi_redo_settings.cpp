@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * settings.cpp
@@ -51,7 +49,7 @@ void ConfigRecoveryParallelism()
                                                 g_instance.attr.attr_storage.batch_redo_num +
                                             TRXN_REDO_MANAGER_NUM + TRXN_REDO_WORKER_NUM + XLOG_READER_NUM;
         if (IsOndemandExtremeRtoMode()) {
-            total_recovery_parallelism = total_recovery_parallelism + ONDEMAND_AUXILIARY_WORKER_NUM + 
+            total_recovery_parallelism = total_recovery_parallelism + ONDEMAND_AUXILIARY_WORKER_NUM +
                 g_instance.attr.attr_storage.batch_redo_num; // hashmap prune worker of each redo pipeline
         }
         sprintf_s(buf, sizeof(buf), "%u", total_recovery_parallelism);
@@ -278,4 +276,3 @@ void BindRedoThreadToSpecifiedCpu(knl_thread_role thread_role)
     }
 #endif
 }
-

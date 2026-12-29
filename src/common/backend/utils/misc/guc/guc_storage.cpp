@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 
 /* --------------------------------------------------------------------
  * guc_storage.cpp
@@ -1274,7 +1286,7 @@ static void InitStorageConfigureNamesBool()
          NULL,
          NULL,
          NULL},
-        
+
         {{"ss_enable_aio",
             PGC_POSTMASTER,
             NODE_SINGLENODE,
@@ -1427,20 +1439,6 @@ static void InitStorageConfigureNamesBool()
             NULL,
             NULL,
             NULL},
-
-#ifdef USE_ASSERT_CHECKING
-        {{"enable_hashbucket",
-            PGC_SUSET,
-            NODE_DISTRIBUTE,
-            UNGROUPED,
-            gettext_noop("create hash bucket table, only used in debug mode"),
-            NULL},
-            &u_sess->attr.attr_storage.enable_hashbucket,
-            false,
-            NULL,
-            NULL,
-            NULL},
-#endif
 
 #ifdef ENABLE_MULTIPLE_NODES
         {{"auto_csn_barrier",
@@ -3171,6 +3169,20 @@ static void InitStorageConfigureNamesInt()
             NULL,
             NULL},
 
+        {{"max_parallel_apply_workers_per_subscription",
+            PGC_SIGHUP,
+            NODE_SINGLENODE,
+            REPLICATION,
+            gettext_noop("Maximum number of parallel apply workers per subscription."),
+            NULL},
+            &u_sess->attr.attr_storage.max_parallel_apply_workers_per_subscription,
+            2,
+            0,
+            64,
+            NULL,
+            NULL,
+            NULL},
+
         {{"max_sync_workers_per_subscription",
             PGC_SIGHUP,
             NODE_SINGLENODE,
@@ -3802,7 +3814,7 @@ static void InitStorageConfigureNamesInt()
             NULL,
             assign_recovery_parallelism,
             NULL},
-        
+
         {{"parallel_recovery_batch",
             PGC_SIGHUP,
             NODE_SINGLENODE,
@@ -3916,7 +3928,7 @@ static void InitStorageConfigureNamesInt()
             NULL,
             NULL,
             NULL},
-#ifndef ENABLE_LITE_MODE        
+#ifndef ENABLE_LITE_MODE
         {{"standby_recycle_interval",
             PGC_SIGHUP,
             NODE_ALL,
@@ -4568,11 +4580,11 @@ static void InitStorageConfigureNamesInt()
             NULL,
             NULL,
             NULL},
-        {{"uwal_rpc_flowcontrol_value", 
-            PGC_POSTMASTER, 
-            NODE_SINGLENODE, 
-            UWAL, 
-            gettext_noop("RPC traffic limit per second(MB/s)"), 
+        {{"uwal_rpc_flowcontrol_value",
+            PGC_POSTMASTER,
+            NODE_SINGLENODE,
+            UWAL,
+            gettext_noop("RPC traffic limit per second(MB/s)"),
             NULL},
             &g_instance.attr.attr_storage.uwal_rpc_flowcontrol_value,
             128,
@@ -4581,11 +4593,11 @@ static void InitStorageConfigureNamesInt()
             NULL,
             NULL,
             NULL},
-        {{"uwal_truncate_interval", 
-            PGC_POSTMASTER, 
-            NODE_SINGLENODE, 
-            UWAL, 
-            gettext_noop("Interval(s) for moving xlog files"), 
+        {{"uwal_truncate_interval",
+            PGC_POSTMASTER,
+            NODE_SINGLENODE,
+            UWAL,
+            gettext_noop("Interval(s) for moving xlog files"),
             NULL},
             &g_instance.attr.attr_storage.uwal_truncate_interval,
             60,
@@ -4801,7 +4813,7 @@ static void InitStorageConfigureNamesReal()
             NULL,
             NULL,
             NULL},
-#endif            
+#endif
         {{"bypass_dram",
             PGC_SIGHUP,
             NODE_ALL,
@@ -4952,7 +4964,7 @@ static void InitStorageConfigureNamesInt64()
             NULL,
             NULL,
             NULL},
-#ifndef ENABLE_LITE_MODE            
+#ifndef ENABLE_LITE_MODE
         {{"max_standby_base_page_size",
             PGC_SIGHUP,
             NODE_ALL,
@@ -4982,11 +4994,11 @@ static void InitStorageConfigureNamesInt64()
             NULL,
             NULL},
 #endif
-        {{"uwal_disk_size", 
-            PGC_POSTMASTER, 
-            NODE_SINGLENODE, 
-            UWAL, 
-            gettext_noop("Disk size(Byte) used by uwal, align 2MB"), 
+        {{"uwal_disk_size",
+            PGC_POSTMASTER,
+            NODE_SINGLENODE,
+            UWAL,
+            gettext_noop("Disk size(Byte) used by uwal, align 2MB"),
             NULL},
             &g_instance.attr.attr_storage.uwal_disk_size,
             8589934592,
@@ -5344,7 +5356,7 @@ static void InitStorageConfigureNamesString()
             LOCK_MANAGEMENT,
             gettext_noop("num of internal lwlock partitions."),
             NULL,
-            GUC_LIST_INPUT | GUC_LIST_QUOTE | GUC_SUPERUSER_ONLY},
+            GUC_LIST_INPUT | GUC_SUPERUSER_ONLY},
             &g_instance.attr.attr_storage.num_internal_lock_partitions_str,
             "CLOG_PART=256,CSNLOG_PART=512,LOG2_LOCKTABLE_PART=4,TWOPHASE_PART=1,FASTPATH_PART=20",
             NULL,
@@ -5356,7 +5368,7 @@ static void InitStorageConfigureNamesString()
             LOCK_MANAGEMENT,
             gettext_noop("num of simple lru buffers."),
             NULL,
-            GUC_LIST_INPUT | GUC_LIST_QUOTE | GUC_SUPERUSER_ONLY},
+            GUC_LIST_INPUT | GUC_SUPERUSER_ONLY},
             &g_instance.attr.attr_storage.num_slru_buffers_str,
             "MXACT_OFFSET=16,MXACT_MEMBER=16",
             NULL,
@@ -5790,7 +5802,7 @@ static void InitStorageConfigureNamesString()
             QUERY_TUNING_OTHER,
             gettext_noop("Sets npu bind info of ivfflat in datavec."),
             NULL,
-            GUC_LIST_INPUT | GUC_LIST_QUOTE | GUC_SUPERUSER_ONLY},
+            GUC_LIST_INPUT | GUC_SUPERUSER_ONLY},
             &g_instance.attr.attr_storage.ivfflat_npubind_info,
             "0",
             NULL,
@@ -7183,7 +7195,7 @@ static bool check_and_assign_type_oids(List* elemlist)
 
     if ((typeoid = atooid(static_cast<char*>(list_nth(elemlist, 1)))) >= FirstBootstrapObjectId ||
         (arraytypeid = atooid(static_cast<char*>(list_nth(elemlist, 2)))) >= FirstBootstrapObjectId ||
-        ((typtype = *static_cast<char*>(list_nth(elemlist, 3))) != TYPTYPE_BASE 
+        ((typtype = *static_cast<char*>(list_nth(elemlist, 3))) != TYPTYPE_BASE
          && typtype != TYPTYPE_PSEUDO && typtype != TYPTYPE_SET && typtype != TYPTYPE_UNDEFINE))
         return false;
 
@@ -7418,7 +7430,7 @@ static bool check_ss_rdma_work_config(char** newval, void** extra, GucSource sou
     if(**newval == '\0') {
         return true;
     }
-    
+
     char* str = *newval;
     bool parsing = false;
     int cnt = 0;
@@ -7525,7 +7537,7 @@ static bool check_every_interconnect_url(char* url)
     char* port = (char*)lthird(l);
 
     if (!check_str_is_digit(instId)) {
-        return false; 
+        return false;
     }
     if (!check_str_is_digit(port)) {
         return false;
@@ -7567,7 +7579,7 @@ static bool check_ss_interconnect_url(char **newval, void **extra, GucSource sou
     if (!ENABLE_DMS) {
         return true;
     }
-    
+
     if (newval == NULL || *newval == NULL || **newval == '\0') {
         ereport(ERROR, (errmsg("ss_interconnect_url cannot be NULL.")));
         return false;
@@ -7612,7 +7624,7 @@ static bool check_ss_dss_conn_path(char** newval, void** extra, GucSource source
     if (!ENABLE_DSS) {
         return true;
     }
-    
+
     ReplStr = ReplStr + strlen;
     if (is_absolute_path(ReplStr)) {
         return true;
@@ -7869,7 +7881,7 @@ static void assign_vacuum_bulk_read_buffer_reallocate(int newval, void* extra)
         /* It be safe to charge again */
         if (u_sess->storage_cxt.bulk_buf_vacuum != NULL) {
             pfree(u_sess->storage_cxt.bulk_buf_vacuum);
-            u_sess->storage_cxt.bulk_buf_vacuum = (char*)palloc(newval * BLCKSZ); 
+            u_sess->storage_cxt.bulk_buf_vacuum = (char*)palloc(newval * BLCKSZ);
         }
         (void) MemoryContextSwitchTo(oldContext);
     }
@@ -7885,7 +7897,7 @@ static void assign_heap_bulk_read_buffer_reallocate(int newval, void* extra)
         /* It be safe to charge again */
         if (u_sess->storage_cxt.bulk_buf_read != NULL) {
             pfree(u_sess->storage_cxt.bulk_buf_read);
-            u_sess->storage_cxt.bulk_buf_read = (char*)palloc(newval * BLCKSZ); 
+            u_sess->storage_cxt.bulk_buf_read = (char*)palloc(newval * BLCKSZ);
         }
         (void) MemoryContextSwitchTo(oldContext);
     }
@@ -7904,7 +7916,7 @@ static bool check_logical_decode_options_default(char** newval, void** extra, Gu
         temp++;
     }
     if (!LogicalDecodeParseOptionsDefault(temp, extra)) {
-        GUC_check_errdetail("invalid parameter setting for loglical_decode_options_default");         
+        GUC_check_errdetail("invalid parameter setting for loglical_decode_options_default");
 	if(len != 0) {
             (*newval)[len - 1] = ch;
         }
@@ -8017,7 +8029,7 @@ static bool parse_ss_fi_entry_list(char *value, uint32 *entry_list, uint32 *coun
             if (!s_entry_list.insert(entry_list[i]).second) {
                 ereport(ERROR, (errmsg("set ss_fi_packet_loss_entries fail, duplicate fault points exist.")));
                 return false;
-            } 
+            }
         }
     }
 

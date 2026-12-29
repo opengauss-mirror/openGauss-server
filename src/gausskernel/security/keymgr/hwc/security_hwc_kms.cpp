@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * security_hwc_kms.cpp
@@ -179,7 +177,7 @@ static char *hwc_kms_get_url(HwcKmsMgr *kms, const char *kmsurl, UrlType type)
 static char *hwc_kms_mk_sel_reqbody(HwcKmsMgr *kms, const char *keyid)
 {
     const char *temp;
-    
+
     temp = JS_TO_STR((
         {
             "key_id": "{key_id}"
@@ -192,7 +190,7 @@ static char *hwc_kms_mk_sel_reqbody(HwcKmsMgr *kms, const char *keyid)
 
     km_safe_free(kms->reqbody);
     kms->reqbody = json_replace(temp, rules, ARR_LEN(rules));
-    
+
     return kms->reqbody;
 }
 
@@ -217,7 +215,7 @@ static char *hwc_kms_mk_enc_reqbody(HwcKmsMgr *kms, const char *keyid, KmUnStr p
         km_err_msg(kms->err, "when access '%s', failed to encode cipher", kms->url);
         return NULL;
     }
-    
+
     rc = sprintf_s(shalen, LEN_BUF_SZ, "%lu", plain.len);
     km_securec_check_ss(rc, "", "");
 
@@ -230,7 +228,7 @@ static char *hwc_kms_mk_enc_reqbody(HwcKmsMgr *kms, const char *keyid, KmUnStr p
     km_safe_free(kms->reqbody);
     kms->reqbody = json_replace(temp, rules, ARR_LEN(rules));
     km_free(sha.val);
-    
+
     return kms->reqbody;
 }
 

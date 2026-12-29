@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * pathnode.cpp
  *	  Routines to manipulate pathlists and create path nodes
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -156,7 +166,7 @@ int compare_fractional_path_costs(Path* path1, Path* path2, double fraction, boo
     return 0;
 }
 
-Path* get_real_path(Path* path) 
+Path* get_real_path(Path* path)
 {
     /*
      * stream_side_path will added Material above stream
@@ -172,11 +182,11 @@ Path* get_real_path(Path* path)
 /*
  * Plan with single node distribution and it's one child is stream path.
  */
-bool is_dngather_child_shuffle_path(Path *path) 
+bool is_dngather_child_shuffle_path(Path *path)
 {
     if (!IsA(path, StreamPath)) {
         return false;
-    }    
+    }
 
     StreamPath *stream_path = (StreamPath *)path;
     return ng_is_single_node_group_distribution(&stream_path->consumer_distribution);
@@ -185,19 +195,19 @@ bool is_dngather_child_shuffle_path(Path *path)
 /*
  * Plan with single node distribution and it's one child is non-stream path.
  */
-bool is_dngather_child_local_path(Path *path) 
+bool is_dngather_child_local_path(Path *path)
 {
     if (IsA(path, StreamPath)) {
         return false;
-    }    
+    }
 
     return ng_is_single_node_group_distribution(&path->distribution);
 }
 
 /*
- * Check whether the join path is fitted for dngather. 
+ * Check whether the join path is fitted for dngather.
  */
-bool is_join_path_fit_dngather(Path* path) 
+bool is_join_path_fit_dngather(Path* path)
 {
     JoinPath *joinPath = (JoinPath*)path;
     Path* innerJoinPath = get_real_path(joinPath->innerjoinpath);
@@ -216,7 +226,7 @@ bool is_join_path_fit_dngather(Path* path)
 /*
  * Get result whether join's children are all stream.
  */
-bool is_join_path_all_children_shuffle(Path* path) 
+bool is_join_path_all_children_shuffle(Path* path)
 {
     JoinPath *joinPath = (JoinPath *)path;
     Path* innerJoinPath = get_real_path(joinPath->innerjoinpath);
@@ -227,22 +237,22 @@ bool is_join_path_all_children_shuffle(Path* path)
     return false;
 }
 
-/* 
+/*
  * Join's single node distribution comparsion function.
  */
-PathCostComparison compare_join_single_node_distribution(Path* path1, Path* path2) 
+PathCostComparison compare_join_single_node_distribution(Path* path1, Path* path2)
 {
     if (!u_sess->attr.attr_sql.enable_dngather || !u_sess->opt_cxt.is_dngather_support
         || u_sess->attr.attr_sql.dngather_min_rows < 0) {
         return COSTS_DIFFERENT;
     }
 
-    if((path1->pathtype != T_NestLoop && path1->pathtype != T_MergeJoin 
+    if((path1->pathtype != T_NestLoop && path1->pathtype != T_MergeJoin
      && path1->pathtype != T_HashJoin && path1->pathtype != T_AsofJoin )
-    || (path2->pathtype != T_NestLoop && path2->pathtype != T_MergeJoin 
-    && path2->pathtype != T_HashJoin && path2->pathtype != T_AsofJoin)) {    
+    || (path2->pathtype != T_NestLoop && path2->pathtype != T_MergeJoin
+    && path2->pathtype != T_HashJoin && path2->pathtype != T_AsofJoin)) {
         return COSTS_DIFFERENT;
-    } 
+    }
 
     bool is_dn_gather1 = is_join_path_fit_dngather(path1);
     bool is_dn_gather2 = is_join_path_fit_dngather(path2);
@@ -255,7 +265,7 @@ PathCostComparison compare_join_single_node_distribution(Path* path1, Path* path
     } else if (is_dn_gather1 && is_all_children_shuffle2) {
         return COSTS_BETTER1;
     } else if (is_dn_gather2 && is_all_children_shuffle1) {
-        return COSTS_BETTER2;	
+        return COSTS_BETTER2;
     }
 
     // Depends on cost estimates after.
@@ -279,7 +289,7 @@ inline bool AreTwoBtreeIdxPaths(const Path* path1, const Path* path2)
 
 inline bool IsBtreeIdxAndSeqPath(const Path* path1, const Path* path2)
 {
-    return (IsBtreeIndexPath(path1) && IsSeqScanPath(path2)) || 
+    return (IsBtreeIndexPath(path1) && IsSeqScanPath(path2)) ||
         (IsBtreeIndexPath(path2) && IsSeqScanPath(path1));
 }
 
@@ -290,7 +300,7 @@ inline bool IsParamPath(const Path* path)
 
 inline bool BothParamPathOrBothNot(const Path* path1, const Path* path2)
 {
-    return (IsParamPath(path1) && IsParamPath(path2)) || 
+    return (IsParamPath(path1) && IsParamPath(path2)) ||
         (!IsParamPath(path1) && !IsParamPath(path2));
 }
 
@@ -301,12 +311,12 @@ inline bool ContainUniqueCols(const IndexPath* path)
 
 /*
  * The main entry for unique index first rule.
- * In this rule, we check two aspects: 
- * 1. For Btree index pathA and pathB, pathA contains a unique btree columns and the constraint 
+ * In this rule, we check two aspects:
+ * 1. For Btree index pathA and pathB, pathA contains a unique btree columns and the constraint
  * conditions are equality constraints. We prefer pathA.
- * Notice: Only consider unique index first rule when the two index paths are both parameterized path 
+ * Notice: Only consider unique index first rule when the two index paths are both parameterized path
  * or both not.
- * 2. For Btree index pathA and SeqScan pathB, pathA contains a unique btree columns and the constraint 
+ * 2. For Btree index pathA and SeqScan pathB, pathA contains a unique btree columns and the constraint
  * conditions are equality constraints. We prefer pathA.
  * Notice: This rule is vaild when Btree index pathA is unparameterized path.
  */
@@ -333,11 +343,11 @@ bool ImplementUniqueIndexRule(const Path* path1, const Path* path2, PathCostComp
     /* Check the second aspect */
     if (IsBtreeIdxAndSeqPath(path1, path2)) {
         const int suppressionParam = g_instance.cost_cxt.disable_cost_enlarge_factor;
-        if (IsSeqScanPath(path1) && !IsParamPath(path2) && ContainUniqueCols((IndexPath*)path2) && 
+        if (IsSeqScanPath(path1) && !IsParamPath(path2) && ContainUniqueCols((IndexPath*)path2) &&
             path2->total_cost < suppressionParam * path1->total_cost) {
-            cost_comparison = COSTS_BETTER2;           
+            cost_comparison = COSTS_BETTER2;
             return true;
-        } else if (IsSeqScanPath(path2) && !IsParamPath(path1) && ContainUniqueCols((IndexPath*)path1) && 
+        } else if (IsSeqScanPath(path2) && !IsParamPath(path1) && ContainUniqueCols((IndexPath*)path1) &&
             path1->total_cost < suppressionParam * path2->total_cost) {
             cost_comparison = COSTS_BETTER1;
             return true;
@@ -360,17 +370,17 @@ void DebugPrintUniqueIndexFirstInfo(const Path* path1, const Path* path2, const 
         preferIndexName = get_rel_name(((IndexPath*)path2)->indexinfo->indexoid);
         ruledOutIndexName = IsBtreeIndexPath(path1) ? get_rel_name(((IndexPath*)path1)->indexinfo->indexoid) : NULL;
     }
-    
+
     /* ruledOutIndexName = NULL means the ruled out path is a seqscan path. */
     if (ruledOutIndexName == NULL) {
         ereport(DEBUG1,
             (errmodule(MOD_OPT),
-                errmsg("Implement Unique Index rule in selecting path: prefer to use index: %s, rule out seqscan.", 
+                errmsg("Implement Unique Index rule in selecting path: prefer to use index: %s, rule out seqscan.",
                     preferIndexName)));
     } else {
         ereport(DEBUG1,
             (errmodule(MOD_OPT),
-                errmsg("Implement Unique Index rule in selecting path: prefer to use index: %s, rule out index: %s.", 
+                errmsg("Implement Unique Index rule in selecting path: prefer to use index: %s, rule out index: %s.",
                     preferIndexName, ruledOutIndexName)));
     }
 
@@ -968,9 +978,9 @@ Path* get_cheapest_path(PlannerInfo* root, RelOptInfo* rel, const double* agg_gr
 
 
     /* The plan for dn gather doen't need to consider distribution key.*/
-    if (ng_is_single_node_group_distribution(&cheapest_path->distribution)) {    
+    if (ng_is_single_node_group_distribution(&cheapest_path->distribution)) {
         return cheapest_path;
-    } 
+    }
 
     /* comparison between cheapest path and cheapest superset key path */
     if (superset_path != NULL) {
@@ -1445,7 +1455,7 @@ bool find_index_hint_value(List* indexhintList, Oid pathindexOid, short* hintMas
         indexOid = ((IndexHintRelationData*)lfirst(lc))->indexOid;
         if (((IndexHintRelationData*)lfirst(lc))->index_type == INDEX_HINT_USE) {
             *hintMask |= HINT_MATCH_USE;
-        }  
+        }
         if (pathindexOid == indexOid) {
             if (((IndexHintRelationData*)lfirst(lc))->index_type == INDEX_HINT_IGNORE) {
                 *hintMask |= HINT_MATCH_IGNORE;
@@ -1464,7 +1474,7 @@ void set_index_hint_value(Path* new_path, List* indexhintList)
     bool matchIndex = false;
     bool isIndexScan = false;
     short hintMask = 0;
-    
+
     switch (new_path->pathtype) {
         case T_SeqScan:
         case T_CStoreScan:
@@ -1491,7 +1501,7 @@ void set_index_hint_value(Path* new_path, List* indexhintList)
         /* ignore index is the top level concerned any hint shoule be reset to zero */
             if (new_path->hint_value > 0) {
                 new_path->hint_value = 0;
-            } 
+            }
             new_path->hint_value--;
         } else {
             new_path->hint_value++;
@@ -1639,7 +1649,7 @@ static PathCostComparison compare_rescan_cost(PlannerInfo* root, Path* path1, Pa
     if (root == nullptr || !root->ru_is_under_start_with || costcmp == COSTS_DIFFERENT) {
         return costcmp;
     }
-    
+
     Path* better_path = NULL;
     Path* worse_path = NULL;
 
@@ -1761,6 +1771,10 @@ void add_path(PlannerInfo* root, RelOptInfo* parent_rel, Path* new_path)
 
     /* Pretend parameterized paths have no pathkeys, per comment above */
     new_path_pathkeys = new_path->param_info ? NIL : new_path->pathkeys;
+    /* Ordered indexes for local MIN/MAX probes will be priced after the iterator is built. */
+    bool keepMinmaxOrder = root != NULL && root->cost_partition_minmax && IsA(new_path, IndexPath) &&
+        root->query_pathkeys != NIL && new_path_pathkeys != NIL && needs_partition_minmax_cost(parent_rel) &&
+        pathkeys_contained_in(root->query_pathkeys, new_path_pathkeys);
 
     /*
      * Loop to check proposed new path against old paths.  Note it is possible
@@ -1789,6 +1803,13 @@ void add_path(PlannerInfo* root, RelOptInfo* parent_rel, Path* new_path)
          */
         costcmp = compare_path_costs_fuzzily(new_path, old_path, FUZZY_FACTOR);
         costcmp = compare_rescan_cost(root, new_path, old_path, costcmp);
+        if (keepMinmaxOrder && costcmp != COSTS_DIFFERENT && IsA(old_path, IndexPath) &&
+            old_path->param_info == NULL && old_path->hint_value == new_path->hint_value &&
+            pathkeys_contained_in(root->query_pathkeys, old_path->pathkeys) &&
+            ((costcmp != COSTS_BETTER2 && is_unbounded_partition_indexscan(new_path)) ||
+             (costcmp != COSTS_BETTER1 && is_unbounded_partition_indexscan(old_path)))) {
+            costcmp = COSTS_DIFFERENT;
+        }
 
         /*
          * If the two paths compare differently for startup and total cost,
@@ -1881,7 +1902,7 @@ void add_path(PlannerInfo* root, RelOptInfo* parent_rel, Path* new_path)
 
 #ifdef STREAMPLAN
         if (IS_STREAM_PLAN) {
-	    /* When compare the path with single node distribution with other path with non-single 
+	    /* When compare the path with single node distribution with other path with non-single
 	     * node distribution, the former will be kept and the latter will be removed.
 	     */
             bool is_new_path_single_node_distribution = ng_is_single_node_group_distribution(&new_path->distribution);
@@ -1889,7 +1910,7 @@ void add_path(PlannerInfo* root, RelOptInfo* parent_rel, Path* new_path)
             /*When open dn gather, only the path with single node distribution will be kept for the cost after.*/
             if ((is_new_path_single_node_distribution && !is_old_path_single_node_distribution)
                 || (!is_new_path_single_node_distribution && is_old_path_single_node_distribution)) {
-               /* When compare the path with single node distribution with other path with non-single 
+               /* When compare the path with single node distribution with other path with non-single
                 * node distribution, the former will be kept and the latter will be removed.
                 */
                 if (costcmp == COSTS_BETTER1 || costcmp == COSTS_BETTER2) {
@@ -1910,7 +1931,7 @@ void add_path(PlannerInfo* root, RelOptInfo* parent_rel, Path* new_path)
         if (remove_old && eq_diskey) {
 #else
         if (remove_old) {
-#endif       
+#endif
             ereport(DEBUG1,
                 (errmodule(MOD_OPT_JOIN),
                     (errmsg("An old path is removed with cost = %lf .. %lf;  rows = %lf",
@@ -2352,43 +2373,6 @@ bool CheckBitmapHeapPathContainGlobalOrLocal(Path* bitmapqual)
     }
 
     return containGlobalOrLocal;
-}
-
-/*
- * CheckBitmapHeapPathIsCrossbucket
- * Check if a given bit map qual path is/can Crossbucket.
- * return true if bitmap heap is crossbucket.
- */
-bool CheckBitmapHeapPathIsCrossbucket(Path* bitmapqual)
-{
-    if (IsA(bitmapqual, BitmapAndPath)) {
-        BitmapAndPath* apath = (BitmapAndPath*)bitmapqual;
-        ListCell* l = NULL;
-
-        foreach (l, apath->bitmapquals) {
-            if(!CheckBitmapHeapPathIsCrossbucket((Path*)lfirst(l))) {
-                return false;
-            }
-        }
-    } else if (IsA(bitmapqual, BitmapOrPath)) {
-        BitmapOrPath* opath = (BitmapOrPath*)bitmapqual;
-        ListCell* l = NULL;
-
-        foreach (l, opath->bitmapquals) {
-            if(!CheckBitmapHeapPathIsCrossbucket((Path*)lfirst(l))) {
-                return false;
-            }
-        }
-    } else if (IsA(bitmapqual, IndexPath)) {
-        return ((IndexPath*)bitmapqual)->indexinfo->crossbucket;
-    } else {
-        ereport(ERROR,
-            (errmodule(MOD_OPT),
-                errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
-                errmsg("unrecognized node type: %d", nodeTag(bitmapqual))));
-    }
-
-    return true;
 }
 
 /*
@@ -4240,7 +4224,7 @@ ForeignPath* create_foreignscan_path(PlannerInfo* root, RelOptInfo* rel, Cost st
          *			  It is comfortable to add smp foreign scan for this scenario.
          * HDFS Server: we don't add smp feature for this kind of server. No reason.
          * Others:	  Keep constant with the original logic.
-         * 
+         *
          * Notice: Only Base scan is supported, join\agg is not supported.
          */
         if (T_OBS_SERVER == serverType) {
@@ -4791,7 +4775,7 @@ HashPath* create_hashjoin_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType 
  * 'innersortkeys' are the sort varkeys for the inner relation
  */
 AsofPath* create_asofjoin_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType jointype, JoinCostWorkspace* workspace,
-    JoinPathExtraData *extra, Path* outer_path, Path* inner_path, List* restrict_clauses, Relids required_outer, 
+    JoinPathExtraData *extra, Path* outer_path, Path* inner_path, List* restrict_clauses, Relids required_outer,
     List* hashclauses,  List* mergeclauses, List* outersortkeys, List* innersortkeys, int dop)
 {
     AsofPath* pathnode = makeNode(AsofPath);
@@ -5130,7 +5114,7 @@ Path* reparameterize_path(PlannerInfo* root, Path* path, Relids required_outer, 
                 i++;
             }
 
-            return (Path *) create_append_path(root, rel, childpaths, required_outer);  
+            return (Path *) create_append_path(root, rel, childpaths, required_outer);
         }
 
         default:
@@ -6475,7 +6459,7 @@ Node* get_distribute_node(PlannerInfo* root, RestrictInfo* rinfo, RelOptInfo* pa
             if (exact_match_keys == NULL && desired_matched) {
                 break;
             }
-                
+
             /* For exact match case, we should traverse until all desired keys match */
             if (exact_match_keys != NULL && desired_keys_copy == NIL) {
                 AssertEreport(desired_matched, MOD_OPT_JOIN, "Desired keys should be matched");
@@ -7034,8 +7018,8 @@ static JoinPath* add_join_redistribute_path(PlannerInfo* root, RelOptInfo* joinr
                 outer_smpDesc);
 
     } else {
-        /* case2: do not parallel join path. 
-		 *Check if we need to add extra stream node. 
+        /* case2: do not parallel join path.
+		 *Check if we need to add extra stream node.
 		 */
         if (inner_smpDesc->producerDop > 1 || REMOTE_DISTRIBUTE == inner_smpDesc->distriType)
             stream_path_inner = stream_side_path(root,
@@ -7081,9 +7065,9 @@ static JoinPath* add_join_redistribute_path(PlannerInfo* root, RelOptInfo* joinr
             hashclauses,
             joinDop);
     } else if (nodetag == T_AsofJoin) {
-        initial_cost_asofjoin(root, 
+        initial_cost_asofjoin(root,
             workspace,
-            jointype, 
+            jointype,
             hashclauses,
             stream_path_outer,
             stream_path_inner,
@@ -7297,7 +7281,7 @@ static List* add_join_parallel_path(StreamType inner_stream, StreamType outer_st
     List* stream_distribute_key_outer, List* hashclauses, List* restrictlist, NodeTag nodetag,
     Distribution* target_distribution, List* inner_pathkeys = NIL, List* outer_pathkeys = NIL)
 {
-    
+
     /*
      * When the user turn on SMP, we need to add parallel path
      * to the alternative path list.
@@ -9889,7 +9873,7 @@ void add_mergejoin_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType jointyp
     RelOptInfo* outerrel = NULL;
     RelOptInfo* innerrel = NULL;
     JoinPath* joinpath = NULL;
-    List* rrinfo_inner = NULL; 
+    List* rrinfo_inner = NULL;
     List* rrinfo_outer = NULL;
     List* stream_distribute_key = NIL;
 

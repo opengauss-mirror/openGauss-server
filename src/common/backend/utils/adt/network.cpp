@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+/*
  *	PostgreSQL type definitions for the INET and CIDR types.
  *
  *	src/backend/utils/adt/network.c
@@ -94,7 +106,7 @@ static inet* network_in(char* src, bool is_cidr, bool can_ignore = false)
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 /* translator: first %s is inet or cidr */
                 errmsg("invalid input syntax for type %s: \"%s\"", is_cidr ? "cidr" : "inet", src)));
-        
+
         should_reset_base = true;
     }
 
@@ -107,7 +119,7 @@ static inet* network_in(char* src, bool is_cidr, bool can_ignore = false)
                 (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     errmsg("invalid cidr value: \"%s\"", src),
                     errdetail("Value has bits set to right of mask.")));
-        
+
             should_reset_base = true;
         }
     }

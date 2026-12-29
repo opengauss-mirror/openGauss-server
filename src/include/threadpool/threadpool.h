@@ -1,12 +1,9 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -65,5 +62,20 @@ extern void ThreadPoolListenerIAm();
 
 extern void PreventSignal();
 extern void AllowSignal();
+
+/*
+ * In some cases a thread pool worker reporting FATAL will exit.
+ * Use this check with caution to let ERROR recover during session initialization.
+ */
+static inline int check_error_or_fatal_for_tplworker(const knl_session_context* session)
+{
+    if (unlikely(session == nullptr)) {
+        return FATAL;
+    }
+    if (IS_THREAD_POOL_WORKER && session->status == KNL_SESS_UNINIT) {
+        return ERROR;
+    }
+    return FATAL;
+}
 
 #endif /* THREAD_POOL_H */

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * fe-auth.cpp
  *	   The front-end (client) authorization routines
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -1234,7 +1244,7 @@ int pg_fe_sendauth(AuthRequest areq, PGconn* conn)
 
                 if (password == NULL || password[0] == '\0') {
                     printfPQExpBuffer(
-                        &conn->errorMessage, libpq_gettext("FATAL:  Invalid username/password,login denied.\n"));
+                        &conn->errorMessage, libpq_gettext("ERROR:  Invalid username/password,login denied.\n"));
                     return STATUS_ERROR;
                 }
                 if ((status = pg_password_sendauth(conn, password, areq)) != STATUS_OK) {

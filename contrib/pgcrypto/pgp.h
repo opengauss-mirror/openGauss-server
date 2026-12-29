@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+/*
  * pgp.h
  *	  OpenPGP implementation.
  *
@@ -28,6 +40,19 @@
  *
  * contrib/pgcrypto/pgp.h
  */
+
+#include "lib/stringinfo.h"
+
+/* Bounded byte operations retain zero-length no-op semantics. */
+template <typename Destination, typename Source>
+static inline void PgpCopyMemory(Destination* destination, const Source* source, Size bytes)
+{
+    if (bytes == 0) {
+        return;
+    }
+    errno_t rc = memcpy_s(destination, bytes, source, bytes);
+    securec_check(rc, "", "");
+}
 
 enum PGP_S2K_TYPE { PGP_S2K_SIMPLE = 0, PGP_S2K_SALTED = 1, PGP_S2K_ISALTED = 3 };
 
@@ -249,10 +274,10 @@ void pgp_cfb_free(PGP_CFB* ctx);
 int pgp_cfb_encrypt(PGP_CFB* ctx, const uint8* data, int len, uint8* dst);
 int pgp_cfb_decrypt(PGP_CFB* ctx, const uint8* data, int len, uint8* dst);
 
-int pgp_armor_encode(const uint8* src, unsigned len, uint8* dst);
+void pgp_armor_encode(const uint8* src, unsigned len, StringInfo dst, int numHeaders, char** keys, char** values);
+int pgp_extract_armor_headers(const uint8* src, unsigned len, int* nheaders, char*** keys, char*** values);
 int pgp_armor_decode(const uint8* src, unsigned len, uint8* dst);
-unsigned pgp_armor_enc_len(unsigned len);
-unsigned pgp_armor_dec_len(unsigned len);
+unsigned PgpArmorDecLen(unsigned len);
 
 int pgp_compress_filter(PushFilter** res, PGP_Context* ctx, PushFilter* dst);
 int pgp_decompress_filter(PullFilter** res, PGP_Context* ctx, PullFilter* src);

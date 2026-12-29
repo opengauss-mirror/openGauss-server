@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 #include "common_cipher.h"
 #include "securec.h"
 #include "securec_check.h"
@@ -240,14 +252,14 @@ void CryptoModuleParamsCheck(bool gen_key, char* params, const char* module_encr
     } else {
         initCryptoModule(params, module_encrypt_mode, key_type);
     }
-    
+
     if (gen_key && NULL != module_encrypt_key) {
         fprintf(stderr, ("--gen-key cannot be used with --with-key at the same time."));
     }
 
     if (module_encrypt_salt == NULL || strlen(module_encrypt_salt) != MAX_IV_LEN) {
         fprintf(stderr, ("invalid salt, salt is needed and must be 16 bytes\n"));
-        exit(1);	
+        exit(1);
     }
 
     if (module_encrypt_key) {
@@ -260,7 +272,7 @@ void CryptoModuleParamsCheck(bool gen_key, char* params, const char* module_encr
                 OPENSSL_free(tmpkey);
             }
             fprintf(stderr, ("invalid key\n"));
-            exit(1);	
+            exit(1);
         } else {
             OPENSSL_free(tmpkey);
         }

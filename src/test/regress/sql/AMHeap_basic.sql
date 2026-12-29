@@ -1,4 +1,4 @@
-create table Heap_TAB_TEST1(id int, val varchar(200)) with (hashbucket = off); 
+create table Heap_TAB_TEST1(id int, val varchar(200));
 insert into Heap_TAB_TEST1 values(11, 'Heap_TAB_TEST1'); 
 insert into Heap_TAB_TEST1 values(12, 'hello hash table'); 
 insert into Heap_TAB_TEST1 values(1, 'hello world'), (2, 'hello c/c++'), (3,'abc');

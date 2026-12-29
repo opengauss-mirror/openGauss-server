@@ -1,12 +1,15 @@
 # contrib/pgstattuple/Makefile
 
 MODULE_big	= pgstattuple
-OBJS		= pgstattuple.o pgstatindex.o
+OBJS		= pgstattuple.o pgstatindex.o pgstatapprox.o
 
 EXTENSION = pgstattuple
-DATA = pgstattuple--1.0.sql pgstattuple--unpackaged--1.0.sql
+DATA = pgstattuple--1.0.sql pgstattuple--1.5.sql pgstattuple--1.0--1.5.sql pgstattuple--1.5--1.0.sql pgstattuple--unpackaged--1.0.sql
 
 REGRESS = pgstattuple
+
+# Basic coverage for the openGauss extension upgrade.
+REGRESS += opengauss_upgrade
 
 ifdef USE_PGXS
 PG_CONFIG = pg_config

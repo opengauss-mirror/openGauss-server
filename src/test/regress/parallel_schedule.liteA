@@ -5,6 +5,8 @@
 # this limits the number of connections needed to run the tests.
 # ----------
 
+test: lite_memory_context_cache
+
 # test nlssort_pinyin
 test: nlssort_pinyin
 test: drop_column_view_trigger

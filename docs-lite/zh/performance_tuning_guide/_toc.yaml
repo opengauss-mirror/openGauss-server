@@ -12,7 +12,7 @@ sections:
       - label: 硬件瓶颈点分析
         sections:
           - label: CPU
-            href: ./CPU.md    
+            href: ./cpu.md    
           - label: 内存
             href: ./memory.md    
           - label: I/O

@@ -1,12 +1,9 @@
 /*
- * Copyright (c) 2026 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -40,6 +37,8 @@
 #define GSPB_ENC_DEK_LEN            32
 #define GSPB_ENC_SALT_LEN           16
 #define GSPB_ENC_MAC_LEN            32
+/* wrapped data key in backup.keyinfo: nonce || encrypted DEK || tag */
+#define GSPB_ENC_WRAPPED_LEN        (GSPB_ENC_NONCE_LEN + GSPB_ENC_DEK_LEN + GSPB_ENC_TAG_LEN)
 
 #define GSPB_ENC_ALG_AES128_GCM     1
 
@@ -120,7 +119,8 @@ extern void EncryptCleanup(void);
 extern void EncryptRefreshControlMac(const char *backupRoot);
 extern void EncryptVerifyControlMac(const char *backupRoot);
 extern void EncryptPrepareMetadataUpdate(const char *backupRoot);
-extern void EncryptRekeyBackup(const char *backupRoot);
+extern bool EncryptBackupKeyMatches(const char *backupRoot);
+extern void EncryptRekeyBackups(char **roots, char **ids, int count);
 
 /*
  * Transparent stream layer. Files that do not belong to an encrypted backup

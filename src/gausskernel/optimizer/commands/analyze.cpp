@@ -1,9 +1,19 @@
-﻿/* -------------------------------------------------------------------------
+﻿/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+/* -------------------------------------------------------------------------
  *
  * analyze.cpp
  *	  the openGauss statistics generator
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -39,7 +49,6 @@
 #include "catalog/pg_statistic_ext.h"
 #include "catalog/pg_statistic_lock.h"
 #include "catalog/pg_statistic_history.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "catalog/namespace.h"
 #include "catalog/storage_gtt.h"
 #include "commands/dbcommands.h"
@@ -351,15 +360,19 @@ void analyze_rel(Oid relid, Oid grandparentOid, Oid parentOid, Oid tabOid,
      */
     Relation onerel = analyze_get_relation(relid, vacstmt);
 
+#ifdef ENABLE_MULTIPLE_NODES
     if (STMT_RETRY_ENABLED) {
         // do noting for now, if query retry is on, just to skip validateTempRelation here
-    } else if (onerel != NULL && onerel->rd_rel != NULL && 
+    } else if (onerel != NULL && onerel->rd_rel != NULL &&
+#else
+    if (onerel != NULL && onerel->rd_rel != NULL &&
+#endif
         onerel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(onerel->rd_rel->relnamespace)) {
             relation_close(onerel, NEED_EST_TOTAL_ROWS_DN(vacstmt) ? AccessShareLock : ShareUpdateExclusiveLock);
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),
                     errmsg("Temp table's data is invalid because datanode %s restart. "
-                       "Quit your session to clean invalid temp tables.", 
+                       "Quit your session to clean invalid temp tables.",
                        g_instance.attr.attr_common.PGXCNodeName)));
     }
 
@@ -371,8 +384,8 @@ void analyze_rel(Oid relid, Oid grandparentOid, Oid parentOid, Oid tabOid,
         /* do analyze for normal table. */
         analyze_rel_internal(onerel, grandparentOid, parentOid, tabOid, vacstmt, bstrategy, ANALYZENORMAL);
 
-        /* 
-         * Reset attcacheoff values in the tupleDesc of the relation 
+        /*
+         * Reset attcacheoff values in the tupleDesc of the relation
          * to prevent ustore tuples from using the heap offset
          * values calculated while computing stats.
          */
@@ -583,7 +596,7 @@ static void analyze_rel_internal(Relation onerel, Oid grandparentOid, Oid parent
         } else {
             relpages = RelationGetNumberOfBlocks(onerel);
         }
-    } else if (onerel->rd_rel->relkind == RELKIND_FOREIGN_TABLE 
+    } else if (onerel->rd_rel->relkind == RELKIND_FOREIGN_TABLE
                || onerel->rd_rel->relkind == RELKIND_STREAM) {
         /*
          * @hdfs
@@ -653,7 +666,7 @@ static void analyze_rel_internal(Relation onerel, Oid grandparentOid, Oid parent
      * Do the normal non-recursive ANALYZE.
      */
     do_analyze_rel(onerel, vacstmt, relpages, false, elevel, analyzemode);
-	
+
     /*
      * If there are child tables, do recursive ANALYZE.
      */
@@ -954,8 +967,8 @@ HeapTuple* get_total_rows(Relation onerel, VacuumStmt* vacstmt, BlockNumber relp
 #endif
              isPostgresFDWFromTblOid(RelationGetRelid(onerel))))) {
         /*
-         * @hdfs processing foreign table sampling operation 
-         * get foreign table FDW routine 
+         * @hdfs processing foreign table sampling operation
+         * get foreign table FDW routine
          */
         FdwRoutine* tableFdwRoutine = GetFdwRoutineByRelId(foreignTableId);
 
@@ -993,17 +1006,8 @@ HeapTuple* get_total_rows(Relation onerel, VacuumStmt* vacstmt, BlockNumber relp
                     onerel, elevel, rows, target_rows, totalrows, totaldeadrows, vacattrstats, attr_cnt);
             }
         } else {
-            /*
-             * for hash bucket table without range partitions
-             * we pretend it as a parition table and re-use the
-             * parition sampling function.
-             */
-            if (RELATION_OWN_BUCKET(onerel))
-                *numrows = acquirePartitionedSampleRows<estimate_table_rownum>(
-                    onerel, vacstmt, elevel, rows, target_rows, totalrows, totaldeadrows, vacattrstats, attr_cnt);
-            else
-                *numrows = acquire_sample_rows<estimate_table_rownum>(
-                    onerel, elevel, rows, target_rows, totalrows, totaldeadrows);
+            *numrows = acquire_sample_rows<estimate_table_rownum>(
+                onerel, elevel, rows, target_rows, totalrows, totaldeadrows);
         }
     }
 
@@ -1143,7 +1147,7 @@ static BlockNumber estimate_tsstore_blocks(Relation rel, int attrCnt, double tot
         /* estimate stats by average default value*/
         item_width = get_typavgwidth(att->atttypid, att->atttypmod);
         Assert(item_width > 0);
-        
+
         tuple_width += item_width;
     }
 
@@ -1204,7 +1208,7 @@ static BlockNumber estimate_psort_index_blocks(TupleDesc desc, double totalTuple
  * estimate_btree_index_blocks
  * Estimate number of blocks occupied by index.
  * @in desc: tuple discriptor,
- * @in totalTuples: total tuples, 
+ * @in totalTuples: total tuples,
  * @in table_factor: the table expansion factor,
  * @out totalPages: return number of blocks.
  */
@@ -2725,7 +2729,7 @@ retry:
 
         if (RelationIsUstoreFormat(onerel)) {
             /* All ustore tuples are converted to heap tuples and stored in rows array.
-             * The attcacheoff of ustore tuples in tupleDesc of the relation can now be 
+             * The attcacheoff of ustore tuples in tupleDesc of the relation can now be
              * reset to avoid their usage while reading heap tuples from rows array.
              */
             for (int i = 0; i < onerel->rd_att->natts; i++) {
@@ -2887,7 +2891,7 @@ retry:
             ExecDropSingleTupleTableSlot(slot);
 
             /* All ustore tuples are converted to heap tuples and stored in rows array.
-             * The attcacheoff of ustore tuples in tupleDesc of the relation can now be 
+             * The attcacheoff of ustore tuples in tupleDesc of the relation can now be
              * reset to avoid their usage while reading heap tuples from rows array.
              */
             for (int i = 0; i < onerel->rd_att->natts; i++) {
@@ -3146,14 +3150,14 @@ uheap_end:
      * tuples are already sorted.
      */
 
-    // XXXTAM:  
-    // Even if in case of USTORE tables, the tuples will be heap tuples 
-    // as a result of the ExecCopySlotTuple() call when we stored 
-    // the tuple pointer in the rows array, so in both 
+    // XXXTAM:
+    // Even if in case of USTORE tables, the tuples will be heap tuples
+    // as a result of the ExecCopySlotTuple() call when we stored
+    // the tuple pointer in the rows array, so in both
     // cases, the comparator function is compare_rows()
-    // We may need to revisit this later to use a the 
-    // Tuple generic type and use a specific comparator for 
-    // utuples. 
+    // We may need to revisit this later to use a the
+    // Tuple generic type and use a specific comparator for
+    // utuples.
     // ---------------------------------------------------------------
     if (numrows == targrows) {
         qsort((void*)rows, numrows, sizeof(HeapTuple), compare_rows);
@@ -3369,7 +3373,7 @@ static int64 AcquireSampleCStoreRows(Relation onerel, int elevel, HeapTuple* row
         *totaldeadrows = 0;
         return 0;
     }
-    
+
     /* For externed statistics */
     Bitmapset* bms_attnums = es_get_attnums_to_analyze(vacattrstats, analyzeAttrNum);
     int num_attnums = bms_num_members(bms_attnums);
@@ -3953,8 +3957,8 @@ double anl_random_fract(void)
 double anl_init_selection_state(int n)
 {
     if (unlikely(n == 0)) {
-        ereport(ERROR, 
-            (errcode(ERRCODE_DIVISION_BY_ZERO), 
+        ereport(ERROR,
+            (errcode(ERRCODE_DIVISION_BY_ZERO),
                 errmsg("records n should not be zero")));
     }
     /* Initial value of W (for use when Algorithm Z is first applied) */
@@ -4230,63 +4234,17 @@ static int64 acquirePartitionedSampleRows(Relation onerel, VacuumStmt* vacstmt, 
     }
 #endif   /* ENABLE_MULTIPLE_NODES */
 
-    if (RELATION_OWN_BUCKET(onerel)) {
-        /*
-         * for table with hash buckets, we pretend each bucket
-         * as a parition and flatten all buckets into partList
-         */
-        if (RelationIsPartitioned(onerel)) {
-            ListCell* partCell = NULL;
-
-            /*
-             * for each range partion get the underlying bucket
-             * and save it in the flattened rpatList
-             */
-            foreach (partCell, vacstmt->partList) {
-                List* partbuckets = NIL;
-
-                Partition temp_part = (Partition)lfirst(partCell);
-                if (RelationIsSubPartitioned(onerel)) {
-                    partRel = partitionGetRelation(onerel, temp_part);
-                    List *subPartList = relationGetPartitionList(partRel, NoLock);
-                    ListCell *lc = NULL;
-                    foreach (lc, subPartList) {
-                        Partition subPart = (Partition)lfirst(lc);
-                        partbuckets = relationGetBucketRelList(partRel, subPart);
-                        partList = list_concat(partList, partbuckets);
-                    }
-
-                    releasePartitionList(partRel, &subPartList, NoLock);
-                    releaseDummyRelation(&partRel);
-                } else {
-                    partbuckets = relationGetBucketRelList(onerel, temp_part);
-                    partList = list_concat(partList, partbuckets);
-                }
-            }
-            if (vacstmt->issubpartition) {
-                List* partbuckets = relationGetBucketRelList(vacstmt->onepartrel, vacstmt->onepart);
-                partList = list_concat(partList, partbuckets);
-            }
-        } else {
-            /*
-             * for non-range parition table, only need to
-             * get the underlying hash bucket of the main table
-             */
-            partList = relationGetBucketRelList(onerel, NULL);
-        }
-    } else {
-        foreach (partCell, vacstmt->partList) {
-            Assert(!vacstmt->issubpartition);
-
-            part = (Partition)lfirst(partCell);
-            partRel = partitionGetRelation(onerel, part);
-            PartitionGePartRelationList(onerel, partRel, &partList);
-        }
-        if (vacstmt->issubpartition) {
-            Assert(NIL == vacstmt->partList);
-            partList = lappend(partList, partitionGetRelation(vacstmt->onepartrel, vacstmt->onepart));
-        }
+    foreach (partCell, vacstmt->partList) {
+        Assert(!vacstmt->issubpartition);
+        part = (Partition)lfirst(partCell);
+        partRel = partitionGetRelation(onerel, part);
+        PartitionGePartRelationList(onerel, partRel, &partList);
     }
+    if (vacstmt->issubpartition) {
+        Assert(NIL == vacstmt->partList);
+        partList = lappend(partList, partitionGetRelation(vacstmt->onepartrel, vacstmt->onepart));
+    }
+
     /*
      * Count the blocks in all the partitions.  The result could overflow
 
@@ -4416,13 +4374,11 @@ static int64 acquirePartitionedSampleRows(Relation onerel, VacuumStmt* vacstmt, 
              * update_pages_and_tuples_pgclass(), so skip it here to avoid a
              * duplicate update.
              *
-             * Bucket and sub-partitioned tables are excluded here because their
-             * sampling partList is keyed by bucket/sub-partition rather than by
-             * the level-1 partitions stored in vacstmt->partList, which would
-             * make the partition oid lookup below unreliable.
+             * Skip sub-partitioned tables because partList contains
+             * subpartitions and vacstmt->partList contains level-1 partitions.
              */
             if (partitionSampled && !vacuumPartition(vacstmt->flags) && !RelationIsColStore(onerel) &&
-                !RELATION_OWN_BUCKET(onerel) && !RelationIsSubPartitioned(onerel)) {
+                !RelationIsSubPartitioned(onerel)) {
                 Partition part = partitionOpen(onerel, partRel->rd_id, NoLock);
                 vac_update_partstats(part, (BlockNumber)partBlocks[counter], trows,
                     visibilitymap_count(onerel, part), InvalidTransactionId, InvalidMultiXactId);
@@ -4811,7 +4767,7 @@ void delete_attstats(
      * Create a resource owner to keep track of resources
      * in order to release resources when catch the exception.
      */
-    asOwner = ResourceOwnerCreate(t_thrd.utils_cxt.CurrentResourceOwner, "delete_stats", 
+    asOwner = ResourceOwnerCreate(t_thrd.utils_cxt.CurrentResourceOwner, "delete_stats",
                                   THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_OPTIMIZER));
     oldOwner1 = t_thrd.utils_cxt.CurrentResourceOwner;
     t_thrd.utils_cxt.CurrentResourceOwner = asOwner;
@@ -5061,7 +5017,8 @@ static void analyze_compute_ndistinct(
 static void analyze_compute_correlation(
     int64 values_cnt, double corr_xysum, double corrs, VacAttrStatsP stats, int slot_idx);
 static void analyze_compute_mcv(
-    int* slot_idx, const char* tableName, AnalyzeSampleTableSpecInfo* spec, bool process_null = false);
+    int* slotIdx, const char* tableName, AnalyzeSampleTableSpecInfo* spec, int mincountTarget,
+    bool processNull = false);
 
 static double compute_mcv_mincount(int64 samplerows, double ndistinct, double num_bins);
 
@@ -5536,7 +5493,7 @@ static void compute_scalar_stats(
             continue;
         }
         nonnull_cnt++;
-    
+
         /*
         * Create a resource owner to keep track of resources
         * in order to release resources when catch the exception.
@@ -5555,7 +5512,7 @@ static void compute_scalar_stats(
             */
             if (is_varlena) {
                 total_width += VARSIZE_ANY(DatumGetPointer(value));
-    
+
                 /*
                 * If the value is toasted, we want to detoast it just once to
                 * avoid repeated detoastings and resultant excess memory usage
@@ -5595,7 +5552,7 @@ static void compute_scalar_stats(
         ResourceOwnerRelease(tmpOwner, RESOURCE_RELEASE_AFTER_LOCKS, false, false);
         t_thrd.utils_cxt.CurrentResourceOwner = oldOwner;
         ResourceOwnerDelete(tmpOwner);
-    
+
         if (toowideflag || failflag) {
             continue;
         }
@@ -7210,7 +7167,7 @@ static void set_stats_dndistinct(VacAttrStats* stats, VacuumStmt* vacstmt, int t
         ereport(ERROR,
             (errmodule(MOD_OPT),
                 errcode(ERRCODE_DATA_CORRUPTED),
-                errmsg("The column info is changed, Do analyze again for the relation: %s.", 
+                errmsg("The column info is changed, Do analyze again for the relation: %s.",
                     vacstmt->relation->relname)));
     }
     if (vacstmt->pstGlobalStatEx[tableidx].dndistinct[stats->attrs[0]->attnum - 1]  == 0.0) {
@@ -7353,7 +7310,7 @@ char* build_temptable_sample_agg_joined(Oid relid, AnalyzeSampleTableSpecInfo* s
         " create temp table %s ",
         quote_identifier(sampleTableName));
 #endif /* ENABLE_MULTIPLE_NODES */
- 
+
     if (es_is_type_supported_by_cstore(spec->stats)) {
         if (g_instance.attr.attr_storage.enable_mix_replication || (!IS_DN_MULTI_STANDYS_MODE())) {
             appendStringInfo(&str, "with(orientation=column) ");
@@ -7376,18 +7333,18 @@ char* build_temptable_sample_agg_joined(Oid relid, AnalyzeSampleTableSpecInfo* s
         get_column_name_alias(spec, ES_COLUMN_ALIAS, indexes+1, 1),
         quote_identifier(rightcol_tmptable_name),
         get_column_name_alias(spec, ES_COLUMN_ALIAS, indexes+1, 1));
-    
+
 #ifdef ENABLE_MULTIPLE_NODES
     int saved_query_dop = u_sess->opt_cxt.query_dop;
     appendStringInfo(&str, "set query_dop = %d", saved_query_dop);
 #endif /* ENABLE_MULTIPLE_NODES */
     elog(ES_LOGLEVEL, "[Sample Table Query] %s", str.data);
- 
+
     spi_exec_with_callback(DestSPI, str.data, false, 0, false, (void (*)(void*))NULL, NULL);
     pfree_ext(str.data);
     return sampleTableName;
 }
- 
+
 /*
  * Description: This method builds a sampled version of the given relation. The sampled
  *      version is created in a temp namespace. Note that ANALYZE can be
@@ -7416,19 +7373,19 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
     char* sampleTableName = NULL;
     Relation onerel = NULL;
     Relation mianrel = NULL;
- 
+
     DEBUG_MOD_START_TIMER(MOD_AUTOVAC);
     onerel = relation_open(relid, AccessShareLock);
- 
+
     schemaName = get_namespace_name(get_rel_namespace(relid));
     tableName = get_rel_name(relid);
- 
+
     initStringInfo(&str);
- 
+
     /* Generate temporary sample table name. */
     /* Spec alias has been set before */
     sampleTableName = temporarySampleTableName(relid, NULL);
- 
+
     /*
         * This query orders the table by rank on the value and chooses values that occur every
         * 'bucketSize' interval. It also chooses the maximum value from the relation. It then
@@ -7452,7 +7409,7 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
             appendStringInfo(&str, "with(orientation=column) ");
         }
     }
- 
+
 #ifdef ENABLE_MULTIPLE_NODES
     if (es_is_type_distributable(spec->stats)) {
         appendStringInfo(
@@ -7465,10 +7422,10 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
 #else
     appendStringInfo(&str, "as (select ");
 #endif   /* ENABLE_MULTIPLE_NODES */
- 
+
     if (vacstmt->tmpSampleTblNameList) {
         Relation temp_relation;
- 
+
         const char* tmpSampleTableName = get_sample_tblname(analyzemode, vacstmt->tmpSampleTblNameList);
         temp_relation = relation_open(RelnameGetRelid(tmpSampleTableName), AccessShareLock);
 
@@ -7479,7 +7436,7 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
             (!inh && RelationIsPAXFormat(onerel)) ? "only" : "",
             quote_identifier(tmpSampleTableName),
             get_column_name_alias(spec, ES_COLUMN_ALIAS, indexes, num_index));
- 
+
         /* Switch to relowner of temp table. */
         SetUserIdAndSecContext(temp_relation->rd_rel->relowner, 0);
         relation_close(temp_relation, AccessShareLock);
@@ -7493,10 +7450,10 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
             quote_identifier(tableName),
             vacstmt->pstGlobalStatEx[vacstmt->tableidx].sampleRate,
             get_column_name_alias(spec, ES_COLUMN_ALIAS, indexes, num_index));
- 
+
         SetUserIdAndSecContext(onerel->rd_rel->relowner, 0);
     }
- 
+
 #ifdef ENABLE_MULTIPLE_NODES
     int saved_query_dop = u_sess->opt_cxt.query_dop;
     appendStringInfo(&str, "set query_dop = %d", saved_query_dop);
@@ -7505,17 +7462,17 @@ char* build_temptable_sample_agg(Oid relid, AnalyzeMode analyzemode, bool inh,
     if (mianrel)
         relation_close(mianrel, AccessShareLock);
     relation_close(onerel, AccessShareLock);
- 
+
     elog(ES_LOGLEVEL, "[Sample Table Query] %s", str.data);
- 
+
     spi_exec_with_callback(DestSPI, str.data, false, 0, false, (void (*)(void*))NULL, NULL);
- 
+
     DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC, "Created sample table %s success. querystring: %s", sampleTableName, str.data);
- 
+
     pfree_ext(str.data);
     pfree_ext(tableName);
     pfree_ext(schemaName);
- 
+
     return sampleTableName;
 }
 
@@ -7636,7 +7593,7 @@ char* buildTempSampleTable(Oid relid, Oid mian_relid, TempSmpleTblType type, Ana
          */
         if (redistribution_group_name != NULL && group_name != NULL &&
             strcmp(group_name, redistribution_group_name) == 0) {
-            DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC, 
+            DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC,
                              "Unable to create temp table on old installation group \"%s\" while in cluster-resizing "
                              "under analyzing for table \"%s\".",
                 group_name,
@@ -7988,7 +7945,7 @@ static void analyze_distinct(const char* tableName, AnalyzeSampleTableSpecInfo* 
         }
     }
 
-    DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC, 
+    DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC,
                          "Compute global_ndistinct = %.0f for table %s success, "
                          "sample_ndistinct = %.0f, nmultiple = %ld, nonnull_cnt = %ld, "
                          "samplerows = %ld, totalrows = %.0f.",
@@ -8005,18 +7962,20 @@ static void analyze_distinct(const char* tableName, AnalyzeSampleTableSpecInfo* 
  * Description: Computes the most common values and their frequencies for relation.
  *
  * Parameters:
- *	@in slot_idx: index of statistic struct
+ *	@in slotIdx: index of statistic struct
  *	@in tableName: temp table name
  *	@in spec: the sample info of special attribute for compute statistic
+ *	@in mincountTarget: target used to compute the minimum MCV count
  *
  * Returns: void
  */
 static void analyze_compute_mcv(
-    int* slot_idx, const char* tableName, AnalyzeSampleTableSpecInfo* spec, bool process_null)
+    int* slotIdx, const char* tableName, AnalyzeSampleTableSpecInfo* spec, int mincountTarget,
+    bool processNull)
 {
-    if (process_null) {
+    if (processNull) {
         /* Check if there is no remaining slot to hold null-mcv */
-        if (*slot_idx >= STATISTIC_NUM_SLOTS) {
+        if (*slotIdx >= STATISTIC_NUM_SLOTS) {
             elog(WARNING, "statistics read max stavalue slot");
             return;
         }
@@ -8046,13 +8005,13 @@ static void analyze_compute_mcv(
 
     DEBUG_MOD_START_TIMER(MOD_AUTOVAC);
     /* Compute real mincount for all sample rows of 2%. */
-    mincount = compute_mcv_mincount(spec->samplerows, spec->ndistinct, spec->mcv_list.stattarget);
+    mincount = compute_mcv_mincount(spec->samplerows, spec->ndistinct, mincountTarget);
     /* We should restrict the minimum of mincount as MIN_MCV_COUNT. */
     mincount = Max(mincount, MIN_MCV_COUNT);
 
     initStringInfo(&str);
 
-    if (process_null) {
+    if (processNull) {
         appendStringInfo(&str,
             "select %s, v_count from %s where not (%s) and not (%s)"
             "and v_count >= %.0f order by v_count desc, %s limit 100;",
@@ -8137,24 +8096,24 @@ static void analyze_compute_mcv(
         }
         (void)MemoryContextSwitchTo(old_context);
 
-        if (process_null) {
-            spec->stats->stakind[*slot_idx] = STATISTIC_KIND_NULL_MCV;
+        if (processNull) {
+            spec->stats->stakind[*slotIdx] = STATISTIC_KIND_NULL_MCV;
         } else {
-            spec->stats->stakind[*slot_idx] = STATISTIC_KIND_MCV;
+            spec->stats->stakind[*slotIdx] = STATISTIC_KIND_MCV;
         }
-        spec->stats->staop[*slot_idx] =
+        spec->stats->staop[*slotIdx] =
             (1 == spec->stats->num_attrs) ? ((StdAnalyzeData*)spec->stats->extra_data)->eqopr : 0;
-        spec->stats->stanumbers[*slot_idx] = mcv_freqs;
-        spec->stats->numnumbers[*slot_idx] = result.num_rows;
-        spec->stats->stavalues[*slot_idx] = mcv_values;
-        spec->stats->stanulls[*slot_idx] = mcv_nulls;
-        spec->stats->numvalues[*slot_idx] = result.num_rows * spec->stats->num_attrs;
+        spec->stats->stanumbers[*slotIdx] = mcv_freqs;
+        spec->stats->numnumbers[*slotIdx] = result.num_rows;
+        spec->stats->stavalues[*slotIdx] = mcv_values;
+        spec->stats->stanulls[*slotIdx] = mcv_nulls;
+        spec->stats->numvalues[*slotIdx] = result.num_rows * spec->stats->num_attrs;
 
         /*
          * Accept the defaults for stats->statypid and others. They have
          * been set before we were called (see vacuum.h)
          */
-        (*slot_idx)++;
+        (*slotIdx)++;
 
         /*
          * Save the last mcv as the start of the histgram value.
@@ -8168,7 +8127,7 @@ static void analyze_compute_mcv(
 
     pfree_ext(spiResult);
 
-    DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC, 
+    DEBUG_MOD_STOP_TIMER(MOD_AUTOVAC,
                         "Compute %d rows of MCV for table %s success.",
                         spec->mcv_list.num_mcv, tableName);
 }
@@ -8502,11 +8461,6 @@ static void do_analyze_compute_attr_stats(bool inh, Relation onerel, VacuumStmt*
         computeHist = false;
     }
 
-    if (computeMCV && !(u_sess->attr.attr_sql.enable_ai_stats &&
-                        u_sess->attr.attr_sql.multi_stats_type == BAYESNET_OPTION)) {
-        analyze_compute_mcv(&slot_idx, tableName, &spec);
-    }
-
     if (computeHist) {
         /* Do not collect histgram information for multi-column condition */
         if (spec.stats->num_attrs > 1) {
@@ -8519,6 +8473,12 @@ static void do_analyze_compute_attr_stats(bool inh, Relation onerel, VacuumStmt*
         if (!OidIsValid(ltopr)) {
             computeHist = false;
         }
+    }
+
+    if (computeMCV && !(u_sess->attr.attr_sql.enable_ai_stats &&
+                        u_sess->attr.attr_sql.multi_stats_type == BAYESNET_OPTION)) {
+        int mincountTarget = computeHist ? spec.hist_list.stattarget : spec.mcv_list.stattarget;
+        analyze_compute_mcv(&slot_idx, tableName, &spec, mincountTarget);
     }
 
     if (computeHist) {
@@ -8542,7 +8502,7 @@ static void do_analyze_compute_attr_stats(bool inh, Relation onerel, VacuumStmt*
      */
     if (computeMCV && spec.stats->num_attrs > 1 && !(u_sess->attr.attr_sql.enable_ai_stats &&
                                                      u_sess->attr.attr_sql.multi_stats_type == BAYESNET_OPTION)) {
-        analyze_compute_mcv(&slot_idx, tableName, &spec, true);
+        analyze_compute_mcv(&slot_idx, tableName, &spec, spec.mcv_list.stattarget, true);
     }
 
     if (spec.stats->num_attrs > 1 && u_sess->attr.attr_sql.enable_ai_stats &&
@@ -8555,7 +8515,7 @@ static void do_analyze_compute_attr_stats(bool inh, Relation onerel, VacuumStmt*
                     errmsg("Only NDV of multi-column statistics is created.")));
         }
     }
-    
+
 #ifndef ENABLE_MULTIPLE_NODES
     /* Functional dependency statistics is only available in single node */
     if (u_sess->attr.attr_sql.enable_functional_dependency && spec.stats->num_attrs > 1) {

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
- * http://license.coscl.org.cn/MulanPSL2
- *
+ *          http://license.coscl.org.cn/MulanPSL2
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * heapam.cpp
@@ -355,7 +353,7 @@ void HeapXlogInsertOperatorPage(RedoBufferInfo *buffer, void *recorddata, bool i
         phdr->pd_multi_base = 0;
 
         rec_data += sizeof(TransactionId);
-        /* 
+        /*
          * When it comes to the TDE record, we prefer to remake the init page in TDE format.
          * And set TDE flag which on the PAGE to the enabled state.
          */
@@ -435,7 +433,7 @@ void HeapXlogMultiInsertOperatorPage(RedoBufferInfo *buffer, const void *recored
         phdr->pd_multi_base = 0;
 
         rec_data += sizeof(TransactionId);
-        /* 
+        /*
          * When it comes to the TDE record, we prefer to remake the init page in TDE format.
          * And set TDE flag which on the PAGE to the enabled state.
          */
@@ -625,7 +623,7 @@ void HeapXlogUpdateOperatorNewpage(RedoBufferInfo *buffer, void *recorddata, boo
         phdr->pd_multi_base = 0;
 
         rec_data += sizeof(TransactionId);
-        /* 
+        /*
          * When it comes to the TDE record, we prefer to remake the init page in TDE format.
          * And set TDE flag which on the PAGE to the enabled state.
          */
@@ -1175,7 +1173,7 @@ static XLogRecParseState *HeapXlogVisibleParseBlock(XLogReaderState *record, uin
         }
         XLogRecSetBlockDataState(record, HEAP_VISIBLE_DATA_BLOCK_NUM, blockstate, BLOCK_DATA_MAIN_DATA_TYPE, true);
     }
-    
+
     return recordstatehead;
 }
 

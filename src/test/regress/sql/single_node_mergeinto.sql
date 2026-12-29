@@ -567,6 +567,19 @@ WHEN MATCHED THEN
 UPDATE SET vp.product_name = np.category, vp.category = np.product_name WHERE vp.product_name != 'play gym'
 WHEN NOT MATCHED THEN
 INSERT VALUES (np.product_id, np.product_name, np.category) WHERE np.category = 'books';
+
+WITH RECURSIVE m AS (
+    MERGE INTO products vp USING products np ON (vp.product_id = np.product_id)
+    WHEN NOT MATCHED THEN INSERT DEFAULT VALUES
+)
+VALUES (DEFAULT);
+
+WITH m AS (
+    MERGE INTO products vp USING products np ON (vp.product_id = np.product_id)
+    WHEN MATCHED THEN UPDATE SET category = 'unexpected'
+)
+SELECT 1;
+
 select * from products order by 1;
 
 drop table products;

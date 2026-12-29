@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * tidbitmap.cpp
@@ -91,28 +103,18 @@
 #define WORDS_PER_UHEAP_CHUNK ((PAGES_PER_UHEAP_CHUNK - 1) / BITS_PER_BITMAPWORD + 1)
 #define WORDS_PER_CHUNK ((PAGES_PER_CHUNK - 1) / BITS_PER_BITMAPWORD + 1)
 /* compare two entry node. For regular table, partitionOid is set to Invalid */
-#define IS_ENTRY_NODE_MATCH(tarNode, matchNode)                                                         \
-    ((tarNode).blockNo == (matchNode).blockNo && (tarNode).partitionOid == (matchNode).partitionOid &&  \
-        (tarNode).bucketid == (matchNode).bucketid)
+#define IS_ENTRY_NODE_MATCH(tarNode, matchNode) \
+    ((tarNode).blockNo == (matchNode).blockNo && (tarNode).partitionOid == (matchNode).partitionOid)
 
-#define IS_CHUNK_BEFORE_PAGE(chunkNode, pageNode)                   \
-    ((chunkNode).partitionOid < (pageNode).partitionOid             \
-        ? true                                                      \
-        : ((chunkNode).partitionOid > (pageNode).partitionOid       \
-            ? false                                                 \
-            : ((chunkNode).bucketid < (pageNode).bucketid           \
-                ? true                                              \
-                : ((chunkNode).bucketid > (pageNode).bucketid       \
-                    ? false                                         \
-                    : ((chunkNode).blockNo < (pageNode).blockNo ? true : false)))))
+#define IS_CHUNK_BEFORE_PAGE(chunkNode, pageNode) \
+    ((chunkNode).partitionOid < (pageNode).partitionOid || \
+        ((chunkNode).partitionOid == (pageNode).partitionOid && (chunkNode).blockNo < (pageNode).blockNo))
 /*
  * Used as key of hash table for PagetableEntry.
  */
 typedef struct PagetableEntryNode {
     BlockNumber blockNo;    /* page number (hashtable key) */
     Oid partitionOid;       /* used for GLOBAL partition index to indicate partition table */
-    int2 bucketid;          /* used for cross-bucket index on hashbucket table */
-    int2 padding;           /* padding to align with four bytes */
 } PagetableEntryNode;
 /*
  * The hashtable entries are represented by this data structure.  For
@@ -130,7 +132,7 @@ typedef struct PagetableEntryNode {
  */
 typedef struct PagetableEntry {
     PagetableEntryNode entryNode;
-    char status;         /* hash entry status */             
+    char status;         /* hash entry status */
     bool ischunk;        /* T = lossy storage, F = exact */
     bool recheck;        /* should the tuples be rechecked? */
     bitmapword
@@ -184,7 +186,6 @@ struct TIDBitmap {
     PagetableEntry** spages;  /* sorted exact-page list, or NULL */
     PagetableEntry** schunks; /* sorted lossy-chunk list, or NULL */
     bool is_global_part;   /* is global index */
-    bool is_crossbucket;   /* is crossbucket index */
     bool is_ustore;
     int max_tuples_page;
     int pages_per_chunk;
@@ -210,8 +211,9 @@ struct TBMIterator {
  */
 TBM_TEMPLATE static void tbm_create_pagetable(TIDBitmap* tbm);
 TBM_TEMPLATE static void tbm_init_handlers(TIDBitmap* tbm);
-TBM_TEMPLATE static void tbm_add_tuples(TIDBitmap* tbm, const ItemPointer tids, int ntids, bool recheck, Oid partitionOid = InvalidOid, int2 bucketid = InvalidBktId);
-TBM_TEMPLATE static void tbm_add_page(TIDBitmap* tbm, BlockNumber pageno, Oid partitionOid = InvalidOid, int2 bucketid = InvalidBktId);
+TBM_TEMPLATE static void tbm_add_tuples(TIDBitmap* tbm, const ItemPointer tids, int ntids, bool recheck,
+    Oid partitionOid);
+TBM_TEMPLATE static void tbm_add_page(TIDBitmap* tbm, BlockNumber pageno, Oid partitionOid);
 
 /* tid bitmap operation prototypes */
 TBM_TEMPLATE static void tbm_union(TIDBitmap* a, const TIDBitmap* bpage);
@@ -242,11 +244,7 @@ TBM_TEMPLATE static int tbm_comparator(const void* left, const void* right);
 static inline uint32 tbm_hash_complex_key(const void* key, Size keysize)
 {
     PagetableEntryNode* node = (PagetableEntryNode*)key;
-    uint32 ret = murmurhash32(node->blockNo);
-
-    ret = hash_combine(ret, murmurhash32(node->partitionOid));
-    ret = hash_combine(ret, murmurhash32(node->bucketid));
-    return ret;
+    return hash_combine(murmurhash32(node->blockNo), murmurhash32(node->partitionOid));
 }
 
 /* define hashtable mapping block numbers to PagetableEntry's */
@@ -268,14 +266,14 @@ static inline uint32 tbm_hash_complex_key(const void* key, Size keysize)
  * The bitmap will live in the memory context that is CurrentMemoryContext
  * at the time of this call.  It will be limited to (approximately) maxbytes
  * total memory consumption.
- * 
- * when GPI or CPI is involved. Both of them requires extra key(s) to create
- * the hashtable (partitionOid and bucketid to be exact).
+ *
+ * For partitioned or global indexes, the hash key includes the partition
+ * OID to distinguish blocks with the same number in different partitions.
  */
-TIDBitmap* tbm_create(long maxbytes, bool is_global_part, bool is_crossbucket, bool is_partitioned, bool is_ustore)
+TIDBitmap* tbm_create(long maxbytes, bool is_global_part, bool is_partitioned, bool is_ustore)
 {
     TIDBitmap* tbm = NULL;
-    bool complex_key = (is_global_part || is_crossbucket || is_partitioned);
+    bool complex_key = is_global_part || is_partitioned;
     long nbuckets;
 
     /* Create the TIDBitmap struct and zero all its fields */
@@ -284,13 +282,7 @@ TIDBitmap* tbm_create(long maxbytes, bool is_global_part, bool is_crossbucket, b
     tbm->mcxt = CurrentMemoryContext;
     tbm->status = TBM_EMPTY;
 
-    /*
-     * Fill TBM handlers base on the complexity of the keys.
-     * If the context requires complementary keys like partitionOid or
-     * bucketid, we use generic dynamichash table to accomodate bitmap.
-     * Otherwise, we use a more cache-friendly hash table to do the
-     * trick.
-     */
+    /* The simple hash table supports only block numbers as keys. */
     if (!complex_key && u_sess->attr.attr_common.enable_indexscan_optimization) {
         tbm_init_handlers<TBM_SIMPLE_HASH>(tbm);
     } else {
@@ -300,7 +292,7 @@ TIDBitmap* tbm_create(long maxbytes, bool is_global_part, bool is_crossbucket, b
     /*
      * Estimate number of hashtable entries we can have within maxbytes. This
      * estimates the hash cost as at sizeof(PagetableEntry), which is good enough
-     * for our purpose. Alse count an extra pointer per hash entry for the arrays 
+     * for our purpose. Alse count an extra pointer per hash entry for the arrays
      * created during iteration readout.
      */
     nbuckets = tbm_calculate_entries(maxbytes, complex_key);
@@ -309,7 +301,6 @@ TIDBitmap* tbm_create(long maxbytes, bool is_global_part, bool is_crossbucket, b
 
     /* Set TBM index & storage attributes */
     tbm->is_global_part = is_global_part;
-    tbm->is_crossbucket = is_crossbucket;
     tbm->is_ustore = is_ustore;
 
     if (is_ustore) {
@@ -356,7 +347,7 @@ TBMHandler tbm_get_handler(TIDBitmap* tbm)
  * Since this is a moderately expensive proposition, we don't do it until we have to.
  */
 TBM_TEMPLATE static void tbm_create_pagetable(TIDBitmap* tbm)
-{   
+{
     errno_t rc = EOK;
 
     Assert(tbm->status != TBM_HASH);
@@ -425,11 +416,10 @@ void tbm_free(TIDBitmap* tbm)
  * tbm_calculate_entries
  *
  * Estimate number of hashtable entries we can have within maxbytes.
- * complex_keys is set when evaluating bitmaps with partitioned
- * relations (e.g GPI, CBI etc.)
+ * Set complex_keys when the hash key includes the partition OID.
  */
 long tbm_calculate_entries(double maxbytes, bool complex_keys)
-{   
+{
     long nbuckets;
 
     /*
@@ -457,7 +447,7 @@ long tbm_calculate_entries(double maxbytes, bool complex_keys)
  * If recheck is true, then the recheck flag will be set in the
  * TBMIterateResult when any of these tuples are reported out.
  */
-TBM_TEMPLATE void tbm_add_tuples(TIDBitmap* tbm, const ItemPointer tids, int ntids, bool recheck, Oid partitionOid, int2 bucketid)
+TBM_TEMPLATE void tbm_add_tuples(TIDBitmap* tbm, const ItemPointer tids, int ntids, bool recheck, Oid partitionOid)
 {
     int i;
     BlockNumber currblk = InvalidBlockNumber;
@@ -467,7 +457,7 @@ TBM_TEMPLATE void tbm_add_tuples(TIDBitmap* tbm, const ItemPointer tids, int nti
     for (i = 0; i < ntids; i++) {
         BlockNumber blk = ItemPointerGetBlockNumber(tids + i);
         OffsetNumber off = ItemPointerGetOffsetNumber(tids + i);
-        PagetableEntryNode pageNode = {blk, partitionOid, bucketid};
+        PagetableEntryNode pageNode = {blk, partitionOid};
         int wordnum, bitnum;
 
         /* safety check to ensure we don't overrun bit array bounds */
@@ -490,7 +480,7 @@ TBM_TEMPLATE void tbm_add_tuples(TIDBitmap* tbm, const ItemPointer tids, int nti
         if (page == NULL) {
             continue;
         }
-					
+
         if (page->ischunk) {
             /* The page is a lossy chunk header, set bit for itself */
             wordnum = bitnum = 0;
@@ -515,9 +505,9 @@ TBM_TEMPLATE void tbm_add_tuples(TIDBitmap* tbm, const ItemPointer tids, int nti
  * This causes the whole page to be reported (with the recheck flag)
  * when the TIDBitmap is scanned.
  */
-TBM_TEMPLATE void tbm_add_page(TIDBitmap* tbm, BlockNumber pageno, Oid partitionOid, int2 bucketid)
+TBM_TEMPLATE void tbm_add_page(TIDBitmap* tbm, BlockNumber pageno, Oid partitionOid)
 {
-    PagetableEntryNode pnode = {pageno, partitionOid, bucketid};
+    PagetableEntryNode pnode = {pageno, partitionOid};
     /* Enter the page in the bitmap, or mark it lossy if already present */
     tbm_mark_page_lossy<type>(tbm, pnode);
     /* If we went over the memory limit, lossify some more pages */
@@ -543,8 +533,8 @@ TBM_TEMPLATE void tbm_union(TIDBitmap* a, const TIDBitmap* b)
     if (b->status == TBM_ONE_PAGE) {
         tbm_union_page<type>(a, &b->entry1);
         return;
-    } 
-    
+    }
+
     Assert(b->status == TBM_HASH);
 
     if (type == TBM_SIMPLE_HASH) {
@@ -559,7 +549,7 @@ TBM_TEMPLATE void tbm_union(TIDBitmap* a, const TIDBitmap* b)
         while ((bpage = (PagetableEntry*)hash_seq_search(&status)) != NULL) {
             tbm_union_page<type>(a, bpage);
         }
-    }     
+    }
 }
 
 /* Process one page of b during a union op */
@@ -579,7 +569,7 @@ TBM_TEMPLATE static void tbm_union_page(TIDBitmap* a, const PagetableEntry* bpag
                 pg = bpage->entryNode.blockNo + (wordnum * BITS_PER_BITMAPWORD);
                 while (w != 0) {
                     if (w & 1) {
-                        PagetableEntryNode unionNode = {pg, bpage->entryNode.partitionOid, bpage->entryNode.bucketid};
+                        PagetableEntryNode unionNode = {pg, bpage->entryNode.partitionOid};
                         tbm_mark_page_lossy<type>(a, unionNode);
                     }
                     pg++;
@@ -615,7 +605,7 @@ TBM_TEMPLATE static void tbm_union_page(TIDBitmap* a, const PagetableEntry* bpag
  * a is modified in-place, b is not changed
  */
 TBM_TEMPLATE void tbm_intersect(TIDBitmap* a, const TIDBitmap* b)
-{   
+{
     PagetableEntry* apage = NULL;
 
     Assert(!a->iterating);
@@ -708,7 +698,7 @@ TBM_TEMPLATE static bool tbm_intersect_page(TIDBitmap* a, PagetableEntry* apage,
                 bitnum = 0;
                 while (w != 0) {
                     if (w & 1) {
-                        PagetableEntryNode pNode = {pg, apage->entryNode.partitionOid, apage->entryNode.bucketid};
+                        PagetableEntryNode pNode = {pg, apage->entryNode.partitionOid};
                         if (b->simple_pagetable != NULL) {
                             if (!tbm_page_is_lossy<TBM_SIMPLE_HASH>(b, pNode) &&
                                 tbm_find_pageentry<type>(b, pNode) == NULL) {
@@ -928,14 +918,12 @@ TBMIterateResult* tbm_iterate(TBMIterator* iterator)
         PagetableEntryNode pnode = {
             chunk->entryNode.blockNo + iterator->schunkbit,
             chunk->entryNode.partitionOid,
-            chunk->entryNode.bucketid
         };
         if (iterator->spageptr >= tbm->npages ||
             IS_CHUNK_BEFORE_PAGE(pnode, tbm->spages[iterator->spageptr]->entryNode)) {
             /* Return a lossy page indicator from the chunk */
             output->blockno = pnode.blockNo;
             output->partitionOid = pnode.partitionOid;
-            output->bucketid = pnode.bucketid;
             output->ntuples = -1;
             output->recheck = true;
             iterator->schunkbit++;
@@ -974,7 +962,6 @@ TBMIterateResult* tbm_iterate(TBMIterator* iterator)
         }
         output->blockno = page->entryNode.blockNo;
         output->partitionOid = page->entryNode.partitionOid;
-        output->bucketid = page->entryNode.bucketid;
         output->ntuples = ntuples;
         output->recheck = page->recheck;
         iterator->spageptr++;
@@ -1009,7 +996,7 @@ TBM_TEMPLATE static const PagetableEntry* tbm_find_pageentry(const TIDBitmap* tb
     if (tbm->nentries == 0) { /* in case pagetable doesn't exist */
         return NULL;
     }
-    
+
     if (tbm->status == TBM_ONE_PAGE) {
         page = &tbm->entry1;
         if (!IS_ENTRY_NODE_MATCH(page->entryNode, pageNode)) {
@@ -1024,7 +1011,7 @@ TBM_TEMPLATE static const PagetableEntry* tbm_find_pageentry(const TIDBitmap* tb
     } else {
         page = (PagetableEntry*)hash_search(tbm->pagetable, (void*)&pageNode, HASH_FIND, NULL);
     }
-    
+
     if (page == NULL) {
         return NULL;
     }
@@ -1086,7 +1073,6 @@ TBM_TEMPLATE static PagetableEntry* tbm_get_pageentry(TIDBitmap* tbm, PagetableE
         }
         page->entryNode.blockNo = pageNode.blockNo;
         page->entryNode.partitionOid = pageNode.partitionOid;
-        page->entryNode.bucketid = pageNode.bucketid;
         /* must count it too */
         tbm->nentries++;
         tbm->npages++;
@@ -1112,14 +1098,14 @@ TBM_TEMPLATE static bool tbm_page_is_lossy(const TIDBitmap* tbm, PagetableEntryN
 
     bitno = pageNode.blockNo % tbm->pages_per_chunk;
     chunkPageNo = pageNode.blockNo - bitno;
-    PagetableEntryNode chunkNode = {chunkPageNo, pageNode.partitionOid, pageNode.bucketid};
+    PagetableEntryNode chunkNode = {chunkPageNo, pageNode.partitionOid};
 
     if (type == TBM_SIMPLE_HASH) {
         page = pagetable_lookup(tbm->simple_pagetable, chunkNode.blockNo);
     } else {
         page = (PagetableEntry*)hash_search(tbm->pagetable, (void*)&chunkNode, HASH_FIND, NULL);
     }
-    
+
     if (page != NULL && page->ischunk) {
         int wordnum = WORDNUM(bitno);
         int bitnum = BITNUM(bitno);
@@ -1155,7 +1141,7 @@ TBM_TEMPLATE static void tbm_mark_page_lossy(TIDBitmap* tbm, PagetableEntryNode 
 
     bitno = pageNode.blockNo % tbm->pages_per_chunk;
     chunkPageNo = pageNode.blockNo - bitno;
-    PagetableEntryNode chunkNode = {chunkPageNo, pageNode.partitionOid, pageNode.bucketid};
+    PagetableEntryNode chunkNode = {chunkPageNo, pageNode.partitionOid};
     /*
      * Remove any extant non-lossy entry for the page.	If the page is its own
      * chunk header, however, we skip this and handle the case below.
@@ -1282,7 +1268,7 @@ TBM_TEMPLATE static inline void tbm_lossify_generic_iterate(TIDBitmap* tbm)
         if ((page->entryNode.blockNo % tbm->pages_per_chunk) == 0) {
             continue;
         }
-        
+
         /* This does the dirty work ... */
         tbm_mark_page_lossy<type>(tbm, page->entryNode);
 
@@ -1317,7 +1303,7 @@ TBM_TEMPLATE static inline void tbm_lossify_simple_iterate(TIDBitmap* tbm)
         if ((page->entryNode.blockNo % tbm->pages_per_chunk) == 0) {
             continue;
         }
-        
+
         /* This does the dirty work ... */
         tbm_mark_page_lossy<type>(tbm, page->entryNode);
 
@@ -1334,7 +1320,7 @@ TBM_TEMPLATE static inline void tbm_lossify_simple_iterate(TIDBitmap* tbm)
          * Note: tbm_mark_page_lossy may have inserted a lossy chunk into the
          * hashtable and may have deleted the non-lossy chunk.  We can
          * continue the same hash table scan, since failure to visit one
-         * element or visiting the newly inserted element,isn't fatal. 
+         * element or visiting the newly inserted element,isn't fatal.
          */
     }
 }
@@ -1359,10 +1345,6 @@ TBM_TEMPLATE static int tbm_comparator(const void* left, const void* right)
             return -1;
         } else if (l.partitionOid > r.partitionOid) {
             return 1;
-        } else if (l.bucketid < r.bucketid) {
-            return -1;
-        } else if (l.bucketid > r.bucketid) {
-            return 1;
         } else if (l.blockNo < r.blockNo) {
             return -1;
         } else if (l.blockNo > r.blockNo) {
@@ -1386,12 +1368,4 @@ bool tbm_is_global(const TIDBitmap* tbm)
 void tbm_set_global(TIDBitmap* tbm, bool val)
 {
     tbm->is_global_part = val;
-}
-
-/*
- * check if the tid bitmap for crossbucket index.
- */
-bool tbm_is_crossbucket(const TIDBitmap* tbm)
-{
-    return tbm->is_crossbucket;
 }

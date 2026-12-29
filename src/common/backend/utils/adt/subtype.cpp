@@ -1,17 +1,14 @@
-
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * subtype.cpp
@@ -73,7 +70,7 @@ Datum subtype_in(PG_FUNCTION_ARGS)
     }
     subType = PG_GETARG_OID(1);
     typmod = PG_GETARG_INT32(2);
-    
+
     /* Try to get cache , if it fails, cache the required information */
     myExtra = (SubtypeIOData*)fcinfo->flinfo->fn_extra;
     if (myExtra == NULL) {
@@ -89,7 +86,7 @@ Datum subtype_in(PG_FUNCTION_ARGS)
 
     /* Do the necessary checks */
     subtype_check_input(Int32GetDatum(value), (string == NULL), myExtra);
-    
+
     if (string == NULL) {
         PG_RETURN_NULL();
     } else {

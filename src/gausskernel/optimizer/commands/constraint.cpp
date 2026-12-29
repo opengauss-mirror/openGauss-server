@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * constraint.cpp
  *	  openGauss CONSTRAINT support code.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -24,9 +34,6 @@
 #include "utils/rel.h"
 #include "utils/rel_gs.h"
 #include "utils/snapmgr.h"
-
-#define RELATION_GET_BUCKET_REL(fakeRel, bucketId) \
-    ((!RELATION_CREATE_BUCKET(fakeRel)) ? (fakeRel) : bucketGetRelation((fakeRel), NULL, (bucketId)))
 
 #define GET_EXECUTOR_STATE(indexInfo, estate, econtext, slot)                              \
     do {                                                                                   \
@@ -70,7 +77,6 @@ Datum unique_key_recheck(PG_FUNCTION_ARGS)
     Partition indexPart = NULL;
     Relation partRel = NULL;
     Relation idxPartRel = NULL;
-    int2 bucketid;
     Oid tableOid;
     /*
      * Make sure this is being called as an AFTER ROW trigger.	Note:
@@ -122,7 +128,6 @@ Datum unique_key_recheck(PG_FUNCTION_ARGS)
      */
     tmptid   = new_row->t_self;
     tableOid = new_row->t_tableOid;
-    bucketid = new_row->t_bucketId;
 
     fakeRel = trigdata->tg_relation;
     if (RelationIsPartitioned(trigdata->tg_relation)) {
@@ -130,15 +135,11 @@ Datum unique_key_recheck(PG_FUNCTION_ARGS)
         partRel = partitionGetRelation(trigdata->tg_relation, part);
         fakeRel = partRel;
     }
-    fakeRel = RELATION_GET_BUCKET_REL(fakeRel, bucketid);
 
     if (!TableIndexFetchTupleCheck(fakeRel, &tmptid, SnapshotSelf, NULL)) {
         /*
          * All rows in the HOT chain are dead, so skip the check.
          */
-        if (bucketid != InvalidBktId) {
-            bucketCloseRelation(fakeRel);
-        }
         if (part != NULL) {
             releaseDummyRelation(&partRel);
             partitionClose(trigdata->tg_relation, part, AccessShareLock);
@@ -159,7 +160,6 @@ Datum unique_key_recheck(PG_FUNCTION_ARGS)
         idxPartRel = partitionGetRelation(indexRel, indexPart);
         fakeIdxRel = idxPartRel;
     }
-    fakeIdxRel = RELATION_GET_BUCKET_REL(fakeIdxRel, bucketid);
     indexInfo = BuildIndexInfo(fakeIdxRel);
 
     /*
@@ -218,18 +218,12 @@ Datum unique_key_recheck(PG_FUNCTION_ARGS)
         FreeExecutorState(estate);
     ExecDropSingleTupleTableSlot(slot);
 
-    if (RelationIsBucket(fakeIdxRel)) {
-        bucketCloseRelation(fakeIdxRel);
-    }
     if (indexPart != NULL) {
         releaseDummyRelation(&idxPartRel);
         partitionClose(indexRel, indexPart, RowExclusiveLock);
     }
     index_close(indexRel, RowExclusiveLock);
 
-    if (bucketid != InvalidBktId) {
-        bucketCloseRelation(fakeRel);
-    }
     if (part != NULL) {
         releaseDummyRelation(&partRel);
         partitionClose(trigdata->tg_relation, part, AccessShareLock);

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeIndexscan.cpp
  *	  Routines to support indexed scans of relations
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -113,12 +123,9 @@ static TupleTableSlot* IndexNext(IndexScanState* node)
                 break;
             }
         } else {
-            if ((tuple = scan_handler_idx_getnext(scandesc, direction, InvalidOid, InvalidBktId,
-                                                  &node->ss.ps.state->have_current_xact_date)) == NULL) {
+            if ((tuple = scan_handler_idx_getnext(scandesc, direction, &estate->have_current_xact_date)) == NULL) {
                 break;
             }
-            /* Update indexScan, because hashbucket may switch current index in scan_handler_idx_getnext */
-            indexScan = GetIndexScanDesc(scandesc);
             /*
              * Store the scanned tuple in the scan tuple slot of the scan state.
              * Note: we pass 'false' because tuples returned by amgetnext are
@@ -210,7 +217,6 @@ static TupleTableSlot* IndexNextWithReorder(IndexScanState* node)
         for(;;) {
             CHECK_FOR_INTERRUPTS();
             if ((tuple = scan_handler_idx_getnext(scandesc, ForwardScanDirection,
-                                                  InvalidOid, InvalidBktId,
                                                   &node->ss.ps.state->have_current_xact_date)) == NULL) {
                 /*
                  * No more tuples from the index.  But we still need to drain any
@@ -875,7 +881,7 @@ void ExecInitIndexRelation(IndexScanState* node, EState* estate, int eflags)
     IndexScan *index_scan = (IndexScan *)node->ss.ps.plan;
     int dop = index_scan->scan.plan.dop;
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(index_state->iss_RelationDesc, &index_scan->scan, &index_state->ss);
@@ -1145,8 +1151,12 @@ IndexScanState* ExecInitIndexScan(IndexScan* node, EState* estate, int eflags)
             Oid opfamily;
             int16 strategy;
 
-            PrepareSortSupportFromOrderingOp(node->indexorderbyops[i],
-                                             &index_state->iss_SortSupport[i]);
+            /* Comparison shims (for example money/interval KNN) allocate here. */
+            SortSupport orderbySort = &index_state->iss_SortSupport[i];
+            orderbySort->ssup_cxt = CurrentMemoryContext;
+            orderbySort->ssup_collation = exprCollation((Node*)list_nth(node->indexorderbyorig, i));
+            orderbySort->ssup_nulls_first = false;
+            PrepareSortSupportFromOrderingOp(node->indexorderbyops[i], orderbySort);
 
             if (!get_ordering_op_properties(node->indexorderbyops[i],
                                             &opfamily, &orderbyType, &strategy)) {
@@ -1197,7 +1207,7 @@ IndexScanState* ExecInitIndexScan(IndexScan* node, EState* estate, int eflags)
     if (index_state->iss_ScanDesc == NULL) {
         index_state->ss.ps.stubType = PST_Scan;
     } else if (index_state->iss_NumRuntimeKeys == 0) {
-        scan_handler_idx_rescan_local(index_state->iss_ScanDesc,
+        scan_handler_idx_rescan(index_state->iss_ScanDesc,
             index_state->iss_ScanKeys,
             index_state->iss_NumScanKeys,
             index_state->iss_OrderByKeys,
@@ -1519,7 +1529,7 @@ void ExecIndexBuildScanKeys(PlanState* plan_state, Relation index, List* quals, 
                 ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED),
                         errmsg("n_sub_key can not be zero")));
             }
-            
+
             /* Mark the last subsidiary scankey correctly */
             first_sub_key[n_sub_key - 1].sk_flags |= SK_ROW_END;
             /*
@@ -1795,7 +1805,7 @@ static void ExecInitNextPartitionForIndexScan(IndexScanState* node)
         (ScanState*)node, NULL, dop, node->ss.ps.plan->plan_node_id);
 
     if (node->iss_ScanDesc != NULL) {
-        scan_handler_idx_rescan_local(
+        scan_handler_idx_rescan(
             node->iss_ScanDesc, node->iss_ScanKeys, node->iss_NumScanKeys,
             node->iss_OrderByKeys, node->iss_NumOrderByKeys, dop, node->ss.ps.plan->plan_node_id);
     }
@@ -1842,15 +1852,15 @@ void ExecInitPartitionForIndexScan(IndexScanState* index_state, EState* estate)
         lock = (relis_target ? RowExclusiveLock : AccessShareLock);
         index_state->ss.lockMode = lock;
         index_state->lockMode = lock;
-        
+
         PruningResult* resultPlan = NULL;
-        
+
         if (plan->scan.pruningInfo->expr != NULL) {
             resultPlan = GetPartitionInfo(plan->scan.pruningInfo, estate, current_relation);
         } else {
             resultPlan = plan->scan.pruningInfo;
         }
-        
+
         if (resultPlan->ls_rangeSelectedPartitions != NULL) {
             index_state->ss.part_id = resultPlan->ls_rangeSelectedPartitions->length;
         } else {

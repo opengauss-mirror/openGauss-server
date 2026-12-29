@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * spi.cpp
  * 				Server Programming Interface
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -298,21 +308,21 @@ void SPI_start_transaction(List* transactionHead)
     SetUserIdAndSecContext(savedCurrentUser, saveSecContext);
 }
 
-/* 
- * Firstly Call this to check whether commit/rollback statement is supported, then call 
+/*
+ * Firstly Call this to check whether commit/rollback statement is supported, then call
  * SPI_commit/SPI_rollback to change transaction state.
  */
 void SPI_stp_transaction_check(bool read_only, bool savepoint)
 {
     /* Can not commit/rollback if it's atomic is true */
     if (u_sess->SPI_cxt._current->atomic) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_TRANSACTION_TERMINATION), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_TRANSACTION_TERMINATION),
             errmsg("%s", u_sess->SPI_cxt.forbidden_commit_rollback_err_msg)));
     }
 
     /* If commit/rollback is not within store procedure report error */
     if (!u_sess->SPI_cxt.is_stp) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_TRANSACTION_TERMINATION), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_TRANSACTION_TERMINATION),
             errmsg("cannot commit/rollback/savepoint within function or procedure started by trigger")));
     }
 
@@ -324,20 +334,20 @@ void SPI_stp_transaction_check(bool read_only, bool savepoint)
 #ifdef ENABLE_MULTIPLE_NODES
     /* Can not commit/rollback at non-CN nodes */
     if (!IS_PGXC_COORDINATOR || IsConnFromCoord()) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_TRANSACTION_TERMINATION), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_TRANSACTION_TERMINATION),
             errmsg("cannot commit/rollback/savepoint at non-CN node")));
     }
 #endif
 
     if (read_only) {
         pipelined_readonly_ereport();
-        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("commit/rollback/savepoint is not allowed in a non-volatile function")));
             /* translator: %s is a SQL statement name */
     }
 
     if (!savepoint && IsStpInOuterSubTransaction()) {
-        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+        ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
             errmsg("commit/rollback is not allowed in outer sub transaction block.")));
 
     }
@@ -379,7 +389,7 @@ void SPI_commit()
                 errmsg("unexpected error happended when execute plsql commit/rollback")));
     }
     u_sess->SPI_cxt._current->internal_xact = false;
-  
+
     return;
 }
 
@@ -628,7 +638,7 @@ void SPICleanup(void)
 {
     u_sess->SPI_cxt._current = NULL;
     u_sess->SPI_cxt._connected = u_sess->SPI_cxt._curid = -1;
-    SPI_processed = 0; 
+    SPI_processed = 0;
     u_sess->SPI_cxt.lastoid = InvalidOid;
     SPI_tuptable = NULL;
 }
@@ -699,7 +709,7 @@ void AtEOSubXact_SPI(bool isCommit, SubTransactionId mySubid, bool STP_rollback,
         if (connection->execCxt && need_free_context) {
             MemoryContextDelete(connection->execCxt);
             connection->execCxt = NULL;
-        }    
+        }
         if (connection->procCxt && need_free_context) {
             MemoryContextDelete(connection->procCxt);
             connection->procCxt = NULL;
@@ -857,8 +867,8 @@ int SPI_execute_direct(const char *remote_sql, char *nodename, parse_query_func 
 }
 #endif
 
-/* 
- * Parse, plan, and execute a query string 
+/*
+ * Parse, plan, and execute a query string
  * @isCollectParam: default false, is used to collect sql info in sqladvisor online mode.
  */
 int SPI_execute(const char *src, bool read_only, long tcount, bool isCollectParam, parse_query_func parser)
@@ -1634,13 +1644,13 @@ Portal SPI_cursor_open_with_args(const char *name, const char *src, int nargs, O
     errno_t errorno = EOK;
 
     if (src == NULL || nargs < 0) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             errmsg("open cursor with args has invalid arguments,%s",
                 (src == NULL) ? "query string is NULL" : "argument number is less than zero.")));
     }
 
     if (nargs > 0 && (argtypes == NULL || Values == NULL)) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
             errmsg("open cursor with args has invalid arguments,%s",
                 (argtypes == NULL) ? "argument type is NULL" : "value is NULL")));
     }
@@ -2881,7 +2891,7 @@ static int _SPI_execute_plan0(SPIPlanPtr plan, ParamListInfo paramLI, Snapshot s
                 } else if (IsA(stmt, TransactionStmt)) {
                     my_res = SPI_ERROR_TRANSACTION;
                     goto fail;
-                } 
+                }
             }
 
             if (read_only && !CommandIsReadOnly(stmt)) {
@@ -2909,7 +2919,7 @@ static int _SPI_execute_plan0(SPIPlanPtr plan, ParamListInfo paramLI, Snapshot s
                 Snapshot snap = ActiveSnapshotSet() ? GetActiveSnapshot() : InvalidSnapshot;
 
 #ifndef ENABLE_MULTIPLE_NODES
-                Port *MyPort = u_sess->proc_cxt.MyProcPort; 
+                Port *MyPort = u_sess->proc_cxt.MyProcPort;
                 if (MyPort && MyPort->protocol_config && MyPort->protocol_config->fn_set_DR_params) {
                     MyPort->protocol_config->fn_set_DR_params(dest, ((PlannedStmt *)stmt)->planTree->targetlist);
                 }
@@ -3271,7 +3281,7 @@ static int _SPI_pquery(QueryDesc *queryDesc, bool fire_triggers, long tcount, bo
     switch (operation) {
         case CMD_SELECT:
             Assert(queryDesc->plannedstmt->utilityStmt == NULL);
-            if (queryDesc->dest->mydest != DestSPI 
+            if (queryDesc->dest->mydest != DestSPI
 #ifndef ENABLE_MULTIPLE_NODES
                 && queryDesc->dest->mydest != DestRemote
 #endif
@@ -3979,14 +3989,14 @@ void spi_exec_with_callback(CommandDest dest, const char *src, bool read_only, l
     }
     PG_END_TRY();
 }
-/* 
- * SPI_forbid_exec_push_down_with_exception 
+/*
+ * SPI_forbid_exec_push_down_with_exception
  * Function with exception can't be pushed down,because the
  * exception start a subtransaction in DN Node,it will cause the result
  * incorrect
  * Returns: Void
  */
-void SPI_forbid_exec_push_down_with_exception() 
+void SPI_forbid_exec_push_down_with_exception()
 {
     if (u_sess->SPI_cxt.current_stp_with_exception && IS_PGXC_DATANODE && IsConnFromCoord()) {
         ereport(FATAL, (errmsg("the function or procedure with exception can't be pushed down for execution")));
@@ -4008,7 +4018,7 @@ TransactionId SPI_get_top_transaction_id()
         return t_thrd.proc->lxid;
     } else {
         return InvalidTransactionId;
-    }    
+    }
 #else
     return t_thrd.proc->lxid;
 #endif
@@ -4029,7 +4039,7 @@ void InitSPIPlanCxt()
     /* initialize memory context */
     if (g_instance.spi_plan_cxt.global_spi_plan_context == NULL) {
         g_instance.spi_plan_cxt.global_spi_plan_context = AllocSetContextCreate(
-            g_instance.instance_context, "SPIPlanContext", 
+            g_instance.instance_context, "SPIPlanContext",
             ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE, SHARED_CONTEXT);
     }
 }

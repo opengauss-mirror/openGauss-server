@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * fe-connect.cpp
  *	  functions related to setting up a connection to the backend
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -1454,7 +1464,7 @@ static void connectFailureMessage(PGconn* conn, int errorno)
 #if defined(WIN32) || defined(_WIN64)
             rcs = strcpy_s(host_addr, NI_MAXHOST, "inet_net_ntop() unsupported on Windows");
 #else
-            if (inet_net_ntop(AF_INET, 
+            if (inet_net_ntop(AF_INET,
                 &((struct sockaddr_in*)addr)->sin_addr.s_addr, 32, host_addr, sizeof(host_addr)) == NULL) {
                 rcs = strcpy_s(host_addr, NI_MAXHOST, "???");
             }
@@ -1465,7 +1475,7 @@ static void connectFailureMessage(PGconn* conn, int errorno)
 #if defined(WIN32) || defined(_WIN64)
             rcs = strcpy_s(host_addr, NI_MAXHOST, "inet_net_ntop() unsupported on Windows");
 #else
-            if (inet_net_ntop(AF_INET6, 
+            if (inet_net_ntop(AF_INET6,
                 &((struct sockaddr_in6*)addr)->sin6_addr.s6_addr, 128, host_addr, sizeof(host_addr)) == NULL) {
                 rcs = strcpy_s(host_addr, NI_MAXHOST, "???");
             }
@@ -1858,8 +1868,8 @@ static int connectDBComplete(PGconn* conn)
                 destroyPQExpBuffer(errMsgBuf);
 #endif
                 char* replication = conn->replication;
-                if (conn->status == CONNECTION_OK && (replication == NULL || strcasecmp(replication, "false") == 0 || 
-                    strcasecmp(replication, "off") == 0 || strcasecmp(replication, "no") == 0 || 
+                if (conn->status == CONNECTION_OK && (replication == NULL || strcasecmp(replication, "false") == 0 ||
+                    strcasecmp(replication, "off") == 0 || strcasecmp(replication, "no") == 0 ||
                     strcasecmp(replication, "0") == 0)) {
                     PQgetDBCompatibility(conn);
                 }

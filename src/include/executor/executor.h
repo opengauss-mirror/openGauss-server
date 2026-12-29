@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * executor.h
@@ -247,8 +259,8 @@ extern ExecRowMark* ExecFindRowMark(EState* estate, Index rti);
 extern ExecAuxRowMark* ExecBuildAuxRowMark(ExecRowMark* erm, List* targetlist);
 extern TupleTableSlot* EvalPlanQual(EState* estate, EPQState* epqstate, Relation relation, Index rti,
     int lockmode, ItemPointer tid, TransactionId priorXmax, bool partRowMoveUpdate);
-extern HeapTuple heap_lock_updated(
-    CommandId cid, Relation relation, int lockmode, ItemPointer tid, TransactionId priorXmax);
+extern HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, ItemPointer tid,
+    TransactionId priorXmax, LockWaitPolicy waitPolicy, int waitSec, bool* wouldBlock);
 extern TupleTableSlot* EvalPlanQualUHeap(EState* estate, EPQState* epqstate, Relation relation, Index rti, ItemPointer tid, TransactionId priorXmax);
 extern TupleTableSlot *EvalPlanQualUSlot(EPQState *epqstate, Relation relation, Index rti);
 extern HeapTuple EvalPlanQualFetch(
@@ -684,11 +696,11 @@ extern IndexUniqueCheck ExecGetIndexUniqueCheck(
     Relation heapRelation, Relation indexRelation, bool hasConflict);
 extern List* ExecInsertIndexTuples(
     TupleTableSlot* slot, ItemPointer tupleid, EState* estate, Relation targetPartRel,
-    Partition p, int2 bucketId, bool* conflict, Bitmapset *modifiedIdxAttrs, bool inplaceUpdated = false,
+    Partition p, bool* conflict, Bitmapset *modifiedIdxAttrs, bool inplaceUpdated = false,
     List *arbiterIndexes = NULL);
 extern bool ExecCheckIndexConstraints(TupleTableSlot *slot, EState *estate, Relation targetRel, Partition p,
-                                      bool *isgpi, int2 bucketId, ConflictInfoData *conflictInfo,
-                                      Oid *conflictPartOid = NULL, int2 *conflictBucketId = NULL,
+                                      bool *isgpi, ConflictInfoData *conflictInfo,
+                                      Oid *conflictPartOid = NULL,
                                       List *arbiterIndexes = NULL);
 
 extern void ExecDeleteIndexTuples(TupleTableSlot* slot, ItemPointer tupleid, EState* estate,

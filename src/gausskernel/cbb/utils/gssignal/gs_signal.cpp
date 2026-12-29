@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * File Name	: gs_signal.cpp
@@ -680,6 +678,9 @@ static bool gs_signal_handle_check(const GsSndSignal* local_node)
     switch (local_node->check.check_type) {
         case SIGNAL_CHECK_EXECUTOR_STOP:
         case SIGNAL_CHECK_STREAM_STOP: {
+            if (t_thrd.int_cxt.ignoreSessionBackendSignal) {
+                return false;
+            }
             if (u_sess != NULL && local_node->check.debug_query_id == u_sess->debug_query_id) {
                 return true;
             }
@@ -692,6 +693,9 @@ static bool gs_signal_handle_check(const GsSndSignal* local_node)
             return false;
         }
         case SIGNAL_CHECK_SESS_KEY: {
+            if (t_thrd.int_cxt.ignoreSessionBackendSignal) {
+                return false;
+            }
             return (u_sess != NULL && local_node->check.session_id == u_sess->session_id);
         }
         case SIGNAL_CHECK_BACKTRACE: {

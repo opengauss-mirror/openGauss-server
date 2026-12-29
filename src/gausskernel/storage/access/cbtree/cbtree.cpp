@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * cbtree.cpp
@@ -75,7 +73,7 @@ Datum cbtreebuild(PG_FUNCTION_ARGS)
         heapScanAttrNumbers[i] = indexInfo->ii_KeyAttrNumbers[i];
         if (heapScanAttrNumbers[i] < 1) {
             ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                    (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                      errmsg("Invalid index column, attribute column index is %d", heapScanAttrNumbers[i])));
         }
         transferFuncs[i] = GetTransferFuncByTypeOid(heapRel->rd_att->attrs[heapScanAttrNumbers[i] - 1].atttypid);
@@ -231,7 +229,7 @@ void CheckUniqueOnOtherIdx(Relation index, Relation heapRel, Datum* values, cons
     element.itup = itup;
     element.itemsz = MAXALIGN(IndexTupleSize(itup));
     is_unique = SearchBufferAndCheckUnique(
-        index, itup, UNIQUE_CHECK_YES, heapRel, NULL, NULL, cudescScan, &element, values, isnull);
+        index, itup, UNIQUE_CHECK_YES, heapRel, NULL, cudescScan, &element, values, isnull);
 
     buf = element.buffer;
     stack = element.btStack;

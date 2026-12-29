@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * relcache.h
@@ -59,7 +71,6 @@ extern void RelationClose(Relation relation);
 extern List* PartitionGetPartIndexList(Partition part, bool inc_unused = false);
 extern List* RelationGetIndexList(Relation relation, bool inc_unused = false);
 extern List* RelationGetSpecificKindIndexList(Relation relation, bool isGlobal);
-extern List* RelationGetLocalCbiList(Relation relation);
 extern List* RelationGetIndexInfoList(Relation relation);
 extern int RelationGetIndexNum(Relation relation);
 extern Oid RelationGetOidIndex(Relation relation);
@@ -69,7 +80,6 @@ extern List* RelationGetIndexExpressions(Relation relation);
 extern List* RelationGetIndexExpressions(Relation relation);
 extern List* RelationGetDummyIndexExpressions(Relation relation);
 extern List* RelationGetIndexPredicate(Relation relation);
-extern int16 *relationGetHBucketKey(HeapTuple tuple, int *nColumn);
 extern void AtEOXact_FreeTupleDesc();
 
 typedef enum IndexAttrBitmapKind {
@@ -141,7 +151,6 @@ extern void RelationCacheInvalidate(void);
 extern void RelationCacheInvalidateBuckets();
 
 extern void RelationCloseSmgrByOid(Oid relationId);
-extern Oid  RelationGetBucketOid(Relation relation);
 
 extern void AtEOXact_RelationCache(bool isCommit);
 extern void AtEOSubXact_RelationCache(bool isCommit, SubTransactionId mySubid, SubTransactionId parentSubid);

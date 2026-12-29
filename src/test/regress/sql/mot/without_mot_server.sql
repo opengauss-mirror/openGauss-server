@@ -72,7 +72,7 @@ drop foreign table test_mot_table;
 drop foreign table test1;
 drop foreign table test2;
 drop foreign table bmsql_oorder;
-\dt
+select tablename from pg_tables where schemaname = 'disable_mot_test' order by tablename;
 create table test1(id int);
 create view test_view1 as select * from test1;
 insert into test1 values(1),(2),(3);
@@ -92,7 +92,7 @@ select * from test_view1;
 rollback;
 select * from test1;
 select * from test_view1;
-\dt
+select tablename from pg_tables where schemaname = 'disable_mot_test' order by tablename;
 CREATE foreign TABLE grade
 (
   number INTEGER,
@@ -114,8 +114,10 @@ drop foreign table grade;
 -- system tables
 select extname from pg_extension where extname = 'mot_fdw';
 select * from pg_foreign_table;
-select * from pg_foreign_server;
-select * from pg_foreign_data_wrapper;
+select s.srvname, w.fdwname from pg_foreign_server s
+join pg_foreign_data_wrapper w on w.oid = s.srvfdw
+where s.srvname in ('mot_server', 'my_server', 'my_server1') order by s.srvname;
+select fdwname from pg_foreign_data_wrapper where fdwname = 'mot_fdw';
 -- system functions
 select * from mot_global_memory_detail() limit 1;
 select * from mot_jit_detail();

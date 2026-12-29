@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
- * http://license.coscl.org.cn/MulanPSL2
- *
+ *          http://license.coscl.org.cn/MulanPSL2
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * opfusion_util.cpp
@@ -258,7 +256,7 @@ const char* getBypassReason(FusionType result)
             return "Bypass not support REPLACE INTO statement";
             break;
         }
-		
+
         case NOBYPASS_UPSERT_NOT_SUPPORT: {
             return "Bypass not support INSERT INTO ... ON DUPLICATE KEY UPDATE statement";
             break;
@@ -549,7 +547,28 @@ FusionType checkFusionSort(Sort *node, ParamListInfo params)
 
     return BYPASS_OK;
  }
-template <bool is_dml, bool isonlyindex> FusionType checkFusionIndexScan(Node *node, ParamListInfo params)
+
+/* EPQ can read a table column, but cannot evaluate an index expression. */
+AttrNumber GetFusionIndexAttr(Expr* qual)
+{
+    Expr* column = NULL;
+    if (IsA(qual, NullTest)) {
+        column = StripFusionRelabelType(((NullTest*)qual)->arg);
+    } else if (IsA(qual, OpExpr)) {
+        List* args = ((OpExpr*)qual)->args;
+        /* Unlike the scan key, indexqualorig can have the column on the right. */
+        column = StripFusionRelabelType((Expr*)linitial(args));
+        if (IsA(column, Const) || IsA(column, Param)) {
+            column = StripFusionRelabelType((Expr*)lsecond(args));
+        }
+    } else {
+        return InvalidAttrNumber;
+    }
+    return IsA(column, Var) ? ((Var*)column)->varattno : InvalidAttrNumber;
+}
+
+template <bool is_dml, bool isonlyindex>
+FusionType checkFusionIndexScan(Node *node, ParamListInfo params, bool forUpdate = false)
 {
     List *tarlist = NULL;
     List *indexorderby = NULL;
@@ -610,6 +629,17 @@ template <bool is_dml, bool isonlyindex> FusionType checkFusionIndexScan(Node *n
         }
     }
 
+    /* indexqual replaces even expression keys with INDEX_VAR. Check the original
+     * operands before choosing a plan that may need to recheck an updated row. */
+    if (!isonlyindex && (is_dml || forUpdate)) {
+        List* original = ((IndexScan*)node)->indexqualorig;
+        foreach (lc, original) {
+            if (GetFusionIndexAttr((Expr*)lfirst(lc)) <= 0) {
+                return NOBYPASS_INDEXSCAN_CONDITION_INVALID;
+            }
+        }
+    }
+
     /* check whether index expression is simple */
     foreach (lc, indexqual) {
         if (IsA(lfirst(lc), NullTest)) {
@@ -624,36 +654,8 @@ template <bool is_dml, bool isonlyindex> FusionType checkFusionIndexScan(Node *n
         }
 
         OpExpr *opexpr = (OpExpr *)lfirst(lc);
-
-        if (list_length(opexpr->args) != 2) {
-            if (isonlyindex) {
-                return NOBYPASS_INDEXONLYSCAN_CONDITION_INVALID;
-            } else {
-                return NOBYPASS_INDEXSCAN_CONDITION_INVALID;
-            }
-        }
-
-        Expr *leftop = NULL;  /* expr on lhs of operator */
-        Expr *rightop = NULL; /* expr on rhs ... */
-
-        leftop = (Expr *)linitial(opexpr->args);
-        if (leftop != NULL && IsA(leftop, RelabelType)) {
-            leftop = ((RelabelType *)leftop)->arg;
-        }
-
-        rightop = (Expr *)lsecond(opexpr->args);
-        if (rightop != NULL && IsA(rightop, RelabelType)) {
-            rightop = ((RelabelType *)rightop)->arg;
-        }
-
-        if (leftop == NULL || rightop == NULL) {
-            if (isonlyindex) {
-                return NOBYPASS_INDEXONLYSCAN_CONDITION_INVALID;
-            } else {
-                return NOBYPASS_INDEXSCAN_CONDITION_INVALID;
-            }
-        }
-
+        Expr* leftop = StripFusionRelabelType((Expr*)linitial(opexpr->args));
+        Expr* rightop = StripFusionRelabelType((Expr*)lsecond(opexpr->args));
         if (!IsA(leftop, Var) || (!IsA(rightop, Param) && !IsA(rightop, Const))) {
             if (isonlyindex) {
                 return NOBYPASS_INDEXONLYSCAN_CONDITION_INVALID;
@@ -718,7 +720,7 @@ void CheckExprPartitionTable(Node* node, ParamListInfo params, FusionType* ftype
             return;
         } break;
         case T_OpExpr: {
-            OpExpr* opExpr = (OpExpr*)expr; 
+            OpExpr* opExpr = (OpExpr*)expr;
             char* opName = get_opname(opExpr->opno);
             Assert(opName != NULL);
             if (strncmp("=", opName, 1) != 0) {
@@ -840,14 +842,8 @@ static FusionType checkAnnOrderBy(List* orderby, ParamListInfo params)
             return NOBYPASS_EXP_NOT_SUPPORT;
         }
 
-        Expr* leftop = (Expr*)get_leftop(clause);
-        Expr* rightop = (Expr*)get_rightop(clause);
-        if (leftop != NULL && IsA(leftop, RelabelType)) {
-            leftop = ((RelabelType*)leftop)->arg;
-        }
-        if (rightop != NULL && IsA(rightop, RelabelType)) {
-            rightop = ((RelabelType*)rightop)->arg;
-        }
+        Expr* leftop = StripFusionRelabelType((Expr*)get_leftop(clause));
+        Expr* rightop = StripFusionRelabelType((Expr*)get_rightop(clause));
         if (leftop == NULL || !IsA(leftop, Var) || ((Var*)leftop)->varno != INDEX_VAR ||
             ((Var*)leftop)->varattno <= 0 || rightop == NULL) {
             return NOBYPASS_EXP_NOT_SUPPORT;
@@ -998,7 +994,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
             if (IsA(limit->limitCount, Const) && !limit->isPercent && !limit->withTies) {
                 Assert(((Const *)limit->limitCount)->consttype == INT8OID
                  || ((Const *)limit->limitCount)->consttype == FLOAT8OID);
-                if ((!limit->isPercent && DatumGetInt64(((Const *)limit->limitCount)->constvalue) < 0) || 
+                if ((!limit->isPercent && DatumGetInt64(((Const *)limit->limitCount)->constvalue) < 0) ||
                     (limit->isPercent && DatumGetFloat8(((Const *)limit->limitCount)->constvalue) < 0)) {
                     return NOBYPASS_LIMITCOUNT_CONST_LESS_THAN_ZERO;
                 }
@@ -1033,7 +1029,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
 
 #ifndef ENABLE_MULTIPLE_NODES
         /* check select for agg */
-        if (u_sess->attr.attr_sql.enable_beta_opfusion && !limitplan && IsA(top_plan, Agg) && 
+        if (u_sess->attr.attr_sql.enable_beta_opfusion && !limitplan && IsA(top_plan, Agg) &&
             ftype == SELECT_FUSION) {
             FusionType ttype;
             ttype = checkFusionAgg((Agg *)top_plan, params);
@@ -1086,7 +1082,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
     if ((IsA(top_plan, IndexScan) || IsA(top_plan, IndexOnlyScan)) && top_plan->lefttree == NULL) {
         FusionType ttype;
         if (IsA(top_plan, IndexScan)) {
-            ttype = checkFusionIndexScan<false, false>((Node *)top_plan, params);
+            ttype = checkFusionIndexScan<false, false>((Node *)top_plan, params, ftype == SELECT_FOR_UPDATE_FUSION);
             IndexScan* node = (IndexScan *)top_plan;
             isPartTbl = node->scan.isPartTbl;
             res_rel_idx = node->scan.scanrelid;
@@ -1132,7 +1128,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
     if (IsA(top_plan, IndexScan)) {
         IndexScan* scan = (IndexScan *)top_plan;
         if (scan->scan.isPartTbl) {
-            CheckFusionPartitionNumber(&ftype, ((IndexScan *)scan)->scan); 
+            CheckFusionPartitionNumber(&ftype, ((IndexScan *)scan)->scan);
             if (params != NULL) {
                 CheckExprPartitionTable((Node *)scan, params, &ftype);
             }
@@ -1140,7 +1136,7 @@ FusionType getSelectFusionType(List *stmt_list, ParamListInfo params)
     } else {
         IndexOnlyScan* scan = (IndexOnlyScan *)top_plan;
         if (scan->scan.isPartTbl) {
-            CheckFusionPartitionNumber(&ftype, ((IndexOnlyScan *)scan)->scan); 
+            CheckFusionPartitionNumber(&ftype, ((IndexOnlyScan *)scan)->scan);
             if (params != NULL) {
                 CheckExprPartitionTable((Node *)scan, params, &ftype);
             }
@@ -1309,7 +1305,7 @@ FusionType getUpdateFusionType(List *stmt_list, ParamListInfo params)
     }
 
     Plan *updatePlan = (Plan *)linitial(node->plans);
-    
+
     if (IsA(updatePlan, PartIterator)) {
         if (!u_sess->attr.attr_sql.enable_partition_opfusion) {
             return NOBYPASS_PARTITION_BYPASS_NOT_OPEN;
@@ -1354,10 +1350,10 @@ FusionType getUpdateFusionType(List *stmt_list, ParamListInfo params)
 
     /* check the number of partitions */
     if (indexscan->scan.isPartTbl) {
-        CheckFusionPartitionNumber(&ftype, indexscan->scan); 
+        CheckFusionPartitionNumber(&ftype, indexscan->scan);
         if (params != NULL) {
             CheckExprPartitionTable((Node *)indexscan, params, &ftype);
-        }    
+        }
     }
     return ftype;
 }
@@ -1525,20 +1521,6 @@ void InitPartitionByScanFusion(Relation rel, Relation* fakRel, Partition* part, 
         *fakRel = scan->m_rel;
         *part = scan->m_partRel;
     }
-}
-
-/* init bucket relation */
-Relation InitBucketRelation(int2 bucketid, Relation rel, Partition part)
-{
-    Relation bucketRel = NULL;
-    if (bucketid != InvalidBktId) {
-        bucketRel = bucketGetRelation(rel, part, bucketid);
-    } else {
-        ereport(ERROR,
-                (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                 errmsg("Invaild Oid when open hash bucket relation.")));
-    }
-    return bucketRel;
 }
 
 /* execute the process of done in the Fusion */

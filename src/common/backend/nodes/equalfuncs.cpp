@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * equalfuncs.cpp
@@ -126,8 +138,6 @@ static bool _equalRangeVar(const RangeVar* a, const RangeVar* b)
     COMPARE_SCALAR_FIELD(ispartition);
     COMPARE_SCALAR_FIELD(issubpartition);
     COMPARE_NODE_FIELD(partitionKeyValuesList);
-    COMPARE_SCALAR_FIELD(isbucket);
-    COMPARE_NODE_FIELD(buckets);
     COMPARE_SCALAR_FIELD(withVerExpr);
     COMPARE_NODE_FIELD(partitionNameList);
     COMPARE_NODE_FIELD(indexhints);
@@ -748,7 +758,7 @@ static bool _equalSetToDefault(const SetToDefault* a, const SetToDefault* b)
     COMPARE_SCALAR_FIELD(collation);
     COMPARE_LOCATION_FIELD(location);
     if (t_thrd.proc->workingVersionNum >= UNION_NULL_VERSION_NUM) {
-        COMPARE_SCALAR_FIELD(lrchild_unknown);        
+        COMPARE_SCALAR_FIELD(lrchild_unknown);
     }
 
     return true;
@@ -983,7 +993,7 @@ static bool _equalRightRefState(const RightRefState* a, const RightRefState* b)
     if (a == nullptr || b == nullptr) {
         return false;
     }
-    
+
     COMPARE_SCALAR_FIELD(isSupported);
     COMPARE_SCALAR_FIELD(isInsertHasRightRef);
     COMPARE_SCALAR_FIELD(explicitAttrLen);
@@ -1097,7 +1107,7 @@ static bool _equalQuery(const Query* a, const Query* b)
     if (!_equalRightRefState(a->rightRefState, b->rightRefState)) {
         return false;
     }
-    
+
     COMPARE_NODE_FIELD(indexhintList);
     if (t_thrd.proc->workingVersionNum >= SELECT_STMT_HAS_USERVAR) {
         COMPARE_SCALAR_FIELD(has_uservar);
@@ -1177,6 +1187,20 @@ static bool _equalMergeWhenClause(const MergeWhenClause* a, const MergeWhenClaus
     COMPARE_NODE_FIELD(targetList);
     COMPARE_NODE_FIELD(cols);
     COMPARE_NODE_FIELD(values);
+
+    return true;
+}
+
+static bool _equalLoadWhenExpr(const LoadWhenExpr* a, const LoadWhenExpr* b)
+{
+    COMPARE_SCALAR_FIELD(whentype);
+    COMPARE_SCALAR_FIELD(start);
+    COMPARE_SCALAR_FIELD(end);
+    COMPARE_STRING_FIELD(val);
+    COMPARE_STRING_FIELD(attname);
+    COMPARE_SCALAR_FIELD(attnum);
+    COMPARE_STRING_FIELD(oper);
+    COMPARE_SCALAR_FIELD(operid);
 
     return true;
 }
@@ -2103,7 +2127,7 @@ static bool _equalCreateSeqStmt(const CreateSeqStmt* a, const CreateSeqStmt* b)
     COMPARE_NODE_FIELD(sequence);
     COMPARE_NODE_FIELD(options);
     COMPARE_SCALAR_FIELD(ownerId);
-    
+
 #ifdef PGXC
     COMPARE_SCALAR_FIELD(is_serial);
 #endif
@@ -2524,16 +2548,16 @@ _equalCreateEventTrigStmt(const CreateEventTrigStmt *a, const CreateEventTrigStm
     COMPARE_SCALAR_FIELD(eventname);
     COMPARE_NODE_FIELD(funcname);
     COMPARE_NODE_FIELD(whenclause);
- 
+
     return true;
 }
- 
+
 static bool
 _equalAlterEventTrigStmt(const AlterEventTrigStmt *a, const AlterEventTrigStmt *b)
 {
     COMPARE_STRING_FIELD(trigname);
     COMPARE_SCALAR_FIELD(tgenabled);
- 
+
     return true;
 }
 
@@ -2866,7 +2890,7 @@ static bool _equalColumnParam (const ClientLogicColumnParam* a, const ClientLogi
     COMPARE_SCALAR_FIELD(key);
     COMPARE_STRING_FIELD(value);
     COMPARE_SCALAR_FIELD(len);
-    COMPARE_LOCATION_FIELD(location); 
+    COMPARE_LOCATION_FIELD(location);
     return true;
 }
 static bool _equalGlobalParam (const ClientLogicGlobalParam* a, const ClientLogicGlobalParam* b)
@@ -2874,7 +2898,7 @@ static bool _equalGlobalParam (const ClientLogicGlobalParam* a, const ClientLogi
     COMPARE_SCALAR_FIELD(key);
     COMPARE_STRING_FIELD(value);
     COMPARE_SCALAR_FIELD(len);
-    COMPARE_LOCATION_FIELD(location); 
+    COMPARE_LOCATION_FIELD(location);
     return true;
 }
 static bool _equalGlobalSetting (const CreateClientLogicGlobal* a, const CreateClientLogicGlobal* b)
@@ -2893,9 +2917,9 @@ static bool _equalEncryptedColumn(const ClientLogicColumnRef *a, const ClientLog
 {
     COMPARE_NODE_FIELD(column_key_name);
     COMPARE_SCALAR_FIELD(columnEncryptionAlgorithmType);
-    COMPARE_NODE_FIELD(orig_typname);  
-    COMPARE_NODE_FIELD(dest_typname);  
-    COMPARE_LOCATION_FIELD(location); 
+    COMPARE_NODE_FIELD(orig_typname);
+    COMPARE_NODE_FIELD(dest_typname);
+    COMPARE_LOCATION_FIELD(location);
     return true;
 }
 
@@ -2933,7 +2957,7 @@ static bool _equalRotateInfo(const RotateClause* a, const RotateClause* b)
     return true;
 }
 
-static bool _equalUnrotateInfo(const UnrotateClause* a, const UnrotateClause* b) 
+static bool _equalUnrotateInfo(const UnrotateClause* a, const UnrotateClause* b)
 {
     COMPARE_SCALAR_FIELD(includeNull);
     COMPARE_NODE_FIELD(colNameList);
@@ -3228,10 +3252,6 @@ static bool _equalRangeTblEntry(const RangeTblEntry* a, const RangeTblEntry* b)
     COMPARE_NODE_FIELD(securityQuals);
     COMPARE_SCALAR_FIELD(subquery_pull_up);
     COMPARE_SCALAR_FIELD(correlated_with_recursive_cte);
-    COMPARE_SCALAR_FIELD(relhasbucket);
-    COMPARE_SCALAR_FIELD(isbucket);
-    COMPARE_SCALAR_FIELD(bucketmapsize);
-    COMPARE_NODE_FIELD(buckets);
     COMPARE_SCALAR_FIELD(isexcluded);
     COMPARE_SCALAR_FIELD(sublink_pull_up);
     COMPARE_SCALAR_FIELD(is_ustore);
@@ -4193,6 +4213,9 @@ bool equal(const void* a, const void* b)
             break;
         case T_MergeWhenClause:
             retval = _equalMergeWhenClause((MergeWhenClause*)a, (MergeWhenClause*)b);
+            break;
+        case T_LoadWhenExpr:
+            retval = _equalLoadWhenExpr((LoadWhenExpr*)a, (LoadWhenExpr*)b);
             break;
         case T_SelectStmt:
             retval = _equalSelectStmt((SelectStmt*)a, (SelectStmt*)b);

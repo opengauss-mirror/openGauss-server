@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * 
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * File Name	: partitionkey.cpp
@@ -18,7 +16,7 @@
  * Brief		:
  * Description	:
  * History	:
- * 
+ *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/utils/partition/partitionkey.cpp
  *
@@ -412,9 +410,8 @@ void targetListHasPartitionKey(PlannerInfo* root, List* targetList, Oid partitio
 
     rel = heap_open(partitiondtableid, AccessShareLock);
     if (RELATION_IS_PARTITIONED(rel)) {
-        *constPartKey = ((*constPartKey) && (NULL == rel->trigdesc ||
-            (!rel->trigdesc->trig_insert_before_row && !rel->trigdesc->trig_insert_instead_row)) &&
-            !RELATION_OWN_BUCKET(rel));
+        *constPartKey = *constPartKey && (rel->trigdesc == NULL ||
+            (!rel->trigdesc->trig_insert_before_row && !rel->trigdesc->trig_insert_instead_row));
         if (RelationIsSubPartitioned(rel)) {
             IsPartkeyInTargetList(root, rel, targetList, hasPartKey, constPartKey);
             /* check subpartition part key */

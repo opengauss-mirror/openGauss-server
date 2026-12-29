@@ -1,17 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
  * ---------------------------------------------------------------------------------------
  *
  * knl_session_attr_sql.h
@@ -190,7 +187,9 @@ typedef struct knl_session_attr_sql {
     int plan_mode_seed;
     int codegen_cost_threshold;
     int acce_min_datasize_per_thread;
+#ifdef ENABLE_MULTIPLE_NODES
     int max_cn_temp_file_size;
+#endif
     int default_statistics_target;
     int bm25_topk;
     /* Memory Limit user could set in session */
@@ -304,6 +303,9 @@ typedef struct knl_session_attr_sql {
     bool enable_force_smp;
     bool enable_smp_dml;
 #endif
+    bool enable_stream_noblock_memcopy;
+    int stream_noblock_memcopy_buffer_size;
+    bool enable_multikey_group_sort;
 } knl_session_attr_sql;
 
 #endif /* SRC_INCLUDE_KNL_KNL_SESSION_ATTR_SQL */

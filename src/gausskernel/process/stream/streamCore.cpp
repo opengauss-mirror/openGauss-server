@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * streamCore.cpp
@@ -385,7 +383,8 @@ StreamNodeGroup::StreamNodeGroup()
     parallel_indexscan_map = NULL;
     parallel_indexscan_size = 0;
 
-    if (!IsInitdb) {
+    /* A NULL array tells StartupStreamThread to skip undo copyback from producers. */
+    if (!IsInitdb && g_instance.attr.attr_storage.enable_ustore) {
         group_undozone_array = (StreamUndoZoneData **)palloc0(sizeof(StreamUndoZoneData *) * MAX_QUERY_DOP);
         for (int i = 0; i < MAX_QUERY_DOP; i++) {
             group_undozone_array[i] = (StreamUndoZoneData *)palloc0(sizeof(StreamUndoZoneData));
@@ -753,7 +752,7 @@ void StreamNodeGroup::quitSyncPoint()
             if (m_quitWaitCond < 0) {
                 ereport(WARNING, (errmsg("Stream top consumer thread m_quitWaitCond invalid: %d. "
                     "To get backtrace detail, set backtrace_min_messages=warning.", m_quitWaitCond)));
-                ereport(LOG, (errmsg("Stream info, m_streamEnter: %d, m_streamEnterCount: %d, m_createThreadNum: %d, m_size: %d", 
+                ereport(LOG, (errmsg("Stream info, m_streamEnter: %d, m_streamEnterCount: %d, m_createThreadNum: %d, m_size: %d",
                     m_streamEnter, m_streamEnterCount, m_createThreadNum, m_size)));
             }
             if (m_quitWaitCond <= 0)
@@ -798,7 +797,7 @@ void StreamNodeGroup::quitSyncPoint()
 
             if (m_streamEnterCount < m_createThreadNum) {
                 ereport(WARNING, (errmsg("Stream top consumer thread m_streamEnterCount invalid: %d", m_streamEnterCount)));
-                ereport(LOG, (errmsg("Stream info, m_streamEnter: %d, m_streamEnterCount: %d, m_createThreadNum: %d, m_size: %d", 
+                ereport(LOG, (errmsg("Stream info, m_streamEnter: %d, m_streamEnterCount: %d, m_createThreadNum: %d, m_size: %d",
                     m_streamEnter, m_streamEnterCount, m_createThreadNum, m_size)));
             }
 
@@ -2197,6 +2196,129 @@ bool InitStreamObject(PlannedStmt* planStmt)
 void StreamMarkStop()
 {
     u_sess->exec_cxt.executorStopFlag = true;
+}
+
+StreamTupleBufferPool::StreamTupleBufferPool(unsigned int size, unsigned int channelCount, TupleDesc tupleDesc)
+    : m_tuples(NULL),
+      m_freeIndexes(NULL),
+      m_freeCount(size),
+      m_size(size),
+      m_ringBuffers(NULL),
+      m_channelCount(channelCount),
+      m_nextBlockingChannel(0),
+      m_tupleDesc(tupleDesc),
+      m_memoryContext(CurrentMemoryContext)
+{
+    Assert(size > 0 && (size & (size - 1)) == 0);
+    Assert(channelCount > 0);
+
+    m_tuples = (TupleTableSlot**)palloc0(sizeof(TupleTableSlot*) * size);
+    m_freeIndexes = (uint16*)palloc(sizeof(uint16) * size);
+    m_ringBuffers = (StreamTupleRingBuffer*)palloc0(sizeof(StreamTupleRingBuffer) * channelCount);
+
+    for (unsigned int tupleIndex = 0; tupleIndex < size; tupleIndex++) {
+        m_freeIndexes[tupleIndex] = size - tupleIndex - 1;
+    }
+
+    for (unsigned int channel = 0; channel < channelCount; channel++) {
+        m_ringBuffers[channel].tupleIndexes = (uint16*)palloc0(sizeof(uint16) * size);
+        m_ringBuffers[channel].size = size;
+    }
+}
+
+unsigned int StreamTupleBufferPool::nextBlockingChannel()
+{
+    const unsigned int channel = m_nextBlockingChannel;
+    if (++m_nextBlockingChannel == m_channelCount) {
+        m_nextBlockingChannel = 0;
+    }
+    return channel;
+}
+
+unsigned int StreamTupleBufferPool::storeTuple(TupleTableSlot* tuple)
+{
+    Assert(!full());
+    unsigned int tupleIndex = m_freeIndexes[m_freeCount - 1];
+    if (m_tuples[tupleIndex] == NULL) {
+        AutoContextSwitch contextSwitch(m_memoryContext);
+        TupleTableSlot* slot = MakeTupleTableSlot(false);
+        ExecSetSlotDescriptor(slot, m_tupleDesc);
+        m_tuples[tupleIndex] = slot;
+    }
+    (void)ExecCopySlot(m_tuples[tupleIndex], tuple);
+    --m_freeCount;
+    return tupleIndex;
+}
+
+TupleTableSlot** StreamTupleBufferPool::tuplePointer(unsigned int tupleIndex)
+{
+    Assert(tupleIndex < m_size);
+    return &m_tuples[tupleIndex];
+}
+
+void StreamTupleBufferPool::releaseTuple(unsigned int tupleIndex)
+{
+    Assert(tupleIndex < m_size);
+    Assert(m_freeCount < m_size);
+    m_freeIndexes[m_freeCount++] = tupleIndex;
+}
+
+void StreamTupleBufferPool::putTuple(unsigned int channel, TupleTableSlot* tuple)
+{
+    Assert(channel < m_channelCount);
+    Assert(!full());
+
+    StreamTupleRingBuffer* ringBuffer = &m_ringBuffers[channel];
+    ringBuffer->tupleIndexes[ringBuffer->writePosition & (ringBuffer->size - 1)] = storeTuple(tuple);
+    ringBuffer->writePosition++;
+}
+
+void StreamTupleBufferPool::swapFrontTuple(unsigned int channel, TupleTableSlot** destination)
+{
+    Assert(channel < m_channelCount);
+    Assert(!empty(channel));
+    Assert(destination != NULL);
+    Assert(*destination != NULL);
+
+    StreamTupleRingBuffer* ringBuffer = &m_ringBuffers[channel];
+    unsigned int tupleIndex = ringBuffer->tupleIndexes[ringBuffer->readPosition & (ringBuffer->size - 1)];
+    TupleTableSlot** bufferedTuple = tuplePointer(tupleIndex);
+    TupleTableSlot* reusableTuple = *destination;
+
+    *destination = *bufferedTuple;
+    *bufferedTuple = reusableTuple;
+    releaseTuple(tupleIndex);
+    ringBuffer->readPosition++;
+}
+
+void StreamTupleBufferPool::popTuple(unsigned int channel)
+{
+    Assert(channel < m_channelCount);
+    Assert(!empty(channel));
+
+    StreamTupleRingBuffer* ringBuffer = &m_ringBuffers[channel];
+    unsigned int tupleIndex = ringBuffer->tupleIndexes[ringBuffer->readPosition & (ringBuffer->size - 1)];
+    releaseTuple(tupleIndex);
+    ringBuffer->readPosition++;
+}
+
+bool StreamTupleBufferPool::full() const
+{
+    return m_freeCount == 0;
+}
+
+bool StreamTupleBufferPool::empty(unsigned int channel) const
+{
+    Assert(channel < m_channelCount);
+    return m_ringBuffers[channel].writePosition == m_ringBuffers[channel].readPosition;
+}
+
+void StreamTupleBufferPool::clear(unsigned int channel)
+{
+    Assert(channel < m_channelCount);
+    while (!empty(channel)) {
+        popTuple(channel);
+    }
 }
 
 /* copy producer undozone data back to streamNodeGroup */

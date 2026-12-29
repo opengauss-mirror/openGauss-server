@@ -194,6 +194,57 @@ insert into test_scalar_array_op_t4 SELECT n as column0,'user'||n::TEXT column1,
 EXPLAIN (COSTS OFF) select count(*) from test_scalar_array_op_t4 where column0 in (10, 9, 2, 8, 3, 18, 13, 19, 12, 7, 4, 6, 5, null);
 drop table test_scalar_array_op_t4;
 
+-- Tests for ScalarArrayOpExpr hashing (continued):
+-- cross-type operators must not use hashed evaluation, and container types
+-- whose contained types are not hashable must fall back to linear evaluation.
+-- The hashed ScalarArrayOpExpr decision only takes effect when
+-- enable_expr_fusion is on, so these tests must run before the resets below.
+begin;
+
+create function saop_int_input(int) returns int as $$
+begin
+ return $1;
+end;
+$$ language plpgsql stable;
+
+-- int4 = int8 is hash-registered, but the two input types have different hash
+-- functions, so this must be evaluated with a linear search.
+copy (select saop_int_input(1) = any (array[1, 2, 3, 4, 5, 6, 7, 8, 9]::int8[])) to stdout;
+copy (select saop_int_input(10) = any (array[1, 2, 3, 4, 5, 6, 7, 8, 9]::int8[])) to stdout;
+copy (select saop_int_input(10) <> all (array[1, 2, 3, 4, 5, 6, 7, 8, 9]::int8[])) to stdout;
+
+-- hash_range() cannot hash a range whose subtype is not hashable (money has no
+-- hash opclass), so the planner must not choose hashed evaluation here.
+create type saop_moneyrange as range (subtype = money);
+create table saop_range_test (r saop_moneyrange);
+insert into saop_range_test values ('[1,2)'::saop_moneyrange), ('[10,11)'::saop_moneyrange), (null);
+copy (select r = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[7,8)","[8,9)","[9,10)"}'::saop_moneyrange[]) from saop_range_test order by r) to stdout;
+
+-- Hashable container types: hash_range() accepts int4 as the subtype, so the
+-- planner may choose hashed evaluation here; results must stay correct on the
+-- hashed evaluation path as well.
+create type saop_intrange as range (subtype = int4);
+create table saop_hashable_range_test (r saop_intrange);
+insert into saop_hashable_range_test values ('[1,2)'::saop_intrange), ('[11,12)'::saop_intrange), (null);
+copy (select r = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[]) from saop_hashable_range_test order by r) to stdout;
+
+-- A domain over a range is relabeled to its base range type while the SAOP
+-- node is built, so domains over (un)hashable ranges must not break the
+-- hashed ScalarArrayOpExpr decision either.
+-- openGauss does not generate an array type for a domain, so the array literal
+-- below is cast to the base range type instead.
+create domain saop_intrange_d as saop_intrange;
+copy (select '[1,2)'::saop_intrange_d = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[])) to stdout;
+copy (select '[11,12)'::saop_intrange_d = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[])) to stdout;
+
+-- Two hashed ScalarArrayOpExprs in one expression tree: both SAOPs must be
+-- converted and evaluated independently on the hashed path.
+copy (select '[1,2)'::saop_intrange = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[]) and '[3,4)'::saop_intrange = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[])) to stdout;
+copy (select '[1,2)'::saop_intrange = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[]) and '[13,14)'::saop_intrange = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[])) to stdout;
+copy (select null::saop_intrange = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[]) and '[1,2)'::saop_intrange = any ('{"[1,2)","[2,3)","[3,4)","[4,5)","[5,6)","[6,7)","[8,9)","[9,10)","[10,11)"}'::saop_intrange[])) to stdout;
+
+rollback;
+
 reset enable_expr_fusion;
 reset enable_material;
 reset enable_mergejoin;

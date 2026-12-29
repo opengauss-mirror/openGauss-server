@@ -1,23 +1,21 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  * File Name	: evp_cipher.cpp
  * Brief		:
  * Description	: encrypt and decrypt functions for TDE
  *
  * History	: 2021-04
- * 
+ *
  * IDENTIFICATION
  *	  src/gausskernel/cbb/utils/aes/evp_cipher.cpp
  *
@@ -103,7 +101,7 @@ bool ctr_dec_partial_mode(const char* decalgoText, ENGINE* engine, const EVP_CIP
         ereport(LOG, (errmsg("EVP_DecryptFinal_ex failed when decrypt with %s", decalgoText)));
         return false;
     }
-    
+
     *plainLength = segPlainLength + lastSegPlainLength;
     EVP_CIPHER_CTX_free(ctx);
     return true;
@@ -144,7 +142,7 @@ bool ctr_enc_partial_mode(const char* encalgoText, ENGINE* engine, const EVP_CIP
         ereport(LOG, (errmsg("EVP_EncryptFinal_ex failed when encrypt with %s", encalgoText)));
         return false;
     }
-    
+
     *cipherLength = SegCipherLength + LastSegCipherLength;
     EVP_CIPHER_CTX_free(ctx);
     return true;
@@ -197,9 +195,9 @@ bool encrypt_partial_mode(const char* plainText, const size_t plainLength, char*
         ereport(LOG, (errmsg("new cipher failed when encrypt with %s", algoText)));
         return false;
     }
-    
+
     /* begin to encrypt now */
-    bool result = ctr_enc_partial_mode(algoText, engine, cipher, plainText, plainLength, cipherText, 
+    bool result = ctr_enc_partial_mode(algoText, engine, cipher, plainText, plainLength, cipherText,
         cipherLength, key, iv);
     return result;
 }
@@ -253,8 +251,7 @@ bool decrypt_partial_mode(const char* cipherText, const size_t cipherLength, cha
     }
 
     /* begin to decrypt now */
-    bool result = ctr_dec_partial_mode(algoText, engine, cipher, cipherText, cipherLength, plainText, 
+    bool result = ctr_dec_partial_mode(algoText, engine, cipher, cipherText, cipherLength, plainText,
         plainLength, key, iv);
     return result;
 }
-

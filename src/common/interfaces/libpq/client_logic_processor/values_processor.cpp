@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
- * http://license.coscl.org.cn/MulanPSL2
- *
+ *          http://license.coscl.org.cn/MulanPSL2
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * values_processor.cpp
@@ -64,7 +62,7 @@ static bool process_get_value_index(const ICachedColumns *cached_columns, size_t
 
 static void process_prepare_state(const RawValue *raw_value, StatementData *statement_data)
 {
-    /* 
+    /*
      * this function should not be called if the raw_value is not a parameter
      * null empty is valid for prepared statement, and not need deal with it.
      */
@@ -112,13 +110,13 @@ static void process_prepare_state(const RawValue *raw_value, StatementData *stat
     }
 
     if (statement_data->params.new_param_values[raw_value->m_location] != NULL) {
-        statement_data->params.adjusted_param_values[raw_value->m_location] = 
+        statement_data->params.adjusted_param_values[raw_value->m_location] =
             (const char*)statement_data->params.new_param_values[raw_value->m_location];
     } else {
         statement_data->params.adjusted_param_values[raw_value->m_location] =
         (const char *)statement_data->params.new_param_values[raw_value->m_location];
     }
-    
+
     if (!statement_data->params.adjusted_param_lengths) {
         statement_data->params.adjusted_param_lengths = (int *)calloc(statement_data->nParams, sizeof(int));
         if (statement_data->params.adjusted_param_lengths == NULL) {
@@ -358,7 +356,7 @@ DecryptDataRes ValuesProcessor::deprocess_value(PGconn *conn, const unsigned cha
             rc = memset_s(text_to_deprocess, sizeof(text_to_deprocess), 0, sizeof(text_to_deprocess));
             securec_check_c(rc, "\0", "\0");
             if (final - (char *)processed_data_tmp > 2) { /* 2 is the shortest length , such as "::" */
-                check_strncpy_s(strncpy_s((char *)text_to_deprocess, sizeof(text_to_deprocess), 
+                check_strncpy_s(strncpy_s((char *)text_to_deprocess, sizeof(text_to_deprocess),
                     (char *)processed_data_tmp + 1, final - (char *)processed_data_tmp - 2));
                 text_to_deprocess[final - (char *)processed_data_tmp - 2] = 0;
             }
@@ -430,7 +428,7 @@ DecryptDataRes ValuesProcessor::deprocess_value(PGconn *conn, const unsigned cha
         securec_check_c(rc, "\0", "\0");
         unsigned char *result =
             Format::restore_binary(*plain_text, plain_text_size, original_typeid, &result_size, err_msg);
-        if (result == NULL) { 
+        if (result == NULL) {
             return DEC_DATA_ERR;
         }
         libpq_free(*plain_text);

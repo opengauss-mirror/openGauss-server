@@ -7,6 +7,12 @@ sections:
         href: ./resource_pooling_overview.md
       - label: 资源池化安装与使用
         href: ./resource_pooling_installation_and_usage.md
+      - label: 资源池化算子卸载
+        href: ./resource_pooling_operator_offloading.md
+      - label: 资源池化多机并行
+        href: ./resource_pooling_multi_machine_parallelism.md
+      - label: 透明数据加密支持内生国密
+        href: ./resource_pooling_transparent_data_encryption.md
   - label: DSS功能增强
     href: ./feature_enhancement.md
   - label: DSS线程池

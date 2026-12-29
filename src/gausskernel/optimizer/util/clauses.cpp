@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * clauses.cpp
  *	  routines to manipulate qualification clauses
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -2474,6 +2484,42 @@ Node *eval_const_expression_value(PlannerInfo* root, Node* node, ParamListInfo b
 }
 
 /*--------------------
+ * saop_container_type_hashable
+ *
+ * Returns true if the contained types of a container-type equality operator
+ * are hashable.
+ *
+ * array_eq and range_eq are marked oprcanhash, but their hash functions
+ * (hash_array, hash_range) fail at runtime if the array element type or the
+ * range subtype is not hashable.  The planner must therefore check the
+ * contained types before deciding to use hashed ScalarArrayOpExpr evaluation.
+ */
+static bool saop_container_type_hashable(Oid opno, Node* leftarg)
+{
+    Oid inputtype = exprType(leftarg);
+    Oid subtype;
+    TypeCacheEntry* typentry = NULL;
+
+    if (opno == ARRAY_EQ_OP) {
+        /* op_hashjoinable() lets the typcache check whether hash_array works */
+        return op_hashjoinable(opno, inputtype);
+    }
+
+    /* hash_range() requires the range subtype to be hashable.  Strip domains
+     * first: get_range_subtype() matches RANGETYPE entries by exact type OID,
+     * so a domain over a range would otherwise be missed here and the SAOP
+     * would still be hashed, failing at runtime on an unhashable subtype.
+     */
+    subtype = get_range_subtype(getBaseType(inputtype));
+    if (OidIsValid(subtype)) {
+        typentry = lookup_type_cache(subtype, TYPECACHE_HASH_PROC);
+        return OidIsValid(typentry->hash_proc);
+    }
+
+    return true;
+}
+
+/*--------------------
  * convert_saop_to_hashed_saop
  *
  * Recursively search 'node' for ScalarArrayOpExprs and fill in the hash
@@ -2488,6 +2534,8 @@ Node *eval_const_expression_value(PlannerInfo* root, Node* node, ParamListInfo b
  *	  these hash functions are the same.
  * 4. If the array contains enough elements for us to consider it to be
  *	  worthwhile using a hash table rather than a linear search.
+ * 5. If the operator is a container-type equality (array_eq/range_eq), the
+ *	  contained types must be hashable too.
  */
 void convert_saop_to_hashed_saop(Node *node)
 {
@@ -2505,13 +2553,15 @@ static bool convert_saop_to_hashed_saop_walker(Node *node)
     if (IsA(node, ScalarArrayOpExpr)) {
         ScalarArrayOpExpr *saop = (ScalarArrayOpExpr *)node;
         Expr *arrayarg = (Expr *)lsecond(saop->args);
+        Node *leftarg = (Node *)linitial(saop->args);
         Oid lefthashfunc;
         Oid righthashfunc;
 
         if (arrayarg && IsA(arrayarg, Const) && !((Const *)arrayarg)->constisnull) {
             if (saop->useOr) {
                 Oid hashfunc = get_op_hash_functions(saop->opno, &lefthashfunc, &righthashfunc);
-                if (hashfunc && lefthashfunc == righthashfunc) {
+                if (hashfunc && lefthashfunc == righthashfunc &&
+                    saop_container_type_hashable(saop->opno, leftarg)) {
                     Datum arrdatum = ((Const *)arrayarg)->constvalue;
                     ArrayType *arr = (ArrayType *)DatumGetPointer(arrdatum);
                     int nitems;
@@ -2525,7 +2575,8 @@ static bool convert_saop_to_hashed_saop_walker(Node *node)
                     if (nitems >= minArraySizeForHashedSaop) {
                         /* Looks good. Fill in the hash functions */
                         saop->hashfuncid = lefthashfunc;
-                        return true;
+                        /* Continue walking to handle any further SAOPs */
+                        return false;
                     }
                     return false;
                 }
@@ -2538,7 +2589,7 @@ static bool convert_saop_to_hashed_saop_walker(Node *node)
                  * just ensure the lookup items are not in the hash table.
                  */
                 if (OidIsValid(negator) && get_op_hash_functions(negator, &lefthashfunc, &righthashfunc) &&
-                    lefthashfunc == righthashfunc) {
+                    lefthashfunc == righthashfunc && saop_container_type_hashable(negator, leftarg)) {
                     Datum arrdatum = ((Const *)arrayarg)->constvalue;
                     ArrayType *arr = (ArrayType *)DatumGetPointer(arrdatum);
                     int nitems;
@@ -2558,7 +2609,8 @@ static bool convert_saop_to_hashed_saop_walker(Node *node)
                          * that to perform hashtable lookups.
                          */
                         saop->negfuncid = get_opcode(negator);
-                        return true;
+                        /* Continue walking to handle any further SAOPs */
+                        return false;
                     }
                     return false;
                 }
@@ -2644,7 +2696,7 @@ Node* simplify_select_into_expression(Node* node, ParamListInfo boundParams, int
     foreach (lc, qt->targetList) {
         TargetEntry *te = (TargetEntry *)lfirst(lc);
         if (!te->resjunk) {
-            (*targetlist_len)++; 
+            (*targetlist_len)++;
         }
         Node *tn = (Node *)te->expr;
         tn = eval_const_expressions_mutator(tn, &context);
@@ -3093,7 +3145,7 @@ Node* eval_const_expressions_mutator(Node* node, eval_const_expressions_context*
 
             simple = simplify_function(outfunc, CSTRINGOID, -1, InvalidOid, InvalidOid, &args, true, true, context);
             if (simple != NULL) { /* successfully simplified output fn */
-                /*               
+                /*
                  * Input functions may want 1 to 3 arguments.  We always
                  * supply all three, trusting that nothing downstream will
                  * complain.
@@ -4461,7 +4513,7 @@ static bool is_safe_simplify_func(Oid funcid, List *args)
         /* all args outfunc are immutable, return true */
         return true;
     }
-    
+
     return false;
 }
 
@@ -5811,7 +5863,7 @@ Query *fold_constants(PlannerInfo *root, Query *q, ParamListInfo boundParams, Si
 Query * flatten_join_alias_var_optimizer(Query *query, int queryLevel)
 {
     Query *queryNew = (Query *) copyObject(query);
- 
+
     /*
      * Flatten join alias for expression in
      * 1. targetlist
@@ -5834,10 +5886,10 @@ Query * flatten_join_alias_var_optimizer(Query *query, int queryLevel)
      * all combinations of <query level, varno, varattno> to DXL-ColId during Query->DXL translation.
      *
      */
- 
+
     return queryNew;
 }
- 
+
 Expr *transform_array_Const_to_ArrayExpr(Const *c)
 {
     Oid elemtype;
@@ -5850,35 +5902,35 @@ Expr *transform_array_Const_to_ArrayExpr(Const *c)
     ArrayType *ac;
     ArrayExpr *aexpr;
     int i;
- 
+
     Assert(IsA(c, Const));
- 
+
     /* Does it look like the right kind of an array Const? */
     if (c->constisnull)
         return (Expr *)c; /* NULL const */
- 
+
     elemtype = get_element_type(c->consttype);
     if (elemtype == InvalidOid)
         return (Expr *)c; /* not an array */
- 
+
     ac = DatumGetArrayTypeP(c->constvalue);
     nelems = ArrayGetNItems(ARR_NDIM(ac), ARR_DIMS(ac));
- 
+
     /* All set, extract the elements, and an ArrayExpr to hold them. */
     get_typlenbyvalalign(elemtype, &elemlen, &elembyval, &elemalign);
     deconstruct_array(ac, elemtype, elemlen, elembyval, elemalign, &elems, &nulls, &nelems);
- 
+
     aexpr = makeNode(ArrayExpr);
     aexpr->array_typeid = c->consttype;
     aexpr->element_typeid = elemtype;
     aexpr->multidims = false;
     aexpr->location = c->location;
- 
+
     for (i = 0; i < nelems; i++) {
         aexpr->elements =
             lappend(aexpr->elements, makeConst(elemtype, -1, c->constcollid, elemlen, elems[i], nulls[i], elembyval));
     }
- 
+
     return (Expr *)aexpr;
 }
 #endif

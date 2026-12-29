@@ -55,6 +55,7 @@ SELECT name, setting FROM pg_settings WHERE name LIKE 'enable%' ORDER BY name;
  enable_memory_limit               | on
  enable_mergejoin                  | on
  enable_mix_replication            | off
+ enable_multikey_group_sort        | off
  enable_nestloop                   | on
  enable_nodegroup_debug            | off
  enable_nonsysadmin_execute_direct | off
@@ -90,7 +91,7 @@ SELECT name, setting FROM pg_settings WHERE name LIKE 'enable%' ORDER BY name;
  enable_vector_engine              | on
  enable_wdr_snapshot               | off
  enable_xlog_prune                 | on
-(85 rows)
+(86 rows)
 
 CREATE TABLE foo2(fooid int, f2 int);
 INSERT INTO foo2 VALUES(1, 11);

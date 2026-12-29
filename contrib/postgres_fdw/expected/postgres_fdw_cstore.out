@@ -4,6 +4,9 @@
 -- ======================================================================================================================================
 create database postgresfdw_test_db_cstore;
 \c postgresfdw_test_db_cstore
+-- Use serial plans in this session and in new FDW loopback connections.
+set query_dop = 1;
+alter database postgresfdw_test_db_cstore set query_dop = 1;
 set show_fdw_remote_plan = on;
 -- ======================================================================================================================================
 -- TEST-MODULE: create FDW objects
@@ -1216,7 +1219,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
      ->  Vector Aggregate
            Output: count(c3)
            ->  CStore Scan on "S 1"."T 1"
-                 Output: c3, "C 1", c2
+                 Output: c3
                  Filter: ("T 1"."C 1" = abs("T 1".c2))
  
 (16 rows)
@@ -1244,7 +1247,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
      ->  Vector Aggregate
            Output: count(c3)
            ->  CStore Scan on "S 1"."T 1"
-                 Output: c3, "C 1", c2
+                 Output: c3
                  Filter: ("T 1"."C 1" = "T 1".c2)
  
 (16 rows)
@@ -1263,7 +1266,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
  Aggregate
    Output: count(c3)
    ->  Foreign Scan on public.ft1 t1
-         Output: c3, c1, c2
+         Output: c3
          Filter: (t1.c1 = postgres_fdw_abs(t1.c2))
          Node ID: 1
          Remote SQL: SELECT "C 1", c2, c3 FROM "S 1"."T 1"
@@ -2514,19 +2517,20 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT
  
 (25 rows)
 
-SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT JOIN ft4 t3 ON (t2.c1 = t3.c1) OFFSET 10 LIMIT 10;
+-- Keep the unordered pushdown plan above, but page the result by the unique right-hand key.
+SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT JOIN ft4 t3 ON (t2.c1 = t3.c1) ORDER BY t3.c1 OFFSET 10 LIMIT 10;
  c1 | c2 |   c3   
 ----+----+--------
- 56 |  6 | AAA056
- 58 |  8 | AAA058
- 60 |  0 | AAA060
- 64 |  4 | AAA064
- 68 |  8 | AAA068
- 70 |  0 | AAA070
- 84 |  4 | AAA084
- 12 |  2 | AAA012
  22 |  2 | AAA022
+ 24 |  4 | AAA024
+ 26 |  6 | AAA026
+ 28 |  8 | AAA028
  30 |  0 | AAA030
+ 32 |  2 | AAA032
+ 34 |  4 | AAA034
+ 36 |  6 | AAA036
+ 38 |  8 | AAA038
+ 40 |  0 | AAA040
 (10 rows)
 
 -- full outer join + WHERE clause, only matched rows
@@ -2651,11 +2655,11 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t
 ---------------------------------------------------------------------------------------------------------------
  Limit
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-   ->  Sort
+   ->  LockRows
          Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-         Sort Key: t1.c3, t1.c1
-         ->  LockRows
+         ->  Sort
                Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
+               Sort Key: t1.c3, t1.c1
                ->  Hash Join
                      Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
                      Hash Cond: (t1.c1 = t2.c1)
@@ -2697,11 +2701,11 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t
 --------------------------------------------------------------------------------------------------------------
  Limit
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-   ->  Sort
+   ->  LockRows
          Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-         Sort Key: t1.c3, t1.c1
-         ->  LockRows
+         ->  Sort
                Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
+               Sort Key: t1.c3, t1.c1
                ->  Hash Join
                      Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
                      Hash Cond: (t1.c1 = t2.c1)
@@ -5458,7 +5462,7 @@ EXECUTE st8;
 
 ALTER SERVER loopback OPTIONS (ADD extensions 'postgres_fdw');
 ERROR:  invalid option "extensions"
-HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
+HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, force_no_truncation, load_balance_hosts, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
 -- cleanup
 DEALLOCATE st1;
 DEALLOCATE st2;

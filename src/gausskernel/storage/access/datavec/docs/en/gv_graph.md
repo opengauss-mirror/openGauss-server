@@ -23,6 +23,8 @@ Data maintenance | INSERT, UPDATE, DELETE, and VACUUM
 
 ## Compilation Guide
 
+If you use a GaussVector package that includes the NPU component, install the CANN Toolkit before compiling. Version 8.5.2 or later is recommended.
+
 1. Download the `GaussVector_26.2.RC1***` package that matches your operating system and hardware from the [Kunpeng BoostKit download page](https://www.hikunpeng.com/boostkit/download), and extract it.
 
 2. Set the `VECTOR_HOME` environment variable to the extracted GaussVector component directory that contains the `include` and `lib` directories. The directory must contain `lib/libannlite.so`. For example:
@@ -44,6 +46,8 @@ Data maintenance | INSERT, UPDATE, DELETE, and VACUUM
 >[!NOTE]
 >
 >Set `VECTOR_HOME` in the current terminal before compiling. If the variable is unset or the directory does not exist, CMake skips `gv_index`. If `lib/libannlite.so` is missing from the directory, the build fails.
+>
+>Set the library search paths in `LD_LIBRARY_PATH` in the following recommended order: system libraries, openGauss libraries, then CANN libraries.
 
 ## Prerequisites
 

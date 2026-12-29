@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * knl_uundozone.cpp
  *    c++ code
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -124,7 +134,7 @@ bool UndoZone::CheckRecycle(UndoRecPtr starturp, UndoRecPtr endurp, bool isexrto
     return false;
 }
 
-/* 
+/*
  * Check whether the undo record is discarded or not. If it's already discarded
  * return false otherwise return true. Caller must hold the space discardLock_.
  */
@@ -173,7 +183,7 @@ UndoRecordState UndoZone::check_record_valid_exrto(UndoLogOffset offset, bool ch
 {
     Assert((offset < UNDO_LOG_MAX_SIZE) && (offset >= UNDO_LOG_BLOCK_HEADER_SIZE));
     Assert(force_discard_urec_ptr_exrto <= insertURecPtr_);
- 
+
     if (offset >= this->insertURecPtr_) {
         ereport(DEBUG1, (errmsg(UNDOFORMAT("The undo record not insert yet: zid=%d, "
             "insert=%lu, offset=%lu."),
@@ -498,12 +508,12 @@ void UndoZone::CheckPointUndoZone(int fd)
             needFlushMetaPage = true;
         }
 
-        if (needFlushMetaPage && 
+        if (needFlushMetaPage &&
             ((loop + 1) % UNDOZONE_COUNT_PER_WRITE == 0 || (loop + 1) == PERSIST_ZONE_COUNT)) {
             while (cycle <= loop) {
                 uzone = (UndoZone *)g_instance.undo_cxt.uZones[cycle];
                 uspOffset = cycle % UNDOZONE_COUNT_PER_PAGE;
-                char *pageOffset = uspMetaPagebuffer + 
+                char *pageOffset = uspMetaPagebuffer +
                         ((cycle % UNDOZONE_COUNT_PER_WRITE) / UNDOZONE_COUNT_PER_PAGE) * UNDO_META_PAGE_SIZE;
                 uspMetaPointer = (UndoZoneMetaInfo *) (pageOffset + uspOffset * sizeof(UndoZoneMetaInfo));
                 Assert(uspMetaPointer != NULL);
@@ -541,7 +551,7 @@ void UndoZone::CheckPointUndoZone(int fd)
                     } else {
                         crcSize = UNDOZONE_COUNT_PER_PAGE * sizeof(UndoZoneMetaInfo);
                     }
-                    
+
                     INIT_CRC32C(metaPageCrc);
                     COMP_CRC32C(metaPageCrc, (void *)pageOffset, crcSize);
                     FIN_CRC32C(metaPageCrc);
@@ -735,7 +745,7 @@ void UndoZone::RecoveryUndoZone(int fd)
             }
         }
         if (zoneId % UNDOZONE_COUNT_PER_PAGE == 0) {
-            uspMetaBuffer = persistBlock + 
+            uspMetaBuffer = persistBlock +
                 ((zoneId % (UNDOZONE_COUNT_PER_PAGE * PAGES_READ_NUM)) / UNDOZONE_COUNT_PER_PAGE) * UNDO_META_PAGE_SIZE;
             uint32 count = UNDOZONE_COUNT_PER_PAGE;
             if ((uint32)(PERSIST_ZONE_COUNT - zoneId) < UNDOZONE_COUNT_PER_PAGE) {
@@ -743,8 +753,8 @@ void UndoZone::RecoveryUndoZone(int fd)
             }
             /* Get page CRC from uspMetaBuffer. */
             pageCrcVal = *(pg_crc32 *)(uspMetaBuffer + sizeof(undo::UndoZoneMetaInfo) * count);
-            /* 
-             * Calculate the CRC value based on all undospace meta information stored on the page. 
+            /*
+             * Calculate the CRC value based on all undospace meta information stored on the page.
              * Then compare with pageCrcVal.
              */
             INIT_CRC32C(comCrcVal);

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * cache_mgr.cpp
@@ -211,7 +209,7 @@ void CacheMgr::Init(int64 cache_size, uint32 each_block_size, MgrCacheType type,
     } else {
         rc = snprintf_s(hash_name, sizeof(hash_name), 127, "Cache Buffer Lookup Table(%d)", type);
     }
-    
+
     securec_check_ss(rc, "\0", "\0");
 
     /* BufferTag maps to Buffer */
@@ -1792,4 +1790,3 @@ bool CacheMgr::CompressLockHeldByMe(CacheSlotId_t slotId)
     Assert(slotId >= 0 && slotId <= m_CaccheSlotMax && slotId < m_CacheSlotsNum);
     return LWLockHeldByMe(m_CacheDesc[slotId].m_compress_lock);
 }
-

@@ -1,0 +1,12 @@
+SHOW disable_memory_stats;
+ disable_memory_stats 
+----------------------
+ on
+(1 row)
+
+SHOW enable_cached_size;
+ enable_cached_size 
+--------------------
+ 100
+(1 row)
+

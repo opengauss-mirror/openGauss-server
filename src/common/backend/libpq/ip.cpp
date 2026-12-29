@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * ip.cpp
@@ -86,14 +98,14 @@ int resolveHostname2Ip(int netType, char* hostname, char* ip)
                 addr = &(ipv6->sin6_addr);
                 inet_ntop(gai->ai_family, addr, ip, IP_LEN);
                 break;
-            }  
+            }
 #endif
         }
     }
     if (gaiResult != NULL) {
         freeaddrinfo(gaiResult);
     }
-    
+
     return ret;
 }
 
@@ -110,7 +122,7 @@ int resolveHostIp2Name(int netType, char* ip, char* hostname)
             return ret;
         }
         ret = getnameinfo((struct sockaddr *)&addr, sizeof(struct sockaddr_in), hostname, NI_MAXHOST, NULL, 0, NI_NAMEREQD);
-    } 
+    }
 #ifdef HAVE_IPV6
     else {
         if (inet_pton(AF_INET6, ip, &addr6.sin6_addr) != 1) {
@@ -973,7 +985,7 @@ int pg_foreach_ifaddr(PgIfAddrCallback callback, void* cb_data)
 #endif
 #ifndef WIN32
             /* CommProxy Interface Support */
-            comm_close(sock);  
+            comm_close(sock);
 #else
             close(sock);
 #endif

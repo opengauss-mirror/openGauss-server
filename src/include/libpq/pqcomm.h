@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * pqcomm.h
@@ -247,8 +259,10 @@ typedef struct StopRequestPacket {
 } StopRequestPacket;
 
 extern int internal_putbytes(const char* s, size_t len);
+#ifdef ENABLE_MULTIPLE_NODES
 extern bool pq_disk_is_temp_file_enabled(void);
 extern size_t pq_disk_write_tempfile(const void* data, size_t size);
+#endif
 extern void pq_set_nonblocking(bool nonblocking);
 extern int internal_flush(void);
 

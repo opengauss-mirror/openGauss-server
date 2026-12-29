@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * slru.cpp
@@ -38,7 +49,6 @@
  * by re-setting the page's page_dirty flag.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -113,18 +123,9 @@ static inline int execSimpleLruReadPageReadOnly(SlruCtl ctl, int64 pageno, Trans
      * If enableBank, we only need to search the slots of target bank.
      * If not, we need to search all slots.
      */
-#ifdef ENABLE_NEON
-    volatile XLogCtlData *xlogctl = t_thrd.shemem_ptr_cxt.XLogCtl;
-    bool neonReplicaMode = (xlogctl != NULL && xlogctl->NeonReplicaMode);
-#endif /* ENABLE_NEON */
     for (slotno = bankstart; slotno < bankend; slotno++) {
         if (shared->page_number[slotno] == pageno && shared->page_status[slotno] != SLRU_PAGE_EMPTY &&
             shared->page_status[slotno] != SLRU_PAGE_READ_IN_PROGRESS) {
-#ifdef ENABLE_NEON
-            if (neonReplicaMode) {
-                break;  /* Go to exclusive lock path to re-read */
-            }
-#endif /* ENABLE_NEON */
             /* See comments for SlruRecentlyUsed macro */
             SlruRecentlyUsedFunc(shared, slotno);
             return slotno;
@@ -459,21 +460,7 @@ int SimpleLruReadPage(SlruCtl ctl, int64 pageno, bool write_ok, TransactionId xi
                 /* Now we must recheck state from the top */
                 continue;
             }
-#ifdef ENABLE_NEON
-            /*
-             * NEON REPLICA MODE:
-             * In Neon replica mode, we cannot trust cached SLRU pages because
-             * the primary may have committed new transactions that we don't know about.
-             * Force a re-read from pageserver to get the latest commit status.
-             */
-            volatile XLogCtlData *xlogctl = t_thrd.shemem_ptr_cxt.XLogCtl;
-            if (xlogctl != NULL && xlogctl->NeonReplicaMode) {
-                /* Mark page as empty to force re-read */
-                shared->page_status[slotno] = SLRU_PAGE_EMPTY;
-                shared->page_dirty[slotno] = false;
-                continue;
-            }
-#endif /* ENABLE_NEON */
+
             /* Otherwise, it's ready to use */
             SlruRecentlyUsedFunc(shared, slotno);
             return slotno;
@@ -810,7 +797,7 @@ static bool SlruPhysicalReadPage(SlruCtl ctl, int64 pageno, int slotno)
                    t_thrd.xact_cxt.slru_errcause = SLRU_WRITE_FAILED;
                    t_thrd.xact_cxt.slru_errno = errno;
                    (void)close(fd);
-                    return false;                   
+                    return false;
                 }
                 pgstat_report_waitevent(WAIT_EVENT_END);
             }
@@ -996,7 +983,7 @@ static bool SlruPhysicalWritePage(SlruCtl ctl, int64 pageno, int slotno, SlruFlu
             return false;
         }
     }
-    
+
     if (SS_STANDBY_PROMOTING) {
         return true;
     }
@@ -1224,7 +1211,7 @@ static int SlruSelectLRUPage(SlruCtl ctl, int64 pageno)
         } else {
             cur_count = (shared->cur_lru_count)++;
         }
-        
+
         for (slotno = bankstart; slotno < bankend; slotno++) {
             int this_delta;
             int64 this_page_number;
@@ -1399,7 +1386,7 @@ void SimpleLruTruncate(SlruCtl ctl, int64 cutoffPage, int partitionNum)
 
     /* check whether the slru file is csnlog */
     isCsnLogCtl = strcmp(ctl->dir, CSNLOGDIR) == 0;
-    
+
     /*
      * The cutoff point is the start of the segment containing cutoffPage.
      */
@@ -1475,7 +1462,7 @@ restart:;
                 SlruInternalWritePage((ctl + i), slotno, NULL);
             } else {
                 SimpleLruWaitIO((ctl + i), slotno);
-            }     
+            }
             goto restart;
         }
 

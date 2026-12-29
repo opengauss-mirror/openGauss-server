@@ -18,4 +18,7 @@ create trusted language pltsql
 
 grant usage on language pltsql to public;
 
+DROP FUNCTION IF EXISTS pg_catalog.log10(double precision);
+DROP FUNCTION IF EXISTS pg_catalog.log10(numeric);
+
 reset search_path;

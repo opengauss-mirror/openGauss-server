@@ -660,6 +660,22 @@ WHEN MATCHED THEN
 UPDATE SET vp.product_name = np.category, vp.category = np.product_name WHERE vp.product_name != 'play gym'
 WHEN NOT MATCHED THEN
 INSERT VALUES (np.product_id, np.product_name, np.category) WHERE np.category = 'books';
+WITH RECURSIVE m AS (
+    MERGE INTO products vp USING products np ON (vp.product_id = np.product_id)
+    WHEN NOT MATCHED THEN INSERT DEFAULT VALUES
+)
+VALUES (DEFAULT);
+ERROR:  MERGE not supported in WITH query
+LINE 1: WITH RECURSIVE m AS (
+                       ^
+WITH m AS (
+    MERGE INTO products vp USING products np ON (vp.product_id = np.product_id)
+    WHEN MATCHED THEN UPDATE SET category = 'unexpected'
+)
+SELECT 1;
+ERROR:  MERGE not supported in WITH query
+LINE 1: WITH m AS (
+             ^
 select * from products order by 1;
  product_id | product_name |   category   
 ------------+--------------+--------------

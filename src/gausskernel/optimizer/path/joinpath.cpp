@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * joinpath.cpp
  *	  Routines to find all possible paths for processing a set of joins
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -240,7 +250,7 @@ void add_paths_to_joinrel(PlannerInfo* root, RelOptInfo* joinrel, RelOptInfo* ou
     /* Obtain the set of all rels in the inner join. */
     Relids total_available = bms_difference(root->all_baserels, temp_relids);
     /*
-     * Try our best to obtain the optimal set of param_source_rels with 
+     * Try our best to obtain the optimal set of param_source_rels with
      * the GUC PARAM_PATH_GEN on.
      */
     if (ENABLE_SQL_BETA_FEATURE(PARAM_PATH_GEN)) {
@@ -436,6 +446,34 @@ void add_paths_to_joinrel(PlannerInfo* root, RelOptInfo* joinrel, RelOptInfo* ou
 }
 
 /*
+ * A PHV used as an inner parameter must be computable by one NestLoop's
+ * outer relation.  A PHV spanning that outer relation and higher levels
+ * cannot be supplied by any of the resulting NestLoop nodes.
+ */
+static bool have_dangerous_phv(PlannerInfo* root, Relids outerrelids, Relids innerparams)
+{
+    if (root->placeholder_list == NIL || !bms_overlap(innerparams, outerrelids) ||
+        !bms_nonempty_difference(innerparams, outerrelids)) {
+        return false;
+    }
+
+    ListCell* lc = NULL;
+    foreach (lc, root->placeholder_list) {
+        PlaceHolderInfo* phinfo = (PlaceHolderInfo*)lfirst(lc);
+
+        if (!bms_is_subset(phinfo->ph_eval_at, innerparams))
+            continue; /* ignore, could not be a nestloop param */
+        if (!bms_overlap(phinfo->ph_eval_at, outerrelids))
+            continue; /* ignore, not relevant to this join */
+        if (bms_is_subset(phinfo->ph_eval_at, outerrelids))
+            continue; /* safe, it can be eval'd within outerrel */
+        return true;
+    }
+
+    return false;
+}
+
+/*
  * We override the param_source_rels heuristic to accept nestloop paths in
  * which the outer rel satisfies some but not all of the inner path's
  * parameterization.  This is necessary to get good plans for star-schema
@@ -458,44 +496,12 @@ void add_paths_to_joinrel(PlannerInfo* root, RelOptInfo* joinrel, RelOptInfo* ou
  * forbid the join.  (Note that existence of such a PHV probably means there
  * is a join order constraint that will cause us to consider joining B and C
  * directly; so we can still make use of A's parameterized path, and there is
- * no need for the star-schema exception.) To implement this exception to the
- * exception, we check whether any PHVs used in the query could pose such a
- * hazard.  We don't have any simple way of checking whether a risky PHV would
- * actually be used in the inner plan, and the case is so unusual that it
- * doesn't seem worth working very hard on it.
- *
- * allow_star_schema_join() returns TRUE if the param_source_rels restriction
- * should be overridden, ie, it's okay to perform this join.
+ * no need for the star-schema exception.) try_nestloop_path() checks for
+ * hazardous PHVs independently of the parameter-source heuristic.
  */
-static bool allow_star_schema_join(PlannerInfo* root, Path* outer_path, Path* inner_path)
+static bool allow_star_schema_join(Relids outerrelids, Relids innerparams)
 {
-    Relids innerparams = PATH_REQ_OUTER(inner_path);
-    Relids outerrelids = outer_path->parent->relids;
-    ListCell* lc = NULL;
-
-    /*
-     * It's not a star-schema case unless the outer rel provides some but not
-     * all of the inner rel's parameterization.
-     */
-    if (!(bms_overlap(innerparams, outerrelids) && bms_nonempty_difference(innerparams, outerrelids)))
-        return false;
-
-    /* Check for hazardous PHVs */
-    foreach (lc, root->placeholder_list) {
-        PlaceHolderInfo* phinfo = (PlaceHolderInfo*)lfirst(lc);
-
-        if (!bms_is_subset(phinfo->ph_eval_at, innerparams))
-            continue; /* ignore, could not be a nestloop param */
-        if (!bms_overlap(phinfo->ph_eval_at, outerrelids))
-            continue; /* ignore, not relevant to this join */
-        if (bms_is_subset(phinfo->ph_eval_at, outerrelids))
-            continue; /* safe, it can be eval'd within outerrel */
-        /* Otherwise, it's potentially unsafe, so reject the join */
-        return false;
-    }
-
-    /* OK to perform the join */
-    return true;
+    return bms_overlap(innerparams, outerrelids) && bms_nonempty_difference(innerparams, outerrelids);
 }
 
 static void copy_JoinCostWorkspace(JoinCostWorkspace* to, JoinCostWorkspace* from)
@@ -566,7 +572,7 @@ static bool add_path_hintcheck(
     return false;
 }
 
-DistrbutionPreferenceType get_join_distribution_perference_type(RelOptInfo* joinRel, Path* innerPath, Path* outerPath) 
+DistrbutionPreferenceType get_join_distribution_perference_type(RelOptInfo* joinRel, Path* innerPath, Path* outerPath)
 {
     if (!u_sess->attr.attr_sql.enable_dngather || !u_sess->opt_cxt.is_dngather_support) {
         return DPT_SHUFFLE;
@@ -923,16 +929,18 @@ static void try_nestloop_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType j
     }
 
     /*
-     * Check to see if proposed path is still parameterized, and reject if the
-     * parameterization wouldn't be sensible --- unless allow_star_schema_join
-     * says to allow it anyway.
+     * Check the parameter source or star-schema exception first. Any
+     * surviving parameterized path must also pass the PHV safety check.
      */
     required_outer = calc_nestloop_required_outer(outer_path, inner_path);
-    if (required_outer && !bms_overlap(required_outer, param_source_rels) &&
-        !allow_star_schema_join(root, outer_path, inner_path)) {
-        /* Waste no memory when we reject a path here */
-        bms_free_ext(required_outer);
-        return;
+    if (required_outer) {
+        Relids outerrelids = outer_path->parent->relids;
+        Relids innerparams = PATH_REQ_OUTER(inner_path);
+        if ((!bms_overlap(required_outer, param_source_rels) && !allow_star_schema_join(outerrelids, innerparams)) ||
+            have_dangerous_phv(root, outerrelids, innerparams)) {
+            bms_free_ext(required_outer);
+            return;
+        }
     }
 
     /*
@@ -998,7 +1006,7 @@ static void try_nestloop_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType j
                  * group
                  */
                 List* candidate_distribution_list =
-                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated, 
+                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated,
                          get_join_distribution_perference_type(joinrel, inner_path, outer_path));
 
                 /*
@@ -1211,7 +1219,7 @@ static void try_mergejoin_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType 
                  * group
                  */
                 List* candidate_distribution_list =
-                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated, 
+                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated,
                          get_join_distribution_perference_type(joinrel, inner_path, outer_path));
 
                 /*
@@ -1415,7 +1423,7 @@ static void try_hashjoin_path(PlannerInfo* root, RelOptInfo* joinrel, JoinType j
                  * group
                  */
                 List* candidate_distribution_list =
-                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated, 
+                    ng_get_join_candidate_distribution_list(outer_path, inner_path, root->is_correlated,
                          get_join_distribution_perference_type(joinrel, inner_path, outer_path));
 
                 /*
@@ -2559,6 +2567,13 @@ static bool checkIndexPathForPWJ(PartIteratorPath* pIterpath)
 {
     bool result = false;
 
+    /* Partition-wise joins pair fixed boundaries. A single-leaf generic plan resolves them at execution. */
+    PruningResult* pruning = pIterpath->path.parent->pruning_result;
+    if (pruning != NULL && pruning->ls_selectedSubPartitions != NIL && pruning->expr != NULL &&
+        pruning->isPbeSinlePartition) {
+        return false;
+    }
+
     if (is_partitionIndex_Subpath(pIterpath->subPath)) {
         Path* index_path = pIterpath->subPath;
 
@@ -2700,7 +2715,7 @@ static bool checkJoinColumnForPWJ(PlannerInfo* root, Index varno, AttrNumber var
 
     /* Must be a partitioned table */
     AssertEreport(RELATION_IS_PARTITIONED(relation), MOD_OPT_JOIN, "Relation is not partitioned");
-    if (relation->partMap->type == PART_TYPE_LIST || 
+    if (relation->partMap->type == PART_TYPE_LIST ||
         relation->partMap->type == PART_TYPE_HASH) {
         heap_close(relation, NoLock);
         return false;
@@ -3572,4 +3587,3 @@ static void asof_inner_and_outer(PlannerInfo *root, RelOptInfo *joinrel, RelOptI
     }
     pfree_ext(join_used);
 }
-

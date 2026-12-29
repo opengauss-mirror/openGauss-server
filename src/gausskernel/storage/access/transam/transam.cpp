@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * transam.cpp
  *	  openGauss transaction log interface routines
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -290,26 +300,11 @@ CLogXidStatus TransactionLogFetch(TransactionId transactionId)
     CLogXidStatus xidstatus;
     XLogRecPtr xidlsn;
 
-#ifdef ENABLE_NEON
-    /*
-     * NEON REPLICA MODE: Check if we should bypass the transaction status cache.
-     * In Neon replica mode, we cannot trust cached transaction status because
-     * the primary may have committed new transactions that we don't know about.
-     */
-    volatile XLogCtlData *xlogctl = t_thrd.shemem_ptr_cxt.XLogCtl;
-    bool neonReplicaMode = (xlogctl != NULL && xlogctl->NeonReplicaMode);
-#endif /* ENABLE_NEON */
-    
     /*
      * Before going to the commit log manager, check our single item cache to
      * see if we didn't just check the transaction status a moment ago.
-     * Skip this cache in Neon replica mode to always get fresh status.
      */
-#ifdef ENABLE_NEON
-    if (!neonReplicaMode && TransactionIdEquals(transactionId, t_thrd.xact_cxt.cachedFetchXid)) {
-#else
     if (TransactionIdEquals(transactionId, t_thrd.xact_cxt.cachedFetchXid)) {
-#endif /* ENABLE_NEON */
         t_thrd.xact_cxt.latestFetchXid = t_thrd.xact_cxt.cachedFetchXid;
         t_thrd.xact_cxt.latestFetchXidStatus = t_thrd.xact_cxt.cachedFetchXidStatus;
         return t_thrd.xact_cxt.cachedFetchXidStatus;
@@ -334,13 +329,8 @@ CLogXidStatus TransactionLogFetch(TransactionId transactionId)
     /*
      * Cache it, but DO NOT cache status for unfinished or sub-committed
      * transactions!  We only cache status that is guaranteed not to change.
-     * Skip caching in Neon replica mode - we need fresh status on each query.
      */
-#ifdef ENABLE_NEON
-    if (!neonReplicaMode && xidstatus != CLOG_XID_STATUS_IN_PROGRESS && xidstatus != CLOG_XID_STATUS_SUB_COMMITTED) {
-#else
     if (xidstatus != CLOG_XID_STATUS_IN_PROGRESS && xidstatus != CLOG_XID_STATUS_SUB_COMMITTED) {
-#endif /* ENABLE_NEON */
         t_thrd.xact_cxt.cachedFetchXid = transactionId;
         t_thrd.xact_cxt.cachedFetchXidStatus = xidstatus;
         t_thrd.xact_cxt.cachedCommitLSN = xidlsn;
@@ -621,7 +611,7 @@ bool LatestFetchCSNDidAbort(TransactionId transactionId) /* true if given transa
  * (and so it's not named TransactionIdDidComplete, which would be the
  * appropriate name for a function that worked that way).  The intended
  * use is just to short-circuit TransactionIdIsInProgress calls when doing
- * repeated heapam_visibility.c checks for the same XID.  If this isn't 
+ * repeated heapam_visibility.c checks for the same XID.  If this isn't
  * extremely fast then it will be counterproductive.
  *
  * Note:

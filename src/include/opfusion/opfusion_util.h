@@ -1,12 +1,9 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
- * http://license.coscl.org.cn/MulanPSL2
- *
+ *          http://license.coscl.org.cn/MulanPSL2
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -274,6 +271,16 @@ const Oid function_id[] = {
     5534  /* convert bool to int1 */
 };
 
+/* Unwrap only the outer RelabelType, leaving the expression tree intact. */
+static inline Expr* StripFusionRelabelType(Expr* expr)
+{
+    if (expr != NULL && IsA(expr, RelabelType)) {
+        return ((RelabelType*)expr)->arg;
+    }
+    return expr;
+}
+
+AttrNumber GetFusionIndexAttr(Expr* qual);
 extern int namestrcmp(Name name, const char *str);
 extern void report_qps_type(CmdType commandType, CmdType queryType);
 
@@ -287,7 +294,6 @@ FusionType getUpdateFusionType(List *stmt_list, ParamListInfo params);
 FusionType getDeleteFusionType(List *stmt_list, ParamListInfo params);
 void tpslot_free_heaptuple(TupleTableSlot *reslot);
 void InitPartitionByScanFusion(Relation rel, Relation *fakRel, Partition *part, EState *estate, const ScanFusion *scan);
-Relation InitBucketRelation(int2 bucketid, Relation rel, Partition part);
 void ExecDoneStepInFusion(EState *estate);
 Oid GetRelOidForPartitionTable(Scan scan, const Relation rel, ParamListInfo params);
 Relation InitPartitionIndexInFusion(Oid parentIndexOid, Oid partOid, Partition *partIndex, Relation *parentIndex,

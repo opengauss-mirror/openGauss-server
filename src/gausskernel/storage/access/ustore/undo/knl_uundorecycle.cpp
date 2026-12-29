@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * knl_uundorecycle.cpp
@@ -288,7 +286,7 @@ bool RecycleUndoSpace(UndoZone *zone, TransactionId recycleXmin, TransactionId f
     bool result = false;
     UndoSlotPtr start = INVALID_UNDO_SLOT_PTR;
     TransactionId globalRecycleXid = pg_atomic_read_u64(&g_instance.undo_cxt.globalRecycleXid);
-    
+
     *oldestRecycleXid = recycleXmin < frozenXid ? recycleXmin : frozenXid;
     if (zone->GetPersitentLevel() == UNDO_PERMANENT) {
         needWal = true;
@@ -525,7 +523,7 @@ static void ShutDownRecycle(TransactionId *recycleMaxXIDs)
 static void WaitRecycleThread(uint64 nonRecycled)
 {
     int rc = 0;
-    rc = WaitLatch(&t_thrd.proc->procLatch, WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH, 
+    rc = WaitLatch(&t_thrd.proc->procLatch, WL_LATCH_SET | WL_TIMEOUT | WL_POSTMASTER_DEATH,
         TRANS_PARTITION_LINEAR_SPARE_TIME(nonRecycled));
     /* Clear any already-pending wakeups */
     ResetLatch(&t_thrd.proc->procLatch);
@@ -613,7 +611,7 @@ bool exrto_standby_recycle_space(UndoZone *zone, TransactionId recycle_xmin)
         errmsg(UNDOFORMAT("exrto_standby_recycle_space zone_id:%d, recycle_xmin:%lu, recycle_exrto:%lu, "
             "recycle_primary:%lu."),
             zone->GetZoneId(), recycle_xmin, recycle_exrto, recycle_primary)));
- 
+
     while (recycle_exrto < recycle_primary) {
         uint64 start_segno = (uint)((UNDO_PTR_GET_OFFSET(recycle_exrto)) / UNDO_META_SEGMENT_SIZE);
         uint64 end_segno = (uint)((UNDO_PTR_GET_OFFSET(recycle_exrto)) / UNDO_META_SEGMENT_SIZE + 1);
@@ -646,7 +644,7 @@ bool exrto_standby_recycle_space(UndoZone *zone, TransactionId recycle_xmin)
             if (slot->StartUndoPtr() == INVALID_UNDO_REC_PTR) {
                 break;
             }
- 
+
             if (TransactionIdFollowsOrEquals(slot->XactId(), recycle_xmin)) {
                 break;
             }
@@ -677,7 +675,7 @@ bool exrto_standby_recycle_space(UndoZone *zone, TransactionId recycle_xmin)
     }
     return result;
 }
- 
+
 bool exrto_standby_recycle_undo_zone()
 {
     uint32 idx = 0;
@@ -700,7 +698,7 @@ bool exrto_standby_recycle_undo_zone()
     smgrcloseall();
     return recycled;
 }
- 
+
 /* recycle residual_undo_file which may be leftover by exrto read in standby */
 void exrto_recycle_residual_undo_file(char *FuncName)
 {
@@ -738,7 +736,7 @@ void exrto_recycle_residual_undo_file(char *FuncName)
         errmsg(UNDOFORMAT("exrto_recycle_residual_undo_file release record_file_cnt:%lu, "
             "slot_file_cnt:%lu."), record_file_cnt, slot_file_cnt)));
 }
- 
+
 void recycle_wait(bool recycled, uint64 *non_recycled)
 {
     if (!recycled) {
@@ -749,7 +747,7 @@ void recycle_wait(bool recycled, uint64 *non_recycled)
     }
 }
 
-void UndoRecycleMain() 
+void UndoRecycleMain()
 {
     sigjmp_buf localSigjmpBuf;
     bool recycled = false;
@@ -757,7 +755,7 @@ void UndoRecycleMain()
     TransactionId oldestFrozenXidInUndo = InvalidTransactionId;
     uint64 nonRecycled = 50;
     TransactionId *recycleMaxXIDs = NULL;
-    
+
     t_thrd.utils_cxt.CurrentResourceOwner = ResourceOwnerCreate(NULL, "undo recycler",
         THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_STORAGE));
     MemoryContext undoRecycleContext = AllocSetContextCreate(t_thrd.top_mem_cxt,
@@ -766,7 +764,7 @@ void UndoRecycleMain()
         ALLOCSET_DEFAULT_INITSIZE,
         ALLOCSET_UNDO_RECYCLE_MAXSIZE);
     (void)MemoryContextSwitchTo(undoRecycleContext);
-    
+
     ereport(LOG, (errmodule(MOD_UNDO), errmsg(UNDOFORMAT("undo recycle started."))));
     /*
      * Properly accept or ignore signals the postmaster might send us.

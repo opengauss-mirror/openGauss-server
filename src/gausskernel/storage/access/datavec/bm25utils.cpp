@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2025 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * bm25utils.cpp
@@ -23,6 +21,7 @@
 #include "postgres.h"
 
 #include "access/generic_xlog.h"
+#include "access/xact.h"
 #include "access/datavec/bitvec.h"
 #include "access/heapam.h"
 #include "catalog/pg_type.h"
@@ -36,6 +35,7 @@
 #include "tokenizer.h"
 #include "utils/lsyscache.h"
 #include "utils/partcache.h"
+#include "utils/syscache.h"
 
 BM25TokenizedDocData BM25DocumentTokenize(const char* doc, const char* dictPath, bool cutForSearch)
 {
@@ -136,26 +136,20 @@ void BM25CommitBuf(Buffer buf, GenericXLogState **state, bool building, bool rel
     return;
 }
 
-/*
- * Add a new page
- *
- * The order is very important!!
- */
+/* Append a page and return it locked for further updates. */
 void BM25AppendPage(Relation index, Buffer *buf, Page *page, ForkNumber forkNum, GenericXLogState **state,
     bool building)
 {
-    /* Get new buffer */
     Buffer newbuf = BM25NewBuffer(index, forkNum);
-    Page newpage;
-
-    /* Update the previous buffer */
-    BM25PageGetOpaque(*page)->nextblkno = BufferGetBlockNumber(newbuf);
-    BM25CommitBuf(*buf, state, building);
-
-    /* Init new page */
-    BM25GetPage(index, &newpage, newbuf, state, building);
+    /* A reachable successor must already be initialized after WAL replay. */
+    Page newpage = building ? BufferGetPage(newbuf) :
+        GenericXLogRegisterBuffer(*state, newbuf, GENERIC_XLOG_FULL_IMAGE);
     BM25InitPage(newbuf, newpage);
-    BM25CommitBuf(newbuf, state, building, false);
+    BM25PageGetOpaque(*page)->nextblkno = BufferGetBlockNumber(newbuf);
+    if (building) {
+        MarkBufferDirty(newbuf);
+    }
+    BM25CommitBuf(*buf, state, building);
 
     BM25GetPage(index, page, newbuf, state, building);
     *buf = newbuf;
@@ -177,7 +171,9 @@ void BM25GetMetaPageInfo(Relation index, BM25MetaPage metap)
     metapBuf = BM25PageGetMeta(page);
     if (unlikely(metapBuf->magicNumber != BM25_MAGIC_NUMBER))
         elog(ERROR, "bm25 index is not valid");
-    Assert(metapBuf->version == BM25_VERSION || metapBuf->version == BM25_VERSION_VARBLOCK_POSTING);
+    if (unlikely(metapBuf->version != BM25_VERSION && metapBuf->version != BM25_VERSION_VARBLOCK_POSTING)) {
+        elog(ERROR, "unsupported BM25 index version %u", metapBuf->version);
+    }
     errno_t rc = memcpy_s(metap, sizeof(BM25MetaPageData), metapBuf, sizeof(BM25MetaPageData));
     securec_check(rc, "\0", "\0");
     UnlockReleaseBuffer(buf);
@@ -264,23 +260,19 @@ uint32 BM25AllocateDocId(Relation index, bool building, uint32 docTokenCount, bo
     return docId;
 }
 
-uint32 BM25AllocateTokenId(Relation index)
+uint32 BM25AllocateTokenId(Relation index, bool building)
 {
-    Buffer buf;
-    Page page;
-    BM25MetaPage metapBuf;
-    uint32 tokenId;
-
-    buf = ReadBuffer(index, BM25_METAPAGE_BLKNO);
+    Buffer buf = ReadBuffer(index, BM25_METAPAGE_BLKNO);
     LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
-    page = BufferGetPage(buf);
-    metapBuf = BM25PageGetMeta(page);
-    if (unlikely(metapBuf->magicNumber != BM25_MAGIC_NUMBER))
-        elog(ERROR, "bm25 index is not valid");
-    tokenId = metapBuf->nextTokenId;
-    metapBuf->nextTokenId++;
-    MarkBufferDirty(buf);
-    UnlockReleaseBuffer(buf);
+    GenericXLogState *state = building ? NULL : GenericXLogStart(index);
+    Page page = building ? BufferGetPage(buf) : GenericXLogRegisterBuffer(state, buf, 0);
+    BM25MetaPage meta = BM25PageGetMeta(page);
+    if (unlikely(meta->magicNumber != BM25_MAGIC_NUMBER || meta->nextTokenId == PG_UINT32_MAX)) {
+        elog(ERROR, "invalid or exhausted BM25 token ID space; reindex required");
+    }
+    /* A gap is harmless; recycling an ID already referenced by a forward item is not. */
+    uint32 tokenId = meta->nextTokenId++;
+    BM25CommitBuf(buf, &state, building);
     return tokenId;
 }
 
@@ -482,7 +474,8 @@ void BM25BatchInsertRecord(Relation index)
 
     /* record first index oid and count tuple num */
     if (unlikely(!OidIsValid(bm25_ctx->indexOidForCount))) {
-        bm25_ctx->insertXid = GetCurrentTransactionIdIfAny();
+        /* This list belongs to the top transaction, even for a first write under a savepoint. */
+        bm25_ctx->insertXid = GetTopTransactionIdIfAny();
         bm25_ctx->indexOidForCount = indexOid;
         bm25_ctx->insertTupleNum += 1;
         oldCtx = MemoryContextSwitchTo(u_sess->top_transaction_mem_cxt);
@@ -568,8 +561,19 @@ void BM25BatchInsertAbort()
         return;
     }
 
-    foreach (lc, u_sess->bm25_ctx.indexOids) {
+    /* Detach before doing I/O: an error during abort cleanup must not retry
+     * the same broken index recursively on the next AbortTransaction call.
+     */
+    List* indexOids = u_sess->bm25_ctx.indexOids;
+    u_sess->bm25_ctx.indexOids = NIL;
+    BM25BatchInsertResetRecord();
+    foreach (lc, indexOids) {
         Oid indexOid = (Oid)lfirst_oid(lc);
+        /* Indexes created by the aborted transaction no longer exist. */
+        if (!SearchSysCacheExists1(PARTRELID, ObjectIdGetDatum(indexOid)) &&
+            !SearchSysCacheExists1(RELOID, ObjectIdGetDatum(indexOid))) {
+            continue;
+        }
         Relation rootIndex = NULL;
         List *handles = NIL;
         Relation index = BM25OpenIndexByOid(indexOid, &rootIndex, &handles);
@@ -581,11 +585,19 @@ void BM25BatchInsertAbort()
             GenericXLogAbort(state);
             UnlockReleaseBuffer(buf);
             BM25CloseIndexByOid(rootIndex, handles);
-            elog(ERROR, "bm25 index is not valid");
+            ereport(WARNING,
+                (errmsg("bm25 index %u is not valid, skip abort cleanup", indexOid)));
+            continue;
         }
-        metapBuf->lastBacthInsertFailed = true;
-        BM25CommitBuf(buf, &state, false);
+        /* A rebuild may have replaced the legacy index since this OID was recorded. */
+        if (metapBuf->version == BM25_VERSION) {
+            metapBuf->lastBacthInsertFailed = true;
+            BM25CommitBuf(buf, &state, false);
+        } else {
+            GenericXLogAbort(state);
+            UnlockReleaseBuffer(buf);
+        }
         BM25CloseIndexByOid(rootIndex, handles);
     }
-    BM25BatchInsertResetRecord();
+    list_free(indexOids);
 }

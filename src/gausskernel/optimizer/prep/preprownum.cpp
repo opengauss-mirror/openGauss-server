@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * preprownum.cpp
@@ -65,6 +63,16 @@ void preprocess_rownum(PlannerInfo *root, Query *parse)
             /* can not estimate */
             return;
         }
+    }
+    /*
+     * A query-level LIMIT runs after DISTINCT and window evaluation.
+     * Keep ROWNUM in WHERE so those operations see the filtered rows.
+     */
+    if ((parse->hasWindowFuncs || parse->distinctClause != NIL) && ContainRownumQual(parse)) {
+        /* Keep UNION ALL pull-up from copying this filter to every branch. */
+        root->hasRownumQual = true;
+        root->preserveRownumQual = true;
+        return;
     }
 
     quals = (Node*)canonicalize_qual((Expr*)quals, false);
@@ -129,10 +137,10 @@ typedef struct RownumCollectCtx {
 static RownumCarryVarMap* rownum_carry_find_map(List* varmap, Index varno, AttrNumber varattno)
 {
     ListCell* lc = NULL;
-    
+
     foreach (lc, varmap) {
         RownumCarryVarMap* m = (RownumCarryVarMap*)lfirst(lc);
-        
+
         if (m->varno == varno && m->varattno == varattno) {
             return m;
         }
@@ -145,14 +153,14 @@ static RownumCarryVarMap* rownum_carry_find_map(List* varmap, Index varno, AttrN
 static bool rownum_collect_walker(Node* node, void* context)
 {
     RownumCollectCtx* ctx = (RownumCollectCtx*)context;
-    
+
     if (node == NULL) {
         return false;
     }
 
     if (IsA(node, Var)) {
         Var* v = (Var*)node;
-        
+
         /* We only carry same-query Vars. Correlated refs (varlevelsup>0) and
          * whole-row refs (varattno==0) need handling we deliberately skip. */
         if (v->varlevelsup != 0 || v->varattno == 0) {
@@ -161,7 +169,7 @@ static bool rownum_collect_walker(Node* node, void* context)
         }
 
         ctx->vars = lappend(ctx->vars, v);
-        
+
         return false;
     }
 
@@ -192,7 +200,7 @@ static Node* rownum_carry_mutator(Node* node, void* context)
 
             foreach (lc, ctx->varmap) {
                 RownumCarryVarMap* m = (RownumCarryVarMap*)lfirst(lc);
-                
+
                 if (m->varno == v->varno && m->varattno == v->varattno) {
                     return (Node*)makeVar(1, m->resno, v->vartype, v->vartypmod, v->varcollid, 0);
                 }
@@ -245,14 +253,14 @@ static bool rownum_carry_collect_vars(Query* parse, RownumCollectCtx* collect)
     collect->bad = false;
 
     rownum_collect_walker((Node*)parse->targetList, collect);
-    
+
     if (collect->bad) {
         return false;
     }
 
     if (parse->havingQual != NULL) {
         rownum_collect_walker(parse->havingQual, collect);
-        
+
         if (collect->bad) {
             return false;
         }
@@ -260,15 +268,15 @@ static bool rownum_carry_collect_vars(Query* parse, RownumCollectCtx* collect)
 
     if (parse->limitOffset != NULL) {
         rownum_collect_walker(parse->limitOffset, collect);
-        
+
         if (collect->bad) {
             return false;
         }
     }
-    
+
     if (parse->limitCount != NULL) {
         rownum_collect_walker(parse->limitCount, collect);
-          
+
         if (collect->bad) {
             return false;
         }
@@ -297,7 +305,7 @@ static List* rownum_carry_build_inner_tlist(List* vars,
 
     foreach (lc, vars) {
         Var* v = (Var*)lfirst(lc);
-          
+
         if (rownum_carry_find_map(varmap, v->varno, v->varattno) != NULL) {
             continue;
         }
@@ -326,7 +334,7 @@ static List* rownum_carry_build_inner_tlist(List* vars,
 
     *varmap_out = varmap;
     *rn_resno_out = resno;
-    
+
     return inner_tlist;
 }
 
@@ -347,7 +355,7 @@ static Query* rownum_carry_build_inner(const Query* parse, List* inner_tlist)
     }
 
     inner->targetList = inner_tlist;
-    
+
     return inner;
 }
 
@@ -361,15 +369,15 @@ static void rownum_carry_remap_outer(Query* parse, List* varmap, AttrNumber rn_r
     ctx.rn_resno = rn_resno;
 
     parse->targetList = (List*)expression_tree_mutator((Node*)parse->targetList, rownum_carry_mutator, &ctx);
-      
+
     if (parse->havingQual != NULL) {
         parse->havingQual = expression_tree_mutator(parse->havingQual, rownum_carry_mutator, &ctx);
     }
-    
+
     if (parse->limitOffset != NULL) {
         parse->limitOffset = expression_tree_mutator(parse->limitOffset, rownum_carry_mutator, &ctx);
     }
-    
+
     if (parse->limitCount != NULL) {
         parse->limitCount = expression_tree_mutator(parse->limitCount, rownum_carry_mutator, &ctx);
     }
@@ -379,7 +387,7 @@ static void rownum_carry_remap_outer(Query* parse, List* varmap, AttrNumber rn_r
 static void rownum_carry_install_wrapper(Query* parse, RangeTblEntry* rte)
 {
     RangeTblRef* rtr = makeNode(RangeTblRef);
-      
+
     rtr->rtindex = 1;
     parse->rtable = list_make1(rte);
     parse->jointree = makeFromExpr(list_make1(rtr), NULL);

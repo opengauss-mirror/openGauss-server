@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * vechashjoin.cpp
@@ -1621,13 +1619,13 @@ void HashJoinTbl::preparePartition()
                         m_probeIdx,
                         m_pLevel[m_probeIdx]);
                 }
-                   
+
                 /* Find the max rowNum from new partition files repartitioned*/
                 max_sub_row_num = m_buildFileSource->m_rownum[old_file_num];
                 for (i = old_file_num + 1; i < m_buildFileSource->m_fileNum; i++) {
                     max_sub_row_num = Max(max_sub_row_num, m_buildFileSource->m_rownum[i]);
                 }
-                    
+
                 /*
                  * For a invalid repartition process, the m_isValid of these new partitions will be marked as false
                  * Note: these new partitions will not be repartitioned any more.
@@ -1660,7 +1658,7 @@ void HashJoinTbl::preparePartition()
             } else {
                 buildHashTable<false, true>(m_buildFileSource, m_buildFileSource->m_rownum[m_probeIdx]);
             }
-                
+
             bool can_wlm_warning_statistics = false;
             /* analysis hash table information about each file */
             if (anls_opt_is_on(ANLS_HASH_CONFLICT)) {

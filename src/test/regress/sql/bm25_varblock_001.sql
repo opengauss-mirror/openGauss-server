@@ -32,6 +32,43 @@ COPY (SELECT /*+ indexscan(bm25_varblock_001 bm25_varblock_001_bm25_idx) */ id
       ORDER BY content <&> 'apple banana' DESC
       LIMIT 50) TO STDOUT;
 
+-- A new outer row must restart the search, even after candidate expansion.
+SET bm25_topk = 5;
+SET enable_bm25_taat = off;
+COPY (SELECT (SELECT id FROM bm25_varblock_001
+              WHERE id + 0 = CASE WHEN g = 2 THEN 1 ELSE 12 END
+                AND (content <&> 'apple') > 0
+              ORDER BY content <&> 'apple' DESC LIMIT 1)
+      FROM generate_series(1, 3) g ORDER BY g) TO STDOUT;
+SET enable_bm25_taat = on;
+COPY (SELECT (SELECT id FROM bm25_varblock_001
+              WHERE id + 0 = CASE WHEN g = 2 THEN 1 ELSE 12 END
+                AND (content <&> 'apple') > 0
+              ORDER BY content <&> 'apple' DESC LIMIT 1)
+      FROM generate_series(1, 3) g ORDER BY g) TO STDOUT;
+-- An empty inner scan must not suppress later matches on the same scan node.
+COPY (SELECT (SELECT id FROM bm25_varblock_001
+              WHERE id + 0 = CASE WHEN g = 2 THEN 26 ELSE 12 END
+              ORDER BY content <&> 'apple' DESC LIMIT 1)
+      FROM generate_series(1, 3) g ORDER BY g) TO STDOUT;
+RESET enable_bm25_taat;
+RESET bm25_topk;
+
+-- LEAD reads ahead before projecting the current score. Include an empty final batch.
+CREATE TABLE bm25_window (id int, body text) WITH (storage_type=astore);
+INSERT INTO bm25_window SELECT i, repeat('quokka ', 26 - i) || 'kiwi' FROM generate_series(1, 25) i;
+CREATE INDEX bm25_window_idx ON bm25_window USING bm25(body);
+SET enable_bm25_taat = off;
+SET bm25_topk = 5;
+COPY (SELECT id, lead(id, 16) OVER (), (body <&> 'quokka') > 0 AS scored
+      FROM bm25_window ORDER BY body <&> 'quokka' DESC LIMIT 3) TO STDOUT;
+SET bm25_topk = 25;
+COPY (SELECT id, lead(id) OVER (), (body <&> 'quokka') > 0 AS scored
+      FROM bm25_window ORDER BY body <&> 'quokka' DESC LIMIT 3) TO STDOUT;
+RESET enable_bm25_taat;
+RESET bm25_topk;
+DROP TABLE bm25_window;
+
 -- Grow postings to span multiple VarBlock chunks (same token mass insert).
 INSERT INTO bm25_varblock_001(id, content)
 SELECT g, 'apple'::text

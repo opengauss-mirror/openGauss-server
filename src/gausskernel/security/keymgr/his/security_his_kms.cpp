@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * security_his_kms.cpp
@@ -169,7 +167,7 @@ static char *his_kms_get_url(HisKmsMgr *kms, const char *kmsurl, UrlType type)
 static char *his_kms_mk_sel_reqbody(HisKmsMgr *kms, const char *keyid)
 {
     const char *temp;
-    
+
     temp = JS_TO_STR((
         {
             "data": {
@@ -186,7 +184,7 @@ static char *his_kms_mk_sel_reqbody(HisKmsMgr *kms, const char *keyid)
 
     km_safe_free(kms->reqbody);
     kms->reqbody = json_replace(temp, rules, ARR_LEN(rules));
-    
+
     return kms->reqbody;
 }
 
@@ -215,7 +213,7 @@ static char *his_kms_mk_enc_reqbody(HisKmsMgr *kms, const char *keyid, KmUnStr p
         km_err_msg(kms->err, "when access '%s', failed to encode cipher", kms->url);
         return NULL;
     }
-    
+
     rc = sprintf_s(hexlen, LEN_BUF_SZ, "%lu", hex.len);
     km_securec_check_ss(rc, "", "");
 
@@ -228,7 +226,7 @@ static char *his_kms_mk_enc_reqbody(HisKmsMgr *kms, const char *keyid, KmUnStr p
     km_safe_free(kms->reqbody);
     kms->reqbody = json_replace(temp, rules, ARR_LEN(rules));
     km_safe_free(hex.val);
-    
+
     return kms->reqbody;
 }
 
@@ -237,7 +235,7 @@ static char *his_kms_mk_dec_reqbody(HisKmsMgr *kms, const char *keyid, KmUnStr c
     const char *temp;
     char hexlen[LEN_BUF_SZ];
     errno_t rc;
-    
+
     temp = JS_TO_STR((
         {
             "data": {
@@ -536,7 +534,7 @@ KmUnStr his_kms_dk_create(HisKmsMgr *kms, const char *keypath, KmUnStr *cipher)
         km_err_msg(kms->err, "failed to alloc memory.");
         return plain;
     }
-    
+
     if (RAND_bytes(plain.val, HIS_DK_DEFAULT_LEN) != 1) {
         km_err_msg(kms->err, "his kms failed to create data key.");
     }

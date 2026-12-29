@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  * cucache_mgr.cpp
  *      routines to support ColStore
@@ -231,7 +229,7 @@ void DataCacheMgr::AsyncDropRelationCUCache(const RelFileNode& rnode)
 
     /*
      * We dont really care if the execution is successful here, ther is no callback func.
-     * If the failure occurs, then relying on CUCache's own elemination mechanism. 
+     * If the failure occurs, then relying on CUCache's own elemination mechanism.
      */
     (void)gs_signal_send(g_instance.pid_cxt.SpBgWriterPID, SIGUSR1);
 }
@@ -1056,4 +1054,3 @@ void OBSCacheSetBlock(CacheSlotId_t slotId, const void* buffer, uint64 size, con
     OBSCache->SetOBSDataBlockValue(slotId, buffer, size, prefix, dataDNA);
     OBSCache->DataBlockCompleteIO(slotId);
 }
-

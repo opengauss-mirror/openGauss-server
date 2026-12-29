@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * gsutil.cpp
@@ -82,7 +80,7 @@ void* gsutil_filemap(const char* fname, size_t nbytes, int prot, int flags, stru
     int ret;
     struct stat statbuf;
     errno_t rc;
-        
+
     rc = memset_s(&statbuf, sizeof(statbuf), 0, sizeof(statbuf));
     securec_check_c(rc, "\0", "\0");
     ret = lstat(fname, &statbuf);
@@ -253,4 +251,3 @@ char* gsutil_get_cgroup_name(struct cgroup* cg)
 
     return (char*)cg;
 }
-

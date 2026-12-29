@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * knl_utuptoaster.cpp
  * the tuple toaster for ustore.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -41,10 +51,10 @@
 #include "miscadmin.h"
 #include "executor/executor.h"
 
-static void UHeapToastDeleteDatum(Relation rel, Datum value, int options);
+static void UHeapToastDeleteDatum(Datum value, int options);
 static Datum UHeapToastSaveDatum(Relation rel, Datum value, struct varlena *oldexternal, int options);
 static Datum UHeapToastCompressDatum(Datum value);
-static bool UHeapToastIdValueIdExists(Oid toastrelid, Oid valueid, int2 bucketid);
+static bool UHeapToastIdValueIdExists(Oid toastrelid, Oid valueid);
 static bool UHeapToastRelValueidExists(Relation toastrel, Oid valueid);
 static Oid UHeapGetNewOidWithIndex(Relation relation, Relation indexRelation, AttrNumber oidcolumn);
 
@@ -112,7 +122,7 @@ void UHeapToastDelete(Relation relation, UHeapTuple utuple)
             if (toastIsNull[i]) {
                 continue;
             } else if (VARATT_IS_EXTERNAL_ONDISK(PointerGetDatum(value))) {
-                UHeapToastDeleteDatum(relation, value, 0);
+                UHeapToastDeleteDatum(value, 0);
             }
         }
     }
@@ -146,7 +156,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
     bool enableReserve = u_sess->attr.attr_storage.reserve_space_for_nullable_atts;
 
     WHITEBOX_TEST_STUB(UHEAP_TOAST_INSERT_UPDATE_FAILED, WhiteboxDefaultErrorEmit);
-    
+
     /*
      * We should only ever be called for tuples of plain relations or
      * materialized views --- recursing on a toast rel is bad news.
@@ -158,7 +168,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
      */
     tupleDesc = relation->rd_att;
     numAttrs = tupleDesc->natts;
-    
+
     bool enableReverseBitmap = NAttrsReserveSpace(numAttrs);
     enableReserve = enableReserve && enableReverseBitmap;
     Assert(!enableReserve || (enableReserve && enableReverseBitmap));
@@ -288,7 +298,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
         if (toastAction[i] != 'l') {
             continue;
         }
- 
+
         /* toast external store */
         Datum oldValue = toastValues[i];
         toastValues[i] = UHeapToastSaveDatum(relation, toastValues[i], toastOldExternal[i], options);
@@ -337,7 +347,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
      * Look for attributes with attstorage 'x' to compress.  Also find large
      * attributes with attstorage 'x' or 'e', and store them external.
      */
-    while (UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, hoff, enableReverseBitmap, enableReserve) > 
+    while (UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, hoff, enableReverseBitmap, enableReserve) >
             maxDataLen) {
         int biggestAttno = -1;
         uint32 biggestSize = MAXALIGN(TOAST_POINTER_SIZE);
@@ -466,7 +476,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
      * Round 3 - this time we take attributes with storage 'm' into
      * compression
      */
-    while (UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, hoff, enableReverseBitmap, enableReserve) > 
+    while (UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, hoff, enableReverseBitmap, enableReserve) >
             maxDataLen) {
         int biggestAttno = -1;
         uint32 biggestSize = MAXALIGN(TOAST_POINTER_SIZE);
@@ -603,7 +613,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
                 newHeaderLen += BITMAPLEN(numAttrs);
             }
         }
-        newDataLen = UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, newHeaderLen, enableReverseBitmap, 
+        newDataLen = UHeapCalcTupleDataSize(tupleDesc, toastValues, toastIsNull, newHeaderLen, enableReverseBitmap,
             enableReserve);
         newTupleLen = newHeaderLen + newDataLen;
 
@@ -654,7 +664,7 @@ UHeapTuple UHeapToastInsertOrUpdate(Relation relation, UHeapTuple newtup, UHeapT
     if (needDelOld)
         for (i = 0; i < numAttrs; i++)
             if (toastDelOld[i])
-                UHeapToastDeleteDatum(relation, toastOldValues[i], 0);
+                UHeapToastDeleteDatum(toastOldValues[i], 0);
 
     return resTup;
 }
@@ -692,7 +702,6 @@ static Datum UHeapToastSaveDatum(Relation rel, Datum value, struct varlena *olde
     int32 dataTodo;
     Pointer dval = DatumGetPointer(value);
     errno_t rc;
-    int2 bucketid = InvalidBktId;
     Assert(!VARATT_IS_EXTERNAL(value));
     rc = memset_s(&chunkData, sizeof(chunkData), 0, sizeof(chunkData));
     securec_check(rc, "", "");
@@ -702,12 +711,9 @@ static Datum UHeapToastSaveDatum(Relation rel, Datum value, struct varlena *olde
      * uniqueness of the OID we assign to the toasted item, even though it has
      * additional columns besides OID.
      */
-    if (RelationIsBucket(rel)) {
-        bucketid = rel->rd_node.bucketNode;
-    }
-    toastrel = heap_open(rel->rd_rel->reltoastrelid, RowExclusiveLock, bucketid);
+    toastrel = heap_open(rel->rd_rel->reltoastrelid, RowExclusiveLock);
+    toastidx = index_open(toastrel->rd_rel->reltoastidxid, RowExclusiveLock);
     toastTupDesc = toastrel->rd_att;
-    toastidx = index_open(toastrel->rd_rel->reltoastidxid, RowExclusiveLock, bucketid);
 
     /*
      * Get the data pointer and length, and compute va_rawsize and va_extsize.
@@ -768,15 +774,11 @@ static Datum UHeapToastSaveDatum(Relation rel, Datum value, struct varlena *olde
     } else {
         /* rewrite case: check to see if value was in old toast table */
         toastPointer.va_valueid = InvalidOid;
-        if (oldexternal != NULL) {
-            struct varatt_external oldToastPointer;
-            int2 toastbid;
-
-            Assert(VARATT_IS_EXTERNAL_ONDISK_B(oldexternal));
-            /* Must copy to access aligned fields */
-            VARATT_EXTERNAL_GET_POINTER_B(oldToastPointer, oldexternal, toastbid);
+        struct varatt_external oldToastPointer;
+        /* Must copy to access aligned fields */
+        if (oldexternal != NULL && VARATT_IS_EXTERNAL_ONDISK(oldexternal)) {
+            VARATT_EXTERNAL_GET_POINTER(oldToastPointer, oldexternal);
             if (oldToastPointer.va_toastrelid == rel->rd_toastoid) {
-                Assert(bucketid == toastbid);
                 /* This value came from the old toast table; reuse its OID */
                 toastPointer.va_valueid = oldToastPointer.va_valueid;
 
@@ -810,7 +812,7 @@ static Datum UHeapToastSaveDatum(Relation rel, Datum value, struct varlena *olde
              */
             do {
                 toastPointer.va_valueid = UHeapGetNewOidWithIndex(toastrel, toastidx, (AttrNumber)1);
-            } while (UHeapToastIdValueIdExists(rel->rd_toastoid, toastPointer.va_valueid, bucketid));
+            } while (UHeapToastIdValueIdExists(rel->rd_toastoid, toastPointer.va_valueid));
         }
     }
 
@@ -875,32 +877,16 @@ static Datum UHeapToastSaveDatum(Relation rel, Datum value, struct varlena *olde
     /*
      * Create the TOAST pointer value that we'll return
      */
-    bool isBucketRelation = RelationIsBucket(rel);
-    Size resultSize = TOAST_POINTER_SIZE;
-    if (isBucketRelation) {
-        resultSize += sizeof(int2);
-    }
-
-    result = (struct varlena *)palloc(resultSize);
-
-    if (isBucketRelation) {
-        SET_VARTAG_EXTERNAL(result, VARTAG_BUCKET);
-    } else {
-        SET_VARTAG_EXTERNAL(result, VARTAG_ONDISK);
-    }
+    result = (struct varlena *)palloc(TOAST_POINTER_SIZE);
+    SET_VARTAG_EXTERNAL(result, VARTAG_ONDISK);
 
     rc = memcpy_s(VARDATA_EXTERNAL(result), TOAST_POINTER_SIZE, &toastPointer, sizeof(toastPointer));
     securec_check(rc, "", "");
 
-    if (isBucketRelation) {
-        rc = memcpy_s((char *)result + TOAST_POINTER_SIZE, sizeof(int2), &bucketid, sizeof(int2));
-        securec_check(rc, "", "");
-    }
-
     return PointerGetDatum(result);
 }
 
-static void UHeapToastDeleteDatum(Relation rel, Datum value, int options)
+static void UHeapToastDeleteDatum(Datum value, int options)
 {
     struct varlena *attr = (struct varlena *)DatumGetPointer(value);
     struct varatt_external toastPointer;
@@ -909,21 +895,13 @@ static void UHeapToastDeleteDatum(Relation rel, Datum value, int options)
     ScanKeyData toastkey;
     SysScanDesc toastscan;
     UHeapTuple toasttup;
-    int2 bucketid;
-
     if (!VARATT_IS_EXTERNAL_ONDISK_B(attr))
         return;
 
-    /* Must copy to access aligned fields */
-    VARATT_EXTERNAL_GET_POINTER_B(toastPointer, attr, bucketid);
-
-    /*
-     * Open the toast relation and its index
-     */
-
-    Assert(bucketid == rel->rd_node.bucketNode);
-    toastrel = heap_open(toastPointer.va_toastrelid, RowExclusiveLock, bucketid);
-    toastidx = index_open(toastrel->rd_rel->reltoastidxid, RowExclusiveLock, bucketid);
+    /* Copy the pointer to access aligned fields, then open the TOAST table and index. */
+    VARATT_EXTERNAL_GET_POINTER(toastPointer, attr);
+    toastrel = heap_open(toastPointer.va_toastrelid, RowExclusiveLock);
+    toastidx = index_open(toastrel->rd_rel->reltoastidxid, RowExclusiveLock);
 
     IndexInfo *indexInfo = BuildIndexInfo(toastidx);
     EState *estate = NULL;
@@ -1094,7 +1072,7 @@ struct varlena *UHeapInternalToastFetchDatum(struct varatt_external toastPointer
             result = (struct varlena*)palloc(chunksize + VARHDRSZ);
             ressize = chunksize;
         }
-         
+
         errno_t rc = memcpy_s(VARDATA(result) + residx * UTOAST_MAX_CHUNK_SIZE,
             ressize + VARHDRSZ - residx * UTOAST_MAX_CHUNK_SIZE, chunkdata, chunksize);
         securec_check(rc, "", "");
@@ -1343,12 +1321,12 @@ static bool UHeapToastRelValueidExists(Relation toastrel, Oid valueid)
  * 	As above, but work from toast rel's OID not an open relation
  * ----------
  */
-static bool UHeapToastIdValueIdExists(Oid toastrelid, Oid valueid, int2 bucketid)
+static bool UHeapToastIdValueIdExists(Oid toastrelid, Oid valueid)
 {
     bool result = false;
     Relation toastrel;
 
-    toastrel = heap_open(toastrelid, AccessShareLock, bucketid);
+    toastrel = heap_open(toastrelid, AccessShareLock);
 
     result = UHeapToastRelValueidExists(toastrel, valueid);
 

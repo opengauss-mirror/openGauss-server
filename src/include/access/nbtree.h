@@ -4,7 +4,15 @@
  *	  header file for openGauss btree access method implementation.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -931,7 +939,6 @@ typedef struct BTScanPosItem { /* what we remember about each match */
     OffsetNumber indexOffset;  /* index item's location within page */
     LocationIndex tupleOffset; /* IndexTuple's offset in workspace, if any */
     Oid partitionOid;          /* partition table oid in workspace, if any */
-    int2 bucketid;             /* bucketid in workspace, if any */
     /* only used in ubtree */
     bool needRecheck;
 } BTScanPosItem;
@@ -1023,6 +1030,9 @@ typedef struct BTScanOpaqueData {
      */
     char* lastSelfModifiedItup;
     uint16 lastSelfModifiedItupBufferSize;
+    /* value of lastSelfModifiedItup that belongs to markPos */
+    char* markSelfModifiedItup;
+    uint16 markSelfModifiedItupBufferSize;
     IndexInfo* indexInfo;
     EState* fakeEstate;
 
@@ -1312,26 +1322,6 @@ typedef struct {
 #endif
 } BTBuildState;
 
-/* 
- * Unified Atomic Iterator, which is used for iterating hashbuckets
- * and partitions atomically in multiple threads. It contains two
- * internal iterators, the first one is for the inner-most layer,
- * the second is for the outer layer. Whether both iterators are
- * valid depends on the granularity of the target relation. If the
- * target relation is a hashbucket, only the first iterator is valid,
- * it is same to paritition-only relation. If the target relation is 
- * the parent table which contains both partitions and hashbuckets,
- * both iterators will be activated and iterate starting from the first
- * bucket of the first partition, then move forward like the second hand
- * and the minute hand of a clock.
- */
-typedef union unified_atomic_iterator {
-    uint64 value;
-    uint32 iters[2];
-} unified_atomic_iterator_t;
-
-#define INVALID_ATOMIC_ITERATOR PG_UINT32_MAX
-
 /*
  * prototypes for functions in nbtree.c (external entry points for btree)
  */
@@ -1410,9 +1400,9 @@ extern void _bt_insert_parent(Relation rel, Buffer buf, Buffer rbuf, BTStack sta
 extern void _bt_finish_split(Relation rel, Buffer bbuf, BTStack stack);
 extern TransactionId _bt_check_unique(Relation rel, IndexTuple itup, Relation heapRel, BTCheckElement* element,
     IndexUniqueCheck checkUnique, bool *is_unique, GPIScanDesc gpiDesc,
-    CBIScanDesc cbiScan, CUDescScan* cudesc);
+    CUDescScan* cudesc);
 extern bool SearchBufferAndCheckUnique(Relation rel, IndexTuple itup, IndexUniqueCheck checkUnique, Relation heapRel,
-    GPIScanDesc gpiScan, CBIScanDesc cbiScan, CUDescScan* cudescScan, BTCheckElement* element,
+    GPIScanDesc gpiScan, CUDescScan* cudescScan, BTCheckElement* element,
     Datum *itup_values = NULL, const bool *itup_isnull = NULL);
 extern bool CheckPartitionIsInvisible(GPIScanDesc gpiScan);
 
@@ -1503,7 +1493,6 @@ BTPageState* _bt_pagestate(BTWriteState* wstate, uint32 level);
 extern bool _bt_index_tuple_compare(TupleDesc tupdes, ScanKey indexScanKey, int keysz, IndexTuple itup, IndexTuple itup2);
 extern List* insert_ordered_index(List* list, TupleDesc tupdes, ScanKey indexScanKey, int keysz, IndexTuple itup,
     BlockNumber heapModifiedOffset, IndexScanDesc srcIdxRelScan);
-extern uint64 uniter_next(pg_atomic_uint64 *curiter, uint32 cycle0, uint32 cycle1);
 extern IndexTuple btree_truncate(Relation rel, IndexTuple lastleft, IndexTuple firstright, BTScanInsert itup_key);
 extern void btree_check_third_page(Relation rel, Relation heap, bool need_heaptid_space, Page page, IndexTuple tuple);
 extern int btree_num_keep_atts_fast(Relation rel, IndexTuple lastleft, IndexTuple firstright);
@@ -1553,7 +1542,6 @@ extern bool _bt_parallel_next(IndexScanDesc bt_scan, ScanDirection dir);
 #define TOTAL_NODEID 1
 #define FIRST_NODE_OFFSET 2
 #define PLAN_NODEID_MASK (uint32)0xFFFF0000
-#define HASHBUCKETID_MASK (uint32)0xFFFF
 #define PLANNODEID_MASK_OFFSET 16
 
 #endif /* NBTREE_H */

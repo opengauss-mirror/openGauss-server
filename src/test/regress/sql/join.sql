@@ -995,6 +995,13 @@ explain (verbose on, costs off)
   SELECT a.* FROM a LEFT JOIN (b left join c on b.c_id = c.id)
   ON (a.b_id = b.id);
 
+-- Keep a PHV needed above a removable join on the nullable side.
+select s.flag, a.id
+from a left join (
+    select b.id, 1 as flag from b left join c on b.c_id = c.id
+) s on a.b_id = s.id
+order by a.id;
+
 -- check optimization of outer join within another special join
 explain (verbose on, costs off)
 select id from a where id in (

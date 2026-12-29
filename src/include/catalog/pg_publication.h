@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /*-------------------------------------------------------------------------
  *
  * pg_publication.h
@@ -17,6 +29,7 @@
 #ifndef PG_PUBLICATION_H
 #define PG_PUBLICATION_H
 
+#include "access/htup.h"
 #include "catalog/genbki.h"
 #include "catalog/objectaddress.h"
 #include "nodes/pg_list.h"
@@ -126,5 +139,6 @@ extern char *get_publication_name(Oid pubid, bool missing_ok);
 
 extern Datum pg_get_publication_tables(PG_FUNCTION_ARGS);
 extern bool is_publishable_relation(Relation rel);
+extern bool is_publishable_relation_tuple(Oid relid, HeapTuple tuple);
 
 #endif /* PG_PUBLICATION_H */

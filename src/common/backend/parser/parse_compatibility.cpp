@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * parse_compatibility.cpp
@@ -664,7 +676,7 @@ bool plus_outerjoin_precheck(const OperatorPlusProcessContext* ctx, Node* expr, 
                 (errcode(ERRCODE_SYNTAX_ERROR),
                     errmsg("\"%s\" is not allowed to outer join with itself.", t_noplus->eref->aliasname)));
         }
-    } 
+    }
     return true;
 }
 
@@ -1135,4 +1147,3 @@ static bool assign_query_ignore_flag_walker(Node* node, void *context)
     }
     return expression_tree_walker(node, (bool (*)())assign_query_ignore_flag_walker, NULL);
 }
-

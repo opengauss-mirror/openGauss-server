@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * buffile.cpp
  *	  Management of large buffered files, primarily temporary files.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -504,8 +514,18 @@ static void BufFileLoadBuffer(BufFile* file)
     /*
      * Read whatever we can get, up to a full bufferload.
      */
+    instr_time pgss_start;
+    bool pgssTiming = u_sess->instr_cxt.pgssUsage && u_sess->attr.attr_common.track_io_timing;
+    if (pgssTiming) {
+        INSTR_TIME_SET_CURRENT(pgss_start);
+    }
     file->nbytes = FilePRead(thisfile, file->buffer, BLCKSZ, file->curOffset, WAIT_EVENT_BUFFILE_READ,
                              file->isInterXact);
+    if (pgssTiming) {
+        instr_time end;
+        INSTR_TIME_SET_CURRENT(end);
+        INSTR_TIME_ACCUM_DIFF(u_sess->instr_cxt.pgssUsage->tempBlkReadTime, end, pgss_start);
+    }
 
 #ifdef MEMORY_CONTEXT_CHECKING
 #ifndef ENABLE_MEMORY_CHECK
@@ -569,9 +589,19 @@ static void BufFileDumpBuffer(BufFile* file)
         if (file->curOffset != file->offsets[file->curFile]) {
             file->offsets[file->curFile] = file->curOffset;
         }
+        instr_time pgss_start;
+        bool pgssTiming = u_sess->instr_cxt.pgssUsage && u_sess->attr.attr_common.track_io_timing;
+        if (pgssTiming) {
+            INSTR_TIME_SET_CURRENT(pgss_start);
+        }
         bytestowrite =
             FilePWrite(thisfile, file->buffer + wpos, bytestowrite, file->curOffset,
                        (uint32)WAIT_EVENT_BUFFILE_WRITE, 0, file->isInterXact);
+        if (pgssTiming) {
+            instr_time end;
+            INSTR_TIME_SET_CURRENT(end);
+            INSTR_TIME_ACCUM_DIFF(u_sess->instr_cxt.pgssUsage->tempBlkWriteTime, end, pgss_start);
+        }
         if (bytestowrite <= 0) {
             return; /* failed to write */
         }

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * redistrib.c
@@ -961,7 +973,7 @@ void RemoveRedisRelOptionsFromList(List** reloptions)
 {
     ereport(DEBUG3, (errmsg("[%s()]: shouldn't run here", __FUNCTION__)));
     return;
-} 
+}
 
 /*
  * - Brief: Modify relation's redistribute options
@@ -971,14 +983,13 @@ void RemoveRedisRelOptionsFromList(List** reloptions)
  * - Return:
  *      @void:
  */
-List* AlterTableSetRedistribute(Relation rel, RedisRelAction action, char *merge_list, bool alterAppendmode)
+List* AlterTableSetRedistribute(Relation rel, RedisRelAction action, bool alterAppendmode)
 {
     List* rel_options = NIL;
     bool isCUFormat = false;
     ItemPointerData start_ctid, end_ctid;
 
     Assert(rel);
-    merge_list = NULL;
     isCUFormat = RelationIsCUFormat(rel);
 
     switch (action) {
@@ -1122,9 +1133,8 @@ List* AlterTableSetRedistribute(Relation rel, RedisRelAction action, char *merge
  *      @void:
  */
 void AlterTableSetPartRelOptions(
-    Relation rel, List* defList, AlterTableType operation, LOCKMODE lockmode, char *merge_list, RedisRelAction action)
+    Relation rel, List* defList, AlterTableType operation, LOCKMODE lockmode, RedisRelAction action)
 {
-    merge_list = NULL;
     ereport(DEBUG3, (errmsg("[%s()]: shouldn't run here", __FUNCTION__)));
     return;
 }
@@ -1135,13 +1145,8 @@ void AlterTableSetPartRelOptions(
  * @Param[OUT] *action: 0: insert; 1: delete. *rel_cn_oid: oid from CN
  * @See also:
  */
-#ifdef ENABLE_MULTIPLE_NODES
-void CheckRedistributeOption(List* options, Oid* rel_cn_oid, RedisHtlAction* action, char* merge_list_str, Relation rel,
-                             bool* alterAppendmode)
-#else
 void CheckRedistributeOption(List* options, Oid* rel_cn_oid, RedisHtlAction* action, Relation rel,
                              bool* alterAppendmode)
-#endif
 {
     ListCell* opt = NULL;
     bool append_set = false;
@@ -1174,10 +1179,6 @@ void CheckRedistributeOption(List* options, Oid* rel_cn_oid, RedisHtlAction* act
         } else if (pg_strcasecmp(def->defname, "rel_cn_oid") == 0) {
             *rel_cn_oid = atoi(defGetString(def));
             cnoid_set = true;
-#ifdef ENABLE_MULTIPLE_NODES
-        }else if (pg_strcasecmp(def->defname, "merge_list") == 0) {
-            *merge_list_str = pstrdup(defGetString(def));
-#endif
         }
     }
     if (*action == REDIS_REL_APPEND && append_set && !cnoid_set) {
@@ -1301,17 +1302,10 @@ Node* eval_redis_func_direct(Relation rel, bool is_func_get_start_ctid, int num_
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();
     return NULL;
 }
-ItemPointer eval_redis_func_direct_slice(ItemPointer start_ctid, ItemPointer end_ctid, bool is_func_get_start_ctid, 
+ItemPointer eval_redis_func_direct_slice(ItemPointer start_ctid, ItemPointer end_ctid, bool is_func_get_start_ctid,
          int num_of_slices, int slice_index)
 {
     Assert(false);
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();
     return NULL;
-}
-
-void reset_merge_list_on_pgxc_class(Relation rel) 
-{
-    Assert(false);
-    DISTRIBUTED_FEATURE_NOT_SUPPORTED();
-    return;
 }

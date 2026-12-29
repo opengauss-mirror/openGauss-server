@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * catcache.c
@@ -2974,7 +2986,7 @@ static CatCTup* CatalogCacheCreateEntry(
             bool isnull = false;
 
             atp = heap_getattr(&ct->tuple, cache->cc_keyno[i], cache->cc_tupdesc, &isnull);
-            Assert(!isnull); 
+            Assert(!isnull);
             ct->keys[i] = atp;
         }
     } else {
@@ -3241,7 +3253,7 @@ static uint32 CatalogCacheComputeTupleHashValueForProcAllArgs(
 
     v3 = fastgetattr(tuple, cc_keyno[2], cc_tupdesc, &isNull);
     Assert(!isNull);
-   
+
     v4 = fastgetattr(tuple, cc_keyno[3], cc_tupdesc, &isNull);
     Assert(!isNull);
 

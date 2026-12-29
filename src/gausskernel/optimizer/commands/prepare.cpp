@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * prepare.cpp
@@ -6,7 +17,6 @@
  * This module also implements storage of prepared statements that are
  * accessed via the extended FE/BE query protocol.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2002-2012, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
@@ -14,7 +24,7 @@
  *
  * -------------------------------------------------------------------------
  */
-#include "postgres.h" 
+#include "postgres.h"
 #include "knl/knl_variable.h"
 #include "access/printtup.h"
 #include "access/xact.h"
@@ -26,7 +36,6 @@
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "opfusion/opfusion.h"
-#include "optimizer/bucketpruning.h"
 #include "optimizer/clauses.h"
 #include "parser/analyze.h"
 #include "parser/parse_coerce.h"
@@ -448,13 +457,6 @@ void ExecuteQuery(ExecuteStmt* stmt, IntoClause* intoClause, const char* querySt
         opFusionObj->setPreparedDestReceiver(dest);
         opFusionObj->useOuterParameter(paramLI);
         opFusionObj->setCurrentOpFusionObj(opFusionObj);
-#ifdef ENABLE_MULTIPLE_NODES
-        CachedPlanSource* cps = opFusionObj->m_global->m_psrc;
-        bool needBucketId = cps != NULL && cps->gplan;
-        if (needBucketId) {
-            setCachedPlanBucketId(cps->gplan, paramLI);
-        }
-#endif
         if (OpFusion::process(FUSION_EXECUTE, NULL, 0, completionTag, false, NULL)) {
             return;
         }
@@ -486,7 +488,7 @@ void ExecuteQuery(ExecuteStmt* stmt, IntoClause* intoClause, const char* querySt
 
     plan_list = cplan->stmt_list;
 
-    /* 
+    /*
     * Now we can define the portal.
     *
     * DO NOT put any code that could possibly throw an error between the
@@ -598,7 +600,7 @@ void perfer_parse_const_type_as_para_type(Node* expr, Oid param_type)
     if (!IsA(expr, Const)) {
         return;
     }
-    
+
     Const* const_expr = (Const*)expr;
     if (const_expr->consttype == param_type) {
         return;
@@ -621,7 +623,7 @@ void perfer_parse_const_type_as_para_type(Node* expr, Oid param_type)
                 const_expr->constvalue = DirectFunctionCall1(i8toi1, const_expr->constvalue);
             }
             break;
-        
+
         case INT2OID:
             if (const_expr->consttype == INT4OID) {
                 const_expr->constvalue = DirectFunctionCall1(i4toi2, const_expr->constvalue);
@@ -795,7 +797,7 @@ static ParamListInfo EvaluateParams(CachedPlanSource* psrc, List* params, const 
             i++;
         }
     }
-    
+
 
     return paramLI;
 }
@@ -814,7 +816,7 @@ void InitQueryHashTable(void)
     hash_ctl.keysize = NAMEDATALEN;
     hash_ctl.entrysize = sizeof(PreparedStatement);
     hash_ctl.hcxt = u_sess->cache_mem_cxt;
-    
+
     PG_TRY();
     {
         (void)syscalllockAcquire(&u_sess->pcache_cxt.pstmt_htbl_lock);
@@ -1313,7 +1315,7 @@ void DropPreparedStatement(const char* stmt_name, bool showError)
         ResourceOwner tempOwner = t_thrd.utils_cxt.CurrentResourceOwner;
         t_thrd.utils_cxt.CurrentResourceOwner = originalOwner;
         ResourceOwnerDelete(tempOwner);
-    } 
+    }
 }
 
 /*
@@ -1828,14 +1830,14 @@ void GetPreparedStatements(HTAB* htbl, Tuplestorestate* tupStore, TupleDesc tupD
         values[4] = TimestampTzGetDatum(prep_stmt->prepare_time);
         values[5] = build_regtype_array(prep_stmt->plansource->param_types, prep_stmt->plansource->num_params);
         values[6] = BoolGetDatum(prep_stmt->from_sql);
-        
+
         tuplestore_putvalues(tupStore, tupDesc, values, nulls);
     }
 }
 
 void GetThreadPreparedStatements(Tuplestorestate* tupStore, TupleDesc tupDesc, uint64 sessionId)
 {
-    Assert(!ENABLE_THREAD_POOL);    
+    Assert(!ENABLE_THREAD_POOL);
     PgBackendStatus *beentry = t_thrd.shemem_ptr_cxt.BackendStatusArray;
     char* userName = NULL;
 
@@ -1843,19 +1845,19 @@ void GetThreadPreparedStatements(Tuplestorestate* tupStore, TupleDesc tupDesc, u
     {
         for(int i = 0; i < BackendStatusArray_size; i++){
             HTAB* htbl = beentry->my_prepared_queries;
-            
-	    if (beentry->my_pstmt_htbl_lock != NULL)   
-              if ((beentry->st_procpid > 0 || beentry -> st_sessionid > 0) && 
+
+	    if (beentry->my_pstmt_htbl_lock != NULL)
+              if ((beentry->st_procpid > 0 || beentry -> st_sessionid > 0) &&
                   (beentry->st_sessionid == sessionId || sessionId == 0)) {
                   Oid userid = beentry->st_userid;
                   userName = GetUserNameFromId(userid);
                   if (htbl) {
                       (void)syscalllockAcquire(beentry->my_pstmt_htbl_lock);
                        GetPreparedStatements(htbl, tupStore, tupDesc, beentry->st_sessionid, userName);
-                      (void)syscalllockRelease(beentry->my_pstmt_htbl_lock);            
-                } 
+                      (void)syscalllockRelease(beentry->my_pstmt_htbl_lock);
+                }
             }
-    
+
               pfree_ext(userName);
 
               beentry++;
@@ -1865,7 +1867,7 @@ void GetThreadPreparedStatements(Tuplestorestate* tupStore, TupleDesc tupDesc, u
     {
         (void)syscalllockRelease(beentry->my_pstmt_htbl_lock);
         pfree_ext(userName);
-        PG_RE_THROW();	
+        PG_RE_THROW();
     }
      PG_END_TRY();
 }
@@ -2166,9 +2168,9 @@ void RePrepareQuery(ExecuteStmt* stmt)
  *             True            NOT_CAST_BECAUSEOF_GUC    True, we should recompile to make sure the char and
  *                                                        varchar truncation enabled.
  *             False           TRUNC_CAST_QUERY          True, we should recompile to make sure turn off auto
- *                                                        truncation function for char and varchar type data. 
+ *                                                        truncation function for char and varchar type data.
  *             False           NOT_CAST_BECAUSEOF_GUC    False, means we did not use auto truncation function
- *                                                        before, no need to re-compile. 
+ *                                                        before, no need to re-compile.
  *             True/False      UNINVOLVED_QUERY          False, uninvolved query always false.
  *                                                        Don't need re-generate plan.
  */
@@ -2309,7 +2311,7 @@ static ParamListInfo PrepareParamsFromConsts(CachedPlanSource* psrc, List* param
     paramLI->numParams = num_params;
     paramLI->uParamInfo = DEFUALT_INFO;
     paramLI->params_lazy_bind = false;
-    
+
     foreach (l, params) {
         Const* e = (Const*)lfirst(l);
         ParamExternData* prm = &paramLI->params[i];
@@ -2343,7 +2345,7 @@ bool quickPlanner(List* querytree_list, Node* parsetree, const char*queryString,
     if (rte == NULL || rte->ispartrel) {
         return false;
     }
-    constexpr uint32 plancache_namesize = 64; 
+    constexpr uint32 plancache_namesize = 64;
     if (strlen(queryString) >= plancache_namesize) {
         return false;
     }
@@ -2447,13 +2449,6 @@ bool quickPlanner(List* querytree_list, Node* parsetree, const char*queryString,
             opFusionObj->setPreparedDestReceiver(receiver);
             opFusionObj->useOuterParameter(paramLI);
             opFusionObj->setCurrentOpFusionObj(opFusionObj);
-#ifdef ENABLE_MULTIPLE_NODES
-            CachedPlanSource* cps = opFusionObj->m_global->m_psrc;
-            bool needBucketId = cps != NULL && cps->gplan;
-            if (needBucketId) {
-                setCachedPlanBucketId(cps->gplan, paramLI);
-            }
-#endif
             if (OpFusion::process(FUSION_EXECUTE, NULL, 0, completionTag, false, NULL)) {
                 MemoryContextSwitchTo(oldcxt);
                 return true;
@@ -2474,7 +2469,7 @@ bool quickPlanner(List* querytree_list, Node* parsetree, const char*queryString,
 
         plan_list = cplan->stmt_list;
 
-        /* 
+        /*
         * Now we can define the portal.
         *
         * DO NOT put any code that could possibly throw an error between the

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * pg_backup_archiver.h
@@ -240,6 +252,15 @@ typedef struct _archiveHandle {
     DeClonePtr DeCloneptr; /* Clean up cloned fields */
 
     CustomOutPtr CustomOutptr; /* Alternative script output routine */
+
+    /*
+     * Aggregate buffer for encrypted plain-format output: coalesce small
+     * writes (one per table row) into block-sized encrypted records instead
+     * of one record per row. Allocated on first use in ahwrite, flushed and
+     * freed in CloseArchive. NULL when unused (pg_malloc_zero'ed AH).
+     */
+    char* encAggBuf;
+    size_t encAggBufUsed;
 
     /* Stuff for direct DB connection */
     char* archdbname; /* DB name *read* from archive */

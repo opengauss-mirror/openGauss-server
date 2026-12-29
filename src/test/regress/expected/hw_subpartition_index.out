@@ -51,15 +51,19 @@ CREATE INDEX range_list_idx ON range_list(month_code) LOCAL
 );
 -- test subpartition index scan
 explain (costs off) select * from range_list where month_code = '201902';
-                      QUERY PLAN                       
--------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Partition Iterator
    Iterations: 1, Sub Iterations: 2
-   ->  Partitioned Seq Scan on range_list
-         Filter: ((month_code)::text = '201902'::text)
+   ->  Partitioned Bitmap Heap Scan on range_list
+         Recheck Cond: ((month_code)::text = '201902'::text)
          Selected Partitions:  1
          Selected Subpartitions:  ALL
-(6 rows)
+         ->  Partitioned Bitmap Index Scan on range_list_idx
+               Index Cond: ((month_code)::text = '201902'::text)
+               Selected Partitions:  1
+               Selected Subpartitions:  ALL
+(10 rows)
 
 select * from range_list where month_code = '201902' order by 1,2,3,4;
  month_code | dept_code | user_no | sales_amt 
@@ -401,8 +405,8 @@ execute p1(10);
 explain execute p1(10);
                                                  QUERY PLAN                                                  
 -------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=93.21..93.22 rows=1 width=8)
-   ->  Partition Iterator  (cost=0.00..91.59 rows=648 width=4)
+ Aggregate  (cost=65.21..65.22 rows=1 width=8)
+   ->  Partition Iterator  (cost=0.00..63.59 rows=648 width=4)
          Iterations: PART
          ->  Partitioned Seq Scan on test_range_pt  (cost=10000000000.00..1000000003431.25 rows=648 width=4)
                Filter: (a > $1)

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * toasting.cpp
@@ -30,8 +42,6 @@
 #include "catalog/pg_partition_fn.h"
 #include "catalog/pg_type.h"
 #include "catalog/toasting.h"
-#include "catalog/pg_hashbucket.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "utils/builtins.h"
@@ -144,7 +154,6 @@ static bool create_toast_table(Relation rel, Oid toastOid, Oid toastIndexOid, Da
     int16 coloptions[2];
     ObjectAddress baseobject, toastobject;
     errno_t rc = EOK;
-    HashBucketInfo bucketinfo;
 
     /*
      * Is it already toasted?
@@ -229,7 +238,6 @@ static bool create_toast_table(Relation rel, Oid toastOid, Oid toastIndexOid, Da
         toast_typid = binary_upgrade_get_next_part_toast_pg_type_oid();
     }
 
-    bucketinfo.bucketOid = RelationGetBucketOid(rel);
     StorageType storage_type = RelationGetStorageType(rel);
     toast_relid = heap_create_with_catalog(toast_relname,
         namespaceid,
@@ -252,7 +260,6 @@ static bool create_toast_table(Relation rel, Oid toastOid, Oid toastIndexOid, Da
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        RELATION_CREATE_BUCKET(rel) ? &bucketinfo : NULL,
         true,
         NULL,
         storage_type);
@@ -793,7 +800,7 @@ bool create_toast_by_sid(Oid *toastOid)
     rc = snprintf_s(
         toast_idxname, sizeof(toast_idxname), sizeof(toast_idxname) - 1, "pg_temp_toast_%u_index", session_id);
     securec_check_ss(rc, "\0", "\0");
-    
+
     /* this is pretty painful...  need a tuple descriptor */
     tupdesc = CreateTemplateTupleDesc(3, false);
     TupleDescInitEntry(tupdesc, (AttrNumber)1, "chunk_id", OIDOID, -1, 0);
@@ -836,7 +843,6 @@ bool create_toast_by_sid(Oid *toastOid)
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         true,
         NULL,
         storage_type);

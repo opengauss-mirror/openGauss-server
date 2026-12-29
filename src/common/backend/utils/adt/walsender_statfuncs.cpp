@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * walsender_statfuncs.cpp
@@ -125,7 +123,7 @@ Datum gs_stat_walsender(PG_FUNCTION_ARGS)
                 if (walStat == nullptr || walStat->walsnd == nullptr) {
                     continue;
                 }
-                
+
                 WalSenderStat& outStats = userContext->outputStats[userContext->usedCount];
                 userContext->usedCount++;
                 outStats.sendTimes = walStat->sendTimes;
@@ -217,7 +215,7 @@ Datum gs_stat_walsender(PG_FUNCTION_ARGS)
         /* last_reset_time */
         isnulls[colIdx] = (userContext->lastResetTime == 0);
         values[colIdx++] = TimestampTzGetDatum(userContext->lastResetTime);
-       
+
         /* avg_send_interval */
         int64 avgInterval;
         if (outStat.sendTimes > 1) {

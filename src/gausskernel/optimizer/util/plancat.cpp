@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * plancat.cpp
  *	   routines for accessing the system catalogs
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -159,7 +169,7 @@ static void acquireSamplesForPartitionedRelationModify(
         if (part == NULL) {
             continue;
         }
-        currentPartPages = PartitionGetNumberOfBlocksInFork(relation, part, MAIN_FORKNUM, true);
+        currentPartPages = PartitionGetNumberOfBlocksInFork(relation, part, MAIN_FORKNUM);
         /* for empty heap, PartitionGetNumberOfBlocks() return 0 */
         if (currentPartPages > 0) {
             if (sampledPartitionOids != NULL)
@@ -255,7 +265,7 @@ static void acquireSamplesForSubPartitionedRelation(Relation relation, LOCKMODE 
             totalSubPartitionNumber--;
             continue;
         }
-        currentPartPages = PartitionGetNumberOfBlocksInFork(partrel, subpart, MAIN_FORKNUM, true);
+        currentPartPages = PartitionGetNumberOfBlocksInFork(partrel, subpart, MAIN_FORKNUM);
         /* for empty heap, PartitionGetNumberOfBlocks() return 0 */
         if (currentPartPages > 0) {
             if (sampledPartitionOids != NULL)
@@ -287,7 +297,7 @@ static void acquireSamplesForPartitionedRelation(
     }
 
     if (RelationIsPartitioned(relation)) {
-        if (relation->rd_rel->relkind == RELKIND_RELATION) {  
+        if (relation->rd_rel->relkind == RELKIND_RELATION) {
             int totalRangePartitionNumber = GetTotalPartitionNumber(relation);
             int totalPartitionNumber = totalRangePartitionNumber;
             int nonzeroPartitionNumber = 0;
@@ -316,7 +326,7 @@ static void acquireSamplesForPartitionedRelation(
                     notAvailPartitionCnt++;
                     continue;
                 }
-                currentPartPages = PartitionGetNumberOfBlocksInFork(relation, part, MAIN_FORKNUM, true);
+                currentPartPages = PartitionGetNumberOfBlocksInFork(relation, part, MAIN_FORKNUM);
                 partitionClose(relation, part, lmode);
 
                 /* for empty heap, PartitionGetNumberOfBlocks() return 0 */
@@ -385,8 +395,8 @@ static RelPageType EstimatePartitionIndexPages(Relation relation, Relation index
         return indexPages;
     }
 
-    /* normal partitioned index, including crossbucket index */
-    if (sampledPartitionIds == NIL) {   
+    /* normal partitioned index */
+    if (sampledPartitionIds == NIL) {
         return indexRelation->rd_rel->relpages;
     }
 
@@ -446,39 +456,49 @@ static inline bool PartitionStatisticExists(Oid partOid, bool inh)
                                  BoolGetDatum(inh));
 }
 
-/*
- * The caller has verified that subpartition statistic exists.
- *
- * This function tries to use partition statistic and call estimate_rel_size(),
- * but it may fail if can't lock the partition/subpartition.
- *
- * If succeed, rel->statisticFlag is set to SUBPARTITION_LEVEL_STATISTIC.
- */
-static void TryUseSubpartitionStatistic(Relation relation, Oid partOid, Oid subpartOid, RelOptInfo* rel,
-                                        List** sampledPartitionIds, int* totalPartitions)
+static Partition TryOpenPartitionForEstimate(Relation parent, Oid partOid)
 {
-    if (!ConditionalLockPartition(relation->rd_id, subpartOid, AccessShareLock, PARTITION_LOCK)) {
-        return;
+    if (!ConditionalLockPartitionOid(parent->rd_id, partOid, AccessShareLock)) {
+        return NULL;
     }
-
-    Partition partition = partitionOpen(relation, partOid, NoLock);
-    Relation fakeRel1 = partitionGetRelation(relation, partition);
-    if (!ConditionalLockPartition(fakeRel1->rd_id, subpartOid, AccessShareLock, PARTITION_LOCK)) {
-        releaseDummyRelation(&fakeRel1);
-        partitionClose(relation, partition, AccessShareLock);
-        return;
+    Partition part = tryPartitionOpen(parent, partOid, NoLock);
+    if (part == NULL) {
+        UnlockPartitionOid(parent->rd_id, partOid, AccessShareLock);
     }
-    
-    rel->statisticFlag = SUBPARTITION_LEVEL_STATISTIC;
-    Partition subpartition = partitionOpen(fakeRel1, subpartOid, NoLock);
-    Relation fakeRel2 = partitionGetRelation(fakeRel1, subpartition);
-    estimate_rel_size(fakeRel2, rel->attr_widths - rel->min_attr,
-        &rel->pages, &rel->tuples, &rel->allvisfrac, sampledPartitionIds, totalPartitions);
-    releaseDummyRelation(&fakeRel2);
-    partitionClose(fakeRel1, subpartition, AccessShareLock);
+    return part;
+}
 
-    releaseDummyRelation(&fakeRel1);
-    partitionClose(relation, partition, AccessShareLock);
+static void ClosePartitionForEstimate(Relation parent, Partition part)
+{
+    Oid partOid = part->pd_id;
+    partitionClose(parent, part, NoLock);
+    UnlockPartitionOid(parent->rd_id, partOid, AccessShareLock);
+}
+
+/* With leaf statistics, estimate tuples and visibility too. Otherwise only read the leaf's pages. */
+bool TryEstimateSubpartitionSize(Relation relation, RangeTblEntry* rte, RelPageType* pages, RelOptInfo* rel)
+{
+    Partition partition = TryOpenPartitionForEstimate(relation, rte->partitionOid);
+    if (partition == NULL) {
+        return false;
+    }
+    Relation partRel = partitionGetRelation(relation, partition);
+    Partition leaf = TryOpenPartitionForEstimate(partRel, rte->subpartitionOid);
+    bool havePages = (leaf != NULL);
+    if (havePages) {
+        if (rel != NULL) {
+            Relation leafRel = partitionGetRelation(partRel, leaf);
+            estimate_rel_size(leafRel, rel->attr_widths - rel->min_attr,
+                pages, &rel->tuples, &rel->allvisfrac, NULL, NULL);
+            releaseDummyRelation(&leafRel);
+        } else {
+            *pages = PartitionGetNumberOfBlocks(partRel, leaf);
+        }
+        ClosePartitionForEstimate(partRel, leaf);
+    }
+    releaseDummyRelation(&partRel);
+    ClosePartitionForEstimate(relation, partition);
+    return havePages;
 }
 
 /*
@@ -492,23 +512,18 @@ static void TryUseSubpartitionStatistic(Relation relation, Oid partOid, Oid subp
 static void TryUsePartitionStatistic(Relation relation, Oid partOid, RelOptInfo* rel,
                                      List** sampledPartitionIds, int* totalPartitions)
 {
-    if (!ConditionalLockPartition(relation->rd_id, partOid, AccessShareLock, PARTITION_LOCK)) {
+    Partition partition = TryOpenPartitionForEstimate(relation, partOid);
+    if (partition == NULL) {
         return;
     }
 
-    Partition partition = partitionOpen(relation, partOid, NoLock);
     Relation fakeRel = partitionGetRelation(relation, partition);
-    if (!ConditionalLockPartition(fakeRel->rd_id, partOid, AccessShareLock, PARTITION_LOCK)) {
-        releaseDummyRelation(&fakeRel);
-        partitionClose(relation, partition, AccessShareLock);
-        return;
-    }
 
     rel->statisticFlag = PARTITION_LEVEL_STATISTIC;
     estimate_rel_size(fakeRel, rel->attr_widths - rel->min_attr,
         &rel->pages, &rel->tuples, &rel->allvisfrac, sampledPartitionIds, totalPartitions);
     releaseDummyRelation(&fakeRel);
-    partitionClose(relation, partition, AccessShareLock);
+    ClosePartitionForEstimate(relation, partition);
 }
 
 /*
@@ -583,14 +598,10 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
          */
         const bool queryPartition = (rte->isContainPartition && OidIsValid(rte->partitionOid));
         const bool querySubPartition = (rte->isContainSubPartition && OidIsValid(rte->subpartitionOid));
-        if (querySubPartition && PartitionStatisticExists(rte->partitionOid, inhparent)) {
+        if (querySubPartition && PartitionStatisticExists(rte->subpartitionOid, inhparent) &&
+            TryEstimateSubpartitionSize(relation, rte, &rel->pages, rel)) {
+            rel->statisticFlag = SUBPARTITION_LEVEL_STATISTIC;
             partOid = rte->subpartitionOid;
-            TryUseSubpartitionStatistic(relation,
-                                        rte->partitionOid,
-                                        rte->subpartitionOid,
-                                        rel,
-                                        &sampledPartitionIds,
-                                        &totalPartitions);
         }
 
         if (SUBPARTITION_LEVEL_STATISTIC != rel->statisticFlag
@@ -748,7 +759,6 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
 
             /* index kinds */
             info->isGlobal = RelationIsGlobalIndex(indexRelation);
-            info->crossbucket = RelationIsCrossBucketIndex(indexRelation);
 
             for (i = 0; i < ncolumns; i++) {
                 info->indexkeys[i] = index->indkey.values[i];
@@ -882,11 +892,7 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
                 } else {
 #endif
                     if (!RelationIsPartitioned(indexRelation)) { /* non-partitioned index */
-                        if (RELATION_CREATE_BUCKET(indexRelation)) {
-                            info->pages = RelationGetNumberOfBlocksInFork(indexRelation, MAIN_FORKNUM, true); 
-                        } else {
-                            info->pages = RelationGetNumberOfBlocks(indexRelation);
-                        }
+                        info->pages = RelationGetNumberOfBlocks(indexRelation);
                     } else { /* partitioned index */
                         if (RelationIsGlobalIndex(indexRelation)) {
                             /* global partitioned index */
@@ -951,7 +957,7 @@ void get_relation_info(PlannerInfo* root, RangeTblEntry* rte, RelOptInfo* rel)
         relation->rd_tam_ops->scan_set_tidrange != NULL &&
         relation->rd_tam_ops->scan_getnextslot_tidrange != NULL)
         rel->amflags |= AMFLAG_HAS_TID_RANGE;
-        
+
     heap_close(relation, NoLock);
 
     /*
@@ -1493,15 +1499,7 @@ void estimate_rel_size(Relation rel, int32* attr_widths, RelPageType* pages, dou
                  */
                 curpages = rel->rd_rel->relpages;
             } else {
-#ifdef ENABLE_MULTIPLE_NODES
-                if (RELATION_CREATE_BUCKET(rel)) {
-                    curpages = RelationGetNumberOfBlocksInFork(rel, MAIN_FORKNUM, true);
-                } else {
-#endif
-                    curpages = RelationGetNumberOfBlocks(rel);
-#ifdef ENABLE_MULTIPLE_NODES
-                }
-#endif
+                curpages = RelationGetNumberOfBlocks(rel);
             }
 
             /*
@@ -1534,7 +1532,7 @@ void estimate_rel_size(Relation rel, int32* attr_widths, RelPageType* pages, dou
                 rel->rd_rel->relkind != RELKIND_INDEX && !is_table_vacuumed_or_analyzed(rel->rd_id)) {
                 curpages = 10;
             }
-                
+
             /* report estimated # pages */
             *pages = curpages;
             /* quick exit if rel is clearly empty */
@@ -1868,7 +1866,7 @@ static List* get_relation_constraints(PlannerInfo* root, Oid relationObjectId, R
 
                     ntest->arg = (Expr*)makeVar(varno, i, att->atttypid, att->atttypmod, att->attcollation, 0);
                     ntest->nulltesttype = IS_NOT_NULL;
-                    
+
                     /*
                      * argisrow=false is correct even for a composite column,
                      * because attnotnull does not represent a SQL-spec IS NOT
@@ -2174,8 +2172,8 @@ List* build_index_tlist(PlannerInfo* root, IndexOptInfo* index, Relation heapRel
             Form_pg_attribute att_tup;
 
             if (indexkey < 0) {
-                att_tup = SystemAttributeDefinition(indexkey, heapRelation->rd_rel->relhasoids, 
-                    RELATION_HAS_BUCKET(heapRelation), RELATION_HAS_UIDS(heapRelation));
+                att_tup = SystemAttributeDefinition(indexkey, heapRelation->rd_rel->relhasoids,
+                    false, RELATION_HAS_UIDS(heapRelation));
             } else {
                 att_tup = &heapRelation->rd_att->attrs[indexkey - 1];
             }
@@ -2714,34 +2712,34 @@ double spq_estimate_partitioned_numtuples(Relation rel)
     List *inheritors;
     ListCell *lc;
     double totaltuples;
- 
+
     if (rel->rd_rel->reltuples > 0)
         return rel->rd_rel->reltuples;
- 
+
     inheritors = find_all_inheritors(RelationGetRelid(rel), AccessShareLock, NULL);
     totaltuples = 0;
     foreach (lc, inheritors) {
         Oid childid = lfirst_oid(lc);
         Relation childrel;
         double childtuples;
- 
+
         if (childid != RelationGetRelid(rel))
             childrel = try_table_open(childid, NoLock);
         else
             childrel = rel;
- 
+
         childtuples = childrel->rd_rel->reltuples;
- 
+
         if (childtuples == 0 && rel_is_external_table(RelationGetRelid(childrel))) {
 #define DEFAULT_EXTERNAL_TABLE_TUPLES 1000000
             childtuples = DEFAULT_EXTERNAL_TABLE_TUPLES;
         }
         totaltuples += childtuples;
- 
+
         if (childrel != rel)
             heap_close(childrel, NoLock);
     }
     return totaltuples;
 }
- 
+
 #endif

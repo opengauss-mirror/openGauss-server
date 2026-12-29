@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * sinval.cpp
  *	  openGauss shared cache invalidation communication code.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -118,7 +128,7 @@ static bool SkipRedundantInvalMsg(SharedInvalidationMessage *msg)
     if (t_thrd.rc_cxt.rcNum >= RC_MAX_NUM) {
         t_thrd.rc_cxt.rcNum = 0;
     }
-    
+
     /* keep track of 16 deduplicated msg */
     t_thrd.rc_cxt.rcData[t_thrd.rc_cxt.rcNum] = msg->rc.relId;
     t_thrd.rc_cxt.rcNum++;
@@ -141,7 +151,7 @@ static bool SkipRedundantInvalMsg(SharedInvalidationMessage *msg)
  * and counters; it's so that a recursive call can process messages already
  * sucked out of sinvaladt.c.
  */
-void ReceiveSharedInvalidMessages(void (*invalFunction)(SharedInvalidationMessage* msg), void (*resetFunction)(void), 
+void ReceiveSharedInvalidMessages(void (*invalFunction)(SharedInvalidationMessage* msg), void (*resetFunction)(void),
     bool worksession)
 {
     knl_u_inval_context *inval_cxt;

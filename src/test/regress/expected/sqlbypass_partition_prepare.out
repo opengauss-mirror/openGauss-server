@@ -174,10 +174,10 @@ explain execute p1011;
 
 execute p1011;
 explain execute p1012;
-                                                        QUERY PLAN                                                        
---------------------------------------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=40)
+ Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=40)
    Index Cond: (col1 = (-3))
    Selected Partitions:  1
 (4 rows)
@@ -189,22 +189,22 @@ execute p1012;
 (1 row)
 
 explain execute p1013;
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Update on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=46)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=46)
+ Update on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=46)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=46)
          Index Cond: (col1 = (-3))
          Selected Partitions:  1
 (5 rows)
 
 execute p1013;
 explain execute p1014;
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- LockRows  (cost=0.00..24.42 rows=6 width=50)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=50)
+ LockRows  (cost=0.00..8.42 rows=6 width=50)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=50)
          Index Cond: (col1 = (-3))
          Selected Partitions:  1
 (5 rows)
@@ -217,11 +217,11 @@ execute p1014;
 
 prepare p10141 as select col1,col2 from test_bypass_sql_partition where col1=-3 for update;
 explain execute p10141;
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- LockRows  (cost=0.00..24.42 rows=6 width=18)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=18)
+ LockRows  (cost=0.00..8.42 rows=6 width=18)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=18)
          Index Cond: (col1 = (-3))
          Selected Partitions:  1
 (5 rows)
@@ -234,11 +234,11 @@ execute p10141;
 
 prepare p1021 as select * from  test_bypass_sql_partition where col1=$1 limit 1;
 explain execute p1021(1);
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..4.06 rows=1 width=40)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=40)
+ Limit  (cost=0.00..1.39 rows=1 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=40)
          Index Cond: (col1 = $1)
          Selected Partitions:  PART
 (5 rows)
@@ -252,11 +252,11 @@ execute p1021(1);
 --bypass through index only scan
 prepare p10211 as select col1,col2 from  test_bypass_sql_partition where col1=$1 limit 1;
 explain execute p10211(1);
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..4.06 rows=1 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=8)
+ Limit  (cost=0.00..1.39 rows=1 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=8)
          Index Cond: (col1 = $1)
          Selected Partitions:  PART
 (5 rows)
@@ -269,11 +269,11 @@ execute p10211(1);
 
 prepare p10212 as select col1,col2 from  test_bypass_sql_partition where col1=$1 offset 1;
 explain execute p10212(1);
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=4.06..24.36 rows=5 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=8)
+ Limit  (cost=1.39..8.36 rows=5 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=8)
          Index Cond: (col1 = $1)
          Selected Partitions:  PART
 (5 rows)
@@ -296,11 +296,11 @@ execute p10212(1);
 
 prepare p10213 as select col1,col2 from  test_bypass_sql_partition where col1=$1 limit 1 offset null;
 explain execute p10213(1);
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..4.06 rows=1 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=8)
+ Limit  (cost=0.00..1.39 rows=1 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=8)
          Index Cond: (col1 = $1)
          Selected Partitions:  PART
 (5 rows)
@@ -313,11 +313,11 @@ execute p10213(1);
 
 prepare p10214 as select col1,col2 from  test_bypass_sql_partition where col1=$1 limit null offset null;
 explain execute p10214(1);
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                             
+-----------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Limit  (cost=0.00..24.36 rows=6 width=8)
-   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=8)
+ Limit  (cost=0.00..8.36 rows=6 width=8)
+   ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=8)
          Index Cond: (col1 = $1)
          Selected Partitions:  PART
 (5 rows)
@@ -485,13 +485,13 @@ execute p1020;
 
 prepare p10200 as  select col1,col2 from  test_bypass_sql_partition where col1>0 order by col1 limit 1;
 explain execute p10200;
-                                                                 QUERY PLAN                                                                  
----------------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                 
+--------------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not support query in multiple partitions.
- Limit  (cost=0.00..0.35 rows=1 width=8)
-   ->  Partition Iterator  (cost=0.00..135.06 rows=389 width=8)
+ Limit  (cost=0.00..0.18 rows=1 width=8)
+   ->  Partition Iterator  (cost=0.00..71.06 rows=389 width=8)
          Iterations: 8
-         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..135.06 rows=389 width=8)
+         ->  Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..71.06 rows=389 width=8)
                Index Cond: (col1 > 0)
                Selected Partitions:  1..8
 (7 rows)
@@ -504,11 +504,11 @@ execute p10200;
 
 prepare p1022 as select * from  test_bypass_sql_partition where col1=$1 limit $2;
 explain execute p1022(0,3);
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not executed because query used limit grammar with a non-constant value.
- Limit  (cost=0.00..4.06 rows=1 width=40)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=40)
+ Limit  (cost=0.00..1.39 rows=1 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=40)
          Index Cond: (col1 = $1)
          Selected Partitions:  PART
 (5 rows)
@@ -522,11 +522,11 @@ execute p1022(0,3);
 (3 rows)
 
 explain execute p1022(0,null);
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not executed because query used limit grammar with a non-constant value.
- Limit  (cost=0.00..4.06 rows=1 width=40)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=40)
+ Limit  (cost=0.00..1.39 rows=1 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=40)
          Index Cond: (col1 = $1)
          Selected Partitions:  PART
 (5 rows)
@@ -650,11 +650,11 @@ execute p1022(0,null);
 
 prepare p1023 as select * from  test_bypass_sql_partition where col1=$1 limit $2 offset $3;
 explain execute p1023(0,3,2);
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not executed because query used limit grammar with a non-constant value.
- Limit  (cost=4.06..8.12 rows=1 width=40)
-   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=40)
+ Limit  (cost=1.39..2.79 rows=1 width=40)
+   ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=40)
          Index Cond: (col1 = $1)
          Selected Partitions:  PART
 (5 rows)
@@ -670,12 +670,12 @@ execute p1023(0,3,2);
 prepare p1026 as select * from  test_bypass_sql_partition where col1=$1 for update limit $2;
 prepare p1027 as select * from  test_bypass_sql_partition where col1=$1 for update limit $2 offset $3;
 explain execute p1026(0,3);
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not executed because query used limit grammar with a non-constant value.
- Limit  (cost=0.00..4.07 rows=1 width=50)
-   ->  LockRows  (cost=0.00..24.42 rows=6 width=50)
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=50)
+ Limit  (cost=0.00..1.40 rows=1 width=50)
+   ->  LockRows  (cost=0.00..8.42 rows=6 width=50)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=50)
                Index Cond: (col1 = $1)
                Selected Partitions:  PART
 (6 rows)
@@ -689,12 +689,12 @@ execute p1026(0,3);
 (3 rows)
 
 explain execute p1027(0,3,2);
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not executed because query used limit grammar with a non-constant value.
- Limit  (cost=4.07..8.14 rows=1 width=50)
-   ->  LockRows  (cost=0.00..24.42 rows=6 width=50)
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=50)
+ Limit  (cost=1.40..2.81 rows=1 width=50)
+   ->  LockRows  (cost=0.00..8.42 rows=6 width=50)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=50)
                Index Cond: (col1 = $1)
                Selected Partitions:  PART
 (6 rows)
@@ -885,13 +885,13 @@ execute p112;
 --nobypass
 prepare p181 as update test_bypass_sql_partition set col2= $1 where col1 is null;
 explain execute p181(111);
-                                                              QUERY PLAN                                                              
---------------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  [No Bypass]reason: Bypass not executed because the partition key is not in the parameters.
- Update on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=46)
-   ->  Partition Iterator  (cost=0.00..24.36 rows=6 width=46)
+ Update on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=46)
+   ->  Partition Iterator  (cost=0.00..8.36 rows=6 width=46)
          Iterations: 0
-         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=46)
+         ->  Partitioned Index Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=46)
                Index Cond: (col1 IS NULL)
                Selected Partitions:  NONE
 (7 rows)
@@ -911,10 +911,10 @@ ERROR:  inserted partition key does not map to any table partition
 --bypass through index only scan
 prepare p11301 as select col1,col2 from test_bypass_sql_partition where col1 = $1 order by col1,col2 desc;
 explain execute p11301 (2);
-                                                              QUERY PLAN                                                               
----------------------------------------------------------------------------------------------------------------------------------------
+                                                              QUERY PLAN                                                              
+--------------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Partitioned Index Only Scan Backward using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=8)
+ Partitioned Index Only Scan Backward using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=8)
    Index Cond: (col1 = $1)
    Selected Partitions:  PART
 (4 rows)
@@ -937,10 +937,10 @@ execute p11301 (2);
 
 prepare p11401 as select col1,col2 from test_bypass_sql_partition where col1 = $1 order by col1,col2;
 explain execute p11401 (2);
-                                                          QUERY PLAN                                                          
-------------------------------------------------------------------------------------------------------------------------------
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=8)
+ Partitioned Index Only Scan using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=8)
    Index Cond: (col1 = $1)
    Selected Partitions:  PART
 (4 rows)
@@ -963,10 +963,10 @@ execute p11401 (2);
 
 set enable_indexonlyscan=off;
 explain execute p11301 (2);
-                                                              QUERY PLAN                                                               
----------------------------------------------------------------------------------------------------------------------------------------
+                                                              QUERY PLAN                                                              
+--------------------------------------------------------------------------------------------------------------------------------------
  [Bypass]
- Partitioned Index Only Scan Backward using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..24.36 rows=6 width=8)
+ Partitioned Index Only Scan Backward using itest_bypass_sql_partition on test_bypass_sql_partition  (cost=0.00..8.36 rows=6 width=8)
    Index Cond: (col1 = $1)
    Selected Partitions:  PART
 (4 rows)

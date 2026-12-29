@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * pgstatfuncs.c
@@ -1422,22 +1434,22 @@ static void FillUndoMetaZoneInfo(UndoZone* uzone, Datum *values, TupleDesc *tupl
 
     values[ARR_0] = ObjectIdGetDatum((Oid)uzone->GetZoneId());
     values[ARR_1] = ObjectIdGetDatum((Oid)uzone->GetPersitentLevel());
-    
+
     errno_t rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         UNDO_PTR_GET_OFFSET(uzone->GetInsertURecPtr()));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_2] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         UNDO_PTR_GET_OFFSET(uzone->GetDiscardURecPtr()));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_3] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         UNDO_PTR_GET_OFFSET(uzone->GetForceDiscardURecPtr()));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_4] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT, uzone->GetLSN());
     securec_check_ss(rc, "\0", "\0");
     values[ARR_5] = CStringGetTextDatum(textBuffer);
@@ -1479,7 +1491,7 @@ static void FillUndoMetaSpacesInfo(UndoZone* uzone, Datum *values, TupleDesc *tu
         UNDO_PTR_GET_OFFSET(undoRecordSpace->Tail()));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_1] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_FORMAT,
         UNDO_PTR_GET_OFFSET(undoRecordSpace->Head()));
     securec_check_ss(rc, "\0", "\0");
@@ -1489,12 +1501,12 @@ static void FillUndoMetaSpacesInfo(UndoZone* uzone, Datum *values, TupleDesc *tu
         UNDO_REC_PTR_UFORMAT, undoRecordSpace->LSN());
     securec_check_ss(rc, "\0", "\0");
     values[ARR_3] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_FORMAT,
         UNDO_PTR_GET_OFFSET(undoSlotSpace->Tail()));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_4] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_FORMAT,
         UNDO_PTR_GET_OFFSET(undoSlotSpace->Head()));
     securec_check_ss(rc, "\0", "\0");
@@ -1514,7 +1526,7 @@ static void FillUndoMetaSpacesInfoFromDisk(UndoSpaceMetaInfo* undoRecordSpaceMet
         UNDO_PTR_GET_OFFSET(undoRecordSpaceMeta->tail));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_1] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_FORMAT,
         UNDO_PTR_GET_OFFSET(undoRecordSpaceMeta->head));
     securec_check_ss(rc, "\0", "\0");
@@ -1524,12 +1536,12 @@ static void FillUndoMetaSpacesInfoFromDisk(UndoSpaceMetaInfo* undoRecordSpaceMet
         UNDO_REC_PTR_UFORMAT, undoRecordSpaceMeta->lsn);
     securec_check_ss(rc, "\0", "\0");
     values[ARR_3] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_FORMAT,
         UNDO_PTR_GET_OFFSET(undoSlotSpaceMeta->tail));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_4] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_FORMAT,
         UNDO_PTR_GET_OFFSET(undoSlotSpaceMeta->head));
     securec_check_ss(rc, "\0", "\0");
@@ -1550,17 +1562,17 @@ static void FillUndoMetaSlotsInfoFromDisk(UndoZoneMetaInfo* undoZoneMeta, Datum 
         UNDO_PTR_GET_OFFSET(undoZoneMeta->allocateTSlotPtr));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_1] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         UNDO_PTR_GET_OFFSET(undoZoneMeta->recycleTSlotPtr));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_2] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         0);
     securec_check_ss(rc, "\0", "\0");
     values[ARR_3] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         pg_atomic_read_u64(&g_instance.undo_cxt.globalFrozenXid));
     securec_check_ss(rc, "\0", "\0");
@@ -1570,7 +1582,7 @@ static void FillUndoMetaSlotsInfoFromDisk(UndoZoneMetaInfo* undoZoneMeta, Datum 
         undoZoneMeta->recycleXid);
     securec_check_ss(rc, "\0", "\0");
     values[ARR_5] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         pg_atomic_read_u64(&g_instance.undo_cxt.globalRecycleXid));
     securec_check_ss(rc, "\0", "\0");
@@ -1586,17 +1598,17 @@ static void FillUndoMetaSlotsInfo(UndoZone* uzone, Datum *values, TupleDesc *tup
         UNDO_PTR_GET_OFFSET(uzone->GetAllocateTSlotPtr()));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_1] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         UNDO_PTR_GET_OFFSET(uzone->GetRecycleTSlotPtr()));
     securec_check_ss(rc, "\0", "\0");
     values[ARR_2] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         uzone->GetFrozenXid());
     securec_check_ss(rc, "\0", "\0");
     values[ARR_3] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         pg_atomic_read_u64(&g_instance.undo_cxt.globalFrozenXid));
     securec_check_ss(rc, "\0", "\0");
@@ -1606,7 +1618,7 @@ static void FillUndoMetaSlotsInfo(UndoZone* uzone, Datum *values, TupleDesc *tup
         uzone->GetRecycleXid());
     securec_check_ss(rc, "\0", "\0");
     values[ARR_5] = CStringGetTextDatum(textBuffer);
-    
+
     rc = snprintf_s(textBuffer, sizeof(textBuffer), sizeof(textBuffer) - 1, UNDO_REC_PTR_UFORMAT,
         pg_atomic_read_u64(&g_instance.undo_cxt.globalRecycleXid));
     securec_check_ss(rc, "\0", "\0");
@@ -1821,7 +1833,7 @@ Datum gs_undo_meta_dump_spaces(PG_FUNCTION_ARGS)
     rsinfo->setResult = tupstore;
     rsinfo->setDesc = tupDesc;
     MemoryContextSwitchTo(oldcontext);
-    
+
     if (read_memory) {
         ReadUndoMetaInfoFromMemory(zone_id, &tupDesc, tupstore, UNDO_META_SPACES);
     } else {
@@ -1840,7 +1852,7 @@ Datum gs_undo_meta_dump_slot(PG_FUNCTION_ARGS)
 #else
         int zone_id = PG_GETARG_INT32(0);
         bool read_memory = PG_GETARG_INT32(1);
-    
+
         ReturnSetInfo *rsinfo = (ReturnSetInfo *)fcinfo->resultinfo;
         TupleDesc tupDesc;
         Tuplestorestate *tupstore = NULL;
@@ -1891,7 +1903,7 @@ Datum gs_undo_translot_dump_slot(PG_FUNCTION_ARGS)
     if (!CheckUndoParameter(zone_id) || Checkrsinfo(rsinfo)) {
         PG_RETURN_VOID();
     }
-    
+
     if (get_call_result_type(fcinfo, NULL, &tupDesc) != TYPEFUNC_COMPOSITE) {
         elog(ERROR, "return type must be a row type");
         PG_RETURN_VOID();
@@ -1934,7 +1946,7 @@ Datum gs_undo_translot_dump_xid(PG_FUNCTION_ARGS)
 
     TransactionId xid = (TransactionId)PG_GETARG_TRANSACTIONID(0);
     bool read_memory = PG_GETARG_INT32(1);
-    
+
     if (!TransactionIdIsValid(xid) || xid >= t_thrd.xact_cxt.ShmemVariableCache->nextXid) {
         elog(ERROR, "xid is invalid");
         PG_RETURN_VOID();
@@ -1997,7 +2009,7 @@ Datum gs_undo_dump_record(PG_FUNCTION_ARGS)
         Tuplestorestate *tupstore = NULL;
         MemoryContext per_query_ctx;
         MemoryContext oldcontext;
-    
+
         if (rsinfo == NULL || !IsA(rsinfo, ReturnSetInfo)) {
             ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                 errmsg("set-valued function called in context that cannot accept a set")));
@@ -2012,7 +2024,7 @@ Datum gs_undo_dump_record(PG_FUNCTION_ARGS)
             elog(ERROR, "return type must be a row type");
             PG_RETURN_VOID();
         }
-    
+
         per_query_ctx = rsinfo->econtext->ecxt_per_query_memory;
         oldcontext = MemoryContextSwitchTo(per_query_ctx);
         tupstore = tuplestore_begin_heap(true, false, u_sess->attr.attr_memory.work_mem);
@@ -2020,10 +2032,10 @@ Datum gs_undo_dump_record(PG_FUNCTION_ARGS)
         rsinfo->setResult = tupstore;
         rsinfo->setDesc = tupDesc;
         MemoryContextSwitchTo(oldcontext);
-    
+
         ParseUndoRecord(undoptr, tupstore, tupDesc, InvalidTransactionId, INVALID_UNDO_REC_PTR);
         tuplestore_donestoring(tupstore);
-    
+
         PG_RETURN_VOID();
 #endif
 }
@@ -2527,4 +2539,3 @@ Datum gs_undo_dump_parsepage_mv(PG_FUNCTION_ARGS)
     PG_RETURN_TEXT_P(cstring_to_text(outputFilename));
 #endif
 }
-

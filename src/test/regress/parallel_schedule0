@@ -28,6 +28,7 @@ test: AMHeap_logical_scan
 test: copy
 
 test: vec_hashjoin1 single_node_rangetypes db4ai_explain_model test_ustore_toast ustore_ddl ts_utf8 test_ustore_update test_ustore_index
+test: ustore_unique_memory
 test: sqlldr/gs_loader_basic psql cgin_test create_index_gist hw_user rowlevelsecurity query_self_tuning hw_partition_llt
 test: heap_copytuple partition_cost_model fulljoin_rewrite_row_2 auto_analyze_test vec_sonic_hashjoin_string_spill vec_sonic_hashjoin_date_spill vec_sonic_hashjoin_string_nospill vec_sonic_hashjoin_date_nospill 
 test: parse_xlog
@@ -115,6 +116,7 @@ test: fetch_rows_with_ties
 test: hw_pwd_encryption_sm3
 
 test: sync_standy_names
+test: alter_system_string
 
 #test event
 test: event
@@ -502,6 +504,7 @@ test: sqlLLT
 
 test: upsert_prepare
 test: upsert_001 upsert_002 upsert_003 upsert_008 upsert_009 upsert_010
+test: ustore_upsert_rr
 test: upsert_grammer_test_01 upsert_unlog_test upsert_tmp_test
 test: upsert_grammer_test_02 upsert_restriction upsert_composite
 test: upsert_trigger_test upsert_explain upsert_where upsert_where_sublink
@@ -657,7 +660,7 @@ test: boolean name oid bit txid uuid numeric_hide_tailing_zero rawlike
 # The second group of parallel tests
 # ----------
 #test: lseg box path polygon circle date time timetz timestamptz abstime reltime inet
-test: interval tinterval macaddr tstypes comments
+test: interval tinterval macaddr tstypes comments log10
 #test: point timestamp
 
 # ----------
@@ -993,6 +996,7 @@ test: pg_compatibility
 # test: gs_basebackup
 
 # autonomous transaction Test
+test: autonomous_deadlock
 
 #test jdbc pbe for bypass
 test: bypass_pbe
@@ -1139,7 +1143,7 @@ test: dolphin_guc_config
 
 # optimizing_index_scan
 test: optimizing_index_scan_cstore
-test: optimizing_index_scan_ustore
+test: optimizing_index_scan_ustore ustore_mergejoin_restrpos
 
 # row_count()
 test: row_count_function

@@ -1,12 +1,9 @@
 /*
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -41,6 +38,8 @@ typedef struct VarBlockChunkHeader {
     uint16          payload_len; /* valid payload bytes in this chunk */
     uint8           level;       /* 0..4, chunk size tier */
 } VarBlockChunkHeader;
+
+#define VARBLOCK_MAX_CHAIN_LENGTH 10000000
 
 /* Chunk size tiers (logical size: header + payload + alignment) */
 #define VAR_BLOCK_LEVEL0_SIZE    128
@@ -137,6 +136,10 @@ extern void VarBlockReadChain(Relation rel, ForkNumber forkNum, const ItemPointe
 
 extern void VarBlockFreeChain(Relation rel, ForkNumber forkNum, const ItemPointerData *head_ctid, bool building);
 
+/* Reserve an unlinked chunk in the caller's WAL image, retaining its buffer lock until publication. */
+extern Buffer VarBlockReserveChunk(Relation rel, GenericXLogState *state, Buffer left, int level,
+    ItemPointerData *ctid);
+extern void VarBlockFinishReservation(Relation rel, Buffer buf);
 extern void VarBlockVacuumCleanup(Relation rel);
 
 #endif /* VARBLOCK_H */

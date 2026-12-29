@@ -57,7 +57,7 @@ spring.ai.ollama.chat.model=qwen2.5:3b //你选择的推理大模型
 
 ## 向量数据库配置和操作类
 
-- 向量数据库的配置类，获取服务地址、用户名、密码等，并[建立连接](integrationjava.md)
+- 向量数据库的配置类，获取服务地址、用户名、密码等，并[建立连接](integration_java.md)
 
 ```java
 @Configuration
@@ -80,7 +80,7 @@ public class opgsConfig {
 }
 ```
 
-- 向量数据库的操作类，与数据库交互，完成增删改查，表、向量索引的创建等 [示例参考](integrationjava.md)
+- 向量数据库的操作类，与数据库交互，完成增删改查，表、向量索引的创建等 [示例参考](integration_java.md)
 
 ```java
 @Repository

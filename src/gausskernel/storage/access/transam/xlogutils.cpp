@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * xlogutils.cpp
@@ -8,7 +19,6 @@
  * None of this code is used during normal system operation.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -790,18 +800,15 @@ XLogRedoAction XLogReadBufferForRedoExtended(XLogReaderState *record, uint8 bloc
 
 #if defined(ENABLE_NEON) && !defined(FRONTEND)
     bool filterResult = redo_read_buffer_filter ? redo_read_buffer_filter(record, block_id) : false;
-    if (filterResult) {
-        if (mode == RBM_ZERO_AND_LOCK || mode == RBM_ZERO_AND_CLEANUP_LOCK) {
-            bufferinfo->buf = ReadBufferWithoutRelcache(blockinfo.rnode,
-                                blockinfo.forknum, blockinfo.blkno, mode, NULL,
-                                &blockinfo.pblk);
-            bufferinfo->pageinfo.page = BufferGetPage(bufferinfo->buf);
-            bufferinfo->pageinfo.pagesize = BLCKSZ;
-            return BLK_DONE;
-        } else {
-            bufferinfo->buf = InvalidBuffer;
-            return BLK_DONE;
-        }
+    /* openGauss init-page redo callers require an initialized buffer, and
+     * new-page/FPI callers require BLK_RESTORED. Let normal redo handle them
+     * even when Neon could reconstruct the cold page remotely.
+     */
+    if (filterResult && mode != RBM_ZERO && mode != RBM_ZERO_AND_LOCK &&
+        mode != RBM_ZERO_AND_CLEANUP_LOCK && !XLogRecHasBlockImage(record, block_id)) {
+        bufferinfo->buf = InvalidBuffer;
+        bufferinfo->pageinfo = {0};
+        return BLK_DONE;
     }
 #endif
 
@@ -851,9 +858,9 @@ XLogRedoAction XLogReadBufferForRedoExtended(XLogReaderState *record, uint8 bloc
                 ereport(PANIC, (errmsg("can not get xlog lsn from record page block %u", block_id)));
             }
             bool needRepair = false;
-            bool notSkip = DoLsnCheck(bufferinfo, willinit, lastLsn, 
+            bool notSkip = DoLsnCheck(bufferinfo, willinit, lastLsn,
                 (blockinfo.pblk.relNode != InvalidOid) ? &blockinfo.pblk : NULL, &needRepair);
- 
+
             if (needRepair) {
                 RepairBlockKey key;
                 (void)XLogRecGetBlockTag(record, block_id, &key.relfilenode, &key.forknum, &key.blocknum);
@@ -1396,8 +1403,6 @@ Relation CreateCUReplicationRelation(const RelFileNode &rnode, int BackendId, ch
 
     /* at default it's closed and null */
     rel->rd_smgr = NULL;
-    rel->rd_bucketkey = NULL;
-    rel->rd_bucketoid = InvalidOid;
 
     (void)MemoryContextSwitchTo(oldcxt);
 
@@ -1468,7 +1473,7 @@ void XLogForgetDDLRedo(XLogRecParseState *redoblockstate)
         relNode.opt = redoblockstate->blockparse.blockhead.opt;
         XLogTruncateRelation(relNode, redoblockstate->blockparse.blockhead.forknum,
                              redoblockstate->blockparse.blockhead.blkno);
-        
+
         RelFileNodeBackend rbnode;
         rbnode.node = relNode;
         rbnode.backend = InvalidBackendId;

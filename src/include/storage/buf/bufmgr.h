@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * bufmgr.h
@@ -133,12 +145,6 @@ typedef enum ExtendBufferedFlags {
 
     /* Should the first (possibly only) return buffer be returned locked? */
     EB_LOCK_FIRST = (1 << 1),
-
-    /* Keep the extension lock until the caller initializes returned pages. */
-    EB_KEEP_EXTENSION_LOCK = (1 << 2),
-
-    /* Return every newly extended buffer exclusively locked. */
-    EB_LOCK_ALL = (1 << 3),
 } ExtendBufferedFlags;
 
 /* forward declared, to avoid including smgr.h here */
@@ -356,8 +362,8 @@ extern void AtEOXact_Buffers(bool isCommit);
 extern void PrintBufferLeakWarning(Buffer buffer);
 extern void CheckPointBuffers(int flags, bool doFullCheckpoint);
 extern BlockNumber BufferGetBlockNumber(Buffer buffer);
-extern BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum, bool estimate = false);
-extern void FlushRelationBuffers(Relation rel, HTAB *hashtbl = NULL);
+extern BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum);
+extern void FlushRelationBuffers(Relation rel);
 extern void FlushDatabaseBuffers(Oid dbid);
 
 extern void DropRelFileNodeBuffers(const RelFileNodeBackend& rnode, ForkNumber forkNum, BlockNumber firstDelBlock);
@@ -373,8 +379,7 @@ extern void DropRelFileNodeOneForkAllBuffersUsingHash(HTAB *relfilenode_hashtbl)
 
 extern void DropDatabaseBuffers(Oid dbid);
 
-extern BlockNumber PartitionGetNumberOfBlocksInFork(Relation relation, Partition partition, ForkNumber forkNum,
-    bool estimate = false);
+extern BlockNumber PartitionGetNumberOfBlocksInFork(Relation relation, Partition partition, ForkNumber forkNum);
 
 #define RelationGetNumberOfBlocks(reln) RelationGetNumberOfBlocksInFork(reln, MAIN_FORKNUM)
 
@@ -458,7 +463,7 @@ extern void RangeForgetBuffer(RelFileNode node, ForkNumber forkNum, BlockNumber 
 extern void DropSegRelNodeSharedBuffer(RelFileNode node, ForkNumber forkNum);
 extern int GetThreadBufferLeakNum(void);
 extern bool CheckForBufferPin(void);
-extern void flush_all_buffers(Relation rel, Oid db_id, HTAB *hashtbl = NULL);
+extern void flush_all_buffers(Relation rel, Oid db_id);
 /* in localbuf.c */
 extern void ForgetLocalBuffer(RelFileNode rnode, ForkNumber forkNum, BlockNumber blockNum);
 /* TDE table encryption key hash table insert function */
@@ -496,5 +501,6 @@ void buffer_in_progress_pop();
 void buffer_in_progress_push();
 void SSTryEliminateBuf(uint64 times);
 extern BlockNumber ExtendBufferedRelBy(BufferManagerRelation bmr, ForkNumber fork, BufferAccessStrategy strategy,
-                                       uint32 flags, uint32 extend_by, Buffer* buffers, uint32* extended_by);
+                                       uint32 flags, uint32 extend_by, uint32 pin_by, Buffer* buffers,
+                                       uint32* extended_by);
 #endif

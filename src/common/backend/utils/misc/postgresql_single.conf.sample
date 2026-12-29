@@ -355,6 +355,7 @@ hot_standby = on			# "on" allows queries during recovery
 #enable_xlog_prune = on # xlog keep for all standbys even through they are not connecting and donnot created replslot.
 #max_size_for_xlog_prune = 2147483647  # xlog keep for the wal size less than max_xlog_size when the enable_xlog_prune is on
 #max_logical_replication_workers = 4   # Maximum number of logical replication worker processes.
+#max_parallel_apply_workers_per_subscription = 2   # Maximum number of parallel apply workers per subscription.
 #max_sync_workers_per_subscription = 2   # Maximum number of table synchronization workers per subscription.
 #max_size_xlog_force_prune = 0         # xlog size to be force recycled when the majority is satisfied, regardless of whether
                                        # the standby is connected or not, and whether there are residual replication slots
@@ -376,6 +377,7 @@ hot_standby = on			# "on" allows queries during recovery
 #enable_nestloop = on
 #enable_seqscan = on
 #enable_sort = on
+#enable_multikey_group_sort = off
 #enable_tidscan = on
 enable_kill_query = off			# optional: [on, off], default: off
 # - Planner Cost Constants -
@@ -410,7 +412,7 @@ enable_kill_query = off			# optional: [on, off], default: off
 #check_implicit_conversions = off
 #enable_expr_fusion = off
 #enable_functional_dependency = off
-#enable_indexscan_optimization = off
+#enable_indexscan_optimization = on
 #enable_plan_node_reuse = off
 #enable_inner_unique_opt = off
 
@@ -925,3 +927,7 @@ dolphin.nulls_minimal_policy = on # the inverse of the default configuration val
 #wal_file_preinit_threshold = 100 # Threshold for pre-initializing xlogs, in percentages.
 #enable_parse_fusion = off # Enable parse fusion feature.
 #enable_internal_error_code = on # Enable internal error code.
+#enable_stream_noblock_memcopy = on
+#stream_noblock_memcopy_buffer_size = 128
+#enable_force_smp = off
+#enable_smp_dml = on

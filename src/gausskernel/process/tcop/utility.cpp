@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * utility.cpp
@@ -5,7 +16,6 @@
  *	  commands.  At one time acted as an interface between the Lisp and C
  *	  systems.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2010-2012 Postgres-XC Development Group
@@ -169,12 +179,12 @@ static void ExecDropStmt(DropStmt *parse_tree, const char *query_string,
                         bool sent_to_remote,
 #endif /* PGXC */
                         bool is_top_level);
-static ObjectAddress doRenameStmt(RenameStmt*parse_tree, const char* query_string, 
+static ObjectAddress doRenameStmt(RenameStmt*parse_tree, const char* query_string,
 #ifdef PGXC
                         bool sent_to_remote,
 #endif /* PGXC */
-                        bool is_top_level); 
-static void doGrantStmt(GrantStmt*stmt, const char* query_string, 
+                        bool is_top_level);
+static void doGrantStmt(GrantStmt*stmt, const char* query_string,
 #ifdef PGXC
                         bool sent_to_remote,
 #endif /* PGXC */
@@ -262,7 +272,7 @@ Oid GetNamespaceIdbyRelId(const Oid relid)
 
 bool IsSchemaInDistribution(const Oid namespaceOid)
 {
-    bool isNull = false; 
+    bool isNull = false;
     bool result = false;
     if (!OidIsValid(namespaceOid)) {
         return false;
@@ -538,7 +548,7 @@ static void check_xact_readonly(Node* parse_tree)
         case T_AlterAuditPolicyStmt:
         case T_DropAuditPolicyStmt:
         case T_CreateWeakPasswordDictionaryStmt:
-        case T_DropWeakPasswordDictionaryStmt:        
+        case T_DropWeakPasswordDictionaryStmt:
         case T_CreateMaskingPolicyStmt:
         case T_AlterMaskingPolicyStmt:
         case T_DropMaskingPolicyStmt:
@@ -1589,8 +1599,8 @@ void ProcessUtility(processutility_context* processutility_cxt,
             context,
             isCTAS);
     }
-    /* 
-     * Record the number of rows affected into the session, but only support 
+    /*
+     * Record the number of rows affected into the session, but only support
      * DML statement now, for DDL statement, always set to 0
      */
     NodeTag nt = nodeTag(processutility_cxt->parse_tree);
@@ -1599,8 +1609,8 @@ void ProcessUtility(processutility_context* processutility_cxt,
         t_thrd.shemem_ptr_cxt.MyBEEntry->statement_cxt.last_row_count =
             t_thrd.shemem_ptr_cxt.MyBEEntry->statement_cxt.current_row_count;
         /* If it is an EXECUTE/FETCH statement here, the PortalRun function will be
-           called twice nested, and the right data will be modified when it is 
-           first executed (Generally in function ExecutorRun), so there do 
+           called twice nested, and the right data will be modified when it is
+           first executed (Generally in function ExecutorRun), so there do
            nothing when it is called again to avoid overwriting */
         if ((nt != T_FetchStmt || ((FetchStmt*)(processutility_cxt->parse_tree))->ismove) &&
             u_sess->hook_cxt.rowcountHook) {
@@ -1874,47 +1884,11 @@ char* find_first_exec_cn()
     return result;
 }
 
-/* Find with(hashbucket) options in all stmts */
-bool find_hashbucket_options(List* stmts)
-{
-    ListCell* l = NULL;
-
-    foreach (l, stmts) {
-        Node* stmt = (Node*)lfirst(l);
-        ListCell* opt = NULL;
-        List* user_options = NULL;
-
-        if (!IsA(stmt, CreateStmt)) {
-            continue;
-        }
-
-        /* Debug mode, always return true for CreateStmt */
-        if (u_sess->attr.attr_storage.enable_hashbucket) {
-            return true;
-        }
-
-        user_options = ((CreateStmt*)stmt)->options;
-
-        foreach (opt, user_options) {
-            DefElem* def = (DefElem*)lfirst(opt);
-            char* lower_string = lowerstr(def->defname);
-
-            if (strstr(lower_string, "hashbucket") || 
-                strstr(lower_string, "bucketcnt")) {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-
 /*
  * Notice: parse_tree could be from cached plan, do not modify it under other memory context
  */
 #ifdef PGXC
-void CreateCommand(CreateStmt *parse_tree, const char *query_string, ParamListInfo params, 
+void CreateCommand(CreateStmt *parse_tree, const char *query_string, ParamListInfo params,
                    bool is_top_level, bool sent_to_remote, bool isCTAS)
 #else
 void CreateCommand(CreateStmt *parse_tree, const char *query_string, ParamListInfo params, bool is_top_level,
@@ -2205,11 +2179,7 @@ void CreateCommand(CreateStmt *parse_tree, const char *query_string, ParamListIn
             // *exec_nodes* should be a NULL pointer
             AssertEreport(!rquery->exec_nodes, MOD_EXECUTOR, "remote query is not DN");
             rquery->exec_nodes = makeNode(ExecNodes);
-            /* Set group oid here for sending bucket map to dn */
-            t_thrd.xact_cxt.PGXCGroupOid = group_oid;
-            if (find_hashbucket_options(stmts)) {
-                rquery->is_send_bucket_map = true;
-            }
+
             /*
              * Check node group permissions, we only do such kind of ACL check
              * for user-defined nodegroup(none-installation)
@@ -2318,7 +2288,7 @@ void CreateCommand(CreateStmt *parse_tree, const char *query_string, ParamListIn
             check_log_ft_definition((CreateForeignTableStmt*)stmt);
 
             /* Create the table itself */
-            if (pg_strcasecmp(((CreateForeignTableStmt *)stmt)->servername, 
+            if (pg_strcasecmp(((CreateForeignTableStmt *)stmt)->servername,
                 STREAMING_SERVER) == 0) {
                 /* Create stream */
                 address = DefineRelation((CreateStmt*)stmt, RELKIND_STREAM, InvalidOid, NULL);
@@ -2689,7 +2659,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
     new_query = rewrite_query_string(parse_tree);
     if (new_query != NULL) {
         /*
-         * cannot free old queryString. it may point to other memory context, 
+         * cannot free old queryString. it may point to other memory context,
          * after switch to this context, it can be free. left to free with this context,
          * rewrite to 1 table, can free, rewrite 2 table, cannot free
          */
@@ -3141,26 +3111,26 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             case T_DropStmt:
             {
                 DropStmt   *stmt = (DropStmt *) parse_tree;
-		
+
                 if (EventTriggerSupportsObjectType(stmt->removeType))
-                    ProcessUtilitySlow(parse_tree, query_string, params, dest, 
+                    ProcessUtilitySlow(parse_tree, query_string, params, dest,
 #ifdef PGXC
                         sent_to_remote,
 #endif /* PGXC */
                         completion_tag, context, isCTAS);
                 else
-                    ExecDropStmt((DropStmt *) parse_tree, query_string, 
+                    ExecDropStmt((DropStmt *) parse_tree, query_string,
 #ifdef PGXC
                         sent_to_remote,
 #endif /* PGXC */
                         is_top_level);
             }
             break;
-	
+
             case T_RenameStmt:
             {
                 RenameStmt *stmt = (RenameStmt *) parse_tree;
-		
+
                 if (EventTriggerSupportsObjectType(stmt->renameType))
                     ProcessUtilitySlow(parse_tree, query_string, params, dest,
 #ifdef PGXC
@@ -3230,7 +3200,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
         case T_CreateEventTrigStmt:
             CreateEventTrigger((CreateEventTrigStmt*) parse_tree);
             break;
- 
+
         case T_AlterEventTrigStmt:
             AlterEventTrigger((AlterEventTrigStmt*) parse_tree);
             break;
@@ -3251,7 +3221,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
 #ifdef ENABLE_MULTIPLE_NODES
         if (IS_PGXC_COORDINATOR && !IsConnFromCoord() && !IsInitdb)
             ExecUtilityStmtOnNodes(query_string, NULL, sent_to_remote, false, EXEC_ON_COORDS, false);
-#endif            
+#endif
             break;
 
         case T_CreateDataSourceStmt:
@@ -3305,14 +3275,14 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
 
         case T_CommentStmt: {
             if (EventTriggerSupportsObjectType(((CommentStmt*)parse_tree)->objtype))
-                ProcessUtilitySlow(parse_tree, query_string, params, dest, 
+                ProcessUtilitySlow(parse_tree, query_string, params, dest,
 #ifdef PGXC
                 sent_to_remote,
 #endif /* PGXC */
                 completion_tag, context, isCTAS);
             else {
                 CommentObject((CommentStmt*)parse_tree);
-		
+
 #ifdef PGXC
                 /* Comment objects depending on their object and temporary types */
                 if (IS_PGXC_COORDINATOR && !IsConnFromCoord()) {
@@ -3329,13 +3299,13 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
 
         case T_SecLabelStmt: {
             if (EventTriggerSupportsObjectType(((SecLabelStmt *)parse_tree)->objtype))
-                ProcessUtilitySlow(parse_tree, query_string, params, dest, 
+                ProcessUtilitySlow(parse_tree, query_string, params, dest,
 #ifdef PGXC
                                     sent_to_remote,
 #endif /* PGXC */
                                     completion_tag, context, isCTAS);
             else {
-                                
+
 #ifdef PGXC
                 ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("SECURITY LABEL is not yet supported.")));
 #endif /* PGXC */
@@ -3393,7 +3363,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             CheckRestrictedOperation("DEALLOCATE");
             DeallocateQuery((DeallocateStmt*)parse_tree);
             break;
-                       
+
         case T_AlterOwnerStmt:
             CheckObjectInBlackList(((AlterOwnerStmt*)parse_tree)->objectType, query_string);
 #ifdef PGXC
@@ -3421,7 +3391,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
                 }
             } else {
                 if (IS_SINGLE_NODE && EventTriggerSupportsObjectType(((AlterObjectSchemaStmt*) parse_tree)->objectType)) {
-                     ProcessUtilitySlow(parse_tree, query_string, params, dest, 
+                     ProcessUtilitySlow(parse_tree, query_string, params, dest,
                                         sent_to_remote, completion_tag, context, isCTAS);
                 } else {
                     ExecAlterOwnerStmt((AlterOwnerStmt*)parse_tree);
@@ -3435,7 +3405,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
 
         case T_GrantStmt: {
             if (EventTriggerSupportsGrantObjectType(((GrantStmt*)parse_tree)->objtype))
-                ProcessUtilitySlow(parse_tree, query_string, params, dest, 
+                ProcessUtilitySlow(parse_tree, query_string, params, dest,
 #ifdef PGXC
                     sent_to_remote,
 #endif /* PGXC */
@@ -3446,7 +3416,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
                     sent_to_remote,
 #endif /* PGXC */
                     is_top_level);
-                } 
+                }
             }break;
 
         case T_GrantRoleStmt:
@@ -3503,7 +3473,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             }
             PG_END_TRY();
         } break;
-        
+
         case T_CreatePackageBodyStmt: /* CREATE PACKAGE SPECIFICATION*/
         {
 #ifdef ENABLE_MULTIPLE_NODES
@@ -3538,7 +3508,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
         case T_DoStmt:
             u_sess->plsql_cxt.need_create_depend = false;
             /* This change is from PG11 commit/rollback patch */
-            ExecuteDoStmt((DoStmt*) parse_tree, 
+            ExecuteDoStmt((DoStmt*) parse_tree,
                 (!u_sess->SPI_cxt.is_allow_commit_rollback));
             u_sess->plsql_cxt.need_create_depend = true;
             break;
@@ -3688,7 +3658,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             }
             break;
 
-        case T_LoadStmt:    
+        case T_LoadStmt:
         {
             LoadStmt* stmt = (LoadStmt*)parse_tree;
             if (stmt->is_load_data) {
@@ -3809,7 +3779,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             }
 
             /* @hdfs
-             * isForeignTableAnalyze will be set to true when we need to 
+             * isForeignTableAnalyze will be set to true when we need to
              * analyze a foreign table/foreign tables
              */
             bool isForeignTableAnalyze = IsHDFSForeignTableAnalyzable(stmt);
@@ -3897,7 +3867,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             /* Rest PTFastQueryShippingStore. */
             PTFastQueryShippingStore = true;
             break;
-		
+
 #ifndef ENABLE_MULTIPLE_NODES
         case T_AlterSystemStmt:
         {
@@ -3906,7 +3876,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
              * 2.AlterSystemSet don't care whether the database is read-only, as same as gs_guc.
              * 3.It cannot be executed in a transaction because it is not rollbackable.
              */
-            
+
             AlterSystemStmt* stmt = (AlterSystemStmt*)parse_tree;
             if (stmt->setstmt->is_multiset) {
                 PreventTransactionChain(true, "ALTER SYSTEM SET");
@@ -4300,11 +4270,18 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             break;
 
         case T_AlterCoordinatorStmt: {
+#ifndef ENABLE_MULTIPLE_NODES
+            DISTRIBUTED_FEATURE_NOT_SUPPORTED();
+#endif
             AlterCoordinatorStmt* stmt = (AlterCoordinatorStmt*)parse_tree;
             if (IS_PGXC_COORDINATOR && IsConnFromCoord())
                 PgxcCoordinatorAlter((AlterCoordinatorStmt*)parse_tree);
             const char* coor_name = stmt->node_name;
             Oid noid = get_pgxc_nodeoid(coor_name);
+            if (!OidIsValid(noid))
+                ereport(ERROR,
+                    (errcode(ERRCODE_UNDEFINED_OBJECT),
+                        errmsg("PGXC Node %s: object not defined", coor_name)));
             char node_type = get_pgxc_nodetype(noid);
             List* cn_list = NIL;
 
@@ -4552,7 +4529,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
                     create_audit_policy((CreateAuditPolicyStmt *)parse_tree);
                     ExecUtilityStmtOnNodes(query_string, NULL, sent_to_remote, false, EXEC_ON_COORDS, false);
                 }
-            } 
+            }
             if (IS_SINGLE_NODE) {
                 create_audit_policy((CreateAuditPolicyStmt *) parse_tree);
             }
@@ -4599,7 +4576,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
                     drop_audit_policy((DropAuditPolicyStmt *) parse_tree);
                     ExecUtilityStmtOnNodes(query_string, NULL, sent_to_remote, false, EXEC_ON_COORDS, false);
                 }
-            } 
+            }
             if (IS_SINGLE_NODE) {
                 drop_audit_policy((DropAuditPolicyStmt *) parse_tree);
             }
@@ -5102,7 +5079,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
                 DropPgDirectory((DropDirectoryStmt*)parse_tree);
             break;
         /* Client Logic */
-        case T_CreateClientLogicGlobal: 
+        case T_CreateClientLogicGlobal:
             if (IS_PGXC_COORDINATOR) {
                 if (!IsConnFromCoord() && !u_sess->attr.attr_common.enable_full_encryption) {
                     ereport(ERROR,
@@ -5124,7 +5101,7 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
                 (void)process_global_settings((CreateClientLogicGlobal *)parse_tree);
             }
             break;
-        case T_CreateClientLogicColumn: 
+        case T_CreateClientLogicColumn:
             if (IS_PGXC_COORDINATOR) {
                 if (!IsConnFromCoord() && !u_sess->attr.attr_common.enable_full_encryption) {
                     ereport(ERROR,
@@ -5161,10 +5138,10 @@ void standard_ProcessUtility(processutility_context* processutility_cxt,
             ExecuteCallStmt((DolphinCallStmt *)parse_tree, params, false, dest);
         } break;
         default: {
-            ProcessUtilitySlow(parse_tree, query_string, params, dest, 
+            ProcessUtilitySlow(parse_tree, query_string, params, dest,
 #ifdef PGXC
-                                sent_to_remote, 
-#endif                                
+                                sent_to_remote,
+#endif
                                 completion_tag, context, isCTAS);
         } break;
     }
@@ -5208,7 +5185,7 @@ ProcessUtilitySlow(Node *parse_tree,
     {
         if (isCompleteQuery)
             EventTriggerDDLCommandStart(parse_tree);
- 
+
         switch (nodeTag(parse_tree)) {
                 /*
                  * relation and attribute manipulation
@@ -5224,7 +5201,7 @@ ProcessUtilitySlow(Node *parse_tree,
                  * CreateSchemaCommand
                  */
                 commandCollected = true;
-                
+
             } break;
             case T_AlterSchemaStmt:
 #ifdef ENABLE_MULTIPLE_NODES
@@ -5266,7 +5243,7 @@ ProcessUtilitySlow(Node *parse_tree,
                 ExecUtilityStmtOnNodes(query_string, NULL, sent_to_remote, false, EXEC_ON_COORDS, false);
 #endif
             break;
- 
+
             case T_CreateForeignTableStmt:
 #ifdef ENABLE_MULTIPLE_NODES
                 if (!IsInitdb && IS_SINGLE_NODE) {
@@ -5275,7 +5252,7 @@ ProcessUtilitySlow(Node *parse_tree,
                             errmsg("Current mode does not support FOREIGN table yet"),
                             errdetail("The feature is not currently supported")));
                 }
-#endif		
+#endif
             /* fall through */
             case T_CreateStmt: {
 #ifdef PGXC
@@ -5537,7 +5514,7 @@ ProcessUtilitySlow(Node *parse_tree,
                     ExecUtilityStmtOnNodes(query_string, NULL, sent_to_remote, false, EXEC_ON_ALL_NODES, false);
 #endif
                 break;
- 
+
             case T_AlterExtensionStmt:
 #ifdef ENABLE_MULTIPLE_NODES
                 if (g_instance.role != VSINGLENODE)
@@ -5550,7 +5527,7 @@ ProcessUtilitySlow(Node *parse_tree,
 #endif
                 break;
 
- 
+
             case T_AlterExtensionContentsStmt:
 #ifdef ENABLE_MULTIPLE_NODES
                 if (g_instance.role != VSINGLENODE)
@@ -5565,7 +5542,7 @@ ProcessUtilitySlow(Node *parse_tree,
                 break;
 
             case T_CreateFdwStmt:
-#ifdef ENABLE_MULTIPLE_NODES		
+#ifdef ENABLE_MULTIPLE_NODES
 #ifdef PGXC
                 /* enable CREATE FOREIGN DATA WRAPPER when initdb */
                 if (!IsInitdb && !u_sess->attr.attr_common.IsInplaceUpgrade) {
@@ -5582,7 +5559,7 @@ ProcessUtilitySlow(Node *parse_tree,
                     ExecUtilityStmtOnNodes(query_string, NULL, sent_to_remote, false, EXEC_ON_ALL_NODES, false);
 #endif
                 break;
- 
+
             case T_AlterFdwStmt:
 #ifdef ENABLE_MULTIPLE_NODES
 #ifdef PGXC
@@ -5595,16 +5572,16 @@ ProcessUtilitySlow(Node *parse_tree,
                 address = AlterForeignDataWrapper((AlterFdwStmt *) parse_tree);
                 break;
 
- 
+
             case T_CreateForeignServerStmt:
-#ifdef ENABLE_MULTIPLE_NODES		
+#ifdef ENABLE_MULTIPLE_NODES
                 if (!IsInitdb && IS_SINGLE_NODE) {
                     ereport(ERROR,
                         (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                             errmsg("Current mode does not support FOREIGN server yet"),
                             errdetail("The feature is not currently supported")));
                 }
-#endif			
+#endif
                 address = CreateForeignServer((CreateForeignServerStmt *) parse_tree);
 #ifdef PGXC
                 if (IS_PGXC_COORDINATOR && !IsConnFromCoord() && !IsInitdb)
@@ -5612,7 +5589,7 @@ ProcessUtilitySlow(Node *parse_tree,
 #endif
                 break;
 
- 
+
             case T_AlterForeignServerStmt:
                 address = AlterForeignServer((AlterForeignServerStmt *) parse_tree);
 #ifdef PGXC
@@ -5620,35 +5597,35 @@ ProcessUtilitySlow(Node *parse_tree,
                     ExecUtilityStmtOnNodes(query_string, NULL, sent_to_remote, false, EXEC_ON_ALL_NODES, false);
 #endif
                 break;
- 
+
             case T_CreateUserMappingStmt:
-#ifdef ENABLE_MULTIPLE_NODES		
+#ifdef ENABLE_MULTIPLE_NODES
 #ifdef PGXC
                 ereport(ERROR,
                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("openGauss does not support USER MAPPING yet"),
                         errdetail("The feature is not currently supported")));
 #endif
-#endif	
+#endif
                 address = CreateUserMapping((CreateUserMappingStmt*)parse_tree);
                 break;
 
- 
+
             case T_AlterUserMappingStmt:
-#ifdef ENABLE_MULTIPLE_NODES			
+#ifdef ENABLE_MULTIPLE_NODES
 #ifdef PGXC
                 ereport(ERROR,
                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("openGauss does not support USER MAPPING yet"),
                         errdetail("The feature is not currently supported")));
 #endif
-#endif	
+#endif
                 address = AlterUserMapping((AlterUserMappingStmt*)parse_tree);
                 break;
 
             case T_DropUserMappingStmt:
                 /* no commands stashed for DROP */
-#ifdef ENABLE_MULTIPLE_NODES		
+#ifdef ENABLE_MULTIPLE_NODES
 #ifdef PGXC
                 ereport(ERROR,
                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -5713,7 +5690,7 @@ ProcessUtilitySlow(Node *parse_tree,
             case T_CreateSetStmt:
             {
                 address = DefineSet((CreateSetStmt*)parse_tree);
-            } break; 
+            } break;
 
             case T_CreateRangeStmt: /* CREATE TYPE AS RANGE */
 #ifdef ENABLE_MULTIPLE_NODES
@@ -5884,7 +5861,7 @@ ProcessUtilitySlow(Node *parse_tree,
                     * When a deadlock timeout error is reported, a warning log is added to facilitate
                     * the later creation of stored procedure error log tracing.
                     */
-    
+
                     ErrorData* edata = &t_thrd.log_cxt.errordata[t_thrd.log_cxt.errordata_stack_depth];
                     bool need_insert = !SKIP_GS_SOURCE && !IsInitdb && u_sess->plsql_cxt.isCreateFunction;
                     if (need_insert && edata->sqlerrcode != ERRCODE_LOCK_WAIT_TIMEOUT) {
@@ -6151,7 +6128,7 @@ ProcessUtilitySlow(Node *parse_tree,
                                                  parse_tree);
                 commandCollected = true;
                 EventTriggerAlterTableEnd();
-                
+
                 pgstat_report_waitstatus(oldStatus);
 #ifdef PGXC
                 if (IS_PGXC_COORDINATOR && !stmt->isconstraint && !IsConnFromCoord()) {
@@ -6173,7 +6150,7 @@ ProcessUtilitySlow(Node *parse_tree,
 #ifdef ENABLE_MULTIPLE_NODES
                 bool isredis_rule = false;
                 isredis_rule = is_redis_rule((RuleStmt*)parse_tree);
-                if (!IsInitdb && !u_sess->attr.attr_sql.enable_cluster_resize && !u_sess->exec_cxt.extension_is_valid 
+                if (!IsInitdb && !u_sess->attr.attr_sql.enable_cluster_resize && !u_sess->exec_cxt.extension_is_valid
                                 && !IsConnFromCoord() && !isredis_rule)
                     ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("RULE is not yet supported.")));
 #endif
@@ -6347,7 +6324,7 @@ ProcessUtilitySlow(Node *parse_tree,
 #endif
                 break;
 
- 
+
             case T_CreateTableAsStmt: {
                 CreateTableAsStmt *stmt = (CreateTableAsStmt*)parse_tree;
                 /* ExecCreateMatInc */
@@ -6366,7 +6343,7 @@ ProcessUtilitySlow(Node *parse_tree,
 
             case T_RefreshMatViewStmt: {
                 RefreshMatViewStmt *stmt = (RefreshMatViewStmt *)parse_tree;
-      
+
 #ifdef ENABLE_MULTIPLE_NODES
                 Query *query = NULL;
                 if (IS_PGXC_COORDINATOR && !IsConnFromCoord()) {
@@ -6405,7 +6382,7 @@ ProcessUtilitySlow(Node *parse_tree,
                         false,
                         EXEC_ON_DATANODES,
                         false);
-     
+
                     heap_close(matview, NoLock);
                 } else if (IS_PGXC_COORDINATOR) {
                     /* attach lock on matview and its table */
@@ -6461,11 +6438,11 @@ ProcessUtilitySlow(Node *parse_tree,
             case T_CreateMatViewLogStmt:
                 address = CreateMatViewLog((CreateMatViewLogStmt*)parse_tree);
                 break;
-            
+
             case T_DropMatViewLogStmt:
                 DropMatViewLog((DropMatViewLogStmt*)parse_tree);
                 break;
- 
+
             case T_CreateTrigStmt:
                 address = CreateTrigger(
                         (CreateTrigStmt*)parse_tree, query_string, InvalidOid, InvalidOid, InvalidOid, InvalidOid, false);
@@ -6494,7 +6471,7 @@ ProcessUtilitySlow(Node *parse_tree,
 #endif
                 break;
 
- 
+
             /*
              * ******************************** DOMAIN statements ****
              */
@@ -6596,17 +6573,17 @@ ProcessUtilitySlow(Node *parse_tree,
 
             case T_DropStmt:
                 {
-                    ExecDropStmt((DropStmt *) parse_tree, query_string, 
+                    ExecDropStmt((DropStmt *) parse_tree, query_string,
 #ifdef PGXC
                                 sent_to_remote,
 #endif /* PGXC */
                                 is_top_level);
                     /* no commands stashed for DROP */
                     commandCollected = true;
-                    
+
                 }
                 break;
-                
+
             case T_RenameStmt:
                 {
                     address = doRenameStmt((RenameStmt *) parse_tree, query_string,
@@ -6709,7 +6686,7 @@ ProcessUtilitySlow(Node *parse_tree,
 										(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 											errmsg("Un-support feature"),
 											errdetail("internal relation doesn't allow ALTER")));
-						
+
 								relation_close(rel, NoLock);
 								UnlockRelationOid(rel_id, AccessShareLock);
 							}
@@ -6778,14 +6755,14 @@ ProcessUtilitySlow(Node *parse_tree,
                 }
 #else
                 DropOwnedObjects((DropOwnedStmt *) parse_tree);
-        
+
 #endif
                 /* no commands stashed for DROP */
                 commandCollected = true;
             } break;
- 
+
             case T_AlterDefaultPrivilegesStmt: {
-            
+
 #ifdef PGXC
                 if (IS_PGXC_COORDINATOR) {
                     char* first_exec_node = find_first_exec_cn();
@@ -6806,12 +6783,12 @@ ProcessUtilitySlow(Node *parse_tree,
                 }
 #else
                 ExecAlterDefaultPrivilegesStmt((AlterDefaultPrivilegesStmt*)parse_tree);
-#endif  
+#endif
                 EventTriggerCollectAlterDefPrivs((AlterDefaultPrivilegesStmt *) parse_tree);
                 commandCollected = true;
 
             } break;
-              
+
             case T_DefineStmt: {
                 DefineStmt* stmt = (DefineStmt*)parse_tree;
                 switch (stmt->kind) {
@@ -6951,7 +6928,7 @@ ProcessUtilitySlow(Node *parse_tree,
 
             case T_CreateEventStmt: /* CREATE EVENT */
                 address = CreateEventCommand((CreateEventStmt*)parse_tree);
-                
+
                 break;
             case T_AlterEventStmt: /* CREATE EVENT */
                 address = AlterEventCommand((AlterEventStmt*)parse_tree);
@@ -6976,7 +6953,7 @@ ProcessUtilitySlow(Node *parse_tree,
                         ExecUtilityStmtOnNodes_ParallelDDLMode(
                             query_string, NULL, sent_to_remote, false, EXEC_ON_DATANODES, false, first_exec_node);
                     } else {
-                        DefineTableOfType(stmt); 
+                        DefineTableOfType(stmt);
                         ExecUtilityStmtOnNodes(query_string, NULL, sent_to_remote, false, EXEC_ON_ALL_NODES, false);
                     }
                 } else {
@@ -7045,7 +7022,7 @@ ProcessUtilitySlow(Node *parse_tree,
         /*
          * Remember the object so that ddl_command_end event triggers have
          * access to it.
-         */ 
+         */
         if (!commandCollected)
             EventTriggerCollectSimpleCommand(address, secondaryObject,
                                              parse_tree);
@@ -7063,7 +7040,7 @@ ProcessUtilitySlow(Node *parse_tree,
         PG_RE_THROW();
     }
     PG_END_TRY();
-    
+
     if (needCleanup)
         EventTriggerEndCompleteQuery();
 }
@@ -7087,7 +7064,7 @@ ExecDropStmt(DropStmt *parse_tree, const char *query_string,
      */
     if (IS_PGXC_COORDINATOR && !IsConnFromCoord())
         u_sess->exec_cxt.DfsDDLIsTopLevelXact = is_top_level;
-    
+
     switch (parse_tree->removeType) {
         case OBJECT_INDEX:
 #ifdef ENABLE_MULTIPLE_NODES
@@ -7264,7 +7241,7 @@ ExecDropStmt(DropStmt *parse_tree, const char *query_string,
                 } else {
                     exec_nodes = RelidGetExecNodes(rel_id);
                 }
-            } else if (IS_PGXC_COORDINATOR && !IsConnFromCoord() && 
+            } else if (IS_PGXC_COORDINATOR && !IsConnFromCoord() &&
                        (object_type == OBJECT_FOREIGN_TABLE ||
                        object_type == OBJECT_STREAM) &&
                        in_logic_cluster()) {
@@ -7520,7 +7497,7 @@ ExecDropStmt(DropStmt *parse_tree, const char *query_string,
                 }
             }
             (void)drop_column_settings((DropStmt *)parse_tree);
-            if (IS_PGXC_COORDINATOR && !IsConnFromCoord()) {	
+            if (IS_PGXC_COORDINATOR && !IsConnFromCoord()) {
                 if (u_sess->attr.attr_sql.enable_parallel_ddl && !isFirstNode) {
                     if (exec_type == EXEC_ON_ALL_NODES || exec_type == EXEC_ON_DATANODES)
                         ExecUtilityStmtOnNodes_ParallelDDLMode(query_string, NULL, sent_to_remote, false,
@@ -7580,7 +7557,7 @@ ExecDropStmt(DropStmt *parse_tree, const char *query_string,
     }
 }
 
-static void doGrantStmt(GrantStmt*stmt, const char* query_string, 
+static void doGrantStmt(GrantStmt*stmt, const char* query_string,
 #ifdef PGXC
                         bool sent_to_remote,
 #endif /* PGXC */
@@ -7688,13 +7665,13 @@ static void doGrantStmt(GrantStmt*stmt, const char* query_string,
     ExecuteGrantStmt(stmt);
 #endif
 
-}    
+}
 
-static ObjectAddress doRenameStmt(RenameStmt*parse_tree, const char* query_string, 
+static ObjectAddress doRenameStmt(RenameStmt*parse_tree, const char* query_string,
 #ifdef PGXC
                         bool sent_to_remote,
 #endif /* PGXC */
-                        bool is_top_level) 
+                        bool is_top_level)
 {
     ObjectAddress address;
 #ifdef PGXC
@@ -8547,6 +8524,7 @@ static const char* AlterObjectTypeCommandTag(ObjectType obj_type)
             tag = "ALTER DATABASE";
             break;
         case OBJECT_DOMAIN:
+        case OBJECT_DOMCONSTRAINT:
             tag = "ALTER DOMAIN";
             break;
         case OBJECT_EVENT_TRIGGER:
@@ -8940,7 +8918,7 @@ const char* CreateCommandTag(Node* parse_tree)
             break;
 
         case T_CreateForeignTableStmt:
-            if (pg_strcasecmp(((CreateForeignTableStmt *)parse_tree)->servername, 
+            if (pg_strcasecmp(((CreateForeignTableStmt *)parse_tree)->servername,
                 STREAMING_SERVER) == 0) {
                 tag = "CREATE STREAM";
                 if (!is_multiple_nodes) {
@@ -9182,7 +9160,7 @@ const char* CreateCommandTag(Node* parse_tree)
             CompileStmt* stmt = (CompileStmt*)parse_tree;
             tag = CompileTag(stmt->compileItem);
         } break;
-        
+
         case T_GrantStmt: {
             GrantStmt* stmt = (GrantStmt*)parse_tree;
 
@@ -9243,7 +9221,7 @@ const char* CreateCommandTag(Node* parse_tree)
         case T_CompositeTypeStmt:
             tag = "CREATE TYPE";
             break;
-        
+
         case T_TableOfTypeStmt:
             tag = "CREATE TYPE";
             break;
@@ -9262,7 +9240,7 @@ const char* CreateCommandTag(Node* parse_tree)
 
         case T_ViewStmt:
 #ifdef ENABLE_MULTIPLE_NODES
-            if ((((ViewStmt*)parse_tree)->relkind) == OBJECT_CONTQUERY || 
+            if ((((ViewStmt*)parse_tree)->relkind) == OBJECT_CONTQUERY ||
                 view_stmt_has_stream((ViewStmt*)parse_tree))
                 tag = "CREATE CONTVIEW";
             else
@@ -9406,7 +9384,7 @@ const char* CreateCommandTag(Node* parse_tree)
                         tag = "???";
                 }
                 break;
-            
+
         case T_RefreshMatViewStmt:
             tag = "REFRESH MATERIALIZED VIEW";
             break;
@@ -9414,7 +9392,7 @@ const char* CreateCommandTag(Node* parse_tree)
         case T_CreateMatViewLogStmt:
             tag = "CREATE MATERIALIZED VIEW LOG";
             break;
-        
+
         case T_DropMatViewLogStmt:
             tag = "DROP MATERIALIZED VIEW LOG";
             break;
@@ -9477,7 +9455,7 @@ const char* CreateCommandTag(Node* parse_tree)
         case T_CreateEventTrigStmt:
             tag = "CREATE EVENT TRIGGER";
             break;
- 
+
         case T_AlterEventTrigStmt:
             tag = "ALTER EVENT TRIGGER";
             break;
@@ -9865,7 +9843,7 @@ const char* CreateCommandTag(Node* parse_tree)
             break;
         case T_DolphinCallStmt:
             tag = "CALL";
-            break;    
+            break;
         default:
             elog(WARNING, "unrecognized node type: %d", (int)nodeTag(parse_tree));
             tag = "?\?\?";
@@ -10215,7 +10193,7 @@ LogStmtLevel GetCommandLogLevel(Node* parse_tree)
         case T_AlterSchemaStmt:
             lev = LOGSTMT_DDL;
             break;
-            
+
         case T_CreateWeakPasswordDictionaryStmt:
         case T_DropWeakPasswordDictionaryStmt:
             lev = LOGSTMT_DDL;
@@ -10235,11 +10213,11 @@ LogStmtLevel GetCommandLogLevel(Node* parse_tree)
         case T_CreateEventTrigStmt:
             lev = LOGSTMT_DDL;
             break;
- 
+
         case T_AlterEventTrigStmt:
             lev = LOGSTMT_DDL;
             break;
-            
+
         case T_CreateExtensionStmt:
         case T_AlterExtensionStmt:
         case T_AlterExtensionContentsStmt:
@@ -11193,7 +11171,7 @@ bool CheckExtensionInWhiteList(const char* extension_name, uint32 hash_value, bo
             for (int i = 0; i < POSTGIS_VERSION_NUM; i++) {
                 if (hash_value == postgisHashHistory[i]) {
                     return true;
-                }         
+                }
             }
         } else {
             return true;
@@ -11416,7 +11394,7 @@ static void attatch_global_info(char** query_string_with_info, VacuumStmt* stmt,
         if (foreign_tbl_schedul_message != NULL) {
             hdfs_table_analyze = (HDFSTableAnalyze*)stringToNode(foreign_tbl_schedul_message);
         } else {
-            /* make a default dn task for do analyze foreign tables. */ 
+            /* make a default dn task for do analyze foreign tables. */
             hdfs_table_analyze = makeNode(HDFSTableAnalyze);
             task_map->locatorType = LOCATOR_TYPE_NONE;
             task_map->splits = NIL;
@@ -12374,7 +12352,7 @@ static void do_global_analyze_rel(VacuumStmt* stmt, Oid rel_id, const char* quer
         pfree_ext(query_string_with_info);
         query_string_with_info = NULL;
     }
-    
+
     /*
      * Other CNs have already gotten statistics. Now, We can resume the time counter which was stoped before
      * update statistics on local CN.
@@ -12717,7 +12695,7 @@ void DoVacuumMppTable(VacuumStmt* stmt, const char* query_string, bool is_top_le
     }
 
     /* It is no means to vacuum a foreign table */
-    if (stmt->relation != NULL && (stmt->isForeignTables || stmt->isPgFdwForeignTables) 
+    if (stmt->relation != NULL && (stmt->isForeignTables || stmt->isPgFdwForeignTables)
         && (stmt->options & VACOPT_VACUUM)) {
         ereport(WARNING, (errmsg("skipping \"%s\" --- cannot vacuum a foreign table", stmt->relation->relname)));
         return;
@@ -14123,8 +14101,8 @@ static void PreRedoRelationByIndexRangeVar(OndemandParseInfo* ondemandParseInfo)
 
 /**
  * @brief pre redo in ondemand redo phase before execute ddl.
- * 
- * @param parseTree 
+ *
+ * @param parseTree
  */
 static void PreRedoInOndemandRecovery(Node* parseTree) {
     if (!ENABLE_ONDEMAND_RECOVERY || !SS_IN_ONDEMAND_RECOVERY) {
@@ -14289,7 +14267,7 @@ static void PreRedoInOndemandRecovery(Node* parseTree) {
                         }
                         Oid relId = HeapTupleGetOid(tuple);
                         ReleaseSysCache(tuple);
-                        /* 
+                        /*
                         * Pre-redo the relation which this index is on before create index.
                         * We will pre-redo all the relation and partition associated with the relation.
                         */
@@ -14419,7 +14397,7 @@ static void PreRedoInOndemandRecovery(Node* parseTree) {
                             errmsg("[On-demand] Not support this sql in ondemand redo phase, nodeType: %d, relKind: %d.",
                                 ondemandParseInfo->parseType, ondemandParseInfo->objectType)));
                         break;
-                    } 
+                    }
                 }
                 break;
             }
@@ -14454,9 +14432,9 @@ static void PreRedoInOndemandRecovery(Node* parseTree) {
 /**
  * @brief Find out all the index and the partition of inex on of target relation, and pre
  * redo the before execute ddl.
- * 
+ *
  * @param relation target relation
- * @return int 
+ * @return int
  */
 int PreRedoIndexByRelation(Relation relation) {
     Assert(RelationIsValid(relation));
@@ -14509,9 +14487,9 @@ int PreRedoIndexByRelation(Relation relation) {
 /**
  * @brief Find out all the partition or relation of target relation, and pre
  * redo the before execute ddl.
- * 
- * @param relation 
- * @return int 
+ *
+ * @param relation
+ * @return int
  */
 int PreRedoRelationByRelation(Relation relation) {
     Assert(RelationIsValid(relation));
@@ -14554,7 +14532,7 @@ int PreRedoRelationByRelation(Relation relation) {
 
 /**
  * @brief Find out all the toast table of taget relation, and pre redo them before execute ddl.
- * 
+ *
  * @param relation target relation
  * @return int the num of toast table
  */
@@ -14582,7 +14560,7 @@ int PreRedoToastByRelation(Relation relation) {
     }
 
     if (partitionList == NULL) {
-        return toastNum; 
+        return toastNum;
     }
 
     ListCell* partitionCell = NULL;
@@ -14613,7 +14591,7 @@ int PreRedoToastByRelation(Relation relation) {
 
 /**
  * @brief Redo for index In ondemand recvery by relId, before execute ddl.
- * 
+ *
  * @param indexId oid of index.
  */
 static void PreRedoIndexInOndemandRecovery(Oid indexId) {
@@ -14661,8 +14639,8 @@ static void PreRedoIndexInOndemandRecovery(Oid indexId) {
 
 /**
  * @brief Redo for table In ondemand recvery by relId, before execute ddl.
- * 
- * @param relId Oid of relation 
+ *
+ * @param relId Oid of relation
  */
 static void PreRedoTableInOndemandRecovery(Oid relId) {
 

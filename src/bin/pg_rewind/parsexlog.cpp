@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * parsexlog.c
@@ -87,7 +99,7 @@ bool extractPageMap(const char* datadir, XLogRecPtr startpoint, TimeLineID tli)
         pg_log(PG_ERROR, "out of memory\n");
         return false;
     }
-  
+
     do {
         record = XLogReadRecord(xlogreader, startpoint, &errormsg);
         if (record == NULL) {
@@ -456,7 +468,7 @@ bool checkCommonAncestorByXlog(XLogRecPtr recptr, pg_crc32 standby_reccrc, uint3
     }
     PQclear(res);
     PQfinish(conn);
-    pg_log(PG_PROGRESS, _("request lsn is %X/%X and its crc(source, target):[%u, %u]\n"), 
+    pg_log(PG_PROGRESS, _("request lsn is %X/%X and its crc(source, target):[%u, %u]\n"),
         (uint32)(recptr >> 32), (uint32)recptr, reccrc, standby_reccrc);
     if (reccrc == standby_reccrc) {
         return true;
@@ -503,7 +515,7 @@ bool IncrementalVerifyCommit(XLogRecPtr recptr, pg_crc32 sCrc, uint32 term)
     securec_check_ss_c(rc, "\0", "\0");
     res = PQexec(conn, sql);
     if (PQresultStatus(res) != PGRES_TUPLES_OK) {
-        pg_log(PG_PROGRESS, 
+        pg_log(PG_PROGRESS,
             "Incremental build verify commit failed: %s\n",
             PQerrorMessage(conn));
         succ = false;
@@ -523,7 +535,7 @@ bool IncrementalVerifyCommit(XLogRecPtr recptr, pg_crc32 sCrc, uint32 term)
     /* parse primary crc and compare with local crc. */
     pCrcStr = PQgetvalue(res, 0, 0);
     if (pCrcStr && sscanf_s(pCrcStr, "%8X", &pCrc) != 1) {
-        pg_log(PG_PROGRESS, 
+        pg_log(PG_PROGRESS,
             "Incremental build verify commit failed: crc %s is invalid.\n",
             pCrcStr);
         succ = false;
@@ -537,7 +549,7 @@ bool IncrementalVerifyCommit(XLogRecPtr recptr, pg_crc32 sCrc, uint32 term)
         succ = false;
         goto end;
     }
-    
+
     pg_log(PG_PROGRESS, "Incremental build verify commit success.\n");
 
 end:
@@ -547,110 +559,6 @@ end:
     PQclear(res);
     PQfinish(conn);
     return succ;
-}
-
-
-bool TransLsn2XlogFileName(XLogRecPtr lsn, TimeLineID lastcommontli, char* xlogName)
-{
-    XLogSegNo segno;
-    int errorno;
-    if (XLogRecPtrIsInvalid(lsn)) {
-        return false;
-    }
-    XLByteToSeg(lsn, segno);
-    errorno = snprintf_s(xlogName,
-        XLOG_FILE_NAME_LENGTH,
-        XLOG_FILE_NAME_LENGTH - 1,
-        "%08X%08X%08X",
-        lastcommontli,
-        (uint32)((segno) / XLogSegmentsPerXLogId),
-        (uint32)((segno) % XLogSegmentsPerXLogId));
-    securec_check_ss_c(errorno, "", "");
-    return true;
-}
-
-/*
- * When the restart lsn is less than the max lsn in the pg_xlog directory, it means this database instance
- * is running more than common point. Thus the restart lsn must be checked if it is the bound of page in xlogfile.
- */
-XLogRecPtr getValidCommonLSN(XLogRecPtr checkLsn, XLogRecPtr maxLsn)
-{
-    XLogRecord* record = NULL;
-    XLogReaderState* xlogreader = NULL;
-    char* errormsg = NULL;
-    XLogPageReadPrivate readprivate;
-    XLogRecPtr searchLsn = maxLsn;
-    XLogRecPtr startLsn = InvalidXLogRecPtr;
-    XLogRecPtr curLsn = InvalidXLogRecPtr;
-    XLogSegNo maxLogSegNo = 0;
-    XLogSegNo checkLogSegNo = 0;
-    XLogSegNo loopLogSegNo = 0;
-
-    readprivate.datadir = datadir_target;
-    readprivate.tli = 1;
-    xlogreader = XLogReaderAllocate(&SimpleXLogPageRead, &readprivate);
-    if (xlogreader == NULL) {
-        pg_log(PG_ERROR, "getValidCommonLSN out of memory\n");
-        return InvalidXLogRecPtr;
-    }
-
-    /* Check current lsn could be read. */
-    if (XRecOffIsValid(checkLsn) && !XLogRecPtrIsInvalid(checkLsn)) {
-        record = XLogReadRecord(xlogreader, checkLsn, &errormsg);
-        if (record != NULL) {
-            XLogReaderFree(xlogreader);
-            close(xlogreadfd);
-            xlogreadfd = -1;
-            return checkLsn;
-        }
-    }
-
-    /*
-     * When check failed, found the latest LSN before checklsn which readend less than checklsn
-     * Using this method in order to prevent high IO and long time.
-     * e.g, when maxlsn = 256/2492ab3f, checkLsn 245/1248a000,
-     * then get the log number of maxlsn is 0x25624, the log number of checkLsn is 0x24512.
-     * Thus found the valid lsn from 0x24513 which in the file in 000000010000024500000013.
-     * At last, from the nearest file to find the valid common lsn which is lower than the checklsn.
-     */
-    XLByteToPrevSeg(maxLsn, maxLogSegNo);
-    XLByteToPrevSeg(checkLsn, checkLogSegNo);
-    if (maxLogSegNo > (checkLogSegNo + 1)) {
-        for (loopLogSegNo = (checkLogSegNo + 1); loopLogSegNo <= maxLogSegNo; loopLogSegNo++) {
-            startLsn = loopLogSegNo * XLogSegSize;
-            curLsn = InvalidXLogRecPtr;
-            curLsn = XLogFindNextRecord(xlogreader, startLsn);
-            if (!XLogRecPtrIsInvalid(curLsn)) {
-                searchLsn = curLsn;
-                break;
-            }
-        }
-    }
-
-    while (!XLogRecPtrIsInvalid(searchLsn)) {
-        record = XLogReadRecord(xlogreader, searchLsn, &errormsg);
-        if (record == NULL) {
-            pg_fatal("could not find previous WAL record at %X/%X: %s\n",
-                (uint32)(searchLsn >> 32),
-                (uint32)searchLsn,
-                (errormsg != NULL) ? errormsg : "nothing");
-            searchLsn = InvalidXLogRecPtr;
-            break;
-        }
-        if (XLByteLT(searchLsn, checkLsn)) {
-            searchLsn = record->xl_prev;
-            break;
-        }
-        searchLsn = record->xl_prev;
-    }
-
-    XLogReaderFree(xlogreader);
-    close(xlogreadfd);
-    xlogreadfd = -1;
-    if (XRecOffIsValid(searchLsn) && !XLogRecPtrIsInvalid(searchLsn)) {
-        return searchLsn;
-    }
-    return InvalidXLogRecPtr;
 }
 
 void recordReadTest(const char* datadir, XLogRecPtr ptr, TimeLineID tli)

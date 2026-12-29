@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * allpaths.cpp
  *	  Routines to find possible search paths for processing a query
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -50,7 +60,6 @@
 #include "optimizer/streamplan.h"
 #include "optimizer/optimizerdebug.h"
 #include "optimizer/tlist.h"
-#include "optimizer/bucketpruning.h"
 #include "optimizer/unionall_faststart.h"
 #include "parser/parse_relation.h"
 #include "parser/parse_clause.h"
@@ -199,7 +208,7 @@ bool CheckPartitionsEnableImcsScan(Oid relOid, PruningResult *pruningResult, Bit
     return true;
 }
 
-bool CheckEnableImcsScan(RelOptInfo *rel, RangeTblEntry *rte)
+bool CheckEnableImcsScan(RelOptInfo *rel, RangeTblEntry *rte, bool preserveRownumQual)
 {
     /* 1. get all scan attrs */
     Bitmapset *scanAttrs = NULL;
@@ -208,6 +217,14 @@ bool CheckEnableImcsScan(RelOptInfo *rel, RangeTblEntry *rte)
     foreach(cell, rel->baserestrictinfo) {
         RestrictInfo* info = (RestrictInfo*)lfirst(cell);
         Node* clause = (Node*)info->clause;
+        /*
+         * Evaluate these ROWNUM filters in row mode. Window functions can
+         * be folded away before path selection, so use the preprocessing flag.
+         */
+        if (preserveRownumQual && ContainRownumExpr(clause)) {
+            bms_free_ext(scanAttrs);
+            return false;
+        }
         pull_varattnos(clause, rel->relid, &scanAttrs);
     }
 
@@ -251,7 +268,7 @@ void try_add_imcstorescan_path(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry
         return;
     list_free_ext(hint);
 
-    if (!CheckEnableImcsScan(rel, rte)) {
+    if (!CheckEnableImcsScan(rel, rte, root->preserveRownumQual)) {
         return;
     }
 
@@ -720,8 +737,8 @@ static void set_base_rel_pathlists(PlannerInfo* root, Relids non_keypreserved)
                  */
                  if ((!IsLocatorReplicated(path->locator_type) ||
                        !ng_is_same_group(distribution, target_distribution))  &&
-                     (!rel->subplan || 
-                       !(is_single_baseresult_plan(rel->subplan) || 
+                     (!rel->subplan ||
+                       !(is_single_baseresult_plan(rel->subplan) ||
                        is_execute_on_coordinator(rel->subplan))) &&
                      !PATH_REQ_UPPER(path)) {
                     Cost rescan_startup_cost;
@@ -1032,21 +1049,40 @@ static void set_rel_pathlist(PlannerInfo* root, RelOptInfo* rel, Index rti, Rang
 #endif
 }
 
-static void SetPlainReSizeWithPruningRatio(RelOptInfo *rel, double pruningRatio, PlannerInfo* root)
+static RelPageType GetPrunedTablePages(Relation relation, RangeTblEntry* rte, RelOptInfo* rel, double pruningRatio)
 {
-    ListCell *cell = NULL;
-    IndexOptInfo *index = NULL;
-    RangeTblEntry *rte = root->simple_rte_array[rel->relid];
-
-    Assert(rel->isPartitionedTable);
+    if (u_sess->attr.attr_sql.partition_page_estimation &&
+        rte->isContainSubPartition && OidIsValid(rte->subpartitionOid)) {
+        RelPageType leafPages;
+        if (TryEstimateSubpartitionSize(relation, rte, &leafPages)) {
+            ereport(DEBUG2, (errmodule(MOD_OPT),
+                errmsg("Computing partition table relpages: %s, Subpartition %u, Pages: %lf",
+                    rte->relname, rte->subpartitionOid, leafPages)));
+            return leafPages;
+        }
+        if (rel->statisticFlag == PARTITION_LEVEL_STATISTIC) {
+            /* The available pages cover only the named leaf's parent. */
+            List* children = getPartitionObjectIdList(rte->partitionOid, PART_OBJ_TYPE_TABLE_SUB_PARTITION);
+            int childCount = list_length(children);
+            list_free(children);
+            pruningRatio = childCount > 0 ? 1.0 / childCount : 1.0;
+        }
+    }
     double pruningPages = clamp_row_est(rel->pages * pruningRatio);
 
     ereport(DEBUG2, (errmodule(MOD_OPT),
                      errmsg("Computing partition table relpages: %s, Pre-Pruning Pages: %lf,  pruningRatio: %lf, Pages "
                             "after pruning: %lf",
                             rte->relname, rel->pages, pruningRatio, pruningPages)));
+    return pruningPages;
+}
 
-    rel->pages = pruningPages;
+static void SetPlainReSizeWithPruningRatio(RelOptInfo *rel, double pruningRatio, Relation relation, RangeTblEntry* rte)
+{
+    ListCell *cell = NULL;
+    IndexOptInfo *index = NULL;
+    Assert(rel->isPartitionedTable);
+    rel->pages = GetPrunedTablePages(relation, rte, rel, pruningRatio);
 
     foreach (cell, rel->indexlist){
         index = (IndexOptInfo *) lfirst(cell);
@@ -1066,32 +1102,65 @@ static void SetPlainReSizeWithPruningRatio(RelOptInfo *rel, double pruningRatio,
     }
 }
 
-/*
- * This function applies only to single partition key of range partitioned tables in PBE mode.
- */
+/* Can partition pruning prove a single iteration before the external parameters are bound? */
 static bool IsPbeSinglePartition(Relation rel, RelOptInfo* relInfo)
 {
-    if (relInfo->pruning_result->paramArg == NULL || relInfo->pruning_result->paramArg->paramkind != PARAM_EXTERN) {
-        relInfo->pruning_result->isPbeSinlePartition = false;
-        return false;
-    }
+    PruningResult* pruning = relInfo->pruning_result;
     if (RelationIsSubPartitioned(rel)) {
-        relInfo->pruning_result->isPbeSinlePartition = false;
+        /* The pruning tree has checked both the parent and every candidate's children. */
+        return pruning->isPbeSinlePartition;
+    }
+    if ((PartitionMapIsRange(rel->partMap) || PartitionMapIsInterval(rel->partMap)) &&
+        GetPartitionKey(rel->partMap)->dim1 > 1) {
+        pruning->isPbeSinlePartition = false;
         return false;
     }
-    if (rel->partMap->type == PART_TYPE_RANGE || rel->partMap->type == PART_TYPE_INTERVAL) {
-        RangePartitionMap *partMap = (RangePartitionMap *)rel->partMap;
-        int partKeyNum = partMap->base.partitionKey->dim1;
-        if (partKeyNum > 1) {
-            relInfo->pruning_result->isPbeSinlePartition = false;
-            return false;
-        }
+    if (pruning->paramArg == NULL || pruning->paramArg->paramkind != PARAM_EXTERN) {
+        pruning->isPbeSinlePartition = false;
+    }
+    return pruning->isPbeSinlePartition;
+}
+
+/* Fraction of physical partitions used by the page estimates for this relation. */
+double get_partition_page_ratio(Relation relation, RelOptInfo* rel)
+{
+    PruningResult* pruning = rel->pruning_result;
+    if (relation->partMap == NULL || pruning == NULL) {
+        return 1.0;
     }
 
-    if (relInfo->pruning_result->isPbeSinlePartition) {
-        return true;
+    bool usePageEstimation = u_sess->attr.attr_sql.partition_page_estimation;
+    if (usePageEstimation && pruning->pageRatio >= 0.0) {
+        return pruning->pageRatio;
     }
-    return false;
+    int partItrs = rel->partItrs;
+    int nparts;
+    if (!usePageEstimation) {
+        if (!PartitionMapIsRange(relation->partMap)) {
+            return 1.0;
+        }
+        nparts = ((RangePartitionMap*)relation->partMap)->rangeElementsNum;
+    } else if (RelationIsSubPartitioned(relation)) {
+        /* A proven single leaf is visited once per binding. Otherwise count candidates. */
+        if (pruning->isPbeSinlePartition) {
+            partItrs = 1;
+        } else {
+            partItrs = 0;
+            ListCell* cell = NULL;
+            foreach (cell, pruning->ls_selectedSubPartitions) {
+                SubPartitionPruningResult* sub = (SubPartitionPruningResult*)lfirst(cell);
+                partItrs += bms_num_members(sub->bm_selectedSubPartitions);
+            }
+        }
+        nparts = GetSubPartitionNumber(relation);
+    } else {
+        nparts = getPartitionNumber(relation->partMap);
+    }
+    double ratio = nparts > 0 ? (double)partItrs / nparts : 1.0;
+    if (usePageEstimation) {
+        pruning->pageRatio = ratio;
+    }
+    return ratio;
 }
 
 /*
@@ -1100,7 +1169,6 @@ static bool IsPbeSinglePartition(Relation rel, RelOptInfo* relInfo)
  */
 static void set_plain_rel_size(PlannerInfo* root, RelOptInfo* rel, RangeTblEntry* rte)
 {
-    set_rel_bucketinfo(root, rel, rte);
     if (rte->ispartrel) {
         Relation relation = heap_open(rte->relid, NoLock);
         /*
@@ -1109,7 +1177,6 @@ static void set_plain_rel_size(PlannerInfo* root, RelOptInfo* rel, RangeTblEntry
          * using partition level statistic.
          */
         bool needToAdjust = true;
-        double pruningRatio = 1.0;
 
         /* get pruning result */
         if (rte->partitionOidList == NIL) {
@@ -1119,6 +1186,7 @@ static void set_plain_rel_size(PlannerInfo* root, RelOptInfo* rel, RangeTblEntry
         }
 
         Assert(rel->pruning_result);
+        rel->pruning_result->pageRatio = -1.0;
 
         if (IsPbeSinglePartition(relation, rel)) {
             rel->partItrs = 1;
@@ -1139,42 +1207,14 @@ static void set_plain_rel_size(PlannerInfo* root, RelOptInfo* rel, RangeTblEntry
             }
         }
 
-        if (needToAdjust) {
-            if (u_sess->attr.attr_sql.partition_page_estimation) {
-                /* If pruning exists in the partition, estimate the number of pages in the partition after pruning. */
-                if (relation->partMap != NULL && rel->pruning_result != NULL) {
-                    int partItrs = 0;
-                    int nparts = 0;
-                    if (RelationIsSubPartitioned(relation)) {
-                        ListCell *cell = NULL;
-                        foreach (cell, rel->pruning_result->ls_selectedSubPartitions) {
-                            SubPartitionPruningResult *subPartPruningResult = (SubPartitionPruningResult *)lfirst(cell);
-                            partItrs += bms_num_members(subPartPruningResult->bm_selectedSubPartitions);
-                        }
-                        nparts = GetSubPartitionNumber(relation);
-                    } else {
-                        partItrs = rel->partItrs;
-                        nparts = getPartitionNumber(relation->partMap);
-                    }
-                    pruningRatio = 1.0 * partItrs / nparts;
-                }
-            } else {
-                if (relation->partMap != NULL && PartitionMapIsRange(relation->partMap)) {
-                    RangePartitionMap *partMmap = (RangePartitionMap *)relation->partMap;
-                    pruningRatio = (double)rel->partItrs / partMmap->rangeElementsNum;
-                }
-            }
-        }
-
-        heap_close(relation, NoLock);
-
         /*
          * refresh pages/tuples since executor will skip some page
          * scan with pruning info
          */
         if (needToAdjust) {
-            SetPlainReSizeWithPruningRatio(rel, pruningRatio, root);
+            SetPlainReSizeWithPruningRatio(rel, get_partition_page_ratio(relation, rel), relation, rte);
         }
+        heap_close(relation, NoLock);
     }
     /*
      * Test any partial indexes of rel for applicability.  We must do this
@@ -1275,7 +1315,7 @@ static void bitmap_path_walker(Path* path)
         return;
 }
 
-/* check for redistribute func pg_get_redis_rel_start_ctid and pg_get_redis_rel_end_ctid, 
+/* check for redistribute func pg_get_redis_rel_start_ctid and pg_get_redis_rel_end_ctid,
  *  * they can only execute on cscan's filter, return true if has them in this node */
 static bool is_cscan_filter_func_for_redis(Node* node)
 {
@@ -2271,7 +2311,7 @@ static void set_append_rel_pathlist(PlannerInfo* root, RelOptInfo* rel, Index rt
  * parameterized MergeAppends to feed such joins.  (See notes in
  * optimizer/README for why that might not ever happen, though.)
  */
-static void generate_mergeappend_paths(PlannerInfo* root, RelOptInfo* rel, 
+static void generate_mergeappend_paths(PlannerInfo* root, RelOptInfo* rel,
     List* live_childrels, List* all_child_pathkeys)
 {
     ListCell* lcp = NULL;
@@ -2590,7 +2630,7 @@ static Node* trans_lateral_vars_mutator(Node *node, trans_lateral_vars_t *latera
     {
         Var *var = (Var *)node;
         List *target_list = lateral_vars->target_list;
-        
+
         /* Inner Var, need to convert to subquery form */
         if (var->varno == lateral_vars->rti)
         {
@@ -4036,19 +4076,19 @@ static bool window_function_is_pushdown_safe(Query* subquery, Query* topquery, b
     foreach(lc, subquery->windowClause) {
         Bitmapset *localrefs = NULL;
         WindowClause *wc = (WindowClause *) lfirst(lc);
-    
+
         foreach(lc2, wc->partitionClause) {
             SortGroupClause *sortcl = (SortGroupClause *) lfirst(lc2);
             localrefs = bms_add_member(localrefs, (int)(sortcl->tleSortGroupRef));
         }
-    
+
         if (lc == list_head(subquery->windowClause)) {
             sgrefs = localrefs;
         } else {
             sgrefs = bms_intersect(sgrefs, localrefs);
             bms_free(localrefs);
         }
-    
+
         if (bms_is_empty(sgrefs)) {
             return false;
         }
@@ -4056,11 +4096,11 @@ static bool window_function_is_pushdown_safe(Query* subquery, Query* topquery, b
 
     foreach(lc, subquery->targetList) {
         TargetEntry *tle = (TargetEntry *) lfirst(lc);
-    
+
         if (tle->resjunk) {
             continue;
         }
-    
+
         if (!bms_is_member((int)(tle->ressortgroupref), sgrefs)) {
             unsafeColumns[tle->resno] = true;
         }
@@ -4078,8 +4118,8 @@ static bool window_function_is_pushdown_safe(Query* subquery, Query* topquery, b
  *
  * Conditions checked here:
  *
- * 1. If the subquery has a LIMIT clause, we must not push down any quals,
- * since that could change the set of rows returned.
+ * 1. If the subquery has a LIMIT clause or a ROWNUM filter in WHERE,
+ * pushing down quals could change which rows the subquery returns.
  *
  * 2. If the subquery contains any window functions, we can't push quals
  * into it, because that could change the results.
@@ -4102,7 +4142,8 @@ static bool subquery_is_pushdown_safe(Query* subquery, Query* topquery, bool* un
     SetOperationStmt* topop = NULL;
 
     /* Check point 1 */
-    if (subquery->limitOffset != NULL || subquery->limitCount != NULL) {
+    if (subquery->limitOffset != NULL || subquery->limitCount != NULL ||
+        (subquery->jointree != NULL && ContainRownumQual(subquery))) {
         return false;
     }
 
@@ -4519,8 +4560,9 @@ static void make_partiterator_pathkey(
     ListCell* pk_cell = NULL;
     ListCell* rt_ec_cell = NULL;
     IndexesUsableType usable_type;
-    Oid indexOid = ((IndexPath*)itrpath->subPath)->indexinfo->indexoid;
-    if (u_sess->attr.attr_sql.enable_hypo_index && ((IndexPath *)itrpath->subPath)->indexinfo->hypothetical) {
+    IndexPath* indexPath = (IndexPath*)itrpath->subPath;
+    Oid indexOid = indexPath->indexinfo->indexoid;
+    if (u_sess->attr.attr_sql.enable_hypo_index && indexPath->indexinfo->hypothetical) {
         /* hypothetical index does not support partition index unusable */
         usable_type = INDEXES_FULL_USABLE;
     } else {
@@ -4533,6 +4575,11 @@ static void make_partiterator_pathkey(
     }
 
     if (RelationIsSubPartitioned(relation)) {
+        /* A serial B-tree scan of one leaf delivers its index order directly. */
+        if (u_sess->attr.attr_sql.partition_iterator_elimination && indexPath->path.dop <= 1 &&
+            OID_IS_BTREE(indexPath->indexinfo->relam) && PrunesToSingleSubpartition(rel)) {
+            itrpath->path.pathkeys = pathkeys;
+        }
         return;
     }
 
@@ -5204,7 +5251,7 @@ static void print_path(PlannerInfo* root, Path* path, int indent)
 
     if (join) {
         JoinPath* jp = (JoinPath*)path;
-        
+
         print_tab(indent);
         printf("  clauses: ");
         print_restrictclauses(root, jp->joinrestrictinfo);
@@ -5261,4 +5308,3 @@ void debug_print_rel(PlannerInfo* root, RelOptInfo* rel)
 }
 
 #endif /* OPTIMIZER_DEBUG */
-

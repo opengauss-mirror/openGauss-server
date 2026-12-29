@@ -1,16 +1,14 @@
 /* -------------------------------------------------------------------------
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * pl_sql_validator.cpp
@@ -233,7 +231,7 @@ void pl_validate_function_sql(PLpgSQL_function* func, bool is_replace)
     }
 
     PG_CATCH();
-    {   
+    {
         if (HeapTupleIsValid(tuple)) {
             ReleaseSysCache(tuple);
             tuple = NULL;
@@ -413,7 +411,7 @@ void pl_validate_stmt(PLpgSQL_stmt* stmt, PLpgSQL_function* func, SQLFunctionPar
             pl_validate_expression(((PLpgSQL_stmt_open*)stmt)->dynquery, func, pinfo, plan);
             pl_validate_expression(((PLpgSQL_stmt_open*)stmt)->argquery, func, pinfo, plan);
             break;
-            
+
         case PLPGSQL_STMT_PIPE_ROW:
             pl_validate_expression(((PLpgSQL_stmt_pipe_row*)stmt)->expr, func, pinfo, plan);
             break;
@@ -436,4 +434,3 @@ void pl_validate_stmts(List* stmts, PLpgSQL_function* func, SQLFunctionParseInfo
         pl_validate_stmt(stmt, func, pinfo, plan, dynexec_list);
     }
 }
-

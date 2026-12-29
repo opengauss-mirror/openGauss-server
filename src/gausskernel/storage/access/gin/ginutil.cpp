@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * ginutil.cpp
  *	  utilities routines for the openGauss inverted index access method.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2014, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -499,18 +509,7 @@ static void ginGetStatsInternal(Relation rel, GinStatsData *stats)
 
 static void ginGetStatsRelation(Relation rel, GinStatsData *stats)
 {
-    Relation bucketRel = NULL;
-
-    if (RELATION_CREATE_BUCKET(rel)) {
-        oidvector *bucketlist = searchHashBucketByOid(rel->rd_bucketoid);
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            bucketRel = bucketGetRelation(rel, NULL, bucketlist->values[i]);
-            ginGetStatsInternal(bucketRel, stats);
-            bucketCloseRelation(bucketRel);
-        }
-    } else {
-        ginGetStatsInternal(rel, stats);
-    }
+    ginGetStatsInternal(rel, stats);
 }
 
 /*

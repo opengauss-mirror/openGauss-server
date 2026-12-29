@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * restrictinfo.cpp
  *	  RestrictInfo node manipulation routines.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -605,19 +615,19 @@ bool join_clause_is_movable_to(RestrictInfo* rinfo, RelOptInfo *baserel)
     /* Clause must physically reference target rel */
     if (!bms_is_member(baserel->relid, rinfo->clause_relids))
         return false;
-    
+
     /* Cannot move an outer-join clause into the join's outer side */
     if (bms_is_member(baserel->relid, rinfo->outer_relids))
         return false;
-    
+
     /* Target rel must not be nullable below the clause */
     if (bms_is_member(baserel->relid, rinfo->nullable_relids))
         return false;
-    
+
     /* Clause must not use any rels with LATERAL references to this rel */
     if (bms_overlap(baserel->lateral_referencers, rinfo->clause_relids))
         return false;
-    
+
     return true;
 }
 
@@ -686,4 +696,3 @@ bool join_clause_is_movable_into(RestrictInfo* rinfo, Relids currentrelids, Reli
 
     return true;
 }
-

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * schemacmds.cpp
  *	  schema creation/manipulation commands
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -251,7 +261,7 @@ Oid CreateSchemaCommand(CreateSchemaStmt* stmt, const char* queryString)
             SetUserIdAndSecContext(saved_uid, save_sec_context);
             return InvalidOid;
 	}
-    } 
+    }
 
     if (stmt->collate || stmt->charset != PG_INVALID_ENCODING) {
         coll_oid = transform_default_collation(stmt->collate, stmt->charset);
@@ -290,7 +300,7 @@ Oid CreateSchemaCommand(CreateSchemaStmt* stmt, const char* queryString)
     ObjectAddressSet(address, NamespaceRelationId, namespaceId);
     EventTriggerCollectSimpleCommand(address, InvalidObjectAddress,
                                      (Node *) stmt);
-    
+
     /*
      * Examine the list of commands embedded in the CREATE SCHEMA command, and
      * reorganize them into a sequentially executable order with no forward
@@ -320,7 +330,6 @@ Oid CreateSchemaCommand(CreateSchemaStmt* stmt, const char* queryString)
     }
 #endif
 
-    bool withHashbucket = find_hashbucket_options(parsetree_list);
     /*
      * Execute each command contained in the CREATE SCHEMA.  Since the grammar
      * allows only utility commands in CREATE SCHEMA, there is no need to pass
@@ -355,10 +364,6 @@ Oid CreateSchemaCommand(CreateSchemaStmt* stmt, const char* queryString)
             iStmt->skip_mem_check = true;
         }
 
-        if (IsA(stmt_tmp, RemoteQuery) && withHashbucket) {
-            RemoteQuery* rquery = (RemoteQuery*)stmt_tmp;
-            rquery->is_send_bucket_map = true;
-        }
         /* do this step */
         processutility_context proutility_cxt;
         proutility_cxt.parse_tree = stmt_tmp;
@@ -437,7 +442,7 @@ void AlterSchemaCommand(AlterSchemaStmt* stmt)
 
     ObjectAddressSet(address, NamespaceNameIndexId, HeapTupleGetOid(tup));
     EventTriggerCollectSimpleCommand(address, InvalidObjectAddress, (Node*)stmt);
-    
+
     Datum new_record[Natts_pg_namespace] = {0};
     bool new_record_nulls[Natts_pg_namespace] = {false};
     bool new_record_repl[Natts_pg_namespace] = {false};
@@ -541,7 +546,7 @@ void RemoveSchemaById(Oid schemaOid)
  */
 ObjectAddress RenameSchema(const char* oldname, const char* newname)
 {
-    Oid       nspOid;    
+    Oid       nspOid;
     HeapTuple tup;
     Relation rel;
     AclResult aclresult;
@@ -707,7 +712,7 @@ void AlterSchemaOwner_oid(Oid oid, Oid newOwnerId)
  */
 ObjectAddress AlterSchemaOwner(const char* name, Oid newOwnerId)
 {
-    Oid       nspOid;    
+    Oid       nspOid;
     HeapTuple tup;
     Relation rel;
     ObjectAddress address;
@@ -720,7 +725,7 @@ ObjectAddress AlterSchemaOwner(const char* name, Oid newOwnerId)
 
     nspOid = HeapTupleGetOid(tup);
     AlterSchemaOwner_internal(tup, rel, newOwnerId);
-    
+
     ObjectAddressSet(address, NamespaceRelationId, nspOid);
     ReleaseSysCache(tup);
 

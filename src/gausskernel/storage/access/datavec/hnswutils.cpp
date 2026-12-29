@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2024 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * hnswutils.cpp
@@ -1717,7 +1715,7 @@ bool HnswLoadElement(HnswElement element, float *distance, Datum *q, Relation in
                 }
             }
         } else if (enableRabitQ) {
-            /* 
+            /*
              * Rbq insert in memeory, rbqDiskParams == NULL && rbqQueryParams == NULL
              * Rbq insert on disk, rbqDiskParams != NULL
              * Rbq search, rbqQueryParams != NULL
@@ -3110,7 +3108,7 @@ RabitQConfig *InitRbqConfigOnDisk(Relation index, bool *enableRabitQ, float **ce
                           rbqInfo.otherNblk, rbqInfo.otherSize);
         (void)MemoryContextSwitchTo(oldcxt);
     }
- 
+
     RabitQConfig *rbqConfig = (RabitQConfig *)palloc(sizeof(RabitQConfig));
     rbqConfig->FHT = rbqInfo.useFHT;
     rbqConfig->reOffset = rbqInfo.reOffset;

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * alter.cpp
  *	  Drivers for generic alter commands
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -75,9 +85,9 @@
 static void
 report_name_conflict(Oid classId, const char *name)
 {
-    char *msgfmt;    
+    char *msgfmt;
     switch (classId) {
-            
+
         case EventTriggerRelationId:
             msgfmt = gettext_noop("event trigger \"%s\" already exists");
             break;
@@ -205,7 +215,7 @@ AlterObjectRename_internal(Relation rel, Oid objectId, const char *new_name)
         } else if (objType ==  OBJECT_TSPARSER) {
             ereport(ERROR,
                     (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE), errmsg("must be system admin to rename text search parser")));
-        }            
+        }
 
         userId = GetUserId();
         switch (objType) {
@@ -214,7 +224,7 @@ AlterObjectRename_internal(Relation rel, Oid objectId, const char *new_name)
                 if (pg_proc_aclcheck(objectId, userId, ACL_ALTER) != ACLCHECK_OK &&
                        !pg_proc_ownercheck(objectId, userId))
                     aclcheck_error(ACLCHECK_NO_PRIV, ACL_KIND_PROC, old_name);
-                break;   
+                break;
             case OBJECT_COLLATION:
                 if (pg_collation_ownercheck(objectId, userId))
                     aclcheck_error(ACLCHECK_NOT_OWNER, ACL_KIND_COLLATION, old_name);
@@ -256,7 +266,7 @@ AlterObjectRename_internal(Relation rel, Oid objectId, const char *new_name)
             case OBJECT_TSCONFIGURATION:
                 if (!pg_ts_config_ownercheck(objectId, userId))
                     aclcheck_error(ACLCHECK_NOT_OWNER, ACL_KIND_TSCONFIGURATION, old_name);
-                break;    
+                break;
             case OBJECT_PUBLICATION:
                 if (!pg_publication_ownercheck(objectId, userId))
                     aclcheck_error(ACLCHECK_NOT_OWNER, ACL_KIND_PUBLICATION, old_name);
@@ -270,7 +280,7 @@ AlterObjectRename_internal(Relation rel, Oid objectId, const char *new_name)
                             (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                         errmsg("unrecognized object type: %d", (int)objType)));
             } break;
-        }        
+        }
         /* User must have CREATE privilege on the namespace */
         if (OidIsValid(namespaceId)) {
             aclresult = pg_namespace_aclcheck(namespaceId, GetUserId(),
@@ -280,7 +290,7 @@ AlterObjectRename_internal(Relation rel, Oid objectId, const char *new_name)
                                get_namespace_name(namespaceId));
         }
     }
- 
+
     /*
       * Check for duplicate name (more friendly than unique-index failure).
       * Since this is just a friendliness check, we can just skip it in cases
@@ -288,24 +298,24 @@ AlterObjectRename_internal(Relation rel, Oid objectId, const char *new_name)
       */
     if (classId == ProcedureRelationId) {
         Form_pg_proc proc = (Form_pg_proc) GETSTRUCT(oldtup);
- 
+
         IsThereFunctionInNamespace(new_name, proc->pronargs,
                                    &(proc->proargtypes), proc->pronamespace);
     }
     else if (classId == CollationRelationId) {
         Form_pg_collation coll = (Form_pg_collation) GETSTRUCT(oldtup);
- 
+
         IsThereCollationInNamespace(new_name, coll->collnamespace);
     }
     else if (classId == OperatorClassRelationId) {
         Form_pg_opclass opc = (Form_pg_opclass) GETSTRUCT(oldtup);
- 
+
         IsThereOpClassInNamespace(new_name, opc->opcmethod,
                                   opc->opcnamespace);
     }
     else if (classId == OperatorFamilyRelationId) {
         Form_pg_opfamily opf = (Form_pg_opfamily) GETSTRUCT(oldtup);
- 
+
         IsThereOpFamilyInNamespace(new_name, opf->opfmethod,
                                    opf->opfnamespace);
     }
@@ -327,7 +337,7 @@ AlterObjectRename_internal(Relation rel, Oid objectId, const char *new_name)
                 report_name_conflict(classId, new_name);
         }
     }
- 
+
     /* Build modified tuple */
     values = (Datum*)palloc0(RelationGetNumberOfAttributes(rel) * sizeof(Datum));
     nulls = (bool*)palloc0(RelationGetNumberOfAttributes(rel) * sizeof(bool));
@@ -337,20 +347,20 @@ AlterObjectRename_internal(Relation rel, Oid objectId, const char *new_name)
     replaces[Anum_name - 1] = true;
     newtup = heap_modify_tuple(oldtup, RelationGetDescr(rel),
                                values, nulls, replaces);
- 
+
     /* Perform actual update */
     simple_heap_update(rel, &oldtup->t_self, newtup);
     CatalogUpdateIndexes(rel, newtup);
- 
+
     /* Release memory */
     pfree(values);
     pfree(nulls);
     pfree(replaces);
     heap_freetuple(newtup);
- 
+
     ReleaseSysCache(oldtup);
 }
-        
+
 /*
  * Executes an ALTER OBJECT / RENAME TO statement. Based on the object
  * type, the function appropriate to that type is executed.
@@ -388,7 +398,7 @@ ExecRenameStmt(RenameStmt *stmt)
              */
             RenameSchema(stmt->subname, stmt->newname);
             return address;
-        }    
+        }
         case OBJECT_SCHEMA:
             return RenameSchema(stmt->subname, stmt->newname);
 
@@ -449,10 +459,10 @@ ExecRenameStmt(RenameStmt *stmt)
                                            address.objectId,
                                            stmt->newname);
                 heap_close(catalog, RowExclusiveLock);
- 
+
                 return address;
             }
-            
+
         case OBJECT_DATA_SOURCE:
             return RenameDataSource(stmt->subname, stmt->newname);
 
@@ -472,7 +482,7 @@ ExecRenameStmt(RenameStmt *stmt)
 ObjectAddress ExecAlterObjectSchemaStmt(AlterObjectSchemaStmt* stmt, ObjectAddress *oldSchemaAddr)
 {
     ObjectAddress address;
-    Oid         oldNspOid; 
+    Oid         oldNspOid;
     switch (stmt->objectType) {
         case OBJECT_EXTENSION:
             address = AlterExtensionNamespace(stmt->object, stmt->newschema);
@@ -524,7 +534,7 @@ ObjectAddress ExecAlterObjectSchemaStmt(AlterObjectSchemaStmt* stmt, ObjectAddre
                 classId = address.classId;
                 nspOid = LookupCreationNamespace(stmt->newschema);
                 if (stmt->objectType == OBJECT_FUNCTION) {
-                    /* 
+                    /*
                     * Check function name to ensure that it doesn't conflict with existing synonym.
                     */
 
@@ -548,7 +558,7 @@ ObjectAddress ExecAlterObjectSchemaStmt(AlterObjectSchemaStmt* stmt, ObjectAddre
                 heap_close(catalog, RowExclusiveLock);
             }
             break;
-            
+
         case OBJECT_TYPE:
         case OBJECT_DOMAIN:
             address = AlterTypeNamespace(stmt->object, stmt->newschema, stmt->objectType);
@@ -558,7 +568,7 @@ ObjectAddress ExecAlterObjectSchemaStmt(AlterObjectSchemaStmt* stmt, ObjectAddre
             ereport(ERROR,
                 (errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                     errmsg("unrecognized AlterObjectSchemaStmt type: %d", (int)stmt->objectType)));
-            return InvalidObjectAddress; 
+            return InvalidObjectAddress;
     }
     return address;
 }
@@ -649,7 +659,7 @@ Oid AlterObjectNamespace_oid(Oid classId, Oid objid, Oid nspOid, ObjectAddresses
 
     return oldNspOid;
 }
-/*                                                                                                                                                                                            
+/*
  * Generic function to change the namespace of a given object, for simple
  * cases (won't work for tables, nor other cases where we need to do more
  * than change the namespace column of a single catalog entry).
@@ -683,7 +693,7 @@ AlterObjectNamespace_internal(Relation rel, Oid objid, Oid nspOid)
     if (!HeapTupleIsValid(tup)) /* should not happen */
         elog(ERROR, "cache lookup failed for object %u of catalog \"%s\"",
              objid, RelationGetRelationName(rel));
-   
+
     name = heap_getattr(tup, Anum_name, RelationGetDescr(rel), &isnull);
     Assert(!isnull);
     obj_namespace = (Datum)heap_getattr(tup, Anum_namespace, RelationGetDescr(rel),
@@ -704,22 +714,22 @@ AlterObjectNamespace_internal(Relation rel, Oid objid, Oid nspOid)
 
     /* Permission checks ... superusers can always do it */
     if (!superuser()) {
-        Datum       owner; 
+        Datum       owner;
         Oid         ownerId;
         AclResult   aclresult;
-    
+
         /* Fail if object does not have an explicit owner */
         if (Anum_owner <= 0)
             ereport(ERROR,
                     (errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
                      (errmsg("must be superuser to set schema of %s",
                              getObjectDescriptionOids(classId, objid)))));
-    
+
         /* Otherwise, must be owner of the existing object */
         owner = heap_getattr(tup, Anum_owner, RelationGetDescr(rel), &isnull);
         Assert(!isnull);
         ownerId = DatumGetObjectId(owner);
-        
+
         if (!has_privs_of_role(GetUserId(), ownerId))
             aclcheck_error(ACLCHECK_NOT_OWNER, ACL_KIND_OPER,
                             NameStr(*(DatumGetName(name))));
@@ -730,7 +740,7 @@ AlterObjectNamespace_internal(Relation rel, Oid objid, Oid nspOid)
             aclcheck_error(aclresult, ACL_KIND_NAMESPACE,
                             get_namespace_name(nspOid));
     }
-    
+
     /*
      * Check for duplicate name (more friendly than unique-index failure).
      * Since this is just a friendliness check, we can just skip it in cases
@@ -738,7 +748,7 @@ AlterObjectNamespace_internal(Relation rel, Oid objid, Oid nspOid)
      */
     if (classId == ProcedureRelationId) {
         Form_pg_proc proc = (Form_pg_proc) GETSTRUCT(tup);
-        
+
         IsThereFunctionInNamespace(NameStr(proc->proname), proc->pronargs,
                                     &proc->proargtypes, nspOid);
 
@@ -759,28 +769,28 @@ AlterObjectNamespace_internal(Relation rel, Oid objid, Oid nspOid)
     }
     else if (classId == CollationRelationId) {
         Form_pg_collation coll = (Form_pg_collation) GETSTRUCT(tup);
-    
+
         IsThereCollationInNamespace(NameStr(coll->collname), nspOid);
-    }   
-    else if (classId == OperatorClassRelationId) {   
+    }
+    else if (classId == OperatorClassRelationId) {
         Form_pg_opclass opc = (Form_pg_opclass) GETSTRUCT(tup);
-        
+
         IsThereOpClassInNamespace(NameStr(opc->opcname),
                                     opc->opcmethod, nspOid);
-    }               
-    else if (classId == OperatorFamilyRelationId) {                        
+    }
+    else if (classId == OperatorFamilyRelationId) {
         Form_pg_opfamily opf = (Form_pg_opfamily) GETSTRUCT(tup);
-        
+
         IsThereOpFamilyInNamespace(NameStr(opf->opfname),
                                     opf->opfmethod, nspOid);
-    }   
+    }
     else if (nameCacheId >= 0 &&
              SearchSysCacheExists2(nameCacheId, name,
                                     ObjectIdGetDatum(nspOid)))
         report_namespace_conflict(classId,
                                     NameStr(*(DatumGetName(name))),
                                     nspOid);
-        
+
     /* Build modified tuple */
     values = (Datum*)palloc0(RelationGetNumberOfAttributes(rel) * sizeof(Datum));
     nulls = (bool*)palloc0(RelationGetNumberOfAttributes(rel) * sizeof(bool));
@@ -792,18 +802,18 @@ AlterObjectNamespace_internal(Relation rel, Oid objid, Oid nspOid)
 
     /* Perform actual update */
     CatalogTupleUpdate(rel, &tup->t_self, newtup);
-    
+
     /* Release memory */
     pfree(values);
     pfree(nulls);
     pfree(replaces);
-    
+
     /* update dependencies to point to the new schema */
     changeDependencyFor(classId, objid,
                         NamespaceRelationId, oldNspOid, nspOid);
-    
+
     return oldNspOid;
-} 
+}
 
 /*
  * Generic function to change the namespace of a given object, for simple
@@ -955,7 +965,7 @@ ObjectAddress ExecAlterOwnerStmt(AlterOwnerStmt* stmt)
 
        case OBJECT_EVENT_TRIGGER:
             return AlterEventTriggerOwner(strVal(linitial(stmt->object)), newowner);
-            
+
         case OBJECT_FUNCTION:
             return AlterFunctionOwner(stmt->object, stmt->objarg, newowner);
 

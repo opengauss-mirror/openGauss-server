@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * cstore_delta.cpp
@@ -321,7 +319,7 @@ void BuildIndexOnNewDeltaTable(Oid oldRelOid, Oid newRelOid, Oid parentOid)
             cxt.relation = makeRangeVar(
                 get_namespace_name(RelationGetNamespace(oldRel)), RelationGetRelationName(oldRel), -1);
             IndexStmt* indexStmt = NULL;
-            indexStmt = generateClonedIndexStmt(&cxt, idxRel, attmap, attmapLength, NULL, TRANSFORM_INVALID);
+            indexStmt = generateClonedIndexStmt(&cxt, idxRel, attmap, attmapLength, NULL);
 
             /*
              * Must delete the index on old delta table, or conflicts will happen between
@@ -348,7 +346,7 @@ void BuildIndexOnNewDeltaTable(Oid oldRelOid, Oid newRelOid, Oid parentOid)
     } else {
         heap_close(newRel, NoLock);
     }
-    
+
     pfree_ext(attmap);
     list_free_ext(indexIds);
 }
@@ -367,7 +365,7 @@ void ReindexDeltaIndex(Oid indexId, Oid indexPartId)
 
     /* We get AccessShareLock on CU table because we will build index on delta table. */
     Relation heapRelation = heap_open(heapId, AccessShareLock);
-    
+
 
     Oid deltaIdxOid = InvalidOid;
 

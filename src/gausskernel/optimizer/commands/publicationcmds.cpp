@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * publicationcmds.c
@@ -29,6 +41,7 @@
 #include "catalog/objectaccess.h"
 #include "catalog/objectaddress.h"
 #include "catalog/pg_inherits_fn.h"
+#include "catalog/pg_partition.h"
 #include "catalog/pg_type.h"
 #include "catalog/pg_publication.h"
 #include "catalog/pg_publication_rel.h"
@@ -129,7 +142,7 @@ static void parse_publication_options(List *options,
 
             if (*publish_ddl_given)
                 ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("conflicting or redundant options")));
-            
+
             *publish_ddl_given = true;
             *pubddl = 0;
 
@@ -472,7 +485,7 @@ static void AlterPublicationOptions(AlterPublicationStmt *stmt, Relation rel, He
                     (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                     errmsg("can not enable or disable DDL replication for an existing publication, cause there maybe some subscriptor with different compatibility.")));
             }
-            
+
             pubddl_change = true;
         }
 
@@ -691,6 +704,90 @@ void RemovePublicationRelById(Oid proid)
 }
 
 /*
+ * Look up a partition name for the error hint after ordinary relation lookup.
+ * Partitions use the schema of their root table.
+ */
+static void ReportPublicationPartition(const RangeVar *rv)
+{
+    List *namespaces = NIL;
+    if (rv->schemaname != NULL) {
+        namespaces = list_make1_oid(LookupExplicitNamespace(rv->schemaname, true));
+    } else {
+        int count = fetch_search_path_array(NULL, 0);
+        if (count > 0) {
+            Oid *schemaIds = (Oid *)palloc(sizeof(Oid) * count);
+            (void)fetch_search_path_array(schemaIds, count);
+            for (int i = 0; i < count; i++) {
+                namespaces = lappend_oid(namespaces, schemaIds[i]);
+            }
+            pfree(schemaIds);
+        }
+    }
+    Oid parentId = InvalidOid;
+    Oid parentSchemaId = InvalidOid;
+    NameData parentName;
+    bool ambiguous = false;
+    ScanKeyData key;
+
+    ScanKeyInit(&key, Anum_pg_partition_relname, BTEqualStrategyNumber, F_NAMEEQ, CStringGetDatum(rv->relname));
+    Relation catalog = heap_open(PartitionRelationId, AccessShareLock);
+    SysScanDesc scan = systable_beginscan(catalog, PartitionPartOidIndexId, true, NULL, 1, &key);
+    HeapTuple tuple;
+    while (HeapTupleIsValid(tuple = systable_getnext(scan))) {
+        Form_pg_partition partition = (Form_pg_partition)GETSTRUCT(tuple);
+        Oid tableId = partition->parentid;
+        if (partition->parttype == PART_OBJ_TYPE_TABLE_SUB_PARTITION) {
+            HeapTuple parent = SearchSysCache1(PARTRELID, ObjectIdGetDatum(tableId));
+            if (!HeapTupleIsValid(parent)) {
+                continue;
+            }
+            tableId = ((Form_pg_partition)GETSTRUCT(parent))->parentid;
+            ReleaseSysCache(parent);
+        } else if (partition->parttype != PART_OBJ_TYPE_TABLE_PARTITION) {
+            continue;
+        }
+
+        HeapTuple tableTuple = SearchSysCache1(RELOID, ObjectIdGetDatum(tableId));
+        if (!HeapTupleIsValid(tableTuple)) {
+            continue;
+        }
+        Form_pg_class tableForm = (Form_pg_class)GETSTRUCT(tableTuple);
+        Oid schemaId = tableForm->relnamespace;
+        if (!list_member_oid(namespaces, schemaId) || !is_publishable_relation_tuple(tableId, tableTuple)) {
+            ReleaseSysCache(tableTuple);
+            continue;
+        }
+        if (OidIsValid(parentId) && parentId != tableId) {
+            ReleaseSysCache(tableTuple);
+            ambiguous = true;
+            break;
+        }
+        parentId = tableId;
+        parentSchemaId = schemaId;
+        parentName = tableForm->relname;
+        ReleaseSysCache(tableTuple);
+    }
+    systable_endscan(scan);
+    heap_close(catalog, AccessShareLock);
+    list_free(namespaces);
+
+    if (!OidIsValid(parentId)) {
+        return;
+    }
+
+    char *schemaName = get_namespace_name(parentSchemaId);
+    if (!ambiguous && schemaName != NULL) {
+        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE),
+            errmsg("relation \"%s\" is a partition", rv->relname),
+            errhint("Publish the partitioned table %s instead.",
+                quote_qualified_identifier(schemaName, NameStr(parentName)))));
+    }
+    ereport(ERROR, (errcode(ERRCODE_UNDEFINED_TABLE),
+        errmsg("relation \"%s\" is a partition", rv->relname),
+        errhint("Partitions cannot be published directly. Publish the corresponding partitioned table instead.")));
+}
+
+/*
  * Open relations specified by a RangeVar list.
  * The returned tables are locked in ShareUpdateExclusiveLock mode.
  */
@@ -710,7 +807,11 @@ static List *OpenTableList(List *tables)
 
         CHECK_FOR_INTERRUPTS();
 
-        rel = heap_openrv(rv, ShareUpdateExclusiveLock);
+        rel = HeapOpenrvExtended(rv, ShareUpdateExclusiveLock, true, false, NULL);
+        if (rel == NULL) {
+            ReportPublicationPartition(rv);
+            rel = heap_openrv(rv, ShareUpdateExclusiveLock);
+        }
         myrelid = RelationGetRelid(rel);
         /*
          * filter out duplicates when user specifies "foo, foo"

@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nbtsearch.cpp
  *	  Search code for openGauss btrees.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -32,8 +42,7 @@
 #include "catalog/pg_proc.h"
 
 static int32 btree_compare_heap_tid(Relation rel, BTScanInsert itup_key, IndexTuple itup, int num_tuple_attrs);
-static void _bt_saveitem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, IndexTuple itup, Oid partOid,
-    int2 bucketid);
+static void _bt_saveitem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, IndexTuple itup, Oid partOid);
 static bool _bt_steppage(IndexScanDesc scan, ScanDirection dir);
 static bool _bt_readnextpage(IndexScanDesc scan, BlockNumber blkno, ScanDirection dir);
 static bool _bt_parallel_readpage(IndexScanDesc scan, BlockNumber blkno, ScanDirection dir);
@@ -63,12 +72,8 @@ static void _bt_prefetch_local_heap_pages(IndexScanDesc scan, ScanDirection dir)
 #ifdef ENABLE_NEON
 static inline bool _bt_can_prefetch_local(IndexScanDesc scan)
 {
-    /*
-     * Keep the first implementation limited to local btree scans. Global
-     * partition indexes and cross-bucket indexes can switch target relations
-     * during execution, which makes relation-local prefetch unsafe.
-     */
-    return !scan->xs_want_ext_oid && !scan->xs_want_bucketid;
+    /* Global partitioned index scans can switch relations, making local prefetch unsafe. */
+    return !scan->xs_want_ext_oid;
 }
 
 static inline bool _bt_can_prefetch_local_heap(IndexScanDesc scan)
@@ -516,7 +521,7 @@ Buffer _bt_moveright(Relation rel, BTScanInsert key, Buffer buf, bool forupdate,
 }
 
 static int btree_binsrch_posting(BTScanInsert key, Page page, OffsetNumber offnum)
-{   
+{
     ItemId itemid = PageGetItemId(page, offnum);
 	IndexTuple tuple = (IndexTuple) PageGetItem(page, itemid);
     if (!btree_tuple_is_posting(tuple)) {
@@ -524,7 +529,7 @@ static int btree_binsrch_posting(BTScanInsert key, Page page, OffsetNumber offnu
     }
 
     Assert(key->heapkeyspace && key->allequalimage);
-	
+
 	if (ItemIdIsDead(itemid)) {
         return -1;
     }
@@ -1531,9 +1536,6 @@ bool _bt_first(IndexScanDesc scan, ScanDirection dir)
     if (scan->xs_want_ext_oid && GPIScanCheckPartOid(scan->xs_gpi_scan, currItem->partitionOid)) {
         GPISetCurrPartOid(scan->xs_gpi_scan, currItem->partitionOid);
     }
-    if (scan->xs_want_bucketid && cbi_scan_need_change_bucket(scan->xs_cbi_scan, currItem->bucketid)) {
-        cbi_set_bucketid(scan->xs_cbi_scan, currItem->bucketid);
-    }
 
     return true;
 }
@@ -1597,9 +1599,6 @@ bool _bt_next(IndexScanDesc scan, ScanDirection dir)
         GPISetCurrPartOid(scan->xs_gpi_scan, currItem->partitionOid);
     }
 
-    if (scan->xs_want_bucketid && cbi_scan_need_change_bucket(scan->xs_cbi_scan, currItem->bucketid)) {
-        cbi_set_bucketid(scan->xs_cbi_scan, currItem->bucketid);
-    }
 
     return true;
 }
@@ -1637,7 +1636,6 @@ bool _bt_readpage(IndexScanDesc scan, ScanDirection dir, OffsetNumber offnum)
     AttrNumber PartitionOidAttr;
     Oid partOid = InvalidOid;
     Oid heapOid = IndexScanGetPartHeapOid(scan);
-    int2 bucketid = InvalidBktId;
     bool		continuescanPrechecked;
     bool		haveFirstMatch = false;
 
@@ -1721,11 +1719,8 @@ bool _bt_readpage(IndexScanDesc scan, ScanDirection dir, OffsetNumber offnum)
                 if (!btree_tuple_is_posting(itup)) {
                     /* Get partition oid for global partition index. */
                     partOid = scan->xs_want_ext_oid ? index_getattr_tableoid(scan->indexRelation, itup) : heapOid;
-                    /* Get bucketid for crossbucket index. */
-                    bucketid =
-                        scan->xs_want_bucketid ? index_getattr_bucketid(scan->indexRelation, itup) : InvalidBktId;
                     /* tuple passes all scan key conditions, so remember it */
-                    _bt_saveitem(so, itemIndex, offnum, itup, partOid, bucketid);
+                    _bt_saveitem(so, itemIndex, offnum, itup, partOid);
                     itemIndex++;
                 } else {
                     int tuple_offset =
@@ -1782,11 +1777,9 @@ bool _bt_readpage(IndexScanDesc scan, ScanDirection dir, OffsetNumber offnum)
                 haveFirstMatch = true;
                 if (!btree_tuple_is_posting(itup)) {
                     partOid = scan->xs_want_ext_oid ? index_getattr_tableoid(scan->indexRelation, itup) : heapOid;
-                    bucketid =
-                        scan->xs_want_bucketid ? index_getattr_bucketid(scan->indexRelation, itup) : InvalidBktId;
                     /* tuple passes all scan key conditions, so remember it */
                     itemIndex--;
-                    _bt_saveitem(so, itemIndex, offnum, itup, partOid, bucketid);
+                    _bt_saveitem(so, itemIndex, offnum, itup, partOid);
                 } else {
                     itemIndex--;
                     int tuple_offset =
@@ -1817,8 +1810,7 @@ bool _bt_readpage(IndexScanDesc scan, ScanDirection dir, OffsetNumber offnum)
 }
 
 /* Save an index item into so->currPos.items[itemIndex] */
-static void _bt_saveitem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, const IndexTuple itup, Oid partOid,
-    int2 bucketid)
+static void _bt_saveitem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, const IndexTuple itup, Oid partOid)
 {
     BTScanPosItem *currItem = &so->currPos.items[itemIndex];
 
@@ -1827,7 +1819,6 @@ static void _bt_saveitem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, co
     currItem->heapTid = itup->t_tid;
     currItem->indexOffset = offnum;
     currItem->partitionOid = partOid;
-    currItem->bucketid = bucketid;
 
     if (so->currTuples) {
         Size itupsz = IndexTupleSize(itup);
@@ -2049,7 +2040,7 @@ static bool _bt_parallel_readpage(IndexScanDesc scan, BlockNumber blkno, ScanDir
     if (!_bt_readnextpage(scan, blkno, dir)) {
         return false;
     }
-        
+
     /* Drop the lock, but not pin, on the new page */
     LockBuffer(so->currPos.buf, BUFFER_LOCK_UNLOCK);
     return true;
@@ -2358,9 +2349,6 @@ static bool _bt_endpoint(IndexScanDesc scan, ScanDirection dir)
         GPISetCurrPartOid(scan->xs_gpi_scan, currItem->partitionOid);
     }
 
-    if (scan->xs_want_bucketid && cbi_scan_need_change_bucket(scan->xs_cbi_scan, currItem->bucketid)) {
-        cbi_set_bucketid(scan->xs_cbi_scan, currItem->bucketid);
-    }
 
     return true;
 }
@@ -2507,7 +2495,7 @@ bool _bt_check_natts(const Relation index, bool heapkeyspace, Page page, OffsetN
 		return false;
 	if (btree_tuple_get_heap_tid(itup) != NULL && num_tuple_attrs != nkeyatts)
 		return false;
-    
+
     return num_tuple_attrs > 0 && num_tuple_attrs <= nkeyatts;
 }
 

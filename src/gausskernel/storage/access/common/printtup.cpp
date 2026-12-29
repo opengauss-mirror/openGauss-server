@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * printtup.cpp
@@ -5,7 +16,6 @@
  *	  clients and standalone backends are supported here).
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -1074,10 +1084,10 @@ static void printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int 
 
     myState->attrinfo = typeinfo;
     myState->nattrs = numAttrs;
+    myState->has_binary_format = false;
     if (numAttrs <= 0) {
         return;
     }
-
 
     if (myState->portal != NULL && myState->portal->tupDesc != NULL) {
 #ifdef USE_ASSERT_CHECKING
@@ -1103,6 +1113,13 @@ static void printtup_prepare_info(DR_printtup *myState, TupleDesc typeinfo, int 
          */
         if (typeinfo->attrs[i].attisdropped) {
             typeinfo->attrs[i].atttypid = UNKNOWNOID;
+        }
+
+        /* cache per-column constants once, to avoid re-reading TupleDesc in the per-row hot loop */
+        thisState->attisdropped = typeinfo->attrs[i].attisdropped;
+        thisState->is_anyarray = (typeinfo->attrs[i].atttypid == ANYARRAYOID);
+        if (format != 0) {
+            myState->has_binary_format = true;
         }
 
         thisState->format = format;
@@ -1398,7 +1415,6 @@ void printtup(TupleTableSlot *slot, DestReceiver *self)
     int natts = typeinfo->natts;
     int i;
     bool need_free = false;
-    bool binary = false;
     /* just as we define in backend/commands/analyze.cpp */
 #define WIDTH_THRESHOLD 1024
 
@@ -1417,22 +1433,14 @@ void printtup(TupleTableSlot *slot, DestReceiver *self)
      * if the client has asked for any attribute to be sent in a binary format,
      * then we must decode the datarow and send every attribute in the format
      * that the client has asked for. Otherwise its ok to just forward the
-     * datarow as it is
+     * datarow as it is.
+     *
+     * The format codes are per-result-set constants and have already been folded
+     * into myState->has_binary_format by printtup_prepare_info, so there is no
+     * need to scan all attributes again on every row.
      */
-    for (i = 0; i < natts; ++i) {
-        PrinttupAttrInfo *thisState = myState->myinfo + i;
-        if (thisState->format != 0) {
-            binary = true;
-            break;
-        }
-    }
-
-    /*
-     * If we are having DataRow-based tuple we do not have to encode attribute
-     * values, just send over the DataRow message as we received it from the
-     * Datanode
-     */
-    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) && !binary) {
+    if (slot->tts_dataRow != NULL && (pg_get_client_encoding() == GetDatabaseEncoding()) &&
+        !myState->has_binary_format) {
         pq_beginmessage_reuse(buf, 'D');
         appendBinaryStringInfo(buf, slot->tts_dataRow, slot->tts_dataLen);
         AddCheckInfo(buf);
@@ -1463,12 +1471,12 @@ void printtup(TupleTableSlot *slot, DestReceiver *self)
          * skip null value attribute,
          * we need to skip the droped columns for analyze global stats.
          */
-        if (slot->tts_isnull[i] || typeinfo->attrs[i].attisdropped) {
+        if (slot->tts_isnull[i] || thisState->attisdropped) {
             pq_sendint32(buf, (uint32)-1);
             continue;
         }
 
-        if (typeinfo->attrs[i].atttypid == ANYARRAYOID && slot->tts_dataRow != NULL) {
+        if (thisState->is_anyarray && slot->tts_dataRow != NULL) {
             /*
              * For ANYARRAY type, the not null DataRow-based tuple indicates the value in
              * attr had been converted to CSTRING type previously by using anyarray_out.
@@ -1540,18 +1548,18 @@ void printtup(TupleTableSlot *slot, DestReceiver *self)
                                                     (void *)&thisState->convert_finfo);
                         continue;
                     }
-                    case F_BPCHAROUT: 
+                    case F_BPCHAROUT:
                         /* support dolphin customizing bpcharout */
                         if (u_sess->attr.attr_sql.dolphin) {
                             outputstr = OutputFunctionCall(&thisState->finfo, attr);
                             need_free = true;
                             break;
                         }
-                    case F_VARCHAROUT: 
+                    case F_VARCHAROUT:
                         outputstr = output_text_to_cstring((text*)DatumGetPointer(attr));
                         need_free = !check_need_free_varchar_output(outputstr, guc_cold);
                         break;
-                    case F_NUMERIC_OUT: 
+                    case F_NUMERIC_OUT:
                         outputstr = output_numeric_out(DatumGetNumeric(attr), true);
                         need_free = !check_need_free_numeric_output(outputstr, guc_cold);
                         break;
@@ -1567,7 +1575,7 @@ void printtup(TupleTableSlot *slot, DestReceiver *self)
                     case F_VECTOR_OUT:
                         outputstr = guc_cold->vectoroutput_buffer;
                         PrintOutVector(outputstr, attr);
-                        break; 
+                        break;
                     case F_TIMESTAMP_OUT: {
                         outputstr = guc_cold->timestamp_output_buffer;
                         Timestamp ts = DatumGetTimestamp(attr);

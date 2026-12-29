@@ -1,5 +1,13 @@
 /* -------------------------------------------------------------------------
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright 2008 Bryan Ischo <bryan@ischo.com>
  *
  *
@@ -2070,7 +2078,7 @@ static obs_status openReadOBSFileCallback(int isTruncated, const char* nextMarke
 {
     OBSReadFile* data = (OBSReadFile*)callbackData;
     if (contentsCount != 1) {
-        ereport(LOG, (errmsg("openReadOBSFileCallback: The function is incorrect. value number is %d. ", 
+        ereport(LOG, (errmsg("openReadOBSFileCallback: The function is incorrect. value number is %d. ",
             contentsCount)));
     }
     if (data != NULL) {
@@ -2188,7 +2196,7 @@ void* createOBSFile(const char* file_path, const char* mode, ArchiveConfig *obs_
         }
         pfree_ext(obsFile->eTagList);
         pfree_ext(obsFile);
-        ereport(ERROR, (errmsg("[OBS] Create OBS file %s failed. [OBS] Error: %s. [OBS] Error: %s", 
+        ereport(ERROR, (errmsg("[OBS] Create OBS file %s failed. [OBS] Error: %s. [OBS] Error: %s",
             file_path, obs_get_status_name(statusG), errorDetailsG)));
         return NULL;
     }

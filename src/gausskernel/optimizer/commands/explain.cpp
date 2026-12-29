@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * explain.cpp
  *	  Explain query execution plans
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994-5, Regents of the University of California
  *
@@ -2225,42 +2235,6 @@ double elapsed_time(instr_time* starttime)
     return INSTR_TIME_GET_DOUBLE(endtime);
 }
 
-static void show_bucket_info(PlanState* planstate, ExplainState* es, bool is_pretty)
-{
-    Scan* scanplan = (Scan*)planstate->plan;
-    BucketInfo* bucket_info = scanplan->bucketInfo;
-    int selected_buckets = list_length(bucket_info->buckets);
-    if (selected_buckets == 0) {
-        /* 0 means all buckets */
-        selected_buckets = BUCKETDATALEN;
-    }
-
-    if (es->format == EXPLAIN_FORMAT_TEXT) {
-        if (is_pretty) {
-            es->planinfo->m_detailInfo->set_plan_name<true, true>();
-            appendStringInfo(es->planinfo->m_detailInfo->info_str,
-                "Selected Buckets %d of %d : %s\n",
-                selected_buckets,
-                BUCKETDATALEN,
-                bucketInfoToString(bucket_info));
-        } else {
-            if (es->wlm_statistics_plan_max_digit) {
-                appendStringInfoSpaces(es->str, *es->wlm_statistics_plan_max_digit);
-                appendStringInfoString(es->str, " | ");
-                appendStringInfoSpaces(es->str, es->indent);
-            } else {
-                appendStringInfoSpaces(es->str, es->indent * 2);
-            }
-
-            appendStringInfo(es->str,
-                "Selected Buckets %d of %d : %s\n",
-                selected_buckets,
-                BUCKETDATALEN,
-                bucketInfoToString(bucket_info));
-        }
-    }
-}
-
 typedef struct PrintFlags {
     bool print_number;
     bool print_twodots;
@@ -3975,10 +3949,6 @@ static void ExplainNode(
             if (((Scan*)plan)->isPartTbl) {
                 show_pruning_info(planstate, es, is_pretty);
             }
-
-            if (es->verbose && ((Scan*)plan)->bucketInfo != NULL) {
-                show_bucket_info(planstate, es, is_pretty);
-            }
         } break;
         case T_PartIterator:
         case T_VecPartIterator:
@@ -5281,6 +5251,9 @@ static void show_sort_info(SortState* sortstate, ExplainState* es)
                     appendStringInfoSpaces(es->str, es->indent * 2);
 
                 show_detail_sortinfo(es, sortMethod, spaceType, sortstate->spaceUsed);
+                if (sortstate->usedMultikeyGroupSort) {
+                    ExplainPropertyText("Multikey Group Sort", "used", es);
+                }
             }
         }
     }

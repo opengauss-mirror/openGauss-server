@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * standby.cpp
@@ -7,7 +18,6 @@
  *	AccessExclusiveLocks and starting snapshots for Hot Standby mode.
  *	Plus conflict recovery processing.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -478,7 +488,7 @@ static void ResolveRecoveryConflictWithLock(const LOCKTAG* locktag)
         }
 
         retry_count++;
-        ResolveRecoveryConflictWithVirtualXIDs(backends, NULL, PROCSIG_RECOVERY_CONFLICT_LOCK, 
+        ResolveRecoveryConflictWithVirtualXIDs(backends, NULL, PROCSIG_RECOVERY_CONFLICT_LOCK,
             waitStart, retry_count);
 
         if (LockAcquireExtended(locktag, AccessExclusiveLock, true, true, false) != LOCKACQUIRE_NOT_AVAIL) {
@@ -953,7 +963,15 @@ static XLogRecPtr LogCurrentRunningXacts(RunningTransactions CurrRunningXacts)
     if (xlrec.xcnt > 0)
         XLogRegisterData((char*)CurrRunningXacts->xids, (xlrec.xcnt + xlrec.subxcnt) * sizeof(TransactionId));
 
+#ifdef ENABLE_NEON
+    /* Unlike asyncXactLSN, need_flush is consumed by openGauss's WAL writer.
+     * Idle Neon primaries must publish this snapshot without another commit.
+     */
+    recptr = XLogInsert(RM_STANDBY_ID, XLOG_RUNNING_XACTS, InvalidBktId, false,
+                       InvalidTransactionId, NeonRecoveryRequested);
+#else
     recptr = XLogInsert(RM_STANDBY_ID, XLOG_RUNNING_XACTS);
+#endif
 
     if (CurrRunningXacts->subxid_overflow)
         ereport(trace_recovery(DEBUG2),
@@ -1335,7 +1353,7 @@ static void RecordCommittingCsnInfo(TransactionId xid)
 bool RemoveCommittedCsnInfo(TransactionId xid)
 {
     ListCell* l = NULL;
-    
+
     foreach (l, t_thrd.xlog_cxt.committing_csn_list) {
         TransactionId* action = (TransactionId*)lfirst(l);
 

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /*-------------------------------------------------------------------------
  * MIT License
  * Copyright (c) 2024, Datadog, Inc.
@@ -666,4 +678,3 @@ void setup_ExecProcNode_override(MemoryContext context, QueryDesc *queryDesc)
     queryDesc->planstate->ExecProcNode = ExecProcNodeFirstTrace;
     planstate_tree_walker(queryDesc->planstate, override_ExecProcNode, NULL);
 }
-

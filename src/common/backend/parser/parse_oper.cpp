@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * parse_oper.cpp
@@ -430,7 +442,7 @@ Operator oper(ParseState* pstate, List* opname, Oid ltypeId, Oid rtypeId, bool n
     if (pstate != NULL) {
         use_a_style_coercion = pstate->p_is_decode && ENABLE_SQL_BETA_FEATURE(A_STYLE_COERCE);
     }
-        
+
     key_ok = make_oper_cache_key(&key, opname, ltypeId, rtypeId, use_a_style_coercion);
     tup = find_mapping_in_cache(key, key_ok);
     if (HeapTupleIsValid(tup))
@@ -1044,8 +1056,8 @@ static void make_oper_cache_entry(OprCacheKey* key, Oid opr_oid)
     OprCacheEntry* oprentry = NULL;
 
     if (unlikely(u_sess->parser_cxt.opr_cache_hash == NULL)) {
-        ereport(ERROR, 
-            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+        ereport(ERROR,
+            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
                 errmsg("u_sess->parser_cxt.opr_cache_hash should not be null")));
     }
 

@@ -1,16 +1,14 @@
 /*
-* Copyright (c) 2022 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
 *
-* openGauss is licensed under Mulan PSL v2.
-* You can use this software according to the terms and conditions of the Mulan PSL v2.
-* You may obtain a copy of Mulan PSL v2 at:
-*
-*          http://license.coscl.org.cn/MulanPSL2
-*
-* THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-* EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-* MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-* See the Mulan PSL v2 for more details.
 * ---------------------------------------------------------------------------------------
  *
  * set.cpp
@@ -1209,7 +1207,7 @@ static void process_set_label(char *label, Oid settypoid, VarBit **result, Oid c
                 (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     errmsg("invalid input value for set %s: '%s'", format_type_be(settypoid), label)));
         }
-        
+
         Form_pg_set settup = (Form_pg_set)GETSTRUCT(tup);
         get_set_result(settypoid, result, settup);
 
@@ -1221,7 +1219,7 @@ static void process_set_label(char *label, Oid settypoid, VarBit **result, Oid c
 static void preprocess_set_value(char *value, Oid settypoid, VarBit **result, Oid collation)
 {
     bool hasEmpty = false;
-    
+
     if (*value == '\0') {
         return;
     } else {

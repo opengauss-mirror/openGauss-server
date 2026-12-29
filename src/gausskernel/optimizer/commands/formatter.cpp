@@ -1,5 +1,13 @@
 /* -------------------------------------------------------------------------
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -130,7 +138,7 @@ int ReadAttributesFixedWith(CopyState cstate)
 
     ReadAttributeSequence(cstate);
 
-    
+
     /*
      * In Fixed format each field needs to be transcoded. Here, you need to apply for a
      * double space to store the transcoded data.Because each field stores
@@ -187,7 +195,7 @@ int ReadAttributesFixedWith(CopyState cstate)
             }
         }
 
-        
+
         /* Done reading the field.  Convert it to server encoding. */
         if (cstate->need_transcoding && cstate->raw_fields[attnum - 1] != NULL) {
             char *cvt = pg_any_to_server(cstate->raw_fields[attnum - 1],

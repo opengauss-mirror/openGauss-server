@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * security_httpscan.cpp
@@ -92,11 +90,11 @@ void resscan_free(ResScan *scan)
 void resscan_set_receive(ResScan *scan, char remain[3], const char *hdrkey)
 {
     errno_t rc;
-    
+
     if (scan == NULL) {
         return;
     }
-    
+
     scan->remain[RR_LINE] = remain[RR_LINE];
     scan->remain[RR_HEADER] = remain[RR_HEADER];
     scan->remain[RR_BODY] = remain[RR_BODY];
@@ -124,7 +122,7 @@ void resscan_set_output(ResScan *scan, const char *file)
 {
     struct stat filestat;
     int fd;
-    
+
     if (scan == NULL || file == NULL) {
         return;
     }
@@ -137,7 +135,7 @@ void resscan_set_output(ResScan *scan, const char *file)
             close(fd);
         }
     }
-    
+
     scan->fd = fopen(scan->file, "a");
     if (scan->fd == NULL) {
         km_err_msg(scan->err, "failed to open file: '%s'.", file);

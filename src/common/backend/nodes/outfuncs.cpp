@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * outfuncs.cpp
@@ -431,7 +443,7 @@ void _outBitmapset(StringInfo str, Bitmapset* bms)
     appendStringInfoChar(str, 'b');
     tmpset = bms_copy(bms);
     while ((x = bms_first_member(tmpset)) >= 0) {
-        appendStringInfo(str, " %d", x);   
+        appendStringInfo(str, " %d", x);
     }
     bms_free_ext(tmpset);
     appendStringInfoChar(str, ')');
@@ -554,6 +566,9 @@ static void _outPlannedStmt(StringInfo str, PlannedStmt* node)
 
     WRITE_ENUM_FIELD(commandType, CmdType);
     WRITE_UINT64_FIELD(queryId);
+    if (node->pgssQueryId != 0) {
+        appendStringInfo(str, " :pgss_query_id %lu", node->pgssQueryId);
+    }
     WRITE_BOOL_FIELD(hasReturning);
     WRITE_BOOL_FIELD(hasModifyingCTE);
     if (t_thrd.proc->workingVersionNum >= KEYWORD_IGNORE_COMPART_VERSION_NUM) {
@@ -776,9 +791,6 @@ static void _outScanInfo(StringInfo str, Scan* node)
     WRITE_BOOL_FIELD(isPartTbl);
     WRITE_INT_FIELD(itrs);
     WRITE_NODE_FIELD(pruningInfo);
-    if (t_thrd.proc->workingVersionNum >= 92063) {
-        WRITE_NODE_FIELD(bucketInfo);
-    }
     WRITE_ENUM_FIELD(partScanDirection, ScanDirection);
     WRITE_BOOL_FIELD(scan_qual_optimized);
     WRITE_BOOL_FIELD(predicate_pushdown_optimized);
@@ -995,7 +1007,7 @@ static void _outModifyTable(StringInfo str, ModifyTable* node)
     if (t_thrd.proc->workingVersionNum >= MULTI_MODIFY_VERSION_NUM) {
         _outArbiterIndexes(str, node);
     }
-#endif		
+#endif
     if (t_thrd.proc->workingVersionNum >= SUPPORT_VIEW_AUTO_UPDATABLE) {
         WRITE_NODE_FIELD(withCheckOptionLists);
     }
@@ -1061,6 +1073,20 @@ static void _outMergeWhenClause(StringInfo str, const MergeWhenClause* node)
     WRITE_NODE_FIELD(targetList);
     WRITE_NODE_FIELD(cols);
     WRITE_NODE_FIELD(values);
+}
+
+static void _outLoadWhenExpr(StringInfo str, const LoadWhenExpr* node)
+{
+    WRITE_NODE_TYPE("LOADWHENEXPR");
+
+    WRITE_INT_FIELD(whentype);
+    WRITE_INT_FIELD(start);
+    WRITE_INT_FIELD(end);
+    WRITE_STRING_FIELD(val);
+    WRITE_STRING_FIELD(attname);
+    WRITE_INT_FIELD(attnum);
+    WRITE_STRING_FIELD(oper);
+    WRITE_INT_FIELD(operid);
 }
 
 static void _outAppend(StringInfo str, Append* node)
@@ -1238,13 +1264,6 @@ static void _outCStoreIndexAnd(StringInfo str, CStoreIndexAnd* node)
     WRITE_NODE_FIELD(bitmapplans);
 }
 
-static void _outBucketInfo(StringInfo str, BucketInfo* node)
-{
-    WRITE_NODE_TYPE("BUCKETINFO");
-
-    WRITE_NODE_FIELD(buckets);
-}
-
 static void _outScan(StringInfo str, Scan* node)
 {
     WRITE_NODE_TYPE("SCAN");
@@ -1355,7 +1374,7 @@ static void _outCommonRemoteQueryPart(StringInfo str, T* node)
     for (i = 0; i < node->rq_num_params; i++) {
         appendStringInfo(str, " %d", node->rq_param_types[i]);
     }
-    
+
     WRITE_BOOL_FIELD(rq_params_internal);
 
     WRITE_ENUM_FIELD(exec_type, RemoteQueryExecType);
@@ -1389,7 +1408,7 @@ static void _outCommonRemoteQueryPart(StringInfo str, T* node)
     }
     if (t_thrd.proc->workingVersionNum >= FIX_SQL_ADD_RELATION_REF_COUNT) {
         WRITE_NODE_FIELD(relationOids);
-    }  
+    }
 }
 static void _outRemoteQuery(StringInfo str, RemoteQuery* node)
 {
@@ -1473,26 +1492,6 @@ static void _outExecNodes(StringInfo str, ExecNodes* node)
     WRITE_BOOL_FIELD(nodelist_is_nil);
     WRITE_NODE_FIELD(original_nodeList);
     WRITE_NODE_FIELD(dynamic_en_expr);
-    if (t_thrd.proc->workingVersionNum >= 92106) {
-        WRITE_INT_FIELD(bucketid);
-        WRITE_NODE_FIELD(bucketexpr);
-        WRITE_OID_FIELD(bucketrelid);
-        /*
-         * shipping out for dn, relid will be different on dn,
-         * so relname and relnamespace string will be must.
-         */
-        if (node->bucketrelid >= FirstBootstrapObjectId && IsStatisfyUpdateCompatibility(node->bucketrelid)) {
-            char* rte_relname = NULL;
-            char* rte_relnamespace = NULL;
-
-            getNameById(node->bucketrelid, "RTE", &rte_relnamespace, &rte_relname);
-
-            appendStringInfo(str, " :relname ");
-            _outToken(str, rte_relname);
-            appendStringInfo(str, " :relnamespace ");
-            _outToken(str, rte_relnamespace);
-        }
-    }
 }
 #endif
 
@@ -2479,10 +2478,6 @@ static void _outRangeVar(StringInfo str, RangeVar* node)
         WRITE_BOOL_FIELD(issubpartition);
     }
     WRITE_NODE_FIELD(partitionKeyValuesList);
-    if (t_thrd.proc->workingVersionNum >= 92063) {
-        WRITE_BOOL_FIELD(isbucket);
-        WRITE_NODE_FIELD(buckets);
-    }
     if (TcapFeatureAvail()) {
         WRITE_BOOL_FIELD(withVerExpr);
     }
@@ -2653,7 +2648,7 @@ static void _outParam(StringInfo str, Param* node)
     WRITE_OID_FIELD(paramcollid);
     WRITE_LOCATION_FIELD(location);
     WRITE_TYPEINFO_FIELD(paramtype);
-    
+
     if (t_thrd.proc->workingVersionNum >= COMMENT_ROWTYPE_TABLEOF_VERSION_NUM) {
         WRITE_OID_FIELD(tableOfIndexType);
     }
@@ -3306,7 +3301,7 @@ static void _outInfiniteTest(StringInfo str, InfiniteTest* node)
 static void _outSetVariableExpr(StringInfo str, SetVariableExpr* node)
 {
     WRITE_NODE_TYPE("SetVariableExpr");
-    
+
     WRITE_STRING_FIELD(name);
     WRITE_NODE_FIELD(value);
     WRITE_BOOL_FIELD(is_session);
@@ -3406,7 +3401,7 @@ static void _outTargetEntry(StringInfo str, TargetEntry* node)
         WRITE_UINT_FIELD(rtindex);
     }
     if (t_thrd.proc->workingVersionNum >= MAT_VIEW_RECURSIVE_VERSION_NUM) {
-        WRITE_BOOL_FIELD(isStartWithPseudo);        
+        WRITE_BOOL_FIELD(isStartWithPseudo);
     }
 }
 
@@ -4497,7 +4492,7 @@ static void _outInsertStmt(StringInfo str, InsertStmt* node)
     }
 #else
 	WRITE_NODE_FIELD(upsertClause);
-#endif	
+#endif
     WRITE_NODE_FIELD(hintState);
     if (t_thrd.proc->workingVersionNum >= KEYWORD_IGNORE_COMPART_VERSION_NUM) {
         WRITE_BOOL_FIELD(hasIgnore);
@@ -5302,7 +5297,7 @@ static void _outQuery(StringInfo str, Query* node)
     WRITE_INT_FIELD(mergeTarget_relation);
     WRITE_NODE_FIELD(mergeSourceTargetList);
     WRITE_NODE_FIELD(mergeActionList);
-#ifdef ENABLE_MULTIPLE_NODES	
+#ifdef ENABLE_MULTIPLE_NODES
     if (t_thrd.proc->workingVersionNum >= UPSERT_TO_MERGE_VERSION_NUM) {
         WRITE_NODE_FIELD(upsertQuery);
     }
@@ -5312,7 +5307,7 @@ static void _outQuery(StringInfo str, Query* node)
 #else
         WRITE_NODE_FIELD(upsertQuery);
         WRITE_NODE_FIELD(upsertClause);
-#endif	
+#endif
     WRITE_BOOL_FIELD(isRowTriggerShippable);
     WRITE_BOOL_FIELD(use_star_targets);
     WRITE_BOOL_FIELD(is_from_full_join_rewrite);
@@ -5687,14 +5682,6 @@ static void _outRangeTblEntry(StringInfo str, RangeTblEntry* node)
     WRITE_NODE_FIELD(securityQuals);
     WRITE_BOOL_FIELD(subquery_pull_up);
     WRITE_BOOL_FIELD(correlated_with_recursive_cte);
-    if (t_thrd.proc->workingVersionNum >= 92063) {
-        WRITE_BOOL_FIELD(relhasbucket);
-        WRITE_BOOL_FIELD(isbucket);
-        if (t_thrd.proc->workingVersionNum >= SEGMENT_PAGE_VERSION_NUM) {
-            WRITE_INT_FIELD(bucketmapsize);
-        }
-        WRITE_NODE_FIELD(buckets);
-    }
 
     if (t_thrd.proc->workingVersionNum >= UPSERT_ROW_STORE_VERSION_NUM) {
         WRITE_BOOL_FIELD(isexcluded);
@@ -5948,7 +5935,7 @@ static void _outWindowDef(StringInfo str, WindowDef* node)
     WRITE_LOCATION_FIELD(location);
 }
 
-static void _outRotateInfo(StringInfo str, RotateClause* node) 
+static void _outRotateInfo(StringInfo str, RotateClause* node)
 {
     WRITE_NODE_TYPE("ROTATEINFO");
 
@@ -6708,7 +6695,7 @@ static void OutTimeCapsuleStmt(StringInfo str, TimeCapsuleStmt* node)
     WRITE_NODE_FIELD(relation);
     WRITE_STRING_FIELD(new_relname);
 
-    WRITE_NODE_FIELD(tvver); 
+    WRITE_NODE_FIELD(tvver);
     WRITE_ENUM_FIELD(tvtype, TvVersionType);
 }
 
@@ -6921,6 +6908,9 @@ static void _outNode(StringInfo str, const void* obj)
             case T_MergeWhenClause:
                 _outMergeWhenClause(str, (MergeWhenClause*)obj);
                 break;
+            case T_LoadWhenExpr:
+                _outLoadWhenExpr(str, (LoadWhenExpr*)obj);
+                break;
             case T_Append:
                 _outAppend(str, (Append*)obj);
                 break;
@@ -6944,9 +6934,6 @@ static void _outNode(StringInfo str, const void* obj)
                 break;
             case T_Scan:
                 _outScan(str, (Scan*)obj);
-                break;
-            case T_BucketInfo:
-                _outBucketInfo(str, (BucketInfo*)obj);
                 break;
             case T_SeqScan:
                 _outSeqScan(str, (SeqScan*)obj);

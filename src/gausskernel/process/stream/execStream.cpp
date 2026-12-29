@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * execStream.cpp
@@ -162,22 +160,22 @@ const char* GetStreamTypeRedistribute(Stream* node)
 {
     const char* stream_tag = NULL;
     bool isRangeListRedis = (node->consumer_nodes->boundaries != NULL);
-    bool isRangeRedis = (isRangeListRedis) ? 
+    bool isRangeRedis = (isRangeListRedis) ?
         (node->consumer_nodes->boundaries->locatorType == LOCATOR_TYPE_RANGE) : false;
 
     switch (node->smpDesc.distriType) {
         case LOCAL_DISTRIBUTE:
             stream_tag = "LOCAL REDISTRIBUTE";
             break;
-    
+
         case LOCAL_BROADCAST:
             stream_tag = "LOCAL BROADCAST";
             break;
-    
+
         case LOCAL_ROUNDROBIN:
             stream_tag = (node->smpDesc.consumerDop == 1) ? "LOCAL GATHER" : "LOCAL ROUNDROBIN";
             break;
-    
+
         case REMOTE_SPLIT_DISTRIBUTE: {
             if (isRangeListRedis) {
                 if (isRangeRedis) {
@@ -222,22 +220,22 @@ const char* GetStreamTypeHybrid(Stream* node)
     List* skew_list = node->skew_list;
     ListCell* lc = NULL;
     SkewStreamType sstype = PART_NONE;
-    
+
     Assert(list_length(skew_list) >= 1);
-    
+
     /* check if all qual skew share the same stream type. */
     foreach (lc, skew_list) {
         QualSkewInfo* qsinfo = (QualSkewInfo*)lfirst(lc);
-    
+
         if (sstype == PART_NONE)
             sstype = qsinfo->skew_stream_type;
-    
+
         if (sstype != qsinfo->skew_stream_type) {
             sstype = PART_NONE;
             break;
         }
     }
-    
+
     switch (sstype) {
         case PART_REDISTRIBUTE_PART_BROADCAST:
             stream_tag = "PART REDISTRIBUTE PART BROADCAST";
@@ -441,6 +439,16 @@ static StreamSharedContext* buildLocalStreamContext(Stream* streamNode, PlannedS
         sharedTuples = (TupleVector***)palloc(sizeof(TupleVector**) * consumerNum);
         for (int i = 0; i < consumerNum; i++) {
             sharedTuples[i] = (TupleVector**)palloc0(sizeof(TupleVector*) * producerNum);
+        }
+
+        const int minimumBufferedConsumerDop = 1;
+        bool hasEligibleLocalConsumers = STREAM_IS_LOCAL_NODE(streamNode->smpDesc.distriType) &&
+            streamNode->smpDesc.consumerDop >= minimumBufferedConsumerDop && streamNode->smpDesc.producerDop > 0;
+        if (u_sess->attr.attr_sql.enable_stream_noblock_memcopy && hasEligibleLocalConsumers) {
+            sharedContext->tupleBufferSize =
+                (unsigned int)u_sess->attr.attr_sql.stream_noblock_memcopy_buffer_size;
+            sharedContext->sharedTupleBufferPools =
+                (StreamTupleBufferPool**)palloc0(sizeof(StreamTupleBufferPool*) * producerNum);
         }
     }
 
@@ -1170,12 +1178,12 @@ void BuildStreamFlow(PlannedStmt* plan, int instrument_option)
                  */
                 if (!producer->isLocalStream()) {
                     total_connNum += producer->getConnNum();
-                } 
+                }
             }
 
             /* We only create connection for non local stream. */
             if (total_connNum > 0) {
-                libcomm_addrinfo** total_consumerAddr = 
+                libcomm_addrinfo** total_consumerAddr =
                     (libcomm_addrinfo**)palloc0(total_connNum * sizeof(libcomm_addrinfo*));
                 foreach (producerCell, producerList) {
                     producer = (StreamProducer*)lfirst(producerCell);
@@ -1317,7 +1325,7 @@ static void StartupStreamThread(StreamState* node, bool need_save_undo)
             transactionCxt.txnId = GetCurrentTransactionId();
         }
     }
-    
+
     transactionCxt.snapshot = node->ss.ps.state->es_snapshot;
     StreamSaveTxnContext(&transactionCxt);
 
@@ -1329,7 +1337,8 @@ static void StartupStreamThread(StreamState* node, bool need_save_undo)
                        node->ss.ps.state->es_param_list_info,
                        u_sess->stream_cxt.producer_obj ? u_sess->stream_cxt.producer_obj->getKey().planNodeId : 0);
         if (need_save_undo && ((Stream*)node->ss.ps.plan)->smpDesc.consumerDop == 1 &&
-            IsA(node->ss.ps.plan->lefttree, ModifyTable)) {
+            IsA(node->ss.ps.plan->lefttree, ModifyTable) &&
+            u_sess->stream_cxt.global_obj->group_undozone_array != NULL) {
             int producer_dop = ((Stream*)node->ss.ps.plan)->smpDesc.producerDop;
             u_sess->stream_cxt.global_obj->m_producer_dop = producer_dop;
             producer->set_need_copyback_undozone();

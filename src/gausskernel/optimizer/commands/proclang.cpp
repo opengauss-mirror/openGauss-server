@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * proclang.cpp
  *	  PostgreSQL PROCEDURAL LANGUAGE support code.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -596,12 +606,12 @@ static void AlterLanguageOwner_internal(HeapTuple tup, Relation rel, Oid newOwne
 
         /* Must be able to become new owner */
         check_is_member_of_role(GetUserId(), newOwnerId);
-        
+
         errno_t rc =  memset_s(repl_null, sizeof(repl_null), false, sizeof(repl_null));
         securec_check(rc, "\0", "\0");
         rc = memset_s(repl_repl, sizeof(repl_repl), false, sizeof(repl_repl));
         securec_check(rc, "\0", "\0");
-        
+
         repl_repl[Anum_pg_language_lanowner - 1] = true;
         repl_val[Anum_pg_language_lanowner - 1] = ObjectIdGetDatum(newOwnerId);
 
@@ -658,7 +668,7 @@ char* get_language_name(Oid languageOid)
                 errmsg("language with OID \"%d\" does not exist", languageOid)));
     }
     languageName = (char*)palloc0(sizeof(char) * languageLength);
-    errno_t rc = memcpy_s(languageName, languageLength, 
+    errno_t rc = memcpy_s(languageName, languageLength,
         (((Form_pg_language)GETSTRUCT(tup))->lanname).data, strlen((((Form_pg_language)GETSTRUCT(tup))->lanname).data));
     securec_check(rc, "\0", "\0");
     heap_close(rel, NoLock);

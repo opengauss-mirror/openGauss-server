@@ -29,6 +29,7 @@
 CREATE TYPE db4ai.snapshot_name AS ("schema" NAME, "name" NAME); -- openGauss BUG: array type not created during initdb
 
 CREATE SEQUENCE db4ai.snapshot_sequence;
+GRANT USAGE ON SEQUENCE db4ai.snapshot_sequence TO PUBLIC;
 CREATE TABLE IF NOT EXISTS db4ai.snapshot
 (
     id BIGINT UNIQUE,                           -- snapshot id (surrogate key)

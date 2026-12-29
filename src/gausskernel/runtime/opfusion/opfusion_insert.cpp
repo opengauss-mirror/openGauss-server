@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * opfusion_insert.cpp
@@ -35,6 +33,7 @@
 #include "executor/executor.h"
 #include "executor/node/nodeModifyTable.h"
 #include "executor/node/nodeSeqscan.h"
+#include "optimizer/var.h"
 #include "parser/parse_coerce.h"
 #include "utils/partitionmap.h"
 #include "instruments/instr_handle_mgr.h"
@@ -43,18 +42,20 @@ extern void ExecEndPlan(PlanState* planstate, EState* estate);
 
 inline bool check_attisnull_exist(ResultRelInfo* ResultRelInfo, TupleTableSlot* slot);
 
-static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tupleid, EState* estate,
-    Relation targetPartRel, Partition p, int2 bucketId, bool* conflict,
-    Bitmapset* modifiedIdxAttrs);
 static TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot, EState* estate, bool canSetTag);
 
 void InsertFusion::InitBaseParam(List* targetList) {
     ListCell* lc = NULL;
     int i = 0;
-    FuncExpr* func = NULL;
     TargetEntry* res = NULL;
     Expr* expr = NULL;
-    OpExpr* opexpr = NULL;
+    MemoryContext context = m_global->m_context;
+    const int natts = m_global->m_natts;
+
+    m_c_global->m_targetParamNum = 0;
+    m_c_global->m_targetFuncNum = 0;
+    m_c_global->m_targetConstNum = 0;
+    m_c_global->m_needCurVar = false;
     foreach (lc, targetList) {
         res = (TargetEntry*)lfirst(lc);
         expr = res->expr;
@@ -64,40 +65,49 @@ void InsertFusion::InitBaseParam(List* targetList) {
             expr = ((RelabelType*)expr)->arg;
         }
 
-        m_c_global->m_targetConstLoc[i].constLoc = -1;
-        if (IsA(expr, FuncExpr)) {
-            func = (FuncExpr*)expr;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].resno = res->resno;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].resname = res->resname;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].funcid = func->funcid;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].args = func->args;
-            if (func->funcid != InvalidOid) {
-                fmgr_info(func->funcid, &m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].m_finfo);
+        if (IsA(expr, Param)) {
+            if (m_global->m_paramLoc == NULL) {
+                m_global->m_paramLoc = (ParamLoc*)MemoryContextAllocZero(context, natts * sizeof(ParamLoc));
             }
-            ++m_c_global->m_targetFuncNum;
-        } else if (IsA(expr, Param)) {
             Param* param = (Param*)expr;
             m_global->m_paramLoc[m_c_global->m_targetParamNum].paramId = param->paramid;
             m_global->m_paramLoc[m_c_global->m_targetParamNum++].scanKeyIndx = i;
         } else if (IsA(expr, Const)) {
-            Assert(IsA(expr, Const));
-            m_c_global->m_targetConstLoc[i].constValue = ((Const*)expr)->constvalue;
-            m_c_global->m_targetConstLoc[i].constIsNull = ((Const*)expr)->constisnull;
-            m_c_global->m_targetConstLoc[i].constLoc = i;
-        } else if (IsA(expr, OpExpr)) {
-            opexpr = (OpExpr*)expr;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].resno = res->resno;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].resname = res->resname;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].funcid = opexpr->opfuncid;
-            m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].args = opexpr->args;
-            if (opexpr->opfuncid != InvalidOid) {
-                fmgr_info(opexpr->opfuncid, &m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum].m_finfo);
+            if (m_c_global->m_targetConstLoc == NULL) {
+                m_c_global->m_targetConstLoc = (ConstLoc*)MemoryContextAllocZero(context, natts * sizeof(ConstLoc));
             }
-            ++m_c_global->m_targetFuncNum;
+            const Const* constant = (const Const*)expr;
+            ConstLoc* location = &m_c_global->m_targetConstLoc[m_c_global->m_targetConstNum++];
+            location->constLoc = i;
+            location->constValue = constant->constvalue;
+            location->constIsNull = constant->constisnull;
+        } else if (IsA(expr, FuncExpr) || IsA(expr, OpExpr)) {
+            if (m_c_global->m_targetFuncNodes == NULL) {
+                m_c_global->m_targetFuncNodes =
+                    (FuncExprInfo*)MemoryContextAllocZero(context, natts * sizeof(FuncExprInfo));
+            }
+            FuncExprInfo* info = &m_c_global->m_targetFuncNodes[m_c_global->m_targetFuncNum++];
+            info->resno = res->resno;
+            info->resname = res->resname;
+            if (IsA(expr, FuncExpr)) {
+                const FuncExpr* func = (const FuncExpr*)expr;
+                info->funcid = func->funcid;
+                info->args = func->args;
+            } else {
+                const OpExpr* op = (const OpExpr*)expr;
+                info->funcid = op->opfuncid;
+                info->args = op->args;
+            }
+            if (info->funcid != InvalidOid) {
+                /* EvalSimpleArg reads the row for any Var, regardless of varlevelsup. */
+                if (!m_c_global->m_needCurVar) {
+                    m_c_global->m_needCurVar = contain_vars_of_level_or_above((Node*)info->args, 0);
+                }
+                fmgr_info(info->funcid, &info->m_finfo);
+            }
         }
         i++;
     }
-    m_c_global->m_targetConstNum = i;
 }
 
 void InsertFusion::InitGlobals()
@@ -115,23 +125,25 @@ void InsertFusion::InitGlobals()
     m_global->m_exec_func_ptr = (OpFusionExecfuncType)&InsertFusion::ExecInsert;
 
     m_global->m_natts = RelationGetDescr(rel)->natts;
-    m_global->m_is_bucket_rel = RELATION_OWN_BUCKET(rel);
     m_global->m_tupDesc = CreateTupleDescCopy(RelationGetDescr(rel));
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
     heap_close(rel, AccessShareLock);
 
-    /* init param func const */
     m_global->m_paramNum = 0;
-    m_global->m_paramLoc = (ParamLoc*)palloc0(m_global->m_natts * sizeof(ParamLoc));
-    m_c_global->m_targetParamNum = 0;
-    m_c_global->m_targetFuncNum = 0;
-    m_c_global->m_targetFuncNodes = (FuncExprInfo*)palloc0(m_global->m_natts * sizeof(FuncExprInfo));
-    m_c_global->m_targetConstNum = 0;
-    m_c_global->m_targetConstLoc = (ConstLoc*)palloc0(m_global->m_natts * sizeof(ConstLoc));
-
     InitBaseParam(targetList);
-
 }
+
+void InsertFusion::InitPreRefreshRowBuffer()
+{
+    int natts = m_global->m_natts;
+    if (m_c_global->m_needCurVar && m_c_local.m_curVarValue == NULL) {
+        Size valueSize = natts * sizeof(Datum);
+        Size nullSize = natts * sizeof(bool);
+        m_c_local.m_curVarValue = (Datum*)MemoryContextAllocZero(m_local.m_localContext, valueSize + nullSize);
+        m_c_local.m_curVarIsnull = (bool*)(m_c_local.m_curVarValue + natts);
+    }
+}
+
 void InsertFusion::InitLocals(ParamListInfo params)
 {
     m_c_local.m_estate = CreateExecutorStateForOpfusion(m_local.m_localContext, m_local.m_tmpContext);
@@ -143,8 +155,9 @@ void InsertFusion::InitLocals(ParamListInfo params)
     }
     m_local.m_values = (Datum*)palloc0(m_global->m_natts * sizeof(Datum));
     m_local.m_isnull = (bool*)palloc0(m_global->m_natts * sizeof(bool));
-    m_c_local.m_curVarValue = (Datum*)palloc0(m_global->m_natts * sizeof(Datum));
-    m_c_local.m_curVarIsnull = (bool*)palloc0(m_global->m_natts * sizeof(bool));
+    m_c_local.m_curVarValue = NULL;
+    m_c_local.m_curVarIsnull = NULL;
+    InitPreRefreshRowBuffer();
     initParams(params);
     m_local.m_receiver = NULL;
     m_local.m_isInsideRec = true;
@@ -171,21 +184,20 @@ void InsertFusion::refreshParameterIfNecessary()
 {
     ParamListInfo parms = m_local.m_outParams != NULL ? m_local.m_outParams : m_local.m_params;
     bool func_isnull = false;
-    /* save cur var value */
-    if (likely(m_global->m_tupDesc->natts > 0)) {
-        int rc = memcpy_s(m_c_local.m_curVarValue, m_global->m_tupDesc->natts * sizeof(Datum),
-            m_local.m_values, m_global->m_tupDesc->natts * sizeof(Datum));
+    /* Expressions may read values from before the target row is refreshed. */
+    if (unlikely(m_c_global->m_needCurVar)) {
+        int natts = m_global->m_natts;
+        Size valueSize = natts * sizeof(Datum);
+        Size nullSize = natts * sizeof(bool);
+        errno_t rc = memcpy_s(m_c_local.m_curVarValue, valueSize, m_local.m_values, valueSize);
         securec_check(rc, "\0", "\0");
-        rc = memcpy_s(m_c_local.m_curVarIsnull, m_global->m_tupDesc->natts * sizeof(bool),
-            m_local.m_isnull, m_global->m_tupDesc->natts * sizeof(bool));
+        rc = memcpy_s(m_c_local.m_curVarIsnull, nullSize, m_local.m_isnull, nullSize);
         securec_check(rc, "\0", "\0");
     }
-    /* refresh const value */
-    for (int i = 0; i < m_c_global->m_targetConstNum; i++) {
-        if (m_c_global->m_targetConstLoc[i].constLoc >= 0) {
-            m_local.m_values[m_c_global->m_targetConstLoc[i].constLoc] = m_c_global->m_targetConstLoc[i].constValue;
-            m_local.m_isnull[m_c_global->m_targetConstLoc[i].constLoc] = m_c_global->m_targetConstLoc[i].constIsNull;
-        }
+    for (int i = 0; i < m_c_global->m_targetConstNum; ++i) {
+        const ConstLoc* constant = &m_c_global->m_targetConstLoc[i];
+        m_local.m_values[constant->constLoc] = constant->constValue;
+        m_local.m_isnull[constant->constLoc] = constant->constIsNull;
     }
     /* calculate func result */
     for (int i = 0; i < m_c_global->m_targetFuncNum; ++i) {
@@ -229,7 +241,7 @@ PartKeyExprResult ComputePartKeyExprTuple(Relation rel, EState *estate, TupleTab
     ExprState* exprstate = NULL;
     bool needFreeEstate = false;
     if (partExprKeyStr && pg_strcasecmp(partExprKeyStr, "") != 0) {
-        partkeyexpr = (Node*)stringToNode_skip_extern_fields(partExprKeyStr);                      
+        partkeyexpr = (Node*)stringToNode_skip_extern_fields(partExprKeyStr);
     } else {
         ereport(ERROR, (errcode(ERRCODE_PARTITION_ERROR), errmsg("The partition expr key can't be null for table %s", NameStr(rel->rd_rel->relname))));
     }
@@ -280,15 +292,12 @@ PartKeyExprResult ComputePartKeyExprTuple(Relation rel, EState *estate, TupleTab
 }
 
 static void ExecReleaseResource(Tuple tuple, TupleTableSlot *slot, ResultRelInfo *result_rel_info, EState *estate,
-                                Relation bucket_rel, Relation rel, Partition part, Relation partRel)
+                                Relation rel, Partition part, Relation partRel)
 {
     tableam_tops_free_tuple(tuple);
     (void)ExecClearTuple(slot);
     ExecCloseIndices(result_rel_info);
     ExecDoneStepInFusion(estate);
-    if (bucket_rel != NULL) {
-        bucketCloseRelation(bucket_rel);
-    }
     if (RELATION_IS_PARTITIONED(rel) && part != NULL) {
         partitionClose(rel, part, RowExclusiveLock);
         releaseDummyRelation(&partRel);
@@ -301,8 +310,6 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
     /*******************
      * step 1: prepare *
      *******************/
-    Relation bucket_rel = NULL;
-    int2 bucketid = InvalidBktId;
     Oid partOid = InvalidOid;
     Partition part = NULL;
     Relation partRel = NULL;
@@ -322,17 +329,11 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
         m_local.m_reslot->tts_tuple = tuple;
         partOid = getPartitionIdFromTuple(rel, tuple, m_c_local.m_estate, m_local.m_reslot, &partitionno, false, m_c_local.m_estate->es_plannedstmt->hasIgnore);
         if (m_c_local.m_estate->es_plannedstmt->hasIgnore && partOid == InvalidOid) {
-            ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part,
-                                partRel);
+            ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, part, partRel);
             return 0;
         }
         part = PartitionOpenWithPartitionno(rel, partOid, partitionno, RowExclusiveLock);
         partRel = partitionGetRelation(rel, part);
-    }
-
-    if (m_global->m_is_bucket_rel) {
-        bucketid = computeTupleBucketId(result_rel_info->ri_RelationDesc, (HeapTuple)tuple);
-        bucket_rel = InitBucketRelation(bucketid, rel, part);
     }
 
     (void)ExecStoreTuple(tuple, m_local.m_reslot, InvalidBuffer, false);
@@ -355,8 +356,7 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
          */
         if(!ExecConstraints(result_rel_info, m_local.m_reslot, m_c_local.m_estate, true)) {
             if (u_sess->utils_cxt.sql_ignore_strategy_val != SQL_OVERWRITE_NULL) {
-                ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part,
-                                    partRel);
+                ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, part, partRel);
                 return 0;
             }
             bool can_ignore = m_c_local.m_estate->es_plannedstmt && m_c_local.m_estate->es_plannedstmt->hasIgnore;
@@ -376,8 +376,7 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
         !IGNORE_UNUSED_INDEX_CHECK_ON_DML) {
         CheckIndexDisableValid(result_rel_info, m_c_local.m_estate);
     }
-    Relation destRel = RELATION_IS_PARTITIONED(rel) ? partRel : rel;
-    Relation target_rel = (bucket_rel == NULL) ? destRel : bucket_rel;
+    Relation target_rel = RELATION_IS_PARTITIONED(rel) ? partRel : rel;
     if (rel_isblockchain && (!RelationIsUstoreFormat(rel))) {
         HeapTuple tmp_tuple = (HeapTuple)tuple;
         MemoryContext old_context = MemoryContextSwitchTo(m_local.m_tmpContext);
@@ -392,18 +391,16 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
     bool isgpi = false;
     ConflictInfoData conflictInfo;
     Oid conflictPartOid = InvalidOid;
-    int2 conflictBucketid = InvalidBktId;
     if (m_c_local.m_estate->es_plannedstmt && m_c_local.m_estate->es_plannedstmt->hasIgnore &&
-        !ExecCheckIndexConstraints(m_local.m_reslot, m_c_local.m_estate, target_rel, part, &isgpi, bucketid,
-                                   &conflictInfo, &conflictPartOid, &conflictBucketid)) {
+        !ExecCheckIndexConstraints(m_local.m_reslot, m_c_local.m_estate, target_rel, part, &isgpi,
+                                   &conflictInfo, &conflictPartOid)) {
         ereport(WARNING, (errmsg("duplicate key value violates unique constraint in table \"%s\"",
                                  RelationGetRelationName(target_rel))));
-        ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part,
-                            partRel);
+        ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, part, partRel);
         return 0;
     }
 
-    (void)tableam_tuple_insert(bucket_rel == NULL ? destRel : bucket_rel, tuple, mycid, 0, NULL);
+    (void)tableam_tuple_insert(target_rel, tuple, mycid, 0, NULL);
     if (!RELATION_IS_PARTITIONED(rel)) {
         /* try to insert tuple into mlog-table. */
         if (rel != NULL && rel->rd_mlogoid != InvalidOid) {
@@ -428,7 +425,7 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
                                                 m_c_local.m_estate,
                                                 RELATION_IS_PARTITIONED(rel) ? partRel : NULL,
                                                 RELATION_IS_PARTITIONED(rel) ? part : NULL,
-                                                bucketid, NULL, NULL);
+                                                NULL, NULL);
     }
 
     list_free_ext(recheck_indexes);
@@ -445,7 +442,7 @@ unsigned long InsertFusion::ExecInsert(Relation rel, ResultRelInfo* result_rel_i
     /****************
      * step 3: done *
      ****************/
-    ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part, partRel);
+    ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, part, partRel);
 
     return 1;
 }
@@ -530,7 +527,7 @@ bool InsertFusion::execute(long max_rows, char* completionTag)
     if (u_sess->hook_cxt.rowcountHook) {
         ((RowcountHook)(u_sess->hook_cxt.rowcountHook))(nprocessed);
     }
-    
+
     return success;
 }
 
@@ -540,7 +537,7 @@ bool InsertFusion::execute(long max_rows, char* completionTag)
  * insert into t values (1, 'a');
  * insert into t values (2, 'b');
  * only need to replace the planstmt
- */ 
+ */
 bool InsertFusion::ResetReuseFusion(MemoryContext context, CachedPlanSource* psrc, List* plantree_list, ParamListInfo params)
 {
     PlannedStmt *curr_plan = (PlannedStmt *)linitial(plantree_list);
@@ -550,10 +547,9 @@ bool InsertFusion::ResetReuseFusion(MemoryContext context, CachedPlanSource* psr
     BaseResult* baseresult = (BaseResult*)linitial(node->plans);
     List* targetList = baseresult->plan.targetlist;
 
-    m_c_global->m_targetFuncNum = 0;
-    m_c_global->m_targetParamNum = 0;
-
     InitBaseParam(targetList);
+    /* A reused Fusion can gain expressions with the new target list. */
+    InitPreRefreshRowBuffer();
 
     // local
     m_local.m_reslot->tts_tam_ops = GetTableAmRoutine(m_global->m_table_type);
@@ -591,7 +587,6 @@ void InsertSubFusion::InitGlobals()
     m_global->m_exec_func_ptr = (OpFusionExecfuncType)&InsertSubFusion::ExecInsert;
 
     m_global->m_natts = RelationGetDescr(rel)->natts;
-    m_global->m_is_bucket_rel = RELATION_OWN_BUCKET(rel);
     m_global->m_tupDesc = CreateTupleDescCopy(RelationGetDescr(rel));
     m_global->m_tupDesc->td_tam_ops = GetTableAmRoutine(m_global->m_table_type);
     heap_close(rel, AccessShareLock);
@@ -660,7 +655,7 @@ InsertSubFusion::InsertSubFusion(MemoryContext context, CachedPlanSource* psrc, 
     MemoryContextSwitchTo(old_context);
 }
 
-/* 
+/*
  * ExecInsertIndexTuplesOpfusion
  *
  * This routine takes care of inserting index tuples
@@ -668,9 +663,7 @@ InsertSubFusion::InsertSubFusion(MemoryContext context, CachedPlanSource* psrc, 
  * when a heap tuple is inserted into the result relation.
  * It is similar to ExecInsertIndexTuples.
  */
-static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tupleid, EState* estate,
-    Relation targetPartRel, Partition p, int2 bucketId, bool* conflict,
-    Bitmapset* modifiedIdxAttrs)
+static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tupleid, EState* estate, bool* conflict)
 {
     List* result = NIL;
     ResultRelInfo* resultRelInfo = NULL;
@@ -681,8 +674,6 @@ static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tup
     Datum values[INDEX_MAX_KEYS];
     bool isnull[INDEX_MAX_KEYS];
     Relation actualheap;
-    bool containGPI;
-    List* partitionIndexOidList = NIL;
 
     /*
      * Get information from the result relation info structure.
@@ -692,7 +683,6 @@ static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tup
     relationDescs = resultRelInfo->ri_IndexRelationDescs;
     indexInfoArray = resultRelInfo->ri_IndexRelationInfo;
     actualheap = resultRelInfo->ri_RelationDesc;
-    containGPI = resultRelInfo->ri_ContainGPI;
 
     /*
      * for each index, form and insert the index tuple
@@ -773,7 +763,6 @@ static List* ExecInsertIndexTuplesOpfusion(TupleTableSlot* slot, ItemPointer tup
         }
     }
 
-    list_free_ext(partitionIndexOidList);
     return result;
 }
 
@@ -819,30 +808,19 @@ TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot, EStat
     Relation result_relation_desc;
     Oid new_id = InvalidOid;
     List* recheck_indexes = NIL;
-    Partition partition = NULL;
     Relation target_rel = NULL;
-    ItemPointer pTSelf = NULL;
-    bool rel_isblockchain = false;
-    int2 bucket_id = InvalidBktId;
-#ifdef ENABLE_MULTIPLE_NDOES
-    RemoteQueryState* result_remote_rel = NULL;
-#endif
 
     /*
      * get information on the (current) result relation
      */
     result_rel_info = estate->es_result_relation_info;
     result_relation_desc = result_rel_info->ri_RelationDesc;
-    rel_isblockchain = result_relation_desc->rd_isblockchain;
     /*
      * get the heap tuple out of the tuple table slot, making sure we have a
      * writable copy
      */
     tuple = tableam_tslot_get_tuple_from_slot(result_rel_info->ri_RelationDesc, slot);
 
-#ifdef ENABLE_MULTIPLE_NDOES
-    result_remote_rel = (RemoteQueryState*)estate->es_result_remoterel;
-#endif
     /*
      * If the result relation has OIDs, force the tuple's OID to zero so that
      * heap_insert will assign a fresh OID.  Usually the OID already will be
@@ -887,14 +865,12 @@ TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot, EStat
     bool isgpi = false;
     ConflictInfoData conflictInfo;
     Oid conflictPartOid = InvalidOid;
-    int2 conflictBucketid = InvalidBktId;
     target_rel = result_rel_info->ri_RelationDesc;
 
     // check unique constraints first if SQL has keyword IGNORE
     if (estate->es_plannedstmt && estate->es_plannedstmt->hasIgnore &&
-        !ExecCheckIndexConstraints(slot, estate, target_rel, partition, &isgpi,
-                                   bucket_id, &conflictInfo, &conflictPartOid,
-                                   &conflictBucketid)) {
+        !ExecCheckIndexConstraints(slot, estate, target_rel, NULL, &isgpi,
+                                   &conflictInfo, &conflictPartOid)) {
         ereport(WARNING,
                 (errmsg("duplicate key value violates unique constraint in table \"%s\"",
                         RelationGetRelationName(target_rel))));
@@ -904,9 +880,8 @@ TupleTableSlot* insert_real(ModifyTableState* state, TupleTableSlot* slot, EStat
 
     /* insert index entries for tuple */
     if (result_rel_info->ri_NumIndices > 0) {
-        pTSelf = tableam_tops_get_t_self(target_rel, tuple);
-        recheck_indexes = ExecInsertIndexTuplesOpfusion(slot, pTSelf, estate, NULL, NULL,
-                                                        InvalidBktId, NULL, NULL);
+        ItemPointer pTSelf = tableam_tops_get_t_self(target_rel, tuple);
+        recheck_indexes = ExecInsertIndexTuplesOpfusion(slot, pTSelf, estate, NULL);
         list_free_ext(recheck_indexes);
     }
 
@@ -923,9 +898,6 @@ unsigned long InsertSubFusion::ExecInsert(Relation rel, ResultRelInfo* result_re
     /*******************
      * step 1: prepare *
      *******************/
-    Relation bucket_rel = NULL;
-    Partition part = NULL;
-    Relation partRel = NULL;
     /* indicates whether it is the first time to insert, delete, update or not. */
     bool is_first_modified = true;
     init_gtt_storage(CMD_INSERT, result_rel_info);
@@ -940,8 +912,6 @@ unsigned long InsertSubFusion::ExecInsert(Relation rel, ResultRelInfo* result_re
      * step 2: begin insert *
      ************************/
     SeqScanState* subPlanState = (SeqScanState*)m_c_local.m_sub_ps;
-    TupleTableSlot* last_slot = NULL;
-    Tuple tuple = NULL;
     for (;;) {
         result_rel_info = node->resultRelInfo + estate->result_rel_index;
         estate->es_result_relation_info = result_rel_info;
@@ -952,7 +922,6 @@ unsigned long InsertSubFusion::ExecInsert(Relation rel, ResultRelInfo* result_re
             break;
         }
         (void)insert_real(node, slot, estate, node->canSetTag);
-        last_slot = slot;
 
         record_first_time();
 
@@ -967,7 +936,7 @@ unsigned long InsertSubFusion::ExecInsert(Relation rel, ResultRelInfo* result_re
     /****************
      * step 3: done *
      ****************/
-    ExecReleaseResource(tuple, m_local.m_reslot, result_rel_info, m_c_local.m_estate, bucket_rel, rel, part, partRel);
+    ExecReleaseResource(NULL, m_local.m_reslot, result_rel_info, m_c_local.m_estate, rel, NULL, NULL);
 
     return nprocessed;
 }
@@ -1032,9 +1001,6 @@ bool InsertSubFusion::execute(long max_rows, char* completionTag)
     saved_result_rel_info = estate->es_result_relation_info;
 #ifdef ENABLE_MULTIPLE_NODES
     saved_result_remote_rel = estate->es_result_remoterel;
-#endif
-
-#ifdef ENABLE_MULTIPLE_NODES
     estate->es_result_remoterel = remote_rel_state;
     estate->es_result_insert_remoterel = insert_remote_rel_state;
     estate->es_result_update_remoterel = update_remote_rel_state;

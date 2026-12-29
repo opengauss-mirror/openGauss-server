@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * streamConsumer.cpp
@@ -100,6 +98,7 @@ StreamProducer::StreamProducer(
     m_disQuickLocator = NULL;
     m_sharedContext = NULL;
     m_sharedContextInit = false;
+    m_memorySendFun = gs_memory_send;
     m_broadcastSize = 0;
     m_threadInit = false;
     m_uniqueSQLId = 0;
@@ -309,17 +308,20 @@ void StreamProducer::init(TupleDesc desc, StreamTxnContext txnCxt, ParamListInfo
     m_nodeGroup = u_sess->stream_cxt.global_obj;
     registerGroup();
     m_sync_guc_variables = KNL_UTILS_GUC_FIELD(&u_sess->utils_cxt, sync_guc_variables);
-    m_producer_undozone = (StreamUndoZoneData *)palloc0(sizeof(StreamUndoZoneData));
+    /* The producer needs this state only to exchange undo information with the main worker. */
+    if (g_instance.attr.attr_storage.enable_ustore) {
+        m_producer_undozone = (StreamUndoZoneData *)palloc0(sizeof(StreamUndoZoneData));
 
-    for (auto i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-        UndoPersistence upersistence = static_cast<UndoPersistence>(i);
-        m_producer_undozone->undo_cxt.zids[upersistence] = INVALID_ZONE_ID;
-        m_producer_undozone->undo_cxt.prevXid[upersistence] = InvalidTransactionId;
-        m_producer_undozone->undo_cxt.slots[upersistence] = NULL;
-        m_producer_undozone->undo_cxt.slotPtr[upersistence] = INVALID_UNDO_REC_PTR;
+        for (auto i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+            UndoPersistence upersistence = static_cast<UndoPersistence>(i);
+            m_producer_undozone->undo_cxt.zids[upersistence] = INVALID_ZONE_ID;
+            m_producer_undozone->undo_cxt.prevXid[upersistence] = InvalidTransactionId;
+            m_producer_undozone->undo_cxt.slots[upersistence] = NULL;
+            m_producer_undozone->undo_cxt.slotPtr[upersistence] = INVALID_UNDO_REC_PTR;
+        }
+        m_producer_undozone->undo_cxt.transUndoSize = 0;
+        m_producer_undozone->undo_cxt.fetchRecord = false;
     }
-    m_producer_undozone->undo_cxt.transUndoSize = 0;
-    m_producer_undozone->undo_cxt.fetchRecord = false;
 
     /* flag this stream object as already init. */
     m_init = true;
@@ -1282,7 +1284,7 @@ void StreamProducer::redistributeTupleChannel(TupleTableSlot* tuple)
     Datum data;
     bool allIsNULL = true;
     uint64 hashValue = 0;
-	
+
     if (keyNum >= 1) {
         data = tableam_tslot_getattr(tuple, m_distributeIdx[0] + 1, &isNull);
         if (!isNull) {
@@ -1533,8 +1535,8 @@ void StreamProducer::DispatchRowRedistrFunctionForSlice()
         case PARALLEL_NONE:
 #ifdef ENABLE_MULTIPLE_NODES
         case REMOTE_DISTRIBUTE:
-            m_channelCalFun = ((list_length(m_consumerNodes->nodeList) == 1) ? 
-                              &StreamProducer::redistributeTupleChannelForSlice<REMOTE_DIRECT_DISTRIBUTE> : 
+            m_channelCalFun = ((list_length(m_consumerNodes->nodeList) == 1) ?
+                              &StreamProducer::redistributeTupleChannelForSlice<REMOTE_DIRECT_DISTRIBUTE> :
                               &StreamProducer::redistributeTupleChannelForSlice<REMOTE_DISTRIBUTE>);
             break;
         case REMOTE_SPLIT_DISTRIBUTE:
@@ -1667,6 +1669,7 @@ CommandDest StreamProducer::getDest()
 void StreamProducer::copy_undozone_from_main_worker(StreamUndoZoneData* undozone_data)
 {
     init_stream_undozone_data_from(m_producer_undozone, undozone_data);
+    m_producer_undozone->undo_cxt.curSequence = t_thrd.undo_cxt.curSequence;
 }
 
 /*
@@ -1915,7 +1918,7 @@ int StreamProducer::findLocalChannel()
 void StreamProducer::sendByMemory(TupleTableSlot* tuple, VectorBatch* batchSrc, int nthChannel, int nthRow)
 {
     if (m_sharedContextInit) {
-        gs_memory_send(tuple, batchSrc, m_sharedContext, nthChannel, nthRow);
+        (void)m_memorySendFun(tuple, batchSrc, m_sharedContext, nthChannel, nthRow, true, NULL);
 
         bool allInValid = true;
 
@@ -1975,6 +1978,13 @@ void StreamProducer::initSharedContext()
         }
     } else {
         /* Init tuples. */
+        unsigned int tupleBufferSize = m_sharedContext->tupleBufferSize;
+        if (m_sharedContext->sharedTupleBufferPools != NULL) {
+            Assert(tupleBufferSize > 0 && (tupleBufferSize & (tupleBufferSize - 1)) == 0);
+            m_sharedContext->sharedTupleBufferPools[u_sess->stream_cxt.smp_id] =
+                New(CurrentMemoryContext) StreamTupleBufferPool(tupleBufferSize, m_connNum, m_desc);
+        }
+
         for (int i = 0; i < m_connNum; i++) {
             TupleVector* TupleVec = (TupleVector*)palloc0(sizeof(TupleVector));
             TupleVec->tupleVector = (TupleTableSlot**)palloc(sizeof(TupleTableSlot*) * TupleVectorMaxSize);
@@ -1986,6 +1996,8 @@ void StreamProducer::initSharedContext()
             }
         }
     }
+    m_memorySendFun = (m_sharedContext->sharedTupleBufferPools != NULL && !m_sharedContext->vectorized)
+        ? sendByMemoryNonBlocking : gs_memory_send;
     m_sharedContextInit = true;
 }
 
@@ -2019,7 +2031,7 @@ void StreamProducer::serializeStream(VectorBatch* batch, int index)
     uint32 tempBufferSize = m_bitNullLen + m_bitNumericLen;
     uint8* bitNull = (uint8*)m_tempBuffer - 1;
     uint8* bitNumericFlag = (uint8*)m_tempBuffer + m_bitNullLen - 1;
- 
+
     uint8 bitMaskNull = HIGHBIT;
     uint8 bitMaskNumeric;
     int dataLen;
@@ -2029,19 +2041,19 @@ void StreamProducer::serializeStream(VectorBatch* batch, int index)
     int32 numericIdx = -1;
     char* string = NULL;
     errno_t rc;
- 
+
     /* reset m_tupleBuffer and m_tempBuffer */
     resetStringInfo(&m_tupleBuffer);
     rc = memset_s(m_tempBuffer, tempBufferSize, '\0', tempBufferSize);
     securec_check(rc, "\0", "\0");
- 
+
     m_tupleBuffer.cursor = 'B';
     /*
      * the first tempBufferSize Bits of m_tupleBuffer.data will be assigned at the end of this function
      * when null flag and numeric flag are finally determinded.
      */
     m_tupleBuffer.len = tempBufferSize;
- 
+
     for (int i = 0; i < batch->m_cols; i++) {
         if (unlikely(bitMaskNull == HIGHBIT)) {
             /* Get null flag if i % 8 equals to 0. */
@@ -2051,12 +2063,12 @@ void StreamProducer::serializeStream(VectorBatch* batch, int index)
             /* Get next null flag for next column */
             bitMaskNull <<= 1;
         }
- 
+
         if (NOT_NULL(batch->m_arr[i].m_flag[index])) {
             attr = &(m_desc->attrs[i]);
             /* Set null flag for index column */
             *bitNull |= bitMaskNull;
- 
+
             columnVal = batch->m_arr[i].m_vals[index];
             /* can be stored by value directly */
             switch (m_colsType[i]) {
@@ -2081,7 +2093,7 @@ void StreamProducer::serializeStream(VectorBatch* batch, int index)
                     if (numericIdx % 4 == 0) {
                         bitNumericFlag++;
                     }
- 
+
                     if (!VARATT_IS_SHORT(columnVal) && NUMERIC_IS_BI64((Numeric)columnVal)) {
                         uint64 numericVal = (uint64)NUMERIC_64VALUE((Numeric)columnVal);
                         if (unlikely(numericVal <= 0xFF)) {
@@ -2158,12 +2170,12 @@ void StreamProducer::serializeStream(VectorBatch* batch, int index)
             }
         }
     }
- 
+
     /* copy null flags nd numeric flags into m_tupleBuffer */
     rc = memcpy_s(m_tupleBuffer.data, tempBufferSize, m_tempBuffer, tempBufferSize);
     securec_check(rc, "\0", "\0");
 }
- 
+
 void StreamProducer::SetDest(bool is_vec_plan)
 {
     switch (m_streamType) {
@@ -2202,18 +2214,18 @@ void StreamProducer::SetDest(bool is_vec_plan)
                         m_dest = DestBatchLocalBroadCast;
                     else
                         m_dest = DestTupleLocalBroadCast;
- 
+
                     break;
- 
+
                 case LOCAL_DISTRIBUTE:
                     if (is_vec_plan)
                         m_dest = DestBatchLocalRedistribute;
                     else
                         m_dest = DestTupleLocalRedistribute;
- 
+
                     setDistributeInfo();
                     break;
- 
+
                 case LOCAL_ROUNDROBIN:
                     if (is_vec_plan)
                         m_dest = DestBatchLocalRoundRobin;
@@ -2239,19 +2251,19 @@ void StreamProducer::SetDest(bool is_vec_plan)
                         m_dest = DestBatchRedistribute;
                     else
                         m_dest = DestTupleRedistribute;
- 
+
                     setDistributeInfo();
                     break;
                 default:
                     break;
             }
- 
+
             break;
- 
+
         case STREAM_HYBRID: {
             if (m_streamNode->distribute_keys != NIL)
                 setDistributeInfo();
- 
+
             if (is_vec_plan)
                 m_dest = DestBatchHybrid;
             else
@@ -2262,11 +2274,11 @@ void StreamProducer::SetDest(bool is_vec_plan)
     }
     return;
 }
- 
+
 void StreamProducer::reportNotice()
 {
     m_nodeGroup->saveProducerEdata();
- 
+
     /* for NOTICE message, report it through 0 channel only one time. */
     if (STREAM_IS_LOCAL_NODE(m_parallel_desc.distriType) && !m_isDummy) {
         if (m_sharedContextInit) {
@@ -2283,14 +2295,14 @@ void StreamProducer::reportNotice()
         }
     }
 }
- 
+
 void StreamProducer::redistributeStream(VectorBatch* batch)
 {
     Assert(batch != NULL);
- 
+
     /* calc the location for each tuple in batch. */
     (this->*m_channelCalVecFun)(batch);
- 
+
     for (int i = 0; i < batch->m_rows; i++) {
         StreamTimeSerilizeStart(t_thrd.pgxc_cxt.GlobalNetInstr);
         serializeStream(batch, i);
@@ -2298,36 +2310,36 @@ void StreamProducer::redistributeStream(VectorBatch* batch)
         sendByteStream(m_locator[i]);
     }
 }
- 
+
 void StreamProducer::redistributeStream(TupleTableSlot* tuple, DestReceiver* self)
 {
     /* calc the location for tuple. */
     (this->*m_channelCalFun)(tuple);
- 
+
     assembleStreamMessage(tuple, self, &m_tupleBuffer);
- 
+
     sendByteStream(m_locator[0]);
- 
+
     /* reset the buffer. */
     resetStringInfo(&m_tupleBuffer);
 }
- 
+
 void StreamProducer::broadCastStream(VectorBatch* batch)
 {
     int i;
- 
+
     Assert(m_originConsumerNodeList == NIL);
- 
+
     assembleStreamBatchMessage(BCT_NOCOMP, batch, &m_tupleBuffer);
- 
+
     m_broadcastSize += m_tupleBuffer.len;
     t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->broadcastSize =
         Max(m_broadcastSize, t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->broadcastSize);
- 
+
     if (m_broadcastSize / (1 << 20) >= WARNING_BROADCAST_SIZE) {
         t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->warning |= (1 << WLM_WARN_BROADCAST_LARGE);
     }
- 
+
     /* When it's simple query, m_wlmParams.ptr is NULL */
     if (m_wlmParams.ptr) {
         WLMDNodeInfo* info = (WLMDNodeInfo*)m_wlmParams.ptr;
@@ -2340,27 +2352,27 @@ void StreamProducer::broadCastStream(VectorBatch* batch)
                         info->geninfo.broadcastThreshold,
                         m_streamNode->scan.plan.plan_node_id)));
     }
- 
+
     for (i = 0; i < m_connNum; i++)
         sendByteStream(i);
- 
+
     resetStringInfo(&m_tupleBuffer);
 }
- 
+
 void StreamProducer::broadCastStream(TupleTableSlot* tuple, DestReceiver* self)
 {
     int i;
     /* assemble tuple message. */
     assembleStreamMessage(tuple, self, &m_tupleBuffer);
- 
+
     m_broadcastSize += m_tupleBuffer.len;
     t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->broadcastSize =
         Max(m_broadcastSize, t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->broadcastSize);
- 
+
     if (m_broadcastSize / (1 << 20) >= WARNING_BROADCAST_SIZE) {
         t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->warning |= (1 << WLM_WARN_BROADCAST_LARGE);
     }
- 
+
     /* When it's simple query, m_wlmParams.ptr is NULL */
     if (m_wlmParams.ptr) {
         WLMDNodeInfo* info = (WLMDNodeInfo*)m_wlmParams.ptr;
@@ -2373,7 +2385,7 @@ void StreamProducer::broadCastStream(TupleTableSlot* tuple, DestReceiver* self)
                         info->geninfo.broadcastThreshold,
                         m_streamNode->scan.plan.plan_node_id)));
     }
- 
+
     /*
      * If original Cosumer node list is not null, we need send data to target datanode
      * with refs from its original exec_node lists.
@@ -2385,41 +2397,41 @@ void StreamProducer::broadCastStream(TupleTableSlot* tuple, DestReceiver* self)
             if (!list_member_int(m_originConsumerNodeList, i)) {
                 continue;
             }
- 
+
             sendByteStream(i);
         }
     } else {
         for (i = 0; i < m_connNum; i++)
             sendByteStream(i);
     }
- 
+
     /* reset tuple buffer. */
     resetStringInfo(&m_tupleBuffer);
 }
- 
+
 void StreamProducer::broadCastStreamCompress(VectorBatch* batch)
 {
     int i;
- 
+
     Assert(m_originConsumerNodeList == NIL);
- 
+
     assembleStreamBatchMessage(BCT_LZ4, batch, &m_tupleBuffer);
- 
+
     for (i = 0; i < m_connNum; i++)
         sendByteStream(i);
- 
+
     resetStringInfo(&m_tupleBuffer);
 }
- 
+
 void StreamProducer::roundRobinStream(TupleTableSlot* tuple, DestReceiver* self)
 {
     assembleStreamMessage(tuple, self, &m_tupleBuffer);
- 
+
     sendByteStream(m_roundRobinIdx);
- 
+
     m_roundRobinIdx++;
     m_roundRobinIdx = m_roundRobinIdx % m_connNum;
- 
+
     /* reset tuple buffer. */
     resetStringInfo(&m_tupleBuffer);
 }
@@ -2444,27 +2456,27 @@ void StreamProducer::dmlStream(TupleTableSlot* tuple, DestReceiver* self)
     resetStringInfo(&m_tupleBuffer);
 }
 #endif
- 
+
 template<BatchCompressType ctype>
 void StreamProducer::roundRobinBatch(VectorBatch* batch)
 {
     assembleStreamBatchMessage(ctype, batch, &m_tupleBuffer);
- 
+
     sendByteStream(m_roundRobinIdx);
- 
+
     m_roundRobinIdx++;
     m_roundRobinIdx = m_roundRobinIdx % m_connNum;
- 
+
     /* reset tuple buffer. */
     resetStringInfo(&m_tupleBuffer);
 }
- 
+
 void StreamProducer::hybridStream(TupleTableSlot* tuple, DestReceiver* self)
 {
     StreamSkew* sskew = (StreamSkew*)m_skewState;
- 
+
     assembleStreamMessage(tuple, self, &m_tupleBuffer);
- 
+
     switch (sskew->chooseStreamType(tuple)) {
         case STREAM_REDISTRIBUTE: {
             (this->*m_channelCalFun)(tuple);
@@ -2478,11 +2490,11 @@ void StreamProducer::hybridStream(TupleTableSlot* tuple, DestReceiver* self)
         }
         case STREAM_ROUNDROBIN: {
             sendByteStream(m_roundRobinIdx);
- 
+
             m_roundRobinIdx++;
             if (m_roundRobinIdx == m_connNum)
                 m_roundRobinIdx = 0;
- 
+
             break;
         }
         case STREAM_LOCAL: {
@@ -2496,33 +2508,33 @@ void StreamProducer::hybridStream(TupleTableSlot* tuple, DestReceiver* self)
         default:
             ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NODE_STATE), errmsg("Invalid stream type for data skew.")));
     }
- 
+
     resetStringInfo(&m_tupleBuffer);
 }
- 
+
 void StreamProducer::hybridStream(VectorBatch* batch, DestReceiver* self)
 {
     StreamSkew* sskew = (StreamSkew*)m_skewState;
     errno_t rc = EOK;
- 
+
     rc = memset_s(m_skewMatch, sizeof(int) * BatchMaxSize, 0, sizeof(int) * BatchMaxSize);
     securec_check(rc, "\0", "\0");
- 
+
     sskew->chooseVecStreamType(batch, m_skewMatch);
- 
+
     if (m_channelCalVecFun != NULL)
         (this->*m_channelCalVecFun)(batch);
- 
+
     for (int i = 0; i < batch->m_rows; i++) {
         m_tupleBuffer.cursor = 'B';
- 
+
         if (m_streamNode->jitted_serialize) {
             typedef void (*serialize_func)(VectorBatch* batch, StringInfo tuplebuf, int idx);
             (void)((serialize_func)(m_streamNode->jitted_serialize))(batch, &m_tupleBuffer, i);
         } else {
             serializeStream(batch, i);
         }
- 
+
         switch (m_skewMatch[i]) {
             case STREAM_REDISTRIBUTE: {
                 sendByteStream(m_locator[i]);
@@ -2538,7 +2550,7 @@ void StreamProducer::hybridStream(VectorBatch* batch, DestReceiver* self)
                 m_roundRobinIdx++;
                 if (m_roundRobinIdx == m_connNum)
                     m_roundRobinIdx = 0;
- 
+
                 break;
             }
             case STREAM_LOCAL: {
@@ -2553,16 +2565,16 @@ void StreamProducer::hybridStream(VectorBatch* batch, DestReceiver* self)
                 ereport(
                     ERROR, (errcode(ERRCODE_UNEXPECTED_NODE_STATE), errmsg("Invalid stream type for data skew.\n")));
         }
- 
+
         resetStringInfo(&m_tupleBuffer);
     }
 }
- 
+
 void StreamProducer::sendByteStream(int nthChannel)
 {
     if (netSwitchDest(nthChannel)) {
         t_thrd.int_cxt.StreamConnectionLost = false;
- 
+
 #ifdef USE_ASSERT_CHECKING
         AddCheckInfo(nthChannel);
 #else
@@ -2572,24 +2584,24 @@ void StreamProducer::sendByteStream(int nthChannel)
             m_transport[nthChannel]->send(m_tupleBuffer.cursor, m_tupleBuffer.data, m_tupleBuffer.len);
         }
 #endif
- 
+
         /* Stop query when cancel happend */
         if (t_thrd.int_cxt.QueryCancelPending) {
             t_thrd.int_cxt.QueryCancelPending = false;
- 
+
             /* Must close all connection, */
             /* otherwise error message can insert into data! */
             for (int i = 0; i < m_connNum; i++)
                 m_transport[i]->release();
- 
+
             u_sess->exec_cxt.executorStopFlag = true;
         }
- 
+
         if (t_thrd.int_cxt.StreamConnectionLost) {
             t_thrd.int_cxt.StreamConnectionLost = false;
- 
+
             m_transport[nthChannel]->release();
- 
+
             bool allInValid = true;
             for (int i = 0; i < m_connNum; i++) {
                 if (m_transport[i]->isClosed() == false) {
@@ -2597,15 +2609,15 @@ void StreamProducer::sendByteStream(int nthChannel)
                     break;
                 }
             }
- 
+
             if (allInValid)
                 u_sess->exec_cxt.executorStopFlag = true;
         }
- 
+
         netStatusSave(nthChannel);
     }
 }
- 
+
 void StreamProducer::connectConsumer(libcomm_addrinfo** consumerAddr, int& count, int totalNum)
 {
     int consumerNum = 0;
@@ -2616,7 +2628,7 @@ void StreamProducer::connectConsumer(libcomm_addrinfo** consumerAddr, int& count
     CommStreamKey key = {0};
     /* only broadcast stream support parallel send mode in libcomm */
     bool parallel_send_mode = false;
- 
+
     if (IS_PGXC_DATANODE && ContainRecursiveUnionSubplan(m_plan)) {
         parallel_send_mode = false;
     } else {
@@ -2624,17 +2636,17 @@ void StreamProducer::connectConsumer(libcomm_addrinfo** consumerAddr, int& count
     }
     consumerNum = m_plan->num_nodes;
     nodesDef = (NodeDefinition*)palloc0(sizeof(NodeDefinition) * consumerNum);
- 
+
     for (i = 0; i < consumerNum; i++) {
         rc = memcpy_s(&nodesDef[i], sizeof(NodeDefinition), &m_plan->nodesDefinition[i], sizeof(NodeDefinition));
         securec_check(rc, "\0", "\0");
         nodesDef[i].nodeid = i;
     }
- 
+
     key.queryId = m_key.queryId;
     key.planNodeId = m_key.planNodeId;
     key.producerSmpId = m_key.smpIdentifier;
- 
+
     for (i = 0; i < m_streamNode->smpDesc.consumerDop; i++) {
         /* The local stream's consumer number is 1. */
         for (j = 0; j < consumerNum; j++) {
@@ -2655,28 +2667,28 @@ void StreamProducer::connectConsumer(libcomm_addrinfo** consumerAddr, int& count
                 consumerAddr[count - 1]->addr_list_next = consumerAddr[count];
             /* set flag for parallel send mode */
             consumerAddr[count]->parallel_send_mode = parallel_send_mode;
- 
+
             consumerAddr[count]->streamKey.queryId = m_key.queryId;
             consumerAddr[count]->streamKey.planNodeId = m_key.planNodeId;
             consumerAddr[count]->streamKey.producerSmpId = m_key.smpIdentifier;
             consumerAddr[count]->streamKey.consumerSmpId = i;
- 
+
             count++;
         }
     }
- 
+
     if (parallel_send_mode) {
         Assert(startCount < totalNum);
         /* set flag for the head of address info list */
         consumerAddr[startCount]->addr_list_size = count - startCount;
     }
- 
+
     m_transport = (StreamTransport**)MemoryContextAllocZero(m_memoryCxt, m_connNum * sizeof(StreamTransport*));
     for (i = 0; i < m_connNum; i++) {
         Assert(i + startCount < totalNum);
         m_transport[i] = New(m_memoryCxt) StreamCOMM(consumerAddr[i + startCount], true);
     }
- 
+
     pfree_ext(nodesDef);
 }
 #else
@@ -2721,16 +2733,16 @@ void StreamProducer::SetDest(bool is_vec_plan)
                     else
                         m_dest = DestTupleLocalRoundRobin;
                     break;
- 
+
                 default:
                     break;
             }
-            break; 
+            break;
         default:
             break;
     }
     return;
-}  
+}
 
 /*
  * @Description: Report notice to consumer node
@@ -2740,12 +2752,12 @@ void StreamProducer::SetDest(bool is_vec_plan)
 void StreamProducer::reportNotice()
 {
     m_nodeGroup->saveProducerEdata();
- 
+
     if (m_sharedContextInit) {
         stream_send_message_to_consumer();
     } else {
         gs_memory_disconnect(m_sharedContext, m_nth);
-    } 
+    }
 }
 
 void StreamProducer::redistributeStream(VectorBatch* batch)
@@ -2807,7 +2819,7 @@ void StreamProducer::sendByteStream(int nthChannel)
 {
     DISTRIBUTED_FEATURE_NOT_SUPPORTED();
     return;
-} 
+}
 
 void StreamProducer::connectConsumer(libcomm_addrinfo** consumerAddr, int& count, int totalNum)
 {
@@ -2857,7 +2869,7 @@ static int GetListConsumerNodeIdx(ExecBoundary* enBoundary, Const** values, int 
 static int GetRangeConsumerNodeIdx(ExecBoundary* enBoundary, Const** values, int distLen)
 {
     int minId, midId, maxId, hit, cmp;
-    
+
     maxId = enBoundary->count - 1;
     minId = 0;
     hit = -1;

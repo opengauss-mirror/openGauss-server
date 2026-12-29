@@ -1,12 +1,9 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -157,6 +154,42 @@ typedef struct TupleVector {
     int tupleCount;
 } TupleVector;
 
+typedef struct StreamTupleRingBuffer {
+    uint16* tupleIndexes;
+    uint64 writePosition;
+    uint64 readPosition;
+    unsigned int size;
+} StreamTupleRingBuffer;
+
+class StreamTupleBufferPool : public BaseObject {
+public:
+    StreamTupleBufferPool(unsigned int size, unsigned int channelCount, TupleDesc tupleDesc);
+
+    void putTuple(unsigned int channel, TupleTableSlot* tuple);
+    void swapFrontTuple(unsigned int channel, TupleTableSlot** destination);
+    bool full() const;
+    bool empty(unsigned int channel) const;
+    void clear(unsigned int channel);
+    unsigned int nextBlockingChannel();
+
+private:
+    unsigned int storeTuple(TupleTableSlot* tuple);
+    TupleTableSlot** tuplePointer(unsigned int tupleIndex);
+    void releaseTuple(unsigned int tupleIndex);
+    void popTuple(unsigned int channel);
+
+    TupleTableSlot** m_tuples;
+    uint16* m_freeIndexes;
+    unsigned int m_freeCount;
+    unsigned int m_size;
+    StreamTupleRingBuffer* m_ringBuffers;
+    unsigned int m_channelCount;
+    unsigned int m_nextBlockingChannel;
+    TupleDesc m_tupleDesc;
+    /* Keep lazily created slots in the pool initialization context. */
+    MemoryContext m_memoryContext;
+};
+
 typedef struct StreamSharedContext {
     MemoryContext localStreamMemoryCtx; /**/
     VectorBatch*** sharedBatches;
@@ -170,6 +203,8 @@ typedef struct StreamSharedContext {
     bool vectorized;
     struct hash_entry** poll_entrys;
     struct hash_entry*** quota_entrys;
+    StreamTupleBufferPool** sharedTupleBufferPools;
+    unsigned int tupleBufferSize;
 } StreamSharedContext;
 
 typedef struct StreamSyncParam {

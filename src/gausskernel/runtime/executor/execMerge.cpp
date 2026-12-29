@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * execMerge.cpp
@@ -39,7 +37,7 @@
 
 static void ExecMergeNotMatched(ModifyTableState* mtstate, EState* estate, TupleTableSlot* slot, char* partExprKeyStr = NULL);
 static bool ExecMergeMatched(ModifyTableState* mtstate, EState* estate, TupleTableSlot* slot, JunkFilter* junkfilter,
-    ItemPointer tupleid, HeapTupleHeader oldtuple, Oid oldPartitionOid, int2 bucketid, char* partExprKeyStr = NULL);
+    ItemPointer tupleid, HeapTupleHeader oldtuple, Oid oldPartitionOid, char* partExprKeyStr = NULL);
 static LockTupleMode ExecUpdateLockMode(EState *estate, ResultRelInfo *relinfo);
 
 #define GET_ALL_UPDATED_COLUMNS(relinfo, estate)                                     \
@@ -93,8 +91,6 @@ void ExecMerge(ModifyTableState* mtstate, EState* estate, TupleTableSlot* slot, 
     HeapTupleHeader oldtuple = NULL;
     Oid oldPartitionOid = InvalidOid;
     AttrNumber partOidNum;
-    AttrNumber bucketIdNum;
-    int2 bucketid = InvalidBktId;
 
     Assert(resultRelInfo->ri_RelationDesc->rd_rel->relkind == RELKIND_RELATION ||
            resultRelInfo->ri_RelationDesc->rd_rel->relkind == PARTTYPE_PARTITIONED_RELATION ||
@@ -139,21 +135,6 @@ void ExecMerge(ModifyTableState* mtstate, EState* estate, TupleTableSlot* slot, 
 
             oldPartitionOid = DatumGetObjectId(tableOiddatum);
         }
-
-        if (RELATION_HAS_BUCKET(resultRelInfo->ri_RelationDesc)) {
-            Datum bucketIddatum;
-            bool bucketIdisnull = false;
-
-            bucketIdNum = resultRelInfo->ri_bucketIdAttNum;
-            bucketIddatum = ExecGetJunkAttribute(slot, bucketIdNum, &bucketIdisnull);
-
-            if (bucketIdisnull) {
-                ereport(ERROR, (errcode(ERRCODE_NULL_JUNK_ATTRIBUTE), errmsg("bucketid is null when merge table")));
-            }
-
-            bucketid = DatumGetObjectId(bucketIddatum);
-        }
-
     } else {
         matched = false;
         tupleid = NULL; /* we don't need it for INSERT actions */
@@ -198,7 +179,7 @@ void ExecMerge(ModifyTableState* mtstate, EState* estate, TupleTableSlot* slot, 
      * livelock.
      */
     if (matched)
-        matched = ExecMergeMatched(mtstate, estate, slot, junkfilter, tupleid, oldtuple, oldPartitionOid, bucketid, partExprKeyStr);
+        matched = ExecMergeMatched(mtstate, estate, slot, junkfilter, tupleid, oldtuple, oldPartitionOid, partExprKeyStr);
 
     /*
      * Either we were dealing with a NOT MATCHED tuple or ExecMergeNotMatched()
@@ -407,7 +388,7 @@ TupleTableSlot* ExecMergeProjQual(ModifyTableState* mtstate, List* mergeMatchedA
  * that a NOT MATCHED action must now be executed for the current source tuple.
  */
 static bool ExecMergeMatched(ModifyTableState* mtstate, EState* estate, TupleTableSlot* slot, JunkFilter* junkfilter,
-    ItemPointer tupleid, HeapTupleHeader oldtuple, Oid oldPartitionOid, int2 bucketid, char* partExprKeyStr)
+    ItemPointer tupleid, HeapTupleHeader oldtuple, Oid oldPartitionOid, char* partExprKeyStr)
 {
     ExprContext* econtext = mtstate->ps.ps_ExprContext;
     List* mergeMatchedActionStates = NIL;
@@ -439,7 +420,6 @@ lmerge_matched:
             TM_FailureData tmfd;
             (void)ExecUpdate(tupleid,
                              oldPartitionOid,
-                             bucketid,
                              oldtuple,
                              slot,
                              saved_slot,

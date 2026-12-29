@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * pg_proc.cpp
@@ -663,7 +675,7 @@ static bool checkPackageFunctionConflicts(const char* procedureName,
             Oid typid  = InvalidOid;
             if (!isNull && ispackage)
                 packageid = ObjectIdGetDatum(packageid_datum);
-            if (packageid != propackageid) 
+            if (packageid != propackageid)
                 continue;
             if (!isNull && !ispackage)
                 typid = ObjectIdGetDatum(packageid_datum);
@@ -825,7 +837,7 @@ static void checkFunctionConflicts(HeapTuple oldtup, const char* procedureName, 
             if (HeapTupleIsValid(gs_oldtup)) {
                 Datum gs_ret_orig =
                     SysCacheGetAttr(GSCLPROCID, gs_oldtup, Anum_gs_encrypted_proc_prorettype_orig, &isNull);
-                /* never should happen, since if the function return type was 
+                /* never should happen, since if the function return type was
                 client logic we must insert its original type on creation, but
                 since some old code might create by error functions that its
                 original return type is not saved, and for avoid undefined behaviour,
@@ -988,7 +1000,7 @@ static void cfunction_check_user(const char* probin)
 inline void IsLeavingDefaultPath(const char* path)
 {
     if (strstr(path, "../") != NULL) {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("Path \"%s\" is not admitted. Don't use \"../\" "
                 "when enable_default_cfunc_libpath is on.", path)));
     }
@@ -1141,7 +1153,7 @@ ObjectAddress ProcedureCreate(const char* procedureName, Oid procNamespace, Oid 
     /* sanity checks */
     Assert(PointerIsValid(prosrc));
     u_sess->plsql_cxt.compile_has_warning_info = false;
-    /* 
+    /*
      * Check function name to ensure that it doesn't conflict with existing synonym.
      */
     if (!IsInitdb && !OidIsValid(profuncid) && GetSynonymOid(procedureName, procNamespace, true) != InvalidOid) {
@@ -2062,7 +2074,7 @@ ObjectAddress ProcedureCreate(const char* procedureName, Oid procNamespace, Oid 
     }
     if (enable_plpgsql_gsdependency_guc() && u_sess->plsql_cxt.has_error) {
             SetPgObjectValid(retval, OBJECT_TYPE_PROC, false);
-    } 
+    }
     if (propackageid == InvalidOid && !OidIsValid(profuncid)) {
         plpgsql_clear_created_func(ObjectIdGetDatum(retval));
     }
@@ -2748,7 +2760,7 @@ bool isSameParameterList(List* parameterList1, List* parameterList2)
     int length2 = list_length(parameterList2);
     if (length1 != length2) {
         return false;
-    }  
+    }
     ListCell* cell1 =  NULL;
     foreach(cell1, parameterList1) {
         DefElem* defel1 = (DefElem*)lfirst(cell1);
@@ -2794,7 +2806,7 @@ bool isDefinerACL()
     if (PLSQL_SECURITY_DEFINER && (u_sess->attr.attr_common.upgrade_mode == 0 ||
         (!OidIsValid(u_sess->upg_cxt.Inplace_upgrade_next_pg_proc_oid) &&
             u_sess->attr.attr_common.upgrade_mode != 0))) {
-        return true; 
+        return true;
     }
     return false;
 }
@@ -2945,10 +2957,10 @@ bool IsProArgModesEqualByTuple(HeapTuple tup, TupleDesc desc, oidvector* argMode
     bool isNull = false;
     Datum argmodes = heap_getattr(tup, Anum_pg_proc_proargmodes, desc, &isNull);
     oidvector* oriArgModesVec = ConvertArgModesToMd5Vector(argmodes);
-    
+
     bool isEqual = DatumGetBool(
         DirectFunctionCall2(oidvectoreq, PointerGetDatum(oriArgModesVec), PointerGetDatum(argModes)));
-    
+
     pfree_ext(oriArgModesVec);
     return isEqual;
 }
@@ -2994,7 +3006,7 @@ oidvector* MergeOidVector(oidvector* allArgTypes, oidvector* argModes)
     securec_check(rc, "\0", "\0");
     rc = memcpy_s(&oids[len1], len2 * sizeof(Oid), argModes->values, len2 * sizeof(Oid));
     securec_check(rc, "\0", "\0");
-    
+
     res = buildoidvector(oids, len1 + len2);
 
     pfree_ext(oids);

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * regproc.c
@@ -275,7 +287,7 @@ Datum regprocedurein(PG_FUNCTION_ARGS)
             }
             if(count % 2 == 0)
                 pro_name_or_oid = pg_strtolower(pro_name_or_oid);
-        }    
+        }
     }
 
     /*
@@ -317,47 +329,47 @@ char* format_procedure(Oid procedure_oid)
 {
     return format_procedure_internal(procedure_oid, false);
 }
- 
+
 char *
 format_procedure_qualified(Oid procedure_oid)
 {
     return format_procedure_internal(procedure_oid, true);
 }
- 
+
 /*
- * Output an objname/objargs representation for the procedure with the                                                                                         
- * given OID.  If it doesn't exist, an error is thrown.                                                                                                        
+ * Output an objname/objargs representation for the procedure with the
+ * given OID.  If it doesn't exist, an error is thrown.
  *
- * This can be used to feed get_object_address.                                                                                                                
+ * This can be used to feed get_object_address.
  */
 void
-format_procedure_parts(Oid procedure_oid, List **objnames, List **objargs)                                                                                     
-{   
+format_procedure_parts(Oid procedure_oid, List **objnames, List **objargs)
+{
     HeapTuple   proctup;
-    Form_pg_proc procform;                                                                                                                                     
-    int         nargs;                                                                                                                                         
-    int         i;                                                                                                                                             
-    
-    proctup = SearchSysCache1(PROCOID, ObjectIdGetDatum(procedure_oid));                                                                                       
-    
+    Form_pg_proc procform;
+    int         nargs;
+    int         i;
+
+    proctup = SearchSysCache1(PROCOID, ObjectIdGetDatum(procedure_oid));
+
     if (!HeapTupleIsValid(proctup))
-        elog(ERROR, "cache lookup failed for procedure with OID %u", procedure_oid);                                                                           
-    
-    procform = (Form_pg_proc) GETSTRUCT(proctup);                                                                                                              
-    nargs = procform->pronargs;                                                                                                                                
-    
-    *objnames = list_make2(get_namespace_name_or_temp(procform->pronamespace),                                                                                 
-                          pstrdup(NameStr(procform->proname)));                                                                                               
-    *objargs = NIL; 
-    for (i = 0; i < nargs; i++)                                                                                                                                
-    {   
-        Oid         thisargtype = procform->proargtypes.values[i];                                                                                             
-        
-        *objargs = lappend(*objargs, format_type_be_qualified(thisargtype));                                                                                   
-    }                                                                                                                                                          
-    
-    ReleaseSysCache(proctup);                                                                                                                                  
-}                                                                                                                                                              
+        elog(ERROR, "cache lookup failed for procedure with OID %u", procedure_oid);
+
+    procform = (Form_pg_proc) GETSTRUCT(proctup);
+    nargs = procform->pronargs;
+
+    *objnames = list_make2(get_namespace_name_or_temp(procform->pronamespace),
+                          pstrdup(NameStr(procform->proname)));
+    *objargs = NIL;
+    for (i = 0; i < nargs; i++)
+    {
+        Oid         thisargtype = procform->proargtypes.values[i];
+
+        *objargs = lappend(*objargs, format_type_be_qualified(thisargtype));
+    }
+
+    ReleaseSysCache(proctup);
+}
 
 
 char * format_procedure_no_visible(Oid procedure_oid)
@@ -691,7 +703,7 @@ Datum regoperatorin(PG_FUNCTION_ARGS)
             }
             if(count % 2 == 0)
                 opr_name_or_oid = pg_strtolower(opr_name_or_oid);
-        }    
+        }
     }
 
 
@@ -791,13 +803,13 @@ format_operator(Oid operator_oid)
 {
     return format_operator_internal(operator_oid, false);
 }
- 
+
 char *
 format_operator_qualified(Oid operator_oid)
 {
     return format_operator_internal(operator_oid, true);
 }
- 
+
 /*
  * regoperatorout		- converts operator OID to "opr_name(args)"
  */

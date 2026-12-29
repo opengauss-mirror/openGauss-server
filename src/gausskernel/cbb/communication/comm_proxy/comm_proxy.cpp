@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * comm_proxy.cpp
@@ -174,7 +172,7 @@ int comm_proxy_close(int fd)
     req.s_response_data = &result;
     req.s_done = false;
     SET_REQ_DFX_START(req);
-    
+
     CommSockDesc* comm_sock = g_comm_controller->FdGetCommSockDesc(fd);
     (void)is_null_getcommsockdesc(comm_sock, "comm_proxy_close", fd);
     /* before close fd, must clear all recv queue and send queue */
@@ -191,7 +189,7 @@ int comm_proxy_close(int fd)
         return 0;
     }
 
-    
+
     if (comm_sock->m_event_header.s_listener != NULL) {
         CommSockDesc* comm_epoll_sock = comm_sock->m_event_header.s_listener;
         comm_epoll_sock->m_epoll_list->delCommSock(comm_sock);
@@ -226,7 +224,7 @@ int comm_proxy_shutdown(int fd, int how)
     req.s_response_data = &result;
     req.s_done = false;
     SET_REQ_DFX_START(req);
-    
+
     CommSockDesc* comm_sock = g_comm_controller->FdGetCommSockDesc(fd);
     (void)is_null_getcommsockdesc(comm_sock, "comm_proxy_shutdown", fd);
 
@@ -245,7 +243,7 @@ int comm_proxy_shutdown(int fd, int how)
         return 0;
     }
 
-    
+
     if (comm_sock->m_event_header.s_listener != NULL) {
         CommSockDesc* comm_epoll_sock = comm_sock->m_event_header.s_listener;
         comm_epoll_sock->m_epoll_list->delCommSock(comm_sock);
@@ -605,7 +603,7 @@ int comm_proxy_fcntl(int sockfd, int cmd, ...)
         }
         ereport(DEBUG4, (errmodule(MOD_COMM_PROXY), errmsg("comm_proxy_fcntl change fd[%d] from %s -> %s.",
             sockfd,
-            save_block ? "block" : "nonblock", 
+            save_block ? "block" : "nonblock",
             comm_sock->m_block ? "block" : "nonblock")));
         save_block = comm_sock->m_block;
 
@@ -739,7 +737,7 @@ int comm_proxy_epoll_ctl(int epfd, int op, int fd, struct epoll_event* event)
                 new_ev.data.ptr = &comm_sock_fd->m_event_header;
                 param.s_event = &new_ev;
             }
-        } else {    
+        } else {
             /* replace epoll fd with really communicator epoll fd of data fd */
             if (op == EPOLL_CTL_DEL) {
                 comm_sock_epollfd->m_epoll_list->delCommSock(comm_sock_fd);
@@ -1123,7 +1121,7 @@ void comm_broadcast(SocketRequest* req, BroadcastRequest* br)
     AutoContextSwitch commContext(g_instance.comm_cxt.comm_global_mem_cxt);
 
     CommSockDesc* sock_desc_server = g_comm_controller->FdGetCommSockDesc(req->s_fd);
-    
+
     int num = br->s_broadcast_num;
     SocketRequest** req_arr = NULL;
     /* for epoll_ctl */
@@ -1159,10 +1157,10 @@ void comm_broadcast(SocketRequest* req, BroadcastRequest* br)
             case sockreq_listen: {
                 comm_copy_request<CommListenInvokeParam>(req, req_arr[i], i);
             } break;
-            case sockreq_setsockopt: {                
+            case sockreq_setsockopt: {
                 comm_copy_request<CommSetsockoptInvokeParam>(req, req_arr[i], i);
             } break;
-            case sockreq_getsockopt: {                
+            case sockreq_getsockopt: {
                 comm_copy_request<CommGetsockoptInvokeParam>(req, req_arr[i], i);
             } break;
             case sockreq_getsockname: {
@@ -1192,7 +1190,7 @@ void comm_broadcast(SocketRequest* req, BroadcastRequest* br)
                 param->s_event = &new_evs[i];
                 /* TODO: if del fd from epoll fd, we can check fd status now, skip submit */
             } break;
-            case sockreq_poll: {                
+            case sockreq_poll: {
                 comm_copy_request<CommPollInternalInvokeParam>(req, req_arr[i], i);
                 (void)is_null_getcommsockdesc(sock_desc_server, "comm_broadcast", req->s_fd);
                 int fd_server = sock_desc_server->m_server_fd_arrays[i];
@@ -1400,7 +1398,7 @@ int comm_worker_transport_recv(CommSockDesc* sock_desc, char *buffer, int exp_le
             break;
         }
 
-        if (!ring_buffer->NeedWait(sock_desc->m_block)) {    
+        if (!ring_buffer->NeedWait(sock_desc->m_block)) {
             recv_len = -1;
             errno = EAGAIN;
             break;
@@ -1432,7 +1430,7 @@ void comm_proxy_transport_recv(CommSockDesc* sock_desc)
 
         return;
     }
-    
+
     /* if connect has error, we process it in EPOLLERR */
     if (status == RecvStatusClose && sock_desc->m_status == CommSockStatusClosedByPeer) {
         /* conn is del from poll by recv process */
@@ -1441,9 +1439,9 @@ void comm_proxy_transport_recv(CommSockDesc* sock_desc)
         return;
     }
 
-    /* 
+    /*
      * now, status must be RecvStatusError/RecvStatusClose
-     * 
+     *
      * if (status == RecvStatusError || status == RecvStatusClose) {
      */
     /* TEMP: assume this connection has recv/send data, we catch error, or ignore */
@@ -1463,9 +1461,9 @@ int comm_worker_transport_send(CommSockDesc* comm_sock, const char* buffer, int 
 {
     ThreadPoolCommunicator *comm = comm_sock->m_communicator;
 
-    if (comm_sock->m_status == CommSockStatusClosedByPeer) {        
-        /* 
-         * if proxy discovers connection is closed will set status and errno, we return error. 
+    if (comm_sock->m_status == CommSockStatusClosedByPeer) {
+        /*
+         * if proxy discovers connection is closed will set status and errno, we return error.
          * other case, recv error, that caller worker will close immediately.
          */
         errno = comm_sock->m_errno;
@@ -1480,7 +1478,7 @@ int comm_worker_transport_send(CommSockDesc* comm_sock, const char* buffer, int 
             int temp_len = 0;
             send_len = send_len > 0 ? send_len : 0;
             transport->PrintBufferDetail("block mode, we wait all data send over");
-            do {                
+            do {
                 pg_usleep(10);
                 temp_len = transport->PutDataToBuffer(buffer + send_len, length - send_len);
                 send_len += temp_len > 0 ? temp_len : 0;
@@ -1488,7 +1486,7 @@ int comm_worker_transport_send(CommSockDesc* comm_sock, const char* buffer, int 
                     comm_sock->m_send_idle = false;
                     comm->AddTailSock(comm_sock);
                 }
-            } while (send_len < length);            
+            } while (send_len < length);
             comm_sock->m_transport[ChannelTX]->PrintBufferDetail("block mode, we send all data over");
         } else {
             if (send_len == 0) {
@@ -1517,7 +1515,7 @@ void comm_proxy_transport_send(CommSockDesc* sock_desc, ThreadPoolCommunicator *
     sock_desc->m_send_idle = true;
 
     status = sock_desc->m_transport[ChannelTX]->SendDataFromBuffer(sock_desc->m_fd, comm);
-    if (status == SendStatusSuccess) {            
+    if (status == SendStatusSuccess) {
         COMM_DEBUG_EXEC(
             if (sock_desc->m_status == CommSockStatusUninit) {
                 sock_desc->m_status = CommSockStatusProcessedData;
@@ -1607,4 +1605,3 @@ void comm_proxy_send_polling(ThreadPoolCommunicator* comm)
 
     return;
 }
-

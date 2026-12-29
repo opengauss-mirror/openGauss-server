@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * pg_statistic_lock.cpp
@@ -141,7 +153,7 @@ static void InsertStatisticLock(Oid namespaceid, Oid relid, Oid partid, bool loc
     tuple = heap_form_tuple(RelationGetDescr(rel), values, nulls);
     (void) simple_heap_insert(rel, tuple);
     CatalogUpdateIndexes(rel, tuple);
-    
+
     heap_freetuple_ext(tuple);
     relation_close(rel, RowExclusiveLock);
 }

@@ -1,4 +1,14 @@
 #!/bin/sh
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# openGauss-server is licensed under Mulan PSL v2.
+# You can use this software according to the terms and conditions of the Mulan PSL v2.
+# You may obtain a copy of Mulan PSL v2 at:
+#          http://license.coscl.org.cn/MulanPSL2
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+# EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+# MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+# See the Mulan PSL v2 for more details.
+
 set -eu
 : "${GAUSSHOME:?GAUSSHOME must point to an openGauss installation}"
 : "${TEST_PGDATA:?TEST_PGDATA must point to an isolated running instance}"
@@ -47,6 +57,15 @@ RESTORE_PORT=$((TEST_PORT + 100))
 "${GS_CTL}" start -D "${RESTORE_DIR}" -Z single_node -l "${TEST_ROOT}/restore.log"
 test "$("${GSQL}" -p "${RESTORE_PORT}" -d "${TEST_DB}" -Atc 'SELECT count(*) FROM probackup_encrypt_test')" = 20000
 "${GS_CTL}" stop -D "${RESTORE_DIR}"
+
+# --- guard: remote incremental backups work, the ssh stub runs the agent on this host ---
+mkdir -p "${TEST_ROOT}/bin"
+printf '#!/bin/bash\nexec bash -c "${@: -1}"\n' > "${TEST_ROOT}/bin/ssh"; chmod 0700 "${TEST_ROOT}/bin/ssh"
+for BACKUP_MODE in full ptrack; do
+    PATH="${TEST_ROOT}/bin:${PATH}" "${PROBACKUP}" backup -B "${CATALOG}" --instance=enc -b "${BACKUP_MODE}" -d "${TEST_DB}" -h "${PGHOST:-/tmp}" -p "${TEST_PORT}" --stream \
+        --encrypt --encrypt-key-file="${KEY_FILE}" --remote-proto=ssh --remote-host=localhost --remote-path="${GAUSSHOME}/bin" --remote-libpath="${GAUSSHOME}/lib"
+done
+
 DATA_FILE=$(python3 - "${FULL_ROOT}/database" <<'PY'
 import os, sys
 for root, _, files in os.walk(sys.argv[1]):

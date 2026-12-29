@@ -207,15 +207,12 @@ explain (costs off) select * from t_partition where b < 10;
 drop index global_idx;
 create index local_idx on t_partition(b) local;
 explain (costs off) select * from t_partition partition (p1) where b < 10;
-                    QUERY PLAN                    
---------------------------------------------------
- Partitioned Bitmap Heap Scan on t_partition
-   Recheck Cond: (b < 10)
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Partitioned Index Scan using local_idx on t_partition
+   Index Cond: (b < 10)
    Selected Partitions:  1
-   ->  Partitioned Bitmap Index Scan on local_idx
-         Index Cond: (b < 10)
-         Selected Partitions:  1
-(6 rows)
+(3 rows)
 
 alter table t_partition alter index local_idx invisible;
 explain (costs off) select * from t_partition partition (p1) where b < 10;

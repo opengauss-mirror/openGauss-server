@@ -1,17 +1,16 @@
-/* AnnIndexScanPart */
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ */
+/* AnnIndexScanPart */
+/*
  * ---------------------------------------------------------------------------------------
  *
  * opfusion_annindexscan.cpp
@@ -48,7 +47,7 @@ AnnIndexScanFusion::AnnIndexScanFusion(AnnIndexScan* node, PlannedStmt* planstmt
     m_keyInit = false;
     m_keyNum = list_length(node->indexqual);
     m_orderbyNum = list_length(node->indexorderby);
-    
+
     m_scanKeys = (ScanKey)palloc0(m_keyNum * sizeof(ScanKeyData));
     m_orderbyKeys = (ScanKey)palloc0(m_orderbyNum * sizeof(ScanKeyData));
 
@@ -69,11 +68,7 @@ AnnIndexScanFusion::AnnIndexScanFusion(AnnIndexScan* node, PlannedStmt* planstmt
             Assert(IsA(lfirst(lc), OpExpr));
 
             OpExpr* opexpr = (OpExpr*)lfirst(lc);
-            Expr* var = (Expr*)lsecond(opexpr->args);
-
-            if (IsA(var, RelabelType)) {
-                var = ((RelabelType*)var)->arg;
-            }
+            Expr* var = StripFusionRelabelType((Expr*)lsecond(opexpr->args));
 
             if (IsA(var, Param)) {
                 Param* param = (Param*)var;
@@ -114,7 +109,7 @@ AnnIndexScanFusion::AnnIndexScanFusion(AnnIndexScan* node, PlannedStmt* planstmt
     m_limit =false;
 }
 
-void AnnIndexScanFusion::SetUseLimit() 
+void AnnIndexScanFusion::SetUseLimit()
 {
     m_limit = true;
 }
@@ -150,32 +145,10 @@ void AnnIndexScanFusion::Init(long max_rows)
 
     *m_direction = ForwardScanDirection;
 
-#ifdef ENABLE_MULTIPLE_NODES
-    /*
-     * for hash bucket pruning with Global Plan cache, we should build a temp EState object
-     * to passing param info which is used to cal buckets in further hbkt_idx_beginscan.
-     */
-    if (ENABLE_GPC && RELATION_CREATE_BUCKET(m_rel)) {
-        ScanState* scanstate = makeNode(ScanState); // need release
-
-        scanstate->ps.plan =  (Plan *)m_node;
-        EState tmpstate;
-        tmpstate.es_param_list_info = m_params;
-        scanstate->ps.state = &tmpstate;
-
-        /* add scanstate pointer ? */
-        m_scandesc = scan_handler_idx_beginscan(m_rel, m_index, GetActiveSnapshot(), m_keyNum, 0, scanstate);
-        scanstate->ps.state = NULL;
-    } else {
-#endif
-        /* add scanstate pointer ? */
-        m_scandesc = scan_handler_idx_beginscan(m_rel, m_index, GetActiveSnapshot(), m_keyNum, m_orderbyNum, NULL);
-#ifdef ENABLE_MULTIPLE_NODES
-    }
-#endif
+    m_scandesc = scan_handler_idx_beginscan(m_rel, m_index, GetActiveSnapshot(), m_keyNum, m_orderbyNum, NULL);
     if (m_scandesc) {
-        scan_handler_idx_rescan_local(m_scandesc,
-            m_keyNum > 0 ? m_scanKeys : NULL, m_keyNum, 
+        scan_handler_idx_rescan(m_scandesc,
+            m_keyNum > 0 ? m_scanKeys : NULL, m_keyNum,
             m_orderbyNum > 0 ? m_orderbyKeys : NULL, m_orderbyNum);
     }
     if (m_limit) {
@@ -319,9 +292,7 @@ void AnnIndexScanFusion::IndexOrderByKey(List* indexqual)
         /*
          * leftop should be the index key Var, possibly relabeled
          */
-        leftop = (Expr*)get_leftop(clause);
-        if (leftop && IsA(leftop, RelabelType))
-            leftop = ((RelabelType*)leftop)->arg;
+        leftop = StripFusionRelabelType((Expr*)get_leftop(clause));
 
         Assert(leftop != NULL);
 
@@ -345,10 +316,7 @@ void AnnIndexScanFusion::IndexOrderByKey(List* indexqual)
         /*
          * rightop is the constant or variable comparison value
          */
-        rightop = (Expr*)get_rightop(clause);
-        if (rightop != NULL && IsA(rightop, RelabelType)) {
-            rightop = ((RelabelType*)rightop)->arg;
-        }
+        rightop = StripFusionRelabelType((Expr*)get_rightop(clause));
 
         Assert(rightop != NULL);
 
@@ -443,7 +411,7 @@ TupleTableSlot* GetUTuple::getTuple(IndexFusion* index)
         Relation rel = index->m_rel;
 
         // XXXTAM: We needt to use a common API to replace ExecGetUHeapTupleFromSlot()
-        // and getTuple() below and then use tableam_tops_deform_tuple() for the 
+        // and getTuple() below and then use tableam_tops_deform_tuple() for the
         // same returned generic tuple
         // ----------------------------------------------------------------------------
         if (!IndexGetnextSlot(index->m_scandesc, *(index->m_direction), index->m_reslot)) {
@@ -558,11 +526,7 @@ void AnnIndexScanFusion::ResetAnnIndexScanFusion(AnnIndexScan* node, PlannedStmt
             Assert(IsA(lfirst(lc), OpExpr));
 
             OpExpr* opexpr = (OpExpr*)lfirst(lc);
-            Expr* var = (Expr*)lsecond(opexpr->args);
-
-            if (IsA(var, RelabelType)) {
-                var = ((RelabelType*)var)->arg;
-            }
+            Expr* var = StripFusionRelabelType((Expr*)lsecond(opexpr->args));
 
             if (IsA(var, Param)) {
                 Param* param = (Param*)var;

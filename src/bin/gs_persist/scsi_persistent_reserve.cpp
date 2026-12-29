@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * scsi_persistent_reserve.cpp
@@ -214,7 +212,7 @@ int ScsiGetReserveInfo(int fd, bool *IsReserved)
         }
         return SISC_E_SUCCESS;
     }
-    
+
     printf(_("PR reserve information:\n"));
     uint8 *key = buf + sizeof(ScsiPRInCtrl);
     printf(_("\tkeys:{%02x%02x%02x%02x%02x%02x%02x%02x}.\n"), key[0], key[1], key[2], key[3], key[4], key[5], key[6],
@@ -360,7 +358,7 @@ int ScsiPrOutClear(int fd)
         printf(_("reserve in clear failed.\n"));
         return ret;
     }
-    
+
     len = sizeof(ScsiPROutData);
     ret = ScsiSetPROutCdb(cdb, SCSI_PR_CDB_LEN, SCSI_PROUT_CLEAR, 0, len);
     if (ret != SISC_E_SUCCESS) {

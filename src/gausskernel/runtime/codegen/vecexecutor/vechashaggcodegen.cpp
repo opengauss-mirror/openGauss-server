@@ -1,20 +1,18 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  *  vechashaggcodegen.cpp
- *        Routines to handle vector hashagg nodes. We only focuse on 
+ *        Routines to handle vector hashagg nodes. We only focuse on
  *          the CPU intensive part of hashagg operation.
  * IDENTIFICATION
  *        src/gausskernel/runtime/codegen/vecexecutor/vechashaggcodegen.cpp
@@ -913,7 +911,7 @@ llvm::Function* VecHashAggCodeGen::AgghashingWithPrefetchCodeGenorSglTbl(VecAggS
     DEFINE_CG_PTRTYPE(scalarVecPtrType, "class.ScalarVector");
     DEFINE_CG_PTRTYPE(hashAggRunnerPtrType, "class.HashAggRunner");
     DEFINE_CG_PTRTYPE(hashSegTblPtrType, "struct.HashSegTbl");
-    
+
     DEFINE_CGVAR_INT32(int32_m1, -1);
     DEFINE_CGVAR_INT32(int32_0, 0);
     DEFINE_CGVAR_INT32(int32_1, 1);

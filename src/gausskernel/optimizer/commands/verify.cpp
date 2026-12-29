@@ -1,5 +1,13 @@
 /* -------------------------------------------------------------------------
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 1996-2005, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -29,7 +37,6 @@
 #include "catalog/pgxc_class.h"
 #include "catalog/storage.h"
 #include "catalog/storage_gtt.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "commands/cluster.h"
 #include "commands/tablespace.h"
 #include "commands/verify.h"
@@ -527,14 +534,18 @@ void DoVerifyTableOtherNode(VacuumStmt* stmt, bool sentToRemote)
     foreach (cur, oidList) {
         Oid relid = lfirst_oid(cur);
         Relation rel = relation_open(relid, AccessShareLock);
+#ifdef ENABLE_MULTIPLE_NODES
         if (STMT_RETRY_ENABLED) {
         // do noting for now, if query retry is on, just to skip validateTempRelation here
         } else if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(rel->rd_rel->relnamespace)) {
+#else
+        if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(rel->rd_rel->relnamespace)) {
+#endif
             relation_close(rel, AccessShareLock);
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),
                     errmsg("Temp table's data is invalid because datanode %s restart. "
-                       "Quit your session to clean invalid temp tables.", 
+                       "Quit your session to clean invalid temp tables.",
                        g_instance.attr.attr_common.PGXCNodeName)));
         }
 
@@ -1391,7 +1402,7 @@ static bool VerifyRowRelComplete(Relation rel, VerifyDesc* checkCudesc)
         }
         pfree_ext(buf);
     }
-    
+
     if (rel->rd_rel->relkind == RELKIND_RELATION || rel->rd_rel->relkind == RELKIND_TOASTVALUE) {
         /* check the tuple */
         tupleDesc = RelationGetDescr(rel);
@@ -1486,7 +1497,6 @@ static bool VerifyRowRelComplete(Relation rel, VerifyDesc* checkCudesc)
 static bool VerifyRowRelFull(VacuumStmt* stmt, Relation rel, VerifyDesc* checkCudesc)
 {
     bool (*verifyfunc)(Relation, VerifyDesc*);
-    Relation bucketRel = NULL;
 
     if ((unsigned int)stmt->options & VACOPT_FAST) {
         verifyfunc = &VerifyRowRelFast;
@@ -1497,20 +1507,7 @@ static bool VerifyRowRelFull(VacuumStmt* stmt, Relation rel, VerifyDesc* checkCu
         return true;
     }
 
-    if (RELATION_CREATE_BUCKET(rel)) {
-        oidvector* bucketlist = searchHashBucketByOid(rel->rd_bucketoid);
-        Assert(checkCudesc == NULL);
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            bucketRel = bucketGetRelation(rel, NULL, bucketlist->values[i]);
-            if (verifyfunc(bucketRel, NULL) == false) {
-                bucketCloseRelation(bucketRel);
-                return false;
-            }
-            bucketCloseRelation(bucketRel);
-        }
-        return true;
-    } else
-        return verifyfunc(rel, checkCudesc);
+    return verifyfunc(rel, checkCudesc);
 }
 
 
@@ -1724,7 +1721,7 @@ static void VerifyColRelFast(Relation rel)
         {
             /* Set the verify memory context beacuse catching ERROR will change the context to ErrorContext. */
             (void)MemoryContextSwitchTo(verifyColMemContext);
-            /* If one error is catched in CStoreScanWithCU, 
+            /* If one error is catched in CStoreScanWithCU,
              * we need to check the next cuid in order to prevent endless loop.
              */
             scan->m_CStore->IncLoadCuDescCursor();
@@ -1820,7 +1817,7 @@ static void VerifyColRelComplete(Relation rel)
                 {
                     /* Set the verify memory context beacuse catching ERROR will change the context to ErrorContext. */
                     (void)MemoryContextSwitchTo(verifyColMemContext);
-                    
+
                     if (geterrcode() != ERRCODE_OUT_OF_LOGICAL_MEMORY) {
                         reportColVerifyFailed(rel, false, true, cuId, col);
                     } else {
@@ -1890,7 +1887,7 @@ static void VerifyUstorePage(Relation rel, Page page, BlockNumber blkno, VerifyL
         return;
     }
     int prevLevel = u_sess->attr.attr_storage.ustore_verify_level;
-    u_sess->attr.attr_storage.ustore_verify_level = level;    
+    u_sess->attr.attr_storage.ustore_verify_level = level;
     PG_TRY();
     {
         if (RelationIsUstoreIndex(rel)) {

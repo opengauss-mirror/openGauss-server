@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeMergejoin.cpp
  *	  routines supporting merge joins
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -656,7 +666,7 @@ static TupleTableSlot* ExecMergeJoin(PlanState* state)
                          * If one side of MergeJoin returns 0 tuple and no need to
                          * generate a fake join tuple with nulls, we should deinit
                          * the consumer under MergeJoin earlier.
-                         * It should be noticed that we can not do early deinit 
+                         * It should be noticed that we can not do early deinit
                          * within predpush.
                          */
                         if (((PlanState*)node) != NULL && !CheckParamWalker((PlanState*)node)) {
@@ -723,7 +733,7 @@ static TupleTableSlot* ExecMergeJoin(PlanState* state)
                          * If one side of MergeJoin returns 0 tuple and no need to
                          * generate a fake join tuple with nulls, we should deinit
                          * the consumer under MergeJoin earlier.
-                         * It should be noticed that we can not do early deinit 
+                         * It should be noticed that we can not do early deinit
                          * within predpush.
                          */
                         if (((PlanState*)node) != NULL && !CheckParamWalker((PlanState*)node)) {

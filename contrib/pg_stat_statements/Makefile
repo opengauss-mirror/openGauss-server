@@ -4,8 +4,15 @@ MODULE_big = pg_stat_statements
 OBJS = pg_stat_statements.o
 
 EXTENSION = pg_stat_statements
-DATA = pg_stat_statements--1.1.sql pg_stat_statements--1.0--1.1.sql \
-	pg_stat_statements--unpackaged--1.0.sql
+DATA = pg_stat_statements--1.1.sql \
+    pg_stat_statements--1.11.sql \
+    pg_stat_statements--1.1--1.11.sql \
+    pg_stat_statements--1.11--1.1.sql \
+    pg_stat_statements--1.0--1.1.sql \
+    pg_stat_statements--unpackaged--1.0.sql
+
+# Basic coverage for the openGauss extension upgrade.
+REGRESS += opengauss_upgrade
 
 ifdef USE_PGXS
 PG_CONFIG = pg_config
@@ -17,3 +24,7 @@ top_builddir = ../..
 include $(top_builddir)/src/Makefile.global
 include $(top_srcdir)/contrib/contrib-global.mk
 endif
+
+# openGauss modules are C++ shared objects, never PIE executables.
+override CPPFLAGS := $(filter-out -fPIE -fpie,$(CPPFLAGS)) -fPIC
+override CXXFLAGS := $(filter-out -fPIE -fpie,$(CXXFLAGS)) -fPIC

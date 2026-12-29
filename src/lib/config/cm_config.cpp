@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  *  cm_config.cpp
@@ -287,7 +285,7 @@ int read_config_file(const char* file_path, int* err_no, bool inReload, int mall
     } else if ((301 <= g_nodeHeader.version) && (g_nodeHeader.version <= 400)) {
         g_only_dn_cluster = true;
         //only dn is a subset for multi az
-        g_multi_az_cluster = true;	
+        g_multi_az_cluster = true;
         g_one_master_multi_slave = true;
     }
     FREAD(&g_nodeHeader.time, 1, sizeof(int64), fd);
@@ -1272,7 +1270,7 @@ bool read_single_file_local(uint32 node_index)
                 }
 
                 if(strcmp(g_node[node_index].datanode[node_index].peerDatanodes[m].datanodePeerDataPath,
-                    g_node[i].datanode[j].datanodeLocalDataPath) == 0 
+                    g_node[i].datanode[j].datanodeLocalDataPath) == 0
                     && strcmp(g_node[node_index].datanode[node_index].peerDatanodes[m].datanodePeerHAIP[0],
                         g_node[i].datanode[j].datanodeListenIP[0]) == 0) {
                     if(g_nodeHeader.node == g_node[i].node) {

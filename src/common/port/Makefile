@@ -50,7 +50,7 @@ OBJS = $(LIBOBJS) chklocale.o dirmod.o erand48.o exec.o fls.o inet_net_ntop.o \
 	gs_thread.o gs_env_r.o gs_getopt_r.o \
 	gs_readdir.o gs_strerror.o gs_syscall_lock.o \
 	gs_system.o \
-	cipher.o tool_common.o \
+	cipher.o tool_common.o timingsafe_bcmp.o \
 	$(top_builddir)/src/gausskernel/storage/file/fio_device.o $(top_builddir)/src/gausskernel/storage/dss/fio_dss.o
 
 ifeq "${host_cpu}" "aarch64"

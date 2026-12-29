@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * planmain.cpp
@@ -9,7 +20,6 @@
  * shorn of features like subselects, inheritance, aggregates, grouping,
  * and so on.  (Those are the things planner.c deals with.)
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -320,19 +330,19 @@ RelOptInfo* query_planner(PlannerInfo* root, List* tlist,
  * Input parameters:
  * root describes the query to plan,
  * final_rel contains the RelOptInfo for the top level of joining,
- * rollup_groupclauses describes GROUP BY elements (which in itself is semantically 
+ * rollup_groupclauses describes GROUP BY elements (which in itself is semantically
  * insignificant) after adjusting the ordering to match ORDER BY,
  * rollup_lists describes reorder grouping sets of the query.
  *
  * Output parameters:
  * has_groupby recieves if it has a groupby,
- * *num_groups receives the estimated number of groups, or 1 if query 
+ * *num_groups receives the estimated number of groups, or 1 if query
  * does not use grouping.
  */
-bool get_number_of_groups(PlannerInfo* root, 
-                                RelOptInfo* final_rel, 
+bool get_number_of_groups(PlannerInfo* root,
+                                RelOptInfo* final_rel,
                                 double* num_groups,
-                                List* rollup_groupclauses, 
+                                List* rollup_groupclauses,
                                 List* rollup_lists)
 {
     Query* parse = root->parse;
@@ -437,9 +447,9 @@ bool get_number_of_groups(PlannerInfo* root,
  * Input parameters:
  * root describes the query to plan,
  * final_rel contains the RelOptInfo for the top level of joining,
- * num_groups describes the estimated number of groups, or 1 if query 
+ * num_groups describes the estimated number of groups, or 1 if query
  * does not use grouping.
- * 
+ *
  * tuple_fraction is interpreted as follows:
  *    0: expect all tuples to be retrieved (normal case)
  *    0 < tuple_fraction < 1: expect the given fraction of tuples available
@@ -450,8 +460,8 @@ bool get_number_of_groups(PlannerInfo* root,
  * therefore not redundant with limit_tuples.  We use limit_tuples to determine
  * whether a bounded sort can be used at runtime.
  */
-void update_tuple_fraction(PlannerInfo* root, 
-                                 RelOptInfo* final_rel, 
+void update_tuple_fraction(PlannerInfo* root,
+                                 RelOptInfo* final_rel,
                                  double* num_groups)
 {
     Query* parse = root->parse;
@@ -480,9 +490,9 @@ void update_tuple_fraction(PlannerInfo* root,
     }
 
     /*
-     * If there's grouping going on, convert tuple_fraction to fractional 
-     * form if it is absolute, and adjust it based on the knowledge that 
-     * grouping_planner will be doing grouping or aggregation work with 
+     * If there's grouping going on, convert tuple_fraction to fractional
+     * form if it is absolute, and adjust it based on the knowledge that
+     * grouping_planner will be doing grouping or aggregation work with
      * our result.
      *
      * This introduces some undesirable coupling between this code and
@@ -603,22 +613,25 @@ static Path* get_cheapest_prefix_sort_path(
  * Input parameters:
  * root describes the query to plan,
  * final_rel contains the RelOptInfo for the top level of joining,
- * num_groups describes the estimated number of groups, or 1 if query 
+ * num_groups describes the estimated number of groups, or 1 if query
  * does not use grouping,
  * has_groupby describes if it has a groupby.
+ * consider_explicit_sort allows an unordered path plus Sort to displace
+ * the cheapest presorted path.
  *
  * Output parameters:
  * *cheapest_path receives the overall-cheapest path for the query
  * *sorted_path receives the cheapest presorted path for the query,
  *				if any (NULL if there is no useful presorted path).
  */
-void generate_cheapest_and_sorted_path(PlannerInfo* root, 
+void generate_cheapest_and_sorted_path(PlannerInfo* root,
                                                  RelOptInfo* final_rel,
-                                                 Path** cheapest_path, 
-                                                 Path** sorted_path, 
-                                                 double* num_groups, 
+                                                 Path** cheapest_path,
+                                                 Path** sorted_path,
+                                                 double* num_groups,
                                                  bool has_groupby,
-                                                 bool has_limit)
+                                                 bool has_limit,
+                                                 bool consider_explicit_sort)
 {
     Path* cheapestpath = NULL;
     Path* sortedpath = NULL;
@@ -650,8 +663,12 @@ void generate_cheapest_and_sorted_path(PlannerInfo* root,
         cheapestpath != linitial(final_rel->cheapest_total_path)) {
         sortedpath = NULL;
     } else {
-        sortedpath = get_cheapest_fractional_path_for_pathkeys(
-            final_rel->pathlist, root->query_pathkeys, NULL, tuple_fraction, (has_groupby && has_limit));
+        if (root->cost_partition_minmax && needs_partition_minmax_cost(final_rel)) {
+            sortedpath = get_cheapest_partition_minmax_path(root, final_rel);
+        } else {
+            sortedpath = get_cheapest_fractional_path_for_pathkeys(
+                final_rel->pathlist, root->query_pathkeys, NULL, tuple_fraction, (has_groupby && has_limit));
+        }
 
         Path* prefixSortPath =
             get_cheapest_prefix_sort_path(root, final_rel, tuple_fraction, limit_tuples);
@@ -672,7 +689,7 @@ void generate_cheapest_and_sorted_path(PlannerInfo* root,
      * cheapest-total path.  Here we need consider only the behavior at the
      * tuple fraction point.
      */
-    if (sortedpath != NULL) {
+    if (sortedpath != NULL && consider_explicit_sort) {
         Path sort_path; /* dummy for result of cost_sort */
 
         if (root->query_pathkeys == NIL || pathkeys_contained_in(root->query_pathkeys, cheapestpath->pathkeys)) {

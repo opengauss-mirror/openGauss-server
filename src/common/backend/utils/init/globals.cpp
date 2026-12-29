@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /*-------------------------------------------------------------------------
  *
  * globals.c
@@ -65,25 +77,29 @@ bool will_shutdown = false;
  *    version num range detail for openGauss:
  *      version | start at | release at | reserve to
  *      --------+----------+------------+------------
- *       1.0.X  |  00000   |   92072    |   92086   
- *       1.1.X  |  92087   |   92298    |   92298   
- *       2.0.X  |  92298   |   92298    |   92303   
- *       2.1.X  |  92304   |   92421    |   92423   
- *       3.0.X  |  92424   |   92605    |   92655   
- *       3.1.X  |    -     |     -      |     -     
- *       5.0.X  |  92656   |   92848    |   92898   
+ *       1.0.X  |  00000   |   92072    |   92086
+ *       1.1.X  |  92087   |   92298    |   92298
+ *       2.0.X  |  92298   |   92298    |   92303
+ *       2.1.X  |  92304   |   92421    |   92423
+ *       3.0.X  |  92424   |   92605    |   92655
+ *       3.1.X  |    -     |     -      |     -
+ *       5.0.X  |  92656   |   92848    |   92898
  *       6.0.X  |  92899   |   92950    |   92999
  *       7.0.X  |  93000   |   93102    |   93152
  *       NEXT   |  93153   |     ?      |     ?
  *
  ********************************************/
 
-const uint32 GRAND_VERSION_NUM = 93172;
+const uint32 GRAND_VERSION_NUM = 93178;
 
 /********************************************
  * 2.VERSION NUM FOR EACH FEATURE
  *   Please write indescending order.
  ********************************************/
+const uint32 INDEX_SCAN_OPTIMIZATION_VERSION_NUM = 93178;
+const uint32 PG_STATS_HISTORY_ACL_VERSION_NUM = 93176;
+const uint32 PARTITION_SCAN_OPTIMIZATION_VERSION_NUM = 93174;
+const uint32 SUBSCRIPTION_PARALLEL_APPLY_VERSION_NUM = 93173;
 const uint32 BATCH_INSERT_VERSION_NUM = 93172;
 const uint32 WDR_UNUSED_INDEX_ATTR_VERSION_NUM = 93171;
 const uint32 CLASS_VITAL_INFO_VERSION2_NUM = 93170;

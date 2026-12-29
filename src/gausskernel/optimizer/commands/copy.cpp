@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * copy.cpp
  *		Implements the COPY utility command
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -90,6 +100,7 @@
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
+#include "utils/int8.h"
 #include "utils/formatting.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -301,13 +312,13 @@ static void EstCopyMemInfo(Relation rel, UtilityDesc* desc);
 
 static int CopyFromCompressAndInsertBatch(PageCompress* pcState, EState* estate, CommandId mycid, int hi_options,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    HeapTuple* bufferedTuples, bool isLast, Relation heapRelation, Partition partition, int2 bucketId);
+    HeapTuple* bufferedTuples, bool isLast, Relation heapRelation, Partition partition);
 
 CopyFromManager initCopyFromManager(MemoryContext parent, Relation heapRel, bool isInsertSelect = false, bool isPartKeyConst = false);
 void deinitCopyFromManager(CopyFromManager mgr);
 static void newMemCxt(CopyFromManager mgr, int num);
 static CopyFromMemCxt findMemCxt(CopyFromManager mgr, bool* found);
-CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, int2 bucketId, bool* toFlush);
+CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, bool* toFlush);
 
 static void exportWriteHeaderLine(CopyState cstate);
 static void exportInitOutBuffer(CopyState cstate);
@@ -320,6 +331,9 @@ static void RemoteExportFlushData(CopyState cstate);
 static bool CopyReadLine(CopyState cstate);
 static bool CopyReadLineText(CopyState cstate);
 static bool CopyReadLineTextScalar(CopyState cstate);
+static bool CopyLineIsAllAscii(const char* s, int len);
+static bool CopyCanUseTextAttrFastPath(CopyState cstate);
+static int CopyReadAttributesTextFast(CopyState cstate);
 static void bulkload_set_readattrs_func(CopyState cstate);
 static void bulkload_init_time_format(CopyState cstate);
 static Datum CopyReadBinaryAttribute(
@@ -1066,6 +1080,7 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
     Oid relid;
 
     stmt->hashstate.has_histhash = false;
+#ifdef ENABLE_MULTIPLE_NODES
     /*
      * we can't retry gsql \copy from command and JDBC 'CopyManager.copyIn' operation,
      * since these kinds of copy from fetch data from client, so we disallow CN Retry here.
@@ -1073,6 +1088,7 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
     if (is_from && pipe) {
         StmtRetrySetQuerytUnsupportedFlag();
     }
+#endif
 
     WHITEBOX_TEST_STUB("DoCopy_Begin", WhiteboxDefaultErrorEmit);
 
@@ -1094,9 +1110,13 @@ Oid DoCopy(CopyStmt* stmt, const char* queryString, uint64 *processed)
 
         TrForbidAccessRbObject(RelationRelationId, RelationGetRelid(rel), stmt->relation->relname);
 
+#ifdef ENABLE_MULTIPLE_NODES
         if (STMT_RETRY_ENABLED) {
         // do noting for now, if query retry is on, just to skip validateTempRelation here
         } else if (rel != NULL && rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(rel->rd_rel->relnamespace)) {
+#else
+        if (rel != NULL && rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP && !validateTempNamespace(rel->rd_rel->relnamespace)) {
+#endif
             heap_close(rel, (is_from ? RowExclusiveLock : AccessShareLock));
             ereport(ERROR,
                 (errcode(ERRCODE_INVALID_TEMP_OBJECTS),
@@ -3384,7 +3404,7 @@ static uint64 CopyTo(CopyState cstate, bool isFirst, bool isLast)
                 Tuple tuple;
                 TableScanDesc scandesc;
                 scandesc = scan_handler_tbl_beginscan(cstate->curPartionRel, GetActiveSnapshot(), 0, NULL);
-                while ((tuple = scan_handler_tbl_getnext(scandesc, ForwardScanDirection, cstate->curPartionRel)) != NULL) {
+                while ((tuple = scan_handler_tbl_getnext(scandesc, ForwardScanDirection)) != NULL) {
                     CHECK_FOR_INTERRUPTS();
 
                     /* Deconstruct the tuple ... faster than repeated heap_getattr */
@@ -3829,7 +3849,7 @@ CopyFromManager initCopyFromManager(MemoryContext parent, Relation heapRel, bool
 
     mgr = (CopyFromManager)palloc0(sizeof(CopyFromManagerData));
     mgr->parent = parent;
-    mgr->isPartRel = (RELATION_IS_PARTITIONED(heapRel) && !isPartKeyConst) || RELATION_OWN_BUCKET(heapRel);
+    mgr->isPartRel = RELATION_IS_PARTITIONED(heapRel) && !isPartKeyConst;
     if (!mgr->isPartRel) {
         CopyFromBulk bulk;
 
@@ -3845,8 +3865,7 @@ CopyFromManager initCopyFromManager(MemoryContext parent, Relation heapRel, bool
             mgr->numFreeMemCxt = 0;
             mgr->maxMemCxt = 0;
             mgr->memCxt = NULL;
-            mgr->switchKey.partOid = InvalidOid;
-            mgr->switchKey.bucketId = InvalidBktId;
+            mgr->switchPartOid = InvalidOid;
             bulk->memCxt = copyFromMemCxt = (CopyFromMemCxt)palloc(sizeof(CopyFromMemCxtData));
             copyFromMemCxt->memCxtCandidate = AllocSetContextCreate(mgr->parent,
                 "BulkMemory",
@@ -3864,7 +3883,6 @@ CopyFromManager initCopyFromManager(MemoryContext parent, Relation heapRel, bool
 
         bulk->numTuples = 0;
         bulk->partOid = InvalidOid;
-        bulk->bucketId = InvalidBktId;
         bulk->sizeTuples = 0;
     } else {
         mgr->numMemCxt = 0;
@@ -3879,13 +3897,12 @@ CopyFromManager initCopyFromManager(MemoryContext parent, Relation heapRel, bool
         securec_check(rc, "", "");
         hashCtrl.hcxt = (MemoryContext)parent;
         hashCtrl.hash = tag_hash;
-        hashCtrl.keysize = sizeof(CopyFromBulkKey);
+        hashCtrl.keysize = sizeof(Oid);
         hashCtrl.entrysize = sizeof(CopyFromBulkData);
         flags = (HASH_CONTEXT | HASH_FUNCTION | HASH_ELEM);
         mgr->hash = hash_create("CopyFromHashTable", mgr->maxMemCxt, &hashCtrl, flags);
 
-        mgr->switchKey.partOid = InvalidOid;
-        mgr->switchKey.bucketId = InvalidBktId;
+        mgr->switchPartOid = InvalidOid;
     }
 
     (void)MemoryContextSwitchTo(oldCxt);
@@ -3946,10 +3963,10 @@ CopyFromMemCxt findMemCxt(CopyFromManager mgr, bool* found)
     return copyFromMemCxt;
 }
 
-CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, int2 bucketId, bool* toFlush)
+CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, bool* toFlush)
 {
     CopyFromBulk bulk = NULL;
-    CopyFromBulkKey key = {partOid, bucketId};
+    Oid key = partOid;
     MemoryContext oldCxt = NULL;
     bool found = false;
 
@@ -3957,7 +3974,7 @@ CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, int2 bucketId, bool* toF
     *toFlush = false;
 
     /* case1: without partition tables */
-    if (!mgr->isPartRel && bucketId == InvalidBktId) {
+    if (!mgr->isPartRel) {
         Assert(InvalidOid == mgr->bulk->partOid || mgr->bulk->partOid == partOid);
         return mgr->bulk;
     }
@@ -3967,13 +3984,11 @@ CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, int2 bucketId, bool* toF
     if (found) {
         Assert(bulk->memCxt != NULL);
         Assert(partOid == bulk->partOid);
-        Assert(bucketId == bulk->bucketId);
         return bulk;
     }
 
     /* case3: a new bulk is allocated */
     bulk->partOid = InvalidOid;
-    bulk->bucketId = InvalidBktId;
     bulk->sizeTuples = 0;
     bulk->numTuples = 0;
     bulk->maxTuples = -1;
@@ -3985,7 +4000,6 @@ CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, int2 bucketId, bool* toF
         copyFromMemCxt->chunk[copyFromMemCxt->nextBulk++] = bulk;
 
         bulk->partOid = partOid;
-        bulk->bucketId = bucketId;
         bulk->maxTuples = DEF_BUFFERED_TUPLES;
         oldCxt = MemoryContextSwitchTo(copyFromMemCxt->memCxtCandidate);
 
@@ -3998,8 +4012,7 @@ CopyFromBulk findBulk(CopyFromManager mgr, Oid partOid, int2 bucketId, bool* toF
 
     /* case4: have to flush and recycle the fullest bulk */
     *toFlush = true;
-    mgr->switchKey.partOid = partOid;
-    mgr->switchKey.bucketId = bucketId;
+    mgr->switchPartOid = partOid;
     return bulk;
 }
 
@@ -4058,8 +4071,7 @@ void CopyFromBulkInsert(EState* estate, CopyFromBulk bulk, PageCompress* pcState
             (HeapTuple*)bulk->tuples,
             forceToFlush,
             insertRel,
-            partition,
-            bulk->bucketId);
+            partition);
         Assert(!forceToFlush || (nInsertedTuples == bulk->numTuples));
 
         /* Note: There are two cases:
@@ -4085,8 +4097,7 @@ void CopyFromBulkInsert(EState* estate, CopyFromBulk bulk, PageCompress* pcState
             bistate,
             bulk->numTuples,
             (Tuple*)bulk->tuples,
-            partition,
-            bulk->bucketId);
+            partition);
         bulk->numTuples = 0;
         bulk->sizeTuples = 0;
     }
@@ -4298,7 +4309,6 @@ uint64 CopyFrom(CopyState cstate)
     BulkInsertState bistate;
     uint64 processed = 0;
 
-    int2 bucketid = InvalidBktId;
     bool useHeapMultiInsert = false;
     bool isPartitionRel = false;
     bool resetPerTupCxt = false;
@@ -4307,8 +4317,6 @@ uint64 CopyFrom(CopyState cstate)
     Size PerTupCxtSize = 0;
 
     List *partitionList = NIL;
-    bool hasPartition = false;
-    bool hasBucket = false;
     MemInfoArg* CopyMem = NULL;
     bool needflush = false;
     bool isForeignTbl = false; /* Whether this foreign table support COPY */
@@ -4421,8 +4429,6 @@ uint64 CopyFrom(CopyState cstate)
 
     resultRelationDesc = resultRelInfo->ri_RelationDesc;
     isPartitionRel = RELATION_IS_PARTITIONED(resultRelationDesc);
-    hasBucket = RELATION_OWN_BUCKET(resultRelationDesc);
-    hasPartition = isPartitionRel || hasBucket;
     needflush = ((hi_options & TABLE_INSERT_SKIP_WAL) || enable_heap_bcm_data_replication())
                 && !RelationIsForeignTable(cstate->rel) && !RelationIsStream(cstate->rel)
                 && !RelationIsSegmentTable(cstate->rel);
@@ -4854,7 +4860,7 @@ uint64 CopyFrom(CopyState cstate)
                 {
                     if (TrySaveImportError(cstate)) {
                         if (useHeapMultiInsert) {
-                            if (hasPartition) {
+                            if (isPartitionRel) {
                                 int cnt = 0;
                                 Assert(mgr->isPartRel);
                                 for (cnt = 0; cnt < mgr->numMemCxt; cnt++) {
@@ -5052,9 +5058,6 @@ uint64 CopyFrom(CopyState cstate)
 
                 CheckIndexDisableValid(resultRelInfo, estate);
 
-                if (hasBucket) {
-                    bucketid = computeTupleBucketId(resultRelationDesc, (HeapTuple)tuple);
-                }
 
                 if (useHeapMultiInsert) {
                     bool toFlush = false;
@@ -5070,10 +5073,10 @@ uint64 CopyFrom(CopyState cstate)
                     } else {
                         targetOid = RelationGetRelid(resultRelationDesc);
                     }
-                    bulk = findBulk(mgr, targetOid, bucketid, &toFlush);
+                    bulk = findBulk(mgr, targetOid, &toFlush);
                     /* step 2: check bulk-insert */
-                    Assert(hasPartition || (toFlush == false));
-                    Assert(!toFlush || InvalidOid != mgr->switchKey.partOid);
+                    Assert(isPartitionRel || (toFlush == false));
+                    Assert(!toFlush || InvalidOid != mgr->switchPartOid);
                     if (toFlush) {
                         (void)CopyFromChunkInsert<false>(cstate,
                             estate,
@@ -5092,8 +5095,8 @@ uint64 CopyFrom(CopyState cstate)
                     }
 
                     /* step 3: cache tuples as many as possible */
-                    Assert(hasPartition == (InvalidOid != bulk->partOid));
-                    tableam_tops_add_to_bulk(cstate->rel, bulk, (Tuple) tuple, hasPartition);
+                    Assert(isPartitionRel == (InvalidOid != bulk->partOid));
+                    tableam_tops_add_to_bulk(cstate->rel, bulk, (Tuple) tuple, isPartitionRel);
                     PerTupCxtSize += ((HeapTuple)tuple)->t_len;
                     /* step 4: check and flush the full bulk */
                     if (isBulkFull(bulk)) {
@@ -5109,7 +5112,7 @@ uint64 CopyFrom(CopyState cstate)
                             bistate);
                     }
 
-                    if (hasPartition) {
+                    if (isPartitionRel) {
                         resetPerTupCxt = resetPerTupCxt || (PerTupCxtSize >= MAX_TUPLES_SIZE);
                     }
 
@@ -5153,21 +5156,11 @@ uint64 CopyFrom(CopyState cstate)
 
                         targetRel = heaprel;
 
-                        if (bucketid != InvalidBktId) {
-                            searchHBucketFakeRelation(
-                                estate->esfRelations, estate->es_query_cxt, heaprel, bucketid, targetRel);
-                        }
-
                         (void)tableam_tuple_insert(targetRel, tuple, mycid, 0, NULL);
 
                         if (needflush) {
                             partitionList = list_append_unique_oid(partitionList, partitionid);
                         }
-                    } else if (hasBucket) {
-                        Assert(bucketid != InvalidBktId);
-                        searchHBucketFakeRelation(
-                            estate->esfRelations, estate->es_query_cxt, cstate->rel, bucketid, targetRel);
-                        (void)tableam_tuple_insert(targetRel, tuple, mycid, 0, NULL);
                     } else {
                         targetRel = cstate->rel;
                         (void)tableam_tuple_insert(targetRel, tuple, mycid, 0, NULL);
@@ -5201,11 +5194,10 @@ uint64 CopyFrom(CopyState cstate)
                             pTSelf,
                             estate,
                             isPartitionRel ? heaprel : NULL,
-                            isPartitionRel ? partition : NULL,
-                            bucketid, NULL, NULL);
+                            isPartitionRel ? partition : NULL, NULL, NULL);
 
                     /* AFTER ROW INSERT Triggers */
-                    ExecARInsertTriggers(estate, resultRelInfo, partitionid, bucketid, (HeapTuple)tuple,
+                    ExecARInsertTriggers(estate, resultRelInfo, partitionid, (HeapTuple)tuple,
                         recheckIndexes);
 
                     list_free(recheckIndexes);
@@ -5263,7 +5255,7 @@ uint64 CopyFrom(CopyState cstate)
 
     /* Flush any remaining buffered tuples */
     if (useHeapMultiInsert) {
-        if (hasPartition) {
+        if (isPartitionRel) {
             int cnt = 0;
             Assert(mgr->isPartRel);
             for (cnt = 0; cnt < mgr->numMemCxt; cnt++) {
@@ -5517,8 +5509,7 @@ static void InitCopyMemArg(CopyState cstate, MemInfoArg* CopyMem)
 }
 
 static void CopyFromUpdateIndexAndRunAfterRowTrigger(EState* estate, ResultRelInfo* resultRelInfo,
-    TupleTableSlot* myslot, HeapTuple* bufferedTuples, int nBufferedTuples, Oid partitionOid, Partition partition,
-    int2 bucketid)
+    TupleTableSlot* myslot, HeapTuple* bufferedTuples, int nBufferedTuples, Oid partitionOid, Partition partition)
 {
     int i;
     Relation actualHeap = resultRelInfo->ri_RelationDesc;
@@ -5544,9 +5535,8 @@ static void CopyFromUpdateIndexAndRunAfterRowTrigger(EState* estate, ResultRelIn
                 &(bufferedTuples[i]->t_self),
                 estate,
                 ispartitionedtable ? actualHeap : NULL,
-                ispartitionedtable ? partition : NULL,
-                bucketid, NULL, NULL);
-            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bucketid, bufferedTuples[i], recheckIndexes);
+                ispartitionedtable ? partition : NULL, NULL, NULL);
+            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bufferedTuples[i], recheckIndexes);
             list_free(recheckIndexes);
         }
     } else if (resultRelInfo->ri_TrigDesc != NULL && resultRelInfo->ri_TrigDesc->trig_insert_after_row) {
@@ -5556,7 +5546,7 @@ static void CopyFromUpdateIndexAndRunAfterRowTrigger(EState* estate, ResultRelIn
          */
         for (i = 0; i < nBufferedTuples; i++) {
             Assert(ItemPointerIsValid(&(bufferedTuples[i]->t_self)));
-            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bucketid, bufferedTuples[i], NIL);
+            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bufferedTuples[i], NIL);
         }
     }
 }
@@ -5582,7 +5572,7 @@ void RollbackData(Relation rel, EState* estate, int nBufferedTuples, HeapTuple* 
 
 void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiOptions,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate,
-    HeapTuple bufferedTuple, Partition partition, int2 bucketId)
+    HeapTuple bufferedTuple, Partition partition)
 {
     MemoryContext oldcontext;
     Relation actualHeap = resultRelInfo->ri_RelationDesc;
@@ -5591,14 +5581,13 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
     bool isgpi = false;
     ConflictInfoData conflictInfo;
     Oid conflictPartOid = InvalidOid;
-    int2 conflictBucketid = InvalidBktId;
     int i = 0;
 
     ExecStoreTuple(bufferedTuple, myslot, InvalidBuffer, false);
-    if (!ExecCheckIndexConstraints(myslot, estate, 
+    if (!ExecCheckIndexConstraints(myslot, estate,
         actualHeap,
         partition,
-        &isgpi, bucketId, &conflictInfo, &conflictPartOid, &conflictBucketid)) {
+        &isgpi, &conflictInfo, &conflictPartOid)) {
         ereport(WARNING,
                (errmsg("duplicate key value violates unique constraint in table \"%s\"",
                 RelationGetRelationName(actualHeap))));
@@ -5606,7 +5595,7 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
     }
 
     (void)tableam_tuple_insert(rel, bufferedTuple, mycid, hiOptions, bistate);
-        
+
     oldcontext = MemoryContextSwitchTo(GetPerTupleMemoryContext(estate));
 
 #ifdef ENABLE_HTAP
@@ -5625,9 +5614,8 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
             &(bufferedTuple->t_self),
             estate,
             ispartitionedtable ? actualHeap : NULL,
-            ispartitionedtable ? partition : NULL,
-            bucketId, NULL, NULL);
-        ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bucketId, (HeapTuple)bufferedTuple,
+            ispartitionedtable ? partition : NULL, NULL, NULL);
+        ExecARInsertTriggers(estate, resultRelInfo, partitionOid, (HeapTuple)bufferedTuple,
             recheckIndexes);
             list_free(recheckIndexes);
     } else if (resultRelInfo->ri_TrigDesc != NULL && resultRelInfo->ri_TrigDesc->trig_insert_after_row) {
@@ -5635,7 +5623,7 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
          * There's no indexes, but see if we need to run AFTER ROW INSERT triggers
          * anyway.
          */
-        ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bucketId, (HeapTuple)bufferedTuple, NIL);
+        ExecARInsertTriggers(estate, resultRelInfo, partitionOid, (HeapTuple)bufferedTuple, NIL);
     }
 
     estate->es_processed++;
@@ -5643,14 +5631,14 @@ void InsertABufferedTuple(Relation rel, EState* estate, CommandId mycid, int hiO
 
 void InsertInSingleMode(Relation rel, EState* estate, CommandId mycid, int hiOptions,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    HeapTuple* bufferedTuples, Partition partition, int2 bucketId)
+    HeapTuple* bufferedTuples, Partition partition)
 {
     int i = 0;
     estate->es_processed = 0;
     RollbackData(rel, estate, nBufferedTuples, bufferedTuples, hiOptions);
     for (i = 0; i < nBufferedTuples; i++) {
         InsertABufferedTuple(rel, estate, mycid, hiOptions, resultRelInfo, myslot, bistate,
-            bufferedTuples[i], partition, bucketId);
+            bufferedTuples[i], partition);
     }
 }
 
@@ -5661,7 +5649,7 @@ void InsertInSingleMode(Relation rel, EState* estate, CommandId mycid, int hiOpt
  */
 void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_options,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    HeapTuple* bufferedTuples, Partition partition, int2 bucketId)
+    HeapTuple* bufferedTuples, Partition partition)
 {
     MemoryContext oldcontext;
     int i;
@@ -5670,7 +5658,7 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
     Oid partitionOid = InvalidOid;
     bool ignore = DB_IS_CMPT(B_FORMAT) && estate->es_plannedstmt != NULL && estate->es_plannedstmt->hasIgnore;
     bool tryInSingleMode = false;
- 
+
 
     if (bufferedTuples == NULL)
         return;
@@ -5682,9 +5670,6 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
         ispartitionedtable = true;
     }
 
-    if (bucketId != InvalidBktId) {
-        searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, rel, bucketId, rel);
-    }
     /*
      * heap_multi_insert leaks memory, so switch to short-lived memory context
      * before calling it.
@@ -5720,8 +5705,7 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
                     &(((HeapTuple)bufferedTuples[i])->t_self),
                     estate,
                     ispartitionedtable ? actualHeap : NULL,
-                    ispartitionedtable ? partition : NULL,
-                    bucketId, NULL, NULL);
+                    ispartitionedtable ? partition : NULL, NULL, NULL);
             }
             PG_CATCH();
             {
@@ -5738,9 +5722,9 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
             PG_END_TRY();
             if (tryInSingleMode == true) {
                 return InsertInSingleMode(rel, estate, mycid, hi_options, resultRelInfo, myslot, bistate, nBufferedTuples,
-                                          bufferedTuples, partition, bucketId);
+                                          bufferedTuples, partition);
             }
-            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bucketId, (HeapTuple)bufferedTuples[i],
+            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, (HeapTuple)bufferedTuples[i],
                 recheckIndexes);
             list_free(recheckIndexes);
         }
@@ -5750,7 +5734,7 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
          * anyway.
          */
         for (i = 0; i < nBufferedTuples; i++)
-            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bucketId, (HeapTuple)bufferedTuples[i], NIL);
+            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, (HeapTuple)bufferedTuples[i], NIL);
     }
 }
 
@@ -5761,7 +5745,7 @@ void CopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hi_o
  */
 void UHeapCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hiOptions,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    UHeapTuple* bufferedTuples, Partition partition, int2 bucketId)
+    UHeapTuple* bufferedTuples, Partition partition)
 {
     MemoryContext oldcontext;
     int i;
@@ -5779,9 +5763,6 @@ void UHeapCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int
         ispartitionedtable = true;
     }
 
-    if (bucketId != InvalidBktId) {
-        searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, rel, bucketId, rel);
-    }
     /*
      * heap_multi_insert leaks memory, so switch to short-lived memory context
      * before calling it.
@@ -5832,9 +5813,8 @@ void UHeapCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int
                 &(((UHeapTuple)bufferedTuples[i])->ctid),
                 estate,
                 ispartitionedtable ? actualHeap : NULL,
-                ispartitionedtable ? partition : NULL,
-                bucketId, NULL, NULL);
-            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bucketId, (HeapTuple)bufferedTuples[i],
+                ispartitionedtable ? partition : NULL, NULL, NULL);
+            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, (HeapTuple)bufferedTuples[i],
                 recheckIndexes);
             list_free(recheckIndexes);
         }
@@ -5844,7 +5824,7 @@ void UHeapCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int
          * anyway.
          */
         for (i = 0; i < nBufferedTuples; i++) {
-            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, bucketId, (HeapTuple)bufferedTuples[i], NIL);
+            ExecARInsertTriggers(estate, resultRelInfo, partitionOid, (HeapTuple)bufferedTuples[i], NIL);
         }
     }
 }
@@ -5873,7 +5853,7 @@ void FlushInsertSelectBulk(DistInsertSelectState* node, EState* estate, bool can
     List** partListForChunkInsert = (needflush && RelationIsPartitioned(resultRelationDesc) ? partitionList : NULL);
     if (node->mgr->isPartRel) {
         int cnt = 0;
-        Assert(RELATION_IS_PARTITIONED(resultRelationDesc) || RELATION_CREATE_BUCKET(resultRelationDesc));
+        Assert(RELATION_IS_PARTITIONED(resultRelationDesc));
         for (cnt = 0; cnt < node->mgr->numMemCxt; cnt++) {
             CopyFromMemCxt copyFromMemCxt = node->mgr->memCxt[cnt];
             if (copyFromMemCxt->memCxtSize > 0) {
@@ -5934,7 +5914,7 @@ void FlushInsertSelectBulk(DistInsertSelectState* node, EState* estate, bool can
 /* the same to CopyFromInsertBatch, but compress first. */
 static int CopyFromCompressAndInsertBatch(PageCompress* pcState, EState* estate, CommandId mycid, int hi_options,
     ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-    HeapTuple* bufferedTuples, bool isLast, Relation heapRelation, Partition partition, int2 bucketId)
+    HeapTuple* bufferedTuples, bool isLast, Relation heapRelation, Partition partition)
 {
     MemoryContext oldcontext;
     MemoryContext selfcontext;
@@ -5947,9 +5927,6 @@ static int CopyFromCompressAndInsertBatch(PageCompress* pcState, EState* estate,
     Assert((pcState != NULL) && (estate != NULL) && (myslot != NULL));
     Assert(resultRelInfo != NULL);
 
-    if (bucketId != InvalidBktId) {
-        searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, heapRelation, bucketId, heapRelation);
-    }
     pcState->SetBatchTuples(bufferedTuples, nBufferedTuples, isLast);
 
     /* heap_multi_insert() will alloc new memory, so switch to private memcontext for one page. */
@@ -5988,7 +5965,7 @@ static int CopyFromCompressAndInsertBatch(PageCompress* pcState, EState* estate,
     /* according to openGauss, After this buffer is handled, update index and run trigger one time */
     partitionId = OidIsValid(heapRelation->parentId) ? RelationGetRelid(heapRelation) : InvalidOid;
     CopyFromUpdateIndexAndRunAfterRowTrigger(
-        estate, resultRelInfo, myslot, bufferedTuples, total, partitionId, partition, bucketId);
+        estate, resultRelInfo, myslot, bufferedTuples, total, partitionId, partition);
 
     /* move the remains within this buffer ahead. */
     int remain = pcState->Remains();
@@ -6281,6 +6258,20 @@ CopyState BeginCopyFrom(Relation rel, const char* filename, List* attnamelist,
     cstate->num_defaults = num_defaults;
     cstate->attr_encodings = attr_encodings;
     cstate->in_convert_funcs = in_convert_funcs;
+
+    /* Flatten attnumlist once so NextCopyFrom can walk columns by index. */
+    cstate->attnums_count = list_length(cstate->attnumlist);
+    if (cstate->attnums_count > 0) {
+        ListCell* attCell = NULL;
+        int attIdx = 0;
+
+        cstate->attnums = (int*)palloc(cstate->attnums_count * sizeof(int));
+        foreach (attCell, cstate->attnumlist) {
+            cstate->attnums[attIdx++] = lfirst_int(attCell);
+        }
+    }
+    /* Date/time input may pass a fourth format argument. */
+    cstate->in_fcinfo = (FunctionCallInfo)palloc(SizeForFunctionCallInfo(COPY_INPUT_FCINFO_NARGS));
 
     if (func) {
         progressVals[1] = PROGRESS_COPY_TYPE_CALLBACK;
@@ -6583,15 +6574,49 @@ Datum InputFunctionCallForBulkload(CopyState cstate, FmgrInfo* flinfo, char* str
     int encoding, FmgrInfo* convert_finfo)
 {
     FunctionCallInfo fcinfo = NULL;
-    Datum result;
+    Datum result = (Datum)0;
     bool pushed = false;
     short nargs = 3;
     char* date_time_fmt = NULL;
     char* converted_str = NULL;
     int db_encoding = GetDatabaseEncoding();
+    bool intFastPath = false;
 
-    if (str == NULL && flinfo->fn_strict)
+    if (str == NULL && flinfo->fn_strict) {
         return (Datum)0; /* just return null result */
+    }
+
+    if (str != NULL && db_encoding != encoding) {
+        converted_str = try_fast_encoding_conversion(str, strlen(str), db_encoding, encoding, (void*)convert_finfo);
+    } else {
+        converted_str = str;
+    }
+
+    /*
+     * Common integer columns skip fmgr setup. Fall back when compatibility
+     * flags change int2in/int4in/int8in behavior.
+     */
+    if (converted_str != NULL && !(DB_IS_CMPT(A_FORMAT) && ACCEPT_FLOAT_STR_AS_INT)) {
+        if (flinfo->fn_addr == int2in) {
+            intFastPath = true;
+            result = Int16GetDatum(pg_strtoint16(converted_str, false));
+        } else if (flinfo->fn_addr == int4in && u_sess->parser_cxt.fmt_str == NULL) {
+            intFastPath = true;
+            result = Int32GetDatum(pg_strtoint32(converted_str, false));
+        } else if (flinfo->fn_addr == int8in) {
+            int64 i64 = 0;
+
+            intFastPath = true;
+            (void)scanint8(converted_str, false, &i64, false);
+            result = Int64GetDatum(i64);
+        }
+    }
+    if (intFastPath) {
+        if (converted_str != str) {
+            pfree_ext(converted_str);
+        }
+        return result;
+    }
 
     SPI_STACK_LOG("push cond", NULL, NULL);
     pushed = SPI_push_conditional();
@@ -6628,13 +6653,13 @@ Datum InputFunctionCallForBulkload(CopyState cstate, FmgrInfo* flinfo, char* str
         } break;
     }
 
-    fcinfo = (FunctionCallInfoData*)palloc0(SizeForFunctionCallInfo(nargs));
-    InitFunctionCallInfoData(*fcinfo, flinfo, nargs, InvalidOid, NULL, NULL);
-    if (str != NULL && db_encoding != encoding) {
-        converted_str = try_fast_encoding_conversion(str, strlen(str), db_encoding, encoding, (void*)convert_finfo);
+    fcinfo = cstate->in_fcinfo;
+    if (fcinfo == NULL) {
+        fcinfo = (FunctionCallInfoData*)palloc0(SizeForFunctionCallInfo(nargs));
     } else {
-        converted_str = str;
+        MemSet(fcinfo, 0, SizeForFunctionCallInfo(nargs));
     }
+    InitFunctionCallInfoData(*fcinfo, flinfo, nargs, InvalidOid, NULL, NULL);
 
     fcinfo->args[0].value = CStringGetDatum(converted_str);
     fcinfo->args[1].value = ObjectIdGetDatum(typioparam);
@@ -6720,7 +6745,7 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
     tupDesc = RelationGetDescr(cstate->rel);
     attr = tupDesc->attrs;
     num_phys_attrs = tupDesc->natts;
-    attr_count = list_length(cstate->attnumlist);
+    attr_count = (cstate->attnums != NULL) ? cstate->attnums_count : list_length(cstate->attnumlist);
     nfields = file_has_oids ? (attr_count + 1) : attr_count;
 
     /* Initialize all values for row to NULL */
@@ -6757,7 +6782,6 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
 
     if (!IS_BINARY(cstate)) {
         char** field_strings;
-        ListCell* cur = NULL;
         int fldct;      // total num of field in file
         int fieldno;    // current field count
         char* string = NULL;
@@ -6820,8 +6844,8 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
         }
 
         /* Loop to read the user attributes on the line. */
-        foreach (cur, cstate->attnumlist) {
-            int attnum = lfirst_int(cur);
+        for (i = 0; i < attr_count; i++) {
+            int attnum = (cstate->attnums != NULL) ? cstate->attnums[i] : list_nth_int(cstate->attnumlist, i);
             int m = attnum - 1;
 
             /* Skip the hidden distribute column */
@@ -6878,7 +6902,6 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
     } else {
         /* binary */
         int16 fld_count;
-        ListCell* cur = NULL;
 
         cstate->cur_lineno++;
 
@@ -6965,12 +6988,14 @@ bool NextCopyFrom(CopyState cstate, ExprContext* econtext, Datum* values, bool* 
         }
 
         i = 0;
-        foreach (cur, cstate->attnumlist) {
-            int attnum = lfirst_int(cur);
+        for (int ai = 0; ai < attr_count; ai++) {
+            int attnum = (cstate->attnums != NULL) ? cstate->attnums[ai] : list_nth_int(cstate->attnumlist, ai);
             int m = attnum - 1;
 
             /* Skip the hidden distribute column */
-            if (pseudoTsDistcol && m == tgt_col_num) continue;
+            if (pseudoTsDistcol && m == tgt_col_num) {
+                continue;
+            }
 
             cstate->cur_attname = NameStr(attr[m].attname);
             i++;
@@ -7146,6 +7171,38 @@ void EndCopyFrom(CopyState cstate)
 }
 
 /*
+ * True when every byte is 0x01-0x7F. Such a line is valid in the usual
+ * server encodings, so COPY can skip pg_verify_mbstr for ASCII-only input.
+ */
+static bool CopyLineIsAllAscii(const char* s, int len)
+{
+    int i = 0;
+
+    if (len <= 0) {
+        return true;
+    }
+
+#ifndef USE_NO_SIMD
+    for (; i + (int)sizeof(Vector8) <= len; i += (int)sizeof(Vector8)) {
+        Vector8 chunk;
+
+        vector8_load(&chunk, (const uint8*)(s + i));
+        if (vector8_is_highbit_set(chunk) || vector8_has_zero(chunk)) {
+            return false;
+        }
+    }
+#endif
+    for (; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+
+        if (c == 0 || c >= 0x80) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/*
  * Read the next input line and stash it in line_buf, with conversion to
  * server encoding.
  *
@@ -7266,6 +7323,15 @@ retry:
         char* cvt = NULL;
 
         CopyCheckTranscodeLineSize(cstate);
+        /*
+         * Same encoding and every byte is ASCII: the line is already valid
+         * server text, including UTF8. Skip the per-line multibyte walk.
+         */
+        if (cstate->file_encoding == GetDatabaseEncoding() &&
+            CopyLineIsAllAscii(cstate->line_buf.data, cstate->line_buf.len)) {
+            cstate->line_buf_converted = true;
+            return result;
+        }
         cvt = pg_any_to_server(cstate->line_buf.data, cstate->line_buf.len, cstate->file_encoding);
         if (cvt && cvt != cstate->line_buf.data) {
             /* transfer converted data back to line_buf */
@@ -7885,6 +7951,116 @@ void cstate_fields_buffer_init(CopyState cstate)
 }
 
 /*
+ * TEXT field split can use memchr when the delimiter is one ASCII byte and
+ * that byte cannot appear inside a multibyte character of the server encoding.
+ */
+static bool CopyCanUseTextAttrFastPath(CopyState cstate)
+{
+    int encoding = GetDatabaseEncoding();
+
+    if (cstate->delim_len != 1) {
+        return false;
+    }
+    if (cstate->filler != NULL || cstate->sequence != NULL || cstate->constant != NULL) {
+        return false;
+    }
+    if (cstate->illegal_chars_error != NIL) {
+        return false;
+    }
+    if (encoding == PG_GBK || encoding == PG_GB18030 || encoding == PG_GB18030_2022 ||
+        PG_ENCODING_IS_CLIENT_ONLY(encoding)) {
+        return false;
+    }
+    return true;
+}
+
+/*
+ * Split a TEXT line with memchr. Fields are copied into attribute_buf so
+ * line_buf stays intact for error messages. Return -1 when a field needs
+ * de-escaping and the caller should use the byte-by-byte parser.
+ */
+static int CopyReadAttributesTextFast(CopyState cstate)
+{
+    char delimc = cstate->delim[0];
+    char* buf = NULL;
+    char* cur = NULL;
+    char* end = NULL;
+    int fieldno = 0;
+    int len = cstate->line_buf.len;
+    errno_t rc = EOK;
+
+    cstate->has_extra_data = false;
+    cstate->ignored_extra_has_data = false;
+
+    if (cstate->max_fields <= 0) {
+        if (cstate->line_buf.len != 0) {
+            ereport(ERROR, (errcode(ERRCODE_BAD_COPY_FILE_FORMAT), errmsg("extra data after last expected column")));
+        }
+        return 0;
+    }
+
+    resetStringInfo(&cstate->attribute_buf);
+    memset_s(cstate->raw_fields, sizeof(char*) * cstate->max_fields, 0, sizeof(char*) * cstate->max_fields);
+
+    if (cstate->attribute_buf.maxlen <= len + 1) {
+        enlargeStringInfo(&cstate->attribute_buf, len + 1);
+    }
+    buf = cstate->attribute_buf.data;
+    if (len > 0) {
+        rc = memcpy_s(buf, cstate->attribute_buf.maxlen, cstate->line_buf.data, len);
+        securec_check(rc, "\0", "\0");
+    }
+    buf[len] = '\0';
+    cstate->attribute_buf.len = len;
+
+    cur = buf;
+    end = buf + len;
+
+    while (cur <= end) {
+        char* delimPos = NULL;
+        char* fieldEnd = NULL;
+        int fieldLen;
+        bool extraField = (fieldno >= cstate->max_fields);
+
+        if (cur < end) {
+            delimPos = (char*)memchr(cur, delimc, end - cur);
+        }
+        fieldEnd = (delimPos != NULL) ? delimPos : end;
+        fieldLen = fieldEnd - cur;
+
+        if (extraField) {
+            cstate->has_extra_data = true;
+            if (!CopyFieldLooksNullOrEmpty(cstate, cur, fieldEnd, false)) {
+                if (!cstate->without_escaping && memchr(cur, '\\', fieldLen) != NULL) {
+                    return -1;
+                }
+                cstate->ignored_extra_has_data = true;
+            }
+        } else if (fieldLen == cstate->null_print_len &&
+                   memcmp(cur, cstate->null_print, fieldLen) == 0) {
+            cstate->raw_fields[fieldno] = NULL;
+            fieldno++;
+        } else {
+            if (!cstate->without_escaping && fieldLen > 0 && memchr(cur, '\\', fieldLen) != NULL) {
+                return -1;
+            }
+            if (fieldEnd < end) {
+                *fieldEnd = '\0';
+            }
+            cstate->raw_fields[fieldno] = cur;
+            fieldno++;
+        }
+
+        if (delimPos == NULL) {
+            break;
+        }
+        cur = delimPos + 1;
+    }
+
+    return fieldno;
+}
+
+/*
  * @Description: Parse the current line into separate attributes (fields),
  *   performing de-escaping as needed.
  *
@@ -7923,6 +8099,14 @@ static int CopyReadAttributesTextT(CopyState cstate)
     int proc_col_num = 0;
     int max_filler_index = numattrs + list_length(cstate->filler_col_list);
     int encoding = GetDatabaseEncoding();
+
+    if (!multbyteDelim && CopyCanUseTextAttrFastPath(cstate)) {
+        int fastFields = CopyReadAttributesTextFast(cstate);
+
+        if (fastFields >= 0) {
+            return fastFields;
+        }
+    }
 
     cstate->has_extra_data = false;
     cstate->ignored_extra_has_data = false;
@@ -9450,7 +9634,7 @@ char* TrimStrQuote(const char* str, bool isQuote)
     return cpyStr;
 }
 
-char* TrimStr(const char* str) 
+char* TrimStr(const char* str)
 {
     return TrimStrQuote(str, false);
 }
@@ -11195,7 +11379,7 @@ static void BatchInsertCopyLog(LogInsertState copyLogInfo, int nBufferedTuples, 
             (void)ExecStoreTuple(bufferedTuples[i], myslot, InvalidBuffer, false);
 
             recheckIndexes = ExecInsertIndexTuples(myslot, &(bufferedTuples[i]->t_self), copyLogInfo->estate,
-                                                    NULL, NULL, InvalidBktId, NULL, NULL);
+                                                    NULL, NULL, NULL, NULL);
 
             list_free(recheckIndexes);
         }

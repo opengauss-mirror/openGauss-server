@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * veccstoreindexscan.cpp
@@ -173,6 +171,10 @@ VectorBatch* ExecCstoreIndexScan(CStoreIndexScanState* state)
     VectorBatch* pScanBatch = NULL;
     VectorBatch* pOutBatch = NULL;
 
+    if (state->isPartTbl && state->ss_currentRelation == NULL) {
+        return NULL;
+    }
+
     pOutBatch = state->m_pCurrentBatch;
     pScanBatch = state->m_pScanBatch;
 
@@ -308,7 +310,7 @@ CStoreIndexScanState* ExecInitCstoreIndexScan(CStoreIndexScan* node, EState* est
     indexstate->jitted_vecqual = NULL;
     llvm::Function* jitted_vecqual = NULL;
     dorado::GsCodeGen* llvmCodeGen = (dorado::GsCodeGen*)t_thrd.codegen_cxt.thr_codegen_obj;
-    bool consider_codegen = CodeGenThreadObjectReady() && 
+    bool consider_codegen = CodeGenThreadObjectReady() &&
                             CodeGenPassThreshold(((Plan*)cstoreScan)->plan_rows,
                                                   estate->es_plannedstmt->num_nodes,
                                                   ((Plan*)cstoreScan)->dop);
@@ -334,7 +336,7 @@ CStoreIndexScanState* ExecInitCstoreIndexScan(CStoreIndexScan* node, EState* est
     // here. This allows an index-advisor plugin to EXPLAIN a plan containing
     // references to nonexistent indexes.
     //
-    if (eflags & EXEC_FLAG_EXPLAIN_ONLY)
+    if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) || (indexstate->isPartTbl && indexstate->ss_currentRelation == NULL))
         return indexstate;
 
     /* If the parent table is one of the target relations of the query, then

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2024 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * --------------------------------------------------------------------------------------
  *
  * ubtpcrrecycle.cpp
@@ -317,9 +315,9 @@ bool UBTreePCRPagePrune(Relation rel, Buffer buf, TransactionId globalFrozenXid,
 
         hasPruned = true;
         opaque->activeTupleCount = activeTupleCount;
-        
+
         MarkBufferDirty(buf);
-        
+
         /*  xlog stuff */
         if (RelationNeedsWAL(rel)) {
             XLogRecPtr recptr;
@@ -477,7 +475,7 @@ void UBTreePCRPageRepairFragmentation(Relation rel, BlockNumber blkno, Page page
         ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
                 errmsg("corrupted page pointers: lower = %d, upper = %d, special = %d. rel \"%s\", blkno %u",
                        pdLower, pdUpper, pdSpecial, relName, blkno)));
-    
+
     UBTPCRPageOpaque opaque = (UBTPCRPageOpaque)PageGetSpecialPointer(page);
     int maxOff = UBTPCRPageGetMaxOffsetNumber(page);
     int nstorage = 0;
@@ -742,7 +740,7 @@ int UBTreePCRPageDel(Relation rel, Buffer buf, BTStack del_blknos)
          * interrupts from being processed.
          */
         CHECK_FOR_INTERRUPTS();
-        
+
         /*
          * The page has now been deleted. If its right sibling is completely
          * empty, it's possible that the reason we haven't deleted it earlier

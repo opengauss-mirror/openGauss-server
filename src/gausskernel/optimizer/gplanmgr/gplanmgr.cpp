@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * gplanmgr.cpp
@@ -901,7 +899,7 @@ PMGR_InsertPlan(CachedPlanSource *plansource,
                        gettid(), plansource->query_string)));
 
         pg_atomic_fetch_add_u32((volatile uint32 *)&cachedplan->cpi->verification_times, 1);
-        
+
         /* Update PlanCI */
         if (!MakePlanMatchQuery(action->genericRoot, action->qRelSelec, cachedplan->cpi)) {
             ereport(DEBUG2, (errmodule(MOD_OPT),
@@ -978,8 +976,8 @@ CreateAction(CachedPlanSource *plansource)
 }
 
 /*
- * NextAction: move action to next step by update the acttype. 
- * 
+ * NextAction: move action to next step by update the acttype.
+ *
  * statstype indicates how to collect statistic.
  */
 static inline void
@@ -1004,7 +1002,7 @@ ActionHandle(CachedPlanSource *plansource,
     PlanManager *manager = plansource->planManager;
     char *psrc_key = NULL;
 
-    
+
     /* Obtain statement root for plan matching. */
     psrc_key = manager->psrc_key;
     Assert(psrc_key[0] != '\0');
@@ -1191,7 +1189,7 @@ GetAdaptGenericPlan(CachedPlanSource *plansource,
     PMGRAction *action;
     GplanSelectionMethod select_method;
     double avg_custom_cost;
-    
+
     /* plan management only supports named stmts. */
     Assert(plansource->stmt_name);
 
@@ -1369,7 +1367,7 @@ PMGR_CreatePlanManager(MemoryContext parent_cxt, char* stmt_name,
 {
     MemoryContext mgr_context;
     if (parent_cxt->is_shared) {
-        mgr_context = AllocSetContextCreate(parent_cxt, 
+        mgr_context = AllocSetContextCreate(parent_cxt,
                                             "SharedPlanManager",
                                             ALLOCSET_SMALL_MINSIZE,
                                             ALLOCSET_SMALL_INITSIZE,
@@ -1491,7 +1489,7 @@ GenerateRelCIs(List *selectivities)
 /*
  * CacheIndexQual - copy indexqual from plan and replace the var number of index
  * scan nodes by real scan IDs.
- * 
+ *
  * i.e., varno: 65000 => varno: 1
  */
 static Node*

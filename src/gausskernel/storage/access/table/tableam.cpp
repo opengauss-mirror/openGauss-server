@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * tableam.cpp
@@ -35,7 +33,7 @@
 #include "access/htup.h"
 #include "access/ustore/knl_uam.h"
 #include "access/ustore/knl_uscan.h"
-#include "access/ustore/knl_uheap.h" 
+#include "access/ustore/knl_uheap.h"
 #include "access/xact.h"
 #include "executor/executor.h"
 #include "executor/node/nodeTidscan.h"
@@ -155,8 +153,7 @@ static void HeapamTopsExecDeleteIndexTuples(TupleTableSlot *slot, Relation relat
 }
 
 List *HeapamTopsExecUpdateIndexTuples(TupleTableSlot *slot, TupleTableSlot *oldslot, Relation relation,
-    ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state,
-    int2 bucketid, Bitmapset *modifiedIdxAttrs)
+    ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state, Bitmapset *modifiedIdxAttrs)
 {
     if (unlikely(exec_index_tuples_state.estate->es_result_relation_info->ri_hasDiskannIndex)) {
         DeleteDiskAnnIndexTuples(oldslot, tupleid, exec_index_tuples_state.estate, exec_index_tuples_state.p);
@@ -166,7 +163,7 @@ List *HeapamTopsExecUpdateIndexTuples(TupleTableSlot *slot, TupleTableSlot *olds
      * insert index entries for tuple
      */
     recheckIndexes = ExecInsertIndexTuples(slot, &(((HeapTuple)tuple)->t_self), exec_index_tuples_state.estate,
-        exec_index_tuples_state.targetPartRel, exec_index_tuples_state.p, bucketid, exec_index_tuples_state.conflict,
+        exec_index_tuples_state.targetPartRel, exec_index_tuples_state.p, exec_index_tuples_state.conflict,
         modifiedIdxAttrs);
     return recheckIndexes;
 }
@@ -178,10 +175,10 @@ static uint32 HeapamTopsGetTupleType()
 
 void HeapamTopsCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hiOptions,
         ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-        Tuple* bufferedTuples, Partition partition, int2 bucketId)
+        Tuple* bufferedTuples, Partition partition)
 {
     CopyFromInsertBatch(rel, estate, mycid, hiOptions, resultRelInfo, myslot, bistate, nBufferedTuples,
-        (HeapTuple*) bufferedTuples, partition, bucketId);
+        (HeapTuple*) bufferedTuples, partition);
 }
 
 Tuple heapam_opfusion_modify_tuple(Tuple tuple, TupleDesc tuple_desc, Datum* repl_values,
@@ -253,7 +250,7 @@ TM_Result HeapamTupleDelete(Relation relation, ItemPointer tid, CommandId cid, S
     return heap_delete(relation, tid, cid, crosscheck, wait, tmfd, allow_delete_self, oldslot);
 }
 
-/* 
+/*
  * Since both heapam and uheapam must have the same params, the params
  * here are the union of both versions.  Therefore, some parms are not used.
  */
@@ -285,9 +282,10 @@ TM_Result HeapamTupleLock(Relation relation, Tuple tuple, Buffer *buffer,
 }
 
 Tuple HeapamTupleLockUpdated(CommandId cid, Relation relation, int lockmode, ItemPointer tid,
-    TransactionId priorXmax, Snapshot snapshot, bool isSelectForUpdate)
+    TransactionId priorXmax, Snapshot snapshot, bool isSelectForUpdate, LockWaitPolicy waitPolicy,
+    int waitSec, bool* wouldBlock)
 {
-    return (Tuple)heap_lock_updated(cid, relation, lockmode, tid, priorXmax);
+    return (Tuple)heap_lock_updated(cid, relation, lockmode, tid, priorXmax, waitPolicy, waitSec, wouldBlock);
 }
 
 void HeapamTupleCheckVisible(Snapshot snapshot, Tuple tuple, Buffer buffer)
@@ -325,7 +323,7 @@ TableScanDesc HeapamScanBegin(Relation relation, Snapshot snapshot, int nkeys, S
 {
     return heap_beginscan(relation, snapshot, nkeys, key, rangeScanInRedis);
 }
-    
+
 TableScanDesc HeapamScanBeginBm(Relation relation, Snapshot snapshot, int nkeys, ScanKey key)
 {
     return heap_beginscan_bm(relation, snapshot, nkeys, key);
@@ -375,7 +373,7 @@ void HeapamScanEnd(TableScanDesc sscan)
 {
     return heap_endscan(sscan);
 }
-    
+
 void HeapamScanRescan(TableScanDesc sscan, ScanKey key)
 {
      return heap_rescan(sscan, key);
@@ -410,8 +408,8 @@ void HeapamIndexValidateScan (Relation heapRelation, Relation indexRelation,
 }
 
 double HeapamRelationCopyForCluster(Relation OldHeap, Relation OldIndex,
-                                 Relation NewHeap, TransactionId OldestXmin, 
-                                 TransactionId FreezeXid, bool verbose, 
+                                 Relation NewHeap, TransactionId OldestXmin,
+                                 TransactionId FreezeXid, bool verbose,
                                  bool use_sort, AdaptMem* memUsage) {
     return copy_heap_data_internal(OldHeap, OldIndex, NewHeap, OldestXmin, FreezeXid, verbose, use_sort, memUsage);
 }
@@ -517,7 +515,7 @@ static const TableAmRoutine g_heapam_methods = {
     tops_page_get_max_offsetnumber : PageGetMaxOffsetNumber,
     tops_page_get_freespace : PageGetHeapFreeSpace,
     tops_tuple_fetch_row_version : HeapFetchRowVersion,
-    
+
 
     /* -----------------------------------------------------------------------
      * SCAN AM APIS
@@ -816,7 +814,7 @@ Tuple UHeapamTopsNewTuple(Relation relation, ItemPointer tid)
 
 TransactionId UHeapamTopsGetConflictXid(Tuple tup)
 {
-    return UHeapTupleHasMultiLockers(((UHeapTuple)tup)->disk_tuple->flag) ? 
+    return UHeapTupleHasMultiLockers(((UHeapTuple)tup)->disk_tuple->flag) ?
                                     ((UHeapTuple)tup)->t_xid_base : ((UHeapTuple)tup)->t_multi_base;
 }
 
@@ -868,8 +866,7 @@ void UHeapamTopsExecDeleteIndexTuples(TupleTableSlot *slot, Relation relation, M
 }
 
 List *UHeapamTopsExecUpdateIndexTuples(TupleTableSlot *slot, TupleTableSlot *oldslot, Relation relation,
-    ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state,
-    int2 bucketid, Bitmapset *modifiedIdxAttrs)
+    ModifyTableState *node, Tuple tuple, ItemPointer tupleid, ExecIndexTuplesState exec_index_tuples_state, Bitmapset *modifiedIdxAttrs)
 {
     List *recheckIndexes = NULL;
     bool inplaceUpdated = UHeapTupleIsInPlaceUpdated(((UHeapTuple)tuple)->disk_tuple->flag);
@@ -878,7 +875,7 @@ List *UHeapamTopsExecUpdateIndexTuples(TupleTableSlot *slot, TupleTableSlot *old
     ExecUHeapDeleteIndexTuplesGuts(oldslot, relation, node, tupleid, exec_index_tuples_state,
         modifiedIdxAttrs, inplaceUpdated);
     recheckIndexes = ExecInsertIndexTuples(slot, &(((UHeapTuple)tuple)->ctid), exec_index_tuples_state.estate,
-        exec_index_tuples_state.targetPartRel, exec_index_tuples_state.p, InvalidBktId,
+        exec_index_tuples_state.targetPartRel, exec_index_tuples_state.p,
         exec_index_tuples_state.conflict, modifiedIdxAttrs, inplaceUpdated);
 
     return recheckIndexes;
@@ -891,10 +888,10 @@ uint32 UHeapamTopsGetTupleType()
 
 void UHeapamTopsCopyFromInsertBatch(Relation rel, EState* estate, CommandId mycid, int hiOptions,
         ResultRelInfo* resultRelInfo, TupleTableSlot* myslot, BulkInsertState bistate, int nBufferedTuples,
-        Tuple* bufferedTuples, Partition partition, int2 bucketId)
+        Tuple* bufferedTuples, Partition partition)
 {
     UHeapCopyFromInsertBatch(rel, estate, mycid, hiOptions, resultRelInfo, myslot, bistate, nBufferedTuples,
-        (UHeapTuple*) bufferedTuples, partition, bucketId);
+        (UHeapTuple*) bufferedTuples, partition);
 }
 
 /* -----------------------------------------------------------------------
@@ -912,7 +909,7 @@ TableScanDesc UHeapamScanBeginBm(Relation relation, Snapshot snapshot, int nkeys
     return UHeapBeginScan(relation, snapshot, nkeys, NULL);
 }
 
-TableScanDesc UHeapBeginScanSampling(Relation relation, Snapshot snapshot, int nkeys, ScanKey key, 
+TableScanDesc UHeapBeginScanSampling(Relation relation, Snapshot snapshot, int nkeys, ScanKey key,
     bool allow_strat, bool allow_sync, RangeScanInRedis rangeScanInRedis)
 {
     ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("Ustore not support table sampling yet")));
@@ -1024,8 +1021,8 @@ void UHeapamIndexValidateScan (Relation heapRelation, Relation indexRelation,
                              IndexInfo* indexInfo, Snapshot snapshot, v_i_state* state) {
     ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("not supported in ustore yet")));
 }
-    
-void UHeapamTupleGetLatestTid(Relation relation, Snapshot snapshot, ItemPointer tid) 
+
+void UHeapamTupleGetLatestTid(Relation relation, Snapshot snapshot, ItemPointer tid)
 {
     ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("not supported in ustore yet")));
 }
@@ -1125,7 +1122,7 @@ TM_Result UHeapamTupleLock(Relation relation, Tuple tuple, Buffer *buffer, Comma
 }
 
 Tuple UHeapamTupleLockUpdated(CommandId cid, Relation relation, int lockmode, ItemPointer tid, TransactionId priorXmax,
-    Snapshot snapshot, bool isSelectForUpdate)
+    Snapshot snapshot, bool isSelectForUpdate, LockWaitPolicy waitPolicy, int waitSec, bool* wouldBlock)
 {
     return (Tuple)UHeapLockUpdated(cid, relation, (LockTupleMode)lockmode, tid, priorXmax, snapshot, isSelectForUpdate);
 }
@@ -1139,7 +1136,7 @@ bool UHeapamTupleCheckCompress(Tuple tuple)
 {
     Assert(tuple != NULL);
     Assert(((UHeapTuple)tuple)->tupTableType == UHEAP_TUPLE);
-    
+
     return false;
 }
 
@@ -1296,7 +1293,7 @@ static const TableAmRoutine g_ustoream_methods = {
 
     index_validate_scan : UHeapamIndexValidateScan,
     relation_copy_for_cluster : UHeapamRelationCopyForCluster,
-    
+
     /* ------------------------------------------------------------------------
      * TIMECAPSULE AM APIs
      * ------------------------------------------------------------------------

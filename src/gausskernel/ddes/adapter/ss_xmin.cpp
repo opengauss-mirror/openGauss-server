@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * ss_xmin.cpp
@@ -251,14 +249,14 @@ void SSUpdateNodeOldestXmin(uint8 inst_id, unsigned long long oldest_xmin)
     if (!TransactionIdIsNormal(oldest_xmin)) {
         return;
     }
-    
+
     ss_xmin_info_t *xmin_info = &g_instance.dms_cxt.SSXminInfo;
     ss_reform_info_t *reform_info = &g_instance.dms_cxt.SSReformInfo;
 
     SpinLockAcquire(&xmin_info->node_table[inst_id].item_lock);
     xmin_info->node_table[inst_id].notify_oldest_xmin = oldest_xmin;
     SpinLockRelease(&xmin_info->node_table[inst_id].item_lock);
-    
+
     if (SS_IN_REFORM) {
         if ((reform_info->bitmap_nodes |= (1 << inst_id)) == 0) {
             return;
@@ -329,7 +327,7 @@ void SSSyncOldestXminWhenReform(uint8 reformer_id)
 
 /* USE_UB_TXN_CACHE - BEGIN */
 
-void UBOldestXminBufferInit(UBOldestXminBuffer *buf)
+bool UBOldestXminBufferInit(UBOldestXminBuffer *buf)
 {
     int ub_fault_rc = sigsetjmp(jump_env, 1);
     if (ub_fault_rc == 0) {
@@ -343,7 +341,9 @@ void UBOldestXminBufferInit(UBOldestXminBuffer *buf)
         ub_sigbus_jump_active = 0;
         g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
         ereport(WARNING, (errmsg("[SIGBUS] fault captured in UBOldestXminBufferInit")));
+        return false;
     }
+    return true;
 }
 
 bool UBOldestXminBufferSetSlot(UBOldestXminBuffer *buf, uint32 node_id, uint64 oldest_xmin)

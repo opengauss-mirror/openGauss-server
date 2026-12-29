@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
- * http://license.coscl.org.cn/MulanPSL2
- *
+ *          http://license.coscl.org.cn/MulanPSL2
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * ml_model.cpp
@@ -159,7 +157,7 @@ Datum track_model_train_opt(PG_FUNCTION_ARGS)
     } else {
         modelName = (char*)(text_to_cstring(PG_GETARG_TEXT_P(1)));
     }
-    
+
     char* labels = NULL;
     int nLabel;
     char* buf = (char*)palloc0(sizeof(char) * CURL_BUF_SIZE);
@@ -204,7 +202,7 @@ Datum track_model_train_opt(PG_FUNCTION_ARGS)
     }
     ereport(INFO, (errmodule(MOD_OPT_AI),
                    errmsg("The training process of %s is recorded in the following file:", modelName)));
-    
+
     pfree_ext(templateName);
     pfree_ext(modelName);
 

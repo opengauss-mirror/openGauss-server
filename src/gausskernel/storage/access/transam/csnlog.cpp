@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * csnlog.cpp
@@ -26,7 +37,6 @@
  * pg_csnlog information for currently-open and recently committed
  * transactions.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2014, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -871,7 +881,7 @@ void SSCSNLOGShmemClear(void)
 
 /* USE_UB_TXN_CACHE - BEGIN */
 
-void UBCSNLogBufferInit(UBCSNLogBuffer *buf)
+bool UBCSNLogBufferInit(UBCSNLogBuffer *buf)
 {
     const size_t CHUNK_SIZE = 1024 * 1024 * 1024;
     size_t total_size = sizeof(UBCSNLogBuffer);
@@ -892,7 +902,9 @@ void UBCSNLogBufferInit(UBCSNLogBuffer *buf)
         ub_sigbus_jump_active = 0;
         g_instance.shmem_cxt.UBMemAccessEnabled.store(false, std::memory_order_release);
         ereport(WARNING, (errmsg("[SIGBUS] fault captured in UBCSNLogBufferInit")));
+        return false;
     }
+    return true;
 }
 
 void UBCSNLogBufferSetSlot(UBCSNLogBuffer *buf, TransactionId xid, uint64 csn)

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * comm_interface.cpp
@@ -388,7 +386,7 @@ int comm_fcntl(int fd, int request, long arg)
     param.s_arg = arg;
 
     CommConnType type = CommGetConnType(fd);
-    int ret = comm_socket_call<CommFcntlInvokeParam, Sys_fcntl>(&param, g_comm_socket_api[type].fcntl_fn); 
+    int ret = comm_socket_call<CommFcntlInvokeParam, Sys_fcntl>(&param, g_comm_socket_api[type].fcntl_fn);
 
     return ret;
 }
@@ -404,7 +402,7 @@ int comm_connect(int sockfd, const struct sockaddr* addr, socklen_t addrlen)
 
     COMM_API_HOOK_PRE(sockreq_connect, param, type)
 
-    int ret = comm_socket_call<CommConnectParam, Sys_connect>(&param, g_comm_socket_api[type].connect_fn); 
+    int ret = comm_socket_call<CommConnectParam, Sys_connect>(&param, g_comm_socket_api[type].connect_fn);
 
     return ret;
 }
@@ -416,7 +414,7 @@ int comm_shutdown(int sockfd, int how)
     param.s_how = how;
 
     CommConnType type = CommGetConnType(sockfd);
-    int ret = comm_socket_call<CommShutdownInvokeParam, Sys_shutdown>(&param, g_comm_socket_api[type].shutdown_fn); 
+    int ret = comm_socket_call<CommShutdownInvokeParam, Sys_shutdown>(&param, g_comm_socket_api[type].shutdown_fn);
 
     return ret;
 }
@@ -426,7 +424,7 @@ int comm_closesocket(int sockfd)
     CommCloseInvokeParam param;
     param.s_fd = sockfd;
     CommConnType type = CommGetConnType(sockfd);
-    int ret = comm_socket_call<CommCloseInvokeParam, Sys_close>(&param, g_comm_socket_api[type].close_fn); 
+    int ret = comm_socket_call<CommCloseInvokeParam, Sys_close>(&param, g_comm_socket_api[type].close_fn);
     return ret;
 }
 
@@ -443,7 +441,7 @@ int comm_getsockopt(int sockfd, int level, int option_name, void* option_value, 
 
     COMM_API_HOOK_PRE(sockreq_getsockopt, param, type)
 
-    int ret = comm_socket_call<CommGetsockoptInvokeParam, Sys_getsockopt>(&param, g_comm_socket_api[type].getsockopt_fn); 
+    int ret = comm_socket_call<CommGetsockoptInvokeParam, Sys_getsockopt>(&param, g_comm_socket_api[type].getsockopt_fn);
     return ret;
 }
 
@@ -455,7 +453,7 @@ int comm_getpeername(int sockfd, struct sockaddr* addr, socklen_t* addrlen)
     param.s_addrlen = addrlen;
 
     CommConnType type = CommGetConnType(sockfd);
-    int ret = comm_socket_call<CommGetpeernameInvokeParam, Sys_getpeername>(&param, g_comm_socket_api[type].getpeername_fn); 
+    int ret = comm_socket_call<CommGetpeernameInvokeParam, Sys_getpeername>(&param, g_comm_socket_api[type].getpeername_fn);
 
     return ret;
 }
@@ -474,7 +472,7 @@ int comm_getsockname(int sockfd, struct sockaddr* addr, socklen_t* addrlen)
 
     CommConnType type = CommGetConnType(sockfd);
 
-    int ret = comm_socket_call<CommGetsocknameInvokeParam, Sys_getsockname>(&param, g_comm_socket_api[type].getsockname_fn); 
+    int ret = comm_socket_call<CommGetsocknameInvokeParam, Sys_getsockname>(&param, g_comm_socket_api[type].getsockname_fn);
 
     return ret;
 }
@@ -1058,7 +1056,7 @@ void CommProxyStartUp()
                 "wpc":31
             }'
          **/
-    
+
     /* parse comm_proxy_attr to get ltran/comm numbers and bind cpu */
     if (ParseCommProxyAttr(&g_comm_proxy_config) == false) {
         ereport(ERROR, (errmodule(MOD_COMM_PROXY),

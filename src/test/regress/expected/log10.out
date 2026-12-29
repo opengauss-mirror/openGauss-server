@@ -1,0 +1,200 @@
+create database log10_pg with dbcompatibility = 'pg';
+\c log10_pg
+select log10(1::numeric);
+       log10        
+--------------------
+ 0.0000000000000000
+(1 row)
+
+select log10(10::numeric);
+       log10        
+--------------------
+ 1.0000000000000000
+(1 row)
+
+select log10(1::float8);
+ log10 
+-------
+     0
+(1 row)
+
+select log10(10::float8);
+ log10 
+-------
+     1
+(1 row)
+
+select log10(1::int2);
+ log10 
+-------
+     0
+(1 row)
+
+select log10(1::int4);
+ log10 
+-------
+     0
+(1 row)
+
+select log10(1::int8);
+ log10 
+-------
+     0
+(1 row)
+
+select log10(1::float4);
+ log10 
+-------
+     0
+(1 row)
+
+select log10(100.0);
+       log10        
+--------------------
+ 2.0000000000000000
+(1 row)
+
+select log10(0.1);
+        log10        
+---------------------
+ -1.0000000000000000
+(1 row)
+
+select log10(8.28);
+       log10       
+-------------------
+ .9180303367848801
+(1 row)
+
+select log10(1.0e5);
+       log10       
+-------------------
+ 5.000000000000000
+(1 row)
+
+select log10(1.2345e-3);
+        log10        
+---------------------
+ -2.9085089057320489
+(1 row)
+
+select log10(0::numeric);
+ERROR:  cannot take logarithm of zero
+CONTEXT:  referenced column: log
+SQL function "log10" statement 1
+referenced column: log10
+select log10(0::float8);
+ERROR:  cannot take logarithm of zero
+CONTEXT:  referenced column: log10
+select log10(-1::numeric);
+ERROR:  cannot take logarithm of a negative number
+CONTEXT:  referenced column: log
+SQL function "log10" statement 1
+referenced column: log10
+select log10(-1::float8);
+ERROR:  cannot take logarithm of a negative number
+CONTEXT:  referenced column: log10
+select log10('error');
+ERROR:  invalid input syntax for type double precision: "error"
+LINE 1: select log10('error');
+                     ^
+CONTEXT:  referenced column: log10
+select log10(1, 2);
+ERROR:  function log10(integer, integer) does not exist
+LINE 1: select log10(1, 2);
+               ^
+HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
+CONTEXT:  referenced column: log10
+select pg_catalog.log10(1, 2);
+ERROR:  function pg_catalog.log10(integer, integer) does not exist
+LINE 1: select pg_catalog.log10(1, 2);
+               ^
+HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
+CONTEXT:  referenced column: log10
+select log10('NaN');
+ log10 
+-------
+   NaN
+(1 row)
+
+select log10(NULL);
+ log10 
+-------
+      
+(1 row)
+
+select log10('Infinity');
+  log10   
+----------
+ Infinity
+(1 row)
+
+select log10('-Infinity');
+ERROR:  cannot take logarithm of a negative number
+CONTEXT:  referenced column: log10
+select log10('-0.0');
+ERROR:  cannot take logarithm of zero
+CONTEXT:  referenced column: log10
+select log10(10^2);
+ log10 
+-------
+     2
+(1 row)
+
+select log10(10*100);
+ log10 
+-------
+     3
+(1 row)
+
+select log10(100.1/10.0);
+       log10        
+--------------------
+ 1.0004340774793186
+(1 row)
+
+create table log10_t (id int, col1 numeric, col2 float8);
+insert into log10_t values (1,1,1), (2,10,10), (3,0.1,0.1);
+select log10(col1), log10(col2) from log10_t order by id;
+        log10        | log10 
+---------------------+-------
+  0.0000000000000000 |     0
+  1.0000000000000000 |     1
+ -1.0000000000000000 |    -1
+(3 rows)
+
+select pg_catalog.log10(1::numeric);
+       log10        
+--------------------
+ 0.0000000000000000
+(1 row)
+
+select pg_catalog.log10(10::numeric);
+       log10        
+--------------------
+ 1.0000000000000000
+(1 row)
+
+select pg_catalog.log10(1::float8);
+ log10 
+-------
+     0
+(1 row)
+
+select pg_catalog.log10(10::float8);
+ log10 
+-------
+     1
+(1 row)
+
+select pg_catalog.log10(col1), pg_catalog.log10(col2) from log10_t order by id;
+        log10        | log10 
+---------------------+-------
+  0.0000000000000000 |     0
+  1.0000000000000000 |     1
+ -1.0000000000000000 |    -1
+(3 rows)
+
+drop table log10_t;
+\c regression
+drop database log10_pg;

@@ -264,6 +264,99 @@ select distinct c1 from t1 where c1 like '中文A_%';
  中文ab
 (1 row)
 
+-- GBK sort weights must not turn brackets or trail bytes into LIKE syntax.
+\pset format unaligned
+select 'aaa\123' collate gbk_chinese_ci like '%\\123%' as backslash,
+       'a%foo' collate gbk_chinese_ci like '%\%FOO' as literal_percent,
+       'a%xxfoo' collate gbk_chinese_ci like '%\%foo' as extra_chars,
+       'a_foo' collate gbk_chinese_ci like '%\_foo' as literal_underscore,
+       'a[' collate gbk_chinese_ci like '%[' as bracket,
+       'a[' collate gbk_chinese_ci like '%\\' as bracket_as_escape;
+backslash|literal_percent|extra_chars|literal_underscore|bracket|bracket_as_escape
+t|t|f|t|t|f
+(1 row)
+-- The second byte of a GBK character can be a backslash or underscore.
+with samples as (
+    select convert_from(decode('815c', 'hex'), 'GBK') as c1,
+           convert_from(decode('815f', 'hex'), 'GBK') as c2
+)
+select c1 collate gbk_chinese_ci like '_' as one_char,
+       c1 collate gbk_chinese_ci like '%\\%' as trail_backslash,
+       c2 collate gbk_chinese_ci like '%\_%' as trail_underscore,
+       c1 collate gbk_chinese_ci like concat('%', c1) as pattern_backslash,
+       c2 collate gbk_chinese_ci like concat('%', c2) as pattern_underscore,
+       c1 collate gbk_chinese_ci like concat('%', c2) as different_char,
+       c1 collate gbk_chinese_ci like concat('%', chr(92), c1) as escaped_char,
+       c1 collate gbk_chinese_ci like concat('%', chr(92), c2) as escaped_other
+from samples;
+one_char|trail_backslash|trail_underscore|pattern_backslash|pattern_underscore|different_char|escaped_char|escaped_other
+t|f|f|t|t|f|t|f
+(1 row)
+-- Retry later suffixes only when enough text remains.
+select 'aba' collate gbk_chinese_ci like '%a' as later_match,
+       'a' collate gbk_chinese_ci like '%a_' as short_text,
+       'a' collate gbk_chinese_ci like '%a%' as trailing_percent;
+later_match|short_text|trailing_percent
+t|f|t
+(1 row)
+-- The escaped GBK characters 0x815c and 0x8141 share only their first byte.
+begin;
+set local client_encoding = 'UTF8';
+set local standard_conforming_strings = on;
+create temp table like_gbk(v varchar(20) collate gbk_chinese_ci, b varchar(20) collate gbk_bin);
+insert into like_gbk values ('中', '乗A'), ('中A', '丄A'), ('中B', '丄'), ('乗A', '乗B');
+-- Compare a sequential scan with ordinary indexes on the same values.
+select v from like_gbk where v like '\中%' order by v;
+v
+中
+中A
+中B
+(3 rows)
+select v from like_gbk where v like '\中_' order by v;
+v
+中A
+中B
+(2 rows)
+select b from like_gbk where b like '\乗A';
+b
+乗A
+(1 row)
+select v from like_gbk where v like '!乗A%' escape '!';
+v
+乗A
+(1 row)
+create index like_gbk_v_idx on like_gbk(v);
+create index like_gbk_b_idx on like_gbk(b);
+set local enable_seqscan = off;
+select v from like_gbk where v like '\中%' order by v;
+v
+中
+中A
+中B
+(3 rows)
+select v from like_gbk where v like '\中_' order by v;
+v
+中A
+中B
+(2 rows)
+select b from like_gbk where b like '\乗A';
+b
+乗A
+(1 row)
+select v from like_gbk where v like '!乗A%' escape '!';
+v
+乗A
+(1 row)
+-- A high byte must not absorb the following bytea wildcard.
+create temp table like_bytes(v bytea);
+insert into like_bytes values (decode('8141', 'hex')), (decode('815c', 'hex')), (decode('81', 'hex'));
+create index like_bytes_idx on like_bytes(v);
+select count(*) from like_bytes where v like decode('815f', 'hex');
+count
+2
+(1 row)
+rollback;
+\pset format aligned
 -- test gbk_bin
 select c2 from t1 where c2 = '中文';
     c2     
@@ -763,6 +856,35 @@ select distinct c1 from t1 where c1 like '中文A_%';
  中文ab
 (1 row)
 
+-- An escaped character after % is a literal, including % itself.
+\pset format unaligned
+select 'a\0\123' collate gb18030_chinese_ci like '%\\123%' as backslash,
+       'a\' collate gb18030_chinese_ci like '%\\' as trailing_backslash,
+       'a%foo' collate gb18030_chinese_ci like '%\%FOO' as literal_percent,
+       'a%xxfoo' collate gb18030_chinese_ci like '%\%foo' as extra_chars;
+backslash|trailing_backslash|literal_percent|extra_chars
+t|t|t|f
+(1 row)
+-- Do not absorb the wildcard following an escaped four-byte GB18030 character.
+begin;
+set local client_encoding = 'UTF8';
+set local standard_conforming_strings = on;
+create temp table like_gb18030(v varchar(20) collate gb18030_chinese_ci);
+insert into like_gb18030 values ('㐀'), ('㐀A'), ('㐀B');
+select v from like_gb18030 where v like '\㐀_' order by v;
+v
+㐀A
+㐀B
+(2 rows)
+create index like_gb18030_idx on like_gb18030(v);
+set local enable_seqscan = off;
+select v from like_gb18030 where v like '\㐀_' order by v;
+v
+㐀A
+㐀B
+(2 rows)
+rollback;
+\pset format aligned
 -- test gb18030_bin
 select c2 from t1 where c2 = '中文';
     c2     

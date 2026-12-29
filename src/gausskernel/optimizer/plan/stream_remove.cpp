@@ -1,24 +1,22 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -----------------------------------------------------------------------------------------------
  * Description: remove redundant stream node and limit if needed.
  *              use whitelist to filter plan that can do the remove operator.
  *              redundant stream only include plan whose Tag is T_Stream and son node is a special scan,
- *              a special scan just includes a where clause that distribute_key column equals const str 
+ *              a special scan just includes a where clause that distribute_key column equals const str
  *              and a limit 1 clause.
- *              if want do more thing for redundant stream, the stream plan's father node should be an append plan, 
- *              and the other subplans of this append plan should be redundant stream plans, 
+ *              if want do more thing for redundant stream, the stream plan's father node should be an append plan,
+ *              and the other subplans of this append plan should be redundant stream plans,
  *              or simple select const value subquery.
  * -----------------------------------------------------------------------------------------------
  */
@@ -137,7 +135,7 @@ static bool is_equal_const(const List *qual, const List *distributed_keys)
         return false;
     }
     /* qual var equal distribute var */
-    if (!(expr_var->varno == distribute_var->varno || expr_var->varnoold == distribute_var->varno) 
+    if (!(expr_var->varno == distribute_var->varno || expr_var->varnoold == distribute_var->varno)
         || !(expr_var->varattno == distribute_var->varattno || expr_var->varoattno == distribute_var->varattno)) {
         return false;
     }
@@ -156,7 +154,7 @@ static bool is_distribute_key_eq_const_qual(const List *qual, const List *distri
     if (!is_equal_const(qual, distributed_keys)) {
         return false;
     }
-    
+
     return true;
 }
 
@@ -311,7 +309,7 @@ static bool is_select_const_with_hashfilter_plan(const SubqueryScan *subquerysca
     if (qual == NULL || list_length(qual) != 1 || !IsA(linitial(qual), HashFilter)) {
         return false;
     }
-    
+
     List *targetlist = baseresult->plan.targetlist;
     if (targetlist == NULL || list_length(targetlist) != 1) {
         return false;
@@ -365,7 +363,7 @@ static void set_redundant_stream_type(RedundantStreamInfo *redundant_info)
     return;
 }
 
-static void lookup_redundant_streams_of_append_plan(const Append *append, 
+static void lookup_redundant_streams_of_append_plan(const Append *append,
     RedundantStreamInfo *redundant_info)
 {
     Assert(append != NULL);
@@ -449,7 +447,7 @@ void delete_redundant_streams_of_append_plan(const Append *append)
         return;
     }
     /* we deal with double stream limit here, other case not support yet */
-    if (redundant_info->redundant_stream_type != REDUNDANT_ONE_STREAM_LIMIT_AND_ONE_SUBQUERY_SCAN && 
+    if (redundant_info->redundant_stream_type != REDUNDANT_ONE_STREAM_LIMIT_AND_ONE_SUBQUERY_SCAN &&
         redundant_info->redundant_stream_type != REDUNDANT_MANY_STREAM_LIMITS) {
         return;
     }
@@ -529,7 +527,7 @@ void delete_redundant_case_of_one_stream_and_one_subquery(const RemoteQuery *top
     Assert(list_length(plan->exec_nodes->nodeList) == 1);
     pfree_ext(stream);
     lfirst(stream_subplan) = (Plan *)plan;
-    
+
     /* modify execnode of brother node */
     const ExecNodes *src_exec_nodes = plan->exec_nodes;
 
@@ -587,22 +585,22 @@ void delete_redundant_case_of_many_stream(const RemoteQuery *top_plan)
 
 /**
  * for now, we support the specific union all sql which are list here
- * 
+ *
  *  case 1:
- *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'xxx' limit 1 ) 
- *      UNION ALL 
+ *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'xxx' limit 1 )
+ *      UNION ALL
  *      SELECT 1;
  *  case 2:
- *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'xxx' ) 
- *      UNION ALL 
+ *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'xxx' )
+ *      UNION ALL
  *      SELECT 1;
  *  case 3:
- *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'xxx' limit 1 ) 
- *      UNION ALL 
+ *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'xxx' limit 1 )
+ *      UNION ALL
  *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'yyy' limit 1 );
  *  case 4:
- *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'xxx' ) 
- *      UNION ALL 
+ *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'xxx' )
+ *      UNION ALL
  *      SELECT * FROM ( SELECT 1 FROM t WHERE  t.distribute = 'yyy' );
  */
 void delete_redundant_streams_of_remotequery(RemoteQuery *top_plan)

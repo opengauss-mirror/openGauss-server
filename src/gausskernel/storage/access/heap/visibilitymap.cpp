@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * visibilitymap.cpp
  *	  bitmap for tracking visibility of heap tuples
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -95,7 +105,6 @@
 #include "utils/aiomem.h"
 #include "utils/inval.h"
 #include "commands/tablespace.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "catalog/pg_partition_fn.h"
 #include "utils/syscache.h"
 /* table for fast counting of set bits */
@@ -363,18 +372,10 @@ BlockNumber visibilitymap_count_heap(Relation rel)
  */
 BlockNumber visibilitymap_count(Relation rel, Partition part)
 {
-    Relation buckRel = NULL;
     BlockNumber result = 0;
 
-    if (RELATION_OWN_BUCKET(rel)) {
-        oidvector *bucketlist = searchHashBucketByOid(rel->rd_bucketoid);
 
-        for (int i = 0; i < bucketlist->dim1; i++) {
-            buckRel = bucketGetRelation(rel, part, bucketlist->values[i]);
-            result += visibilitymap_count_heap(buckRel);
-            bucketCloseRelation(buckRel);
-        }
-    } else if (RelationIsPartitioned(rel) && PointerIsValid(part)) {
+    if (RelationIsPartitioned(rel) && PointerIsValid(part)) {
         Relation partRel = partitionGetRelation(rel, part);
         if (RelationIsSubPartitioned(rel) && PartitionIsTablePartition(part)) {
             List *subPartList = relationGetPartitionList(partRel, NoLock);

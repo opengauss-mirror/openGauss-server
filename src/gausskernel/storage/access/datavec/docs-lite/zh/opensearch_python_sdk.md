@@ -14,7 +14,7 @@
 
 | 文档 | 适用场景 | 入口 |
 | --- | --- | --- |
-| [Python SDK对接向量数据库](./integrationpython.md) | 直接编写 SQL 做向量 CRUD、多向量并发查询 | `psycopg2.connect`、`execute_multi_search` |
+| [Python SDK对接向量数据库](./integration_python.md) | 直接编写 SQL 做向量 CRUD、多向量并发查询 | `psycopg2.connect`、`execute_multi_search` |
 | [融合查询使用指南](./fusion_queries_using_guide.md) | 用 SQL 表达向量与全文的融合查询 | SQL 语法，不经过 SDK |
 | **本文** | 已有 OpenSearch DSL 习惯，希望少改查询形态迁到 openGauss | `opensearch_sdk.OpenGauss` |
 | [从OpenSearch迁移至openGauss](./opensearch_to_opengauss.md) | 把 OpenSearch 索引数据迁入 openGauss | 迁移脚本，不是查询 API |
@@ -60,7 +60,7 @@
 
 - openGauss 已开启向量能力
 - 数据库编码为 **UTF8**（`SQL_ASCII` 库无法按文档示例写入中文）
-- 按 [Python SDK对接向量数据库](./integrationpython.md) 的方式安装 **openGauss 版 psycopg2**（含配套 `libpq`）
+- 按 [Python SDK对接向量数据库](./integration_python.md) 的方式安装 **openGauss 版 psycopg2**（含配套 `libpq`）
 
 兼容层会 `from psycopg2.vector_types import TrustedSQL`。社区 `psycopg2-binary` **无法 import 本包**，即便 `--no-deps` 装上兼容层也一样。请确认：
 

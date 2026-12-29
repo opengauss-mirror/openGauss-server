@@ -117,8 +117,7 @@ COPY (
     LIMIT 1
 ) TO STDOUT;
 
--- Rollback must mark every touched physical index, including a partition
--- first visited after multiple inserts into another partition.
+-- Both V2 partitions must return only committed matches before VACUUM or REINDEX.
 BEGIN;
 INSERT INTO bm25_partition_local VALUES
     (31, 31, 'apple'),
@@ -131,7 +130,7 @@ COPY (
     FROM bm25_partition_local
     WHERE part_key < 100
     ORDER BY content <&> 'apple' DESC
-    LIMIT 1
+    LIMIT 5
 ) TO STDOUT;
 
 COPY (
@@ -139,7 +138,7 @@ COPY (
     FROM bm25_partition_local
     WHERE part_key >= 100 AND part_key < 200
     ORDER BY content <&> 'banana' DESC
-    LIMIT 1
+    LIMIT 5
 ) TO STDOUT;
 
 REINDEX INDEX bm25_partition_local_idx;

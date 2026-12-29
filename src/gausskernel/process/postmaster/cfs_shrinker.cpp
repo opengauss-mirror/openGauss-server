@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
- * http://license.coscl.org.cn/MulanPSL2
- *
+ *          http://license.coscl.org.cn/MulanPSL2
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * snapcapturer.cpp
@@ -148,7 +146,7 @@ CfsShrinkItem* CfsShrinkerShmemListPop()
     // pop item from the head location, FIFO.
     CfsShrinkItem *node = &ctx->nodes[ctx->head];
     ctx->head = (ctx->head + 1) % CFS_SHRINKER_ITEM_MAX_COUNT;
-    
+
     SpinLockRelease(&ctx->spinlck);
     return node;
 }
@@ -156,7 +154,7 @@ CfsShrinkItem* CfsShrinkerShmemListPop()
 /*
  * signal handle functions
  */
- 
+
 /* SIGHUP: set flag to re-read config file at next convenient time */
 static void CfsShrinkerSighupHandler(SIGNAL_ARGS)
 {

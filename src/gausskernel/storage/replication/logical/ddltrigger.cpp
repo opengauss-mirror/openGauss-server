@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /*-------------------------------------------------------------------------
  *
  * ddltrigger.cpp
@@ -61,7 +73,7 @@ check_command_publishable(ddl_deparse_context context, bool rewrite)
 bool relation_support_ddl_replication(Oid relid, bool rewrite)
 {
     bool support = true;
-    
+
     Relation rel = relation_open(relid, AccessShareLock);
     Oid relrewrite = RelationGetRelrewriteOption(rel);
     if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || u_sess->is_partition_autonomous_session) {
@@ -296,7 +308,7 @@ Datum publication_deparse_ddl_command_end(PG_FUNCTION_ARGS)
 
     foreach(lc, currentEventTriggerState->commandList) {
         bool support = true;
-    
+
         CollectedCommand *cmd = (CollectedCommand*)lfirst(lc);
         char *json_string;
 
@@ -363,7 +375,7 @@ Datum publication_deparse_ddl_command_end(PG_FUNCTION_ARGS)
             relid = cmd->d.simple.address.objectId;
             type = DCT_SimpleCmd;
         }
-        
+
         if (get_rel_relkind(relid))
             support = relation_support_ddl_replication(relid);
         else if (cmd->d.simple.address.classId == TypeRelationId)
@@ -453,7 +465,7 @@ Datum publication_deparse_ddl_command_end(PG_FUNCTION_ARGS)
         if (command)
             LogLogicalDDLMessage("deparse", obj->address.objectId, cmdtype,
                                     command, strlen(command) + 1);
-        
+
     }
 
     return PointerGetDatum(NULL);

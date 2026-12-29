@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * sysv_sema.c
@@ -413,7 +425,7 @@ void PGSemaphoreLock(PGSemaphore sema, bool interruptOK)
         ereport(FATAL, (errmsg("semop(id=%d) failed: %m", sema->semId)));
     }
 
-    /* ENABLE_THREAD_CHECK only, Must acquire vector clock info from other 
+    /* ENABLE_THREAD_CHECK only, Must acquire vector clock info from other
      * thread after got the lock */
     TsAnnotateHappensAfter(sema);
 }
@@ -488,7 +500,7 @@ bool PGSemaphoreTryLock(PGSemaphore sema)
         ereport(FATAL, (errmsg("semop(id=%d) failed: %m", sema->semId)));
     }
 
-    /* ENABLE_THREAD_CHECK only, Must acquire vector clock info from 
+    /* ENABLE_THREAD_CHECK only, Must acquire vector clock info from
      * other thread after got the lock */
     TsAnnotateHappensAfter(sema);
 

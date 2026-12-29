@@ -1,5 +1,48 @@
 create database test;
 \c test
+-- Dotted vector options must not silently create custom placeholders.
+SET hnsw.ef_search = 150;
+ERROR:  invalid configuration parameter name "hnsw.ef_search"
+DETAIL:  "hnsw" is a reserved prefix.
+HINT:  Use "hnsw_ef_search" instead.
+SET hnsw.iterative_scan = off;
+ERROR:  invalid configuration parameter name "hnsw.iterative_scan"
+DETAIL:  "hnsw" is a reserved prefix.
+HINT:  Use "hnsw_iterative_scan" instead.
+SET ivfflat.probes = 20;
+ERROR:  invalid configuration parameter name "ivfflat.probes"
+DETAIL:  "ivfflat" is a reserved prefix.
+HINT:  Use "ivfflat_probes" instead.
+SET ivfpq.kreorder = 10;
+ERROR:  invalid configuration parameter name "ivfpq.kreorder"
+DETAIL:  "ivfpq" is a reserved prefix.
+HINT:  Use "ivfpq_kreorder" instead.
+SET diskann.probes = 64;
+ERROR:  invalid configuration parameter name "diskann.probes"
+DETAIL:  "diskann" is a reserved prefix.
+HINT:  Use "diskann_probes" instead.
+SET rbq.refinek = 10;
+ERROR:  invalid configuration parameter name "rbq.refinek"
+DETAIL:  "rbq" is a reserved prefix.
+HINT:  Use "rbq_refinek" instead.
+SET bm25.topk = 10;
+ERROR:  invalid configuration parameter name "bm25.topk"
+DETAIL:  "bm25" is a reserved prefix.
+HINT:  Use "bm25_topk" instead.
+SET vbp.hash_partitions = 64;
+ERROR:  invalid configuration parameter name "vbp.hash_partitions"
+DETAIL:  "vbp" is a reserved prefix.
+HINT:  Use "vbp_hash_partitions" instead.
+-- Unavailable options must not suggest a nonexistent setting.
+SET ivfflat.max_probes = 100;
+ERROR:  invalid configuration parameter name "ivfflat.max_probes"
+DETAIL:  "ivfflat" is a reserved prefix.
+SET hnsw.scan_mem_multiplier = 2;
+ERROR:  invalid configuration parameter name "hnsw.scan_mem_multiplier"
+DETAIL:  "hnsw" is a reserved prefix.
+-- A similar but unrelated prefix is still available to extensions.
+SET hnsw_custom.ef_search = 1;
+RESET hnsw_custom.ef_search;
 CREATE TABLE dimens3_scan_l2_100 (
     id serial PRIMARY KEY,
     name text,

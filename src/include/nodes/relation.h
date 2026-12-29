@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * relation.h
@@ -23,7 +35,6 @@
 #include "utils/partitionmap.h"
 #include "utils/partitionmap_gs.h"
 
-#include "optimizer/bucketinfo.h"
 
 #ifdef USE_SPQ
 /*
@@ -438,6 +449,7 @@ typedef struct PlannerInfo {
                                   * pseudoconstant = true */
     bool hasRecursion;           /* true if planning a recursive WITH item */
     bool consider_sortgroup_agg;  /*ture if consider to use SORT GROUP agg */
+    bool cost_partition_minmax;   /* compare local LIMIT probes in a MIN/MAX subplanner */
 
     /* Note: qualSecurityLevel is zero if there are no securityQuals */
     Index qualSecurityLevel; /* minimum security_level for quals */
@@ -519,6 +531,7 @@ typedef struct PlannerInfo {
 	
 	bool hasRownumQual;
     bool hasRownumCheck;
+    bool preserveRownumQual; /* ROWNUM retained for DISTINCT or window functions */
     List *origin_tlist;
     struct PlannerTargets *planner_targets;
     bool ru_is_under_start_with;
@@ -831,8 +844,6 @@ typedef struct RelOptInfo {
     int partItrs_for_index_usable; /* the number of the partitions in pruning_result_for_seqscan */
     struct PruningResult* pruning_result_for_index_unusable;
     int partItrs_for_index_unusable; /* the number of the partitions in pruning_result_for_seqscan */
-    /* information about a partitioned table */
-    BucketInfo *bucketInfo;
 
     /* use "struct Plan" to avoid including plannodes.h here */
     struct Plan* subplan; /* if subquery */
@@ -961,7 +972,6 @@ typedef struct IndexOptInfo {
 
     bool isGlobal;       /* true if index is global partition index */
     bool isAnnIndex;     /* true if index is vector index */
-    bool crossbucket;    /* true if index is crossbucket */
     bool predOK;         /* true if predicate matches query */
     bool unique;         /* true if a unique index */
     bool immediate;      /* is uniqueness enforced immediately? */

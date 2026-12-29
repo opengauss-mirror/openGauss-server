@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * libpq_fetch.c
@@ -58,7 +70,6 @@ static BuildErrorCode execute_pagemap(file_entry_t* entry, FILE* file);
 static char* run_simple_query(const char* sql);
 static BuildErrorCode recurse_dir(const char* datadir, const char* path, process_file_callback_t callback);
 static bool IsValidRewindPath(const char* path);
-static void get_slot_name_by_app_name(void);
 static BuildErrorCode CheckResultSet(PGresult* pgResult);
 static void get_log_directory_guc(void);
 static void *ProgressReportIncrementalBuild(void *arg);
@@ -207,17 +218,6 @@ static char* run_simple_query(const char* sql)
 error:
     PQclear(res);
     return result;
-}
-
-/*
- * Request checkpoint function
- */
-void libpqRequestCheckpoint(void)
-{
-    PGresult* res = NULL;
-
-    res = PQexec(conn, "CHECKPOINT;");
-    PQclear(res);
 }
 
 /*
@@ -1158,24 +1158,6 @@ static BuildErrorCode recurse_dir(const char* datadir, const char* parentpath, p
     return BUILD_SUCCESS;
 }
 
-/* construct slotname */
-void get_source_slotname(void)
-{
-    int rc = 0;
-
-    Assert(conn != NULL);
-
-    if (replication_type == RT_WITH_DUMMY_STANDBY) {
-        rc = snprintf_s(source_slot_name, NAMEDATALEN, NAMEDATALEN - 1, "%s", pgxcnodename);
-        securec_check_ss_c(rc, "\0", "\0");
-    } else /* RT_WITH_MULTI_STANDBY */
-    {
-        get_slot_name_by_app_name();
-    }
-
-    return;
-}
-
 /*
  * Get the string beside space or sep
  */
@@ -1211,58 +1193,6 @@ static char* trim_str(char* str, int str_len, char sep)
     cpyStr[len] = '\0';
 
     return cpyStr;
-}
-
-/*
- * get the slot name from application_name specified in postgresql.conf
- */
-static void get_slot_name_by_app_name(void)
-{
-    const char** optlines = NULL;
-    int lines_index = 0;
-    int optvalue_off;
-    int optvalue_len;
-    char arg_str[NAMEDATALEN] = {0};
-    const char* config_para_build = "application_name";
-    int rc = 0;
-    char conf_path[MAXPGPATH] = {0};
-    char* trim_app_name = NULL;
-
-    rc = snprintf_s(conf_path, MAXPGPATH, MAXPGPATH - 1, "%s/%s", datadir_target, "postgresql.conf");
-    securec_check_ss_c(rc, "\0", "\0");
-
-    if ((optlines = (const char**)readfile(conf_path)) != NULL) {
-        lines_index = find_gucoption(optlines, config_para_build, NULL, NULL, &optvalue_off, &optvalue_len);
-
-        if (lines_index != INVALID_LINES_IDX) {
-            errno_t rc = 0;
-            rc = strcpy_s(arg_str, NAMEDATALEN, optlines[lines_index] + optvalue_off);
-            securec_check_c(rc, "", "");
-        }
-
-        /* first free one-dimensional array memory in case memory leak */
-        int i = 0;
-        while (optlines[i] != NULL) {
-            free(const_cast<char *>(optlines[i]));
-            optlines[i] = NULL;
-            i++;
-        }
-        free(optlines);
-        optlines = NULL;
-    } else {
-        write_stderr(_("%s cannot be opened.\n"), conf_path);
-        return;
-    }
-
-    /* construct slotname */
-    trim_app_name = trim_str(arg_str, NAMEDATALEN, '\'');
-    if (trim_app_name != NULL) {
-        rc = snprintf_s(source_slot_name, NAMEDATALEN, NAMEDATALEN - 1, "%s", trim_app_name);
-        securec_check_ss_c(rc, "", "");
-        free(trim_app_name);
-        trim_app_name = NULL;
-    }
-    return;
 }
 
 /*

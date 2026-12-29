@@ -1,17 +1,27 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * streampath_base.cpp
  *	  functions for stream path generation
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
  * src/gausskernel/optimizer/path/streampath_base.cpp
  *
  * -------------------------------------------------------------------------
- */  
+ */
 #include "postgres.h"
 #include "knl/knl_variable.h"
 
@@ -255,7 +265,7 @@ void JoinPathGenBase::initRangeListDistribution()
     m_rangelistOuter = IsLocatorDistributedBySlice(m_outerPath->locator_type);
     m_rangelistInner = IsLocatorDistributedBySlice(m_innerPath->locator_type);
     m_sameBoundary = false;
-    
+
     if (m_rangelistOuter || m_rangelistInner) {
         m_sameBoundary = IsSliceInfoEqualByOid(m_outerPath->rangelistOid, m_innerPath->rangelistOid);
         if (m_sameBoundary) {
@@ -1785,4 +1795,3 @@ Path* MergeJoinPathGen::createMergejoinPath()
 
     return (Path*)pathnode;
 }
-

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * segpagedesc.cpp
@@ -46,18 +44,14 @@ static const char* SegmentXLogOpName[] = {
     "level0 page add extent",
     "segment head add fork segment",
     "unlink segment head pointer",
-    "init bucket table main head",
-    "unlink bucket mapblock",
-    "add bucket mapblock",
-    "init bucket mapblock",
-    "insert a bucket segment in mapblock",
+    NULL, NULL, NULL, NULL, NULL, /* reserved opcodes 9 through 13 */
     "update high water mark",
     "set inverse pointer",
-    "move buckets",
-    "bucket add redis info"
+    NULL, NULL, /* reserved opcodes 16 and 17 */
+    "update segment head during shrink"
 };
 
-/* 
+/*
  * It should be defined in segxlog.cpp, but pg_xlogdump is an individual binary and
  * only includes segpagedesc.cpp, thus we define the function here.
  */
@@ -127,21 +121,6 @@ static void segpage_atomic_op_desc(StringInfo buf, DecodedXLogBlockOp* decoded_o
         data += sizeof(int);
         BlockNumber forkhead = *(BlockNumber *)data;
         appendStringInfo(buf, " forknum %d fork head %u", forknum, forkhead);
-    } else if (op == SPCXLOG_SEG_MOVE_BUCKETS) {
-        char* data = decoded_op->data[j];
-        uint32 nentry = *(uint32*)data;
-        data += sizeof(uint32);
-        xl_seg_bktentry_tag_t *mapentry = (xl_seg_bktentry_tag_t*)data;
-        appendStringInfo(buf, " bucket move entry count %u", nentry);
-        for (uint32 i = 0; i < nentry; i++) {
-            appendStringInfo(buf, " [%u, %u]", mapentry[i].bktentry_id, mapentry[i].bktentry_header);
-        }
-    } else if (op == SPCXLOG_BUCKET_ADD_REDISINFO) {
-        SegRedisInfo *redis_info = (SegRedisInfo *)decoded_op->data[j];
-        appendStringInfo(buf, " redis xid %ld, redis words count %u:", redis_info->redis_xid, redis_info->nwords);
-        for (uint32 i = 0; i < redis_info->nwords; i++) {
-            appendStringInfo(buf, " %x", redis_info->words[i]);
-        }
     } else if (op == SPCXLOG_SPACE_UPDATE_HWM) {
         XLogDataUpdateSpaceHWM *data = (XLogDataUpdateSpaceHWM *)decoded_op->data[j];
         appendStringInfo(buf, " old hwm %u, new hwm %u old count %u new count %u", data->old_hwm, data->new_hwm,
@@ -157,11 +136,11 @@ static void segpage_atomic_op_desc(StringInfo buf, DecodedXLogBlockOp* decoded_o
 
 void segpage_smgr_desc(StringInfo buf, XLogReaderState *record)
 {
-    uint8 info = XLogRecGetInfo(record) & ~XLR_INFO_MASK;    
+    uint8 info = XLogRecGetInfo(record) & ~XLR_INFO_MASK;
     RelFileNode rnode;
     ForkNumber forknum;
     BlockNumber blknum;
-    
+
     if (info == XLOG_SEG_ATOMIC_OPERATION) {
         int nbuffers = *(int *)XLogRecGetData(record);
         appendStringInfo(buf, "[segpage] xlog atomic operation, contains %d buffers:\n", nbuffers);
@@ -182,7 +161,9 @@ void segpage_smgr_desc(StringInfo buf, XLogReaderState *record)
             appendStringInfo(buf, "operations (%d): ", decoded_op.operations);
 
             for (int j = 0; j < decoded_op.operations; j++) {
-                appendStringInfo(buf, "#%d %s, datalen %d; ", j, SegmentXLogOpName[decoded_op.op[j]],
+                uint8 op = decoded_op.op[j];
+                const char *name = op < lengthof(SegmentXLogOpName) ? SegmentXLogOpName[op] : NULL;
+                appendStringInfo(buf, "#%d %s, datalen %d; ", j, name != NULL ? name : "unknown",
                                  decoded_op.data_len[j]);
                 segpage_atomic_op_desc(buf, &decoded_op, j);
             }
@@ -209,8 +190,8 @@ void segpage_smgr_desc(StringInfo buf, XLogReaderState *record)
         BlockNumber firstPage = *(BlockNumber *)XLogRecGetData(record);
 
         appendStringInfo(buf, "[segpage] init map page for segpage file [%u, %u, %u, %d] fork %d,"
-                         "block num %u, map first page is %u.", 
-                         rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, forknum, 
+                         "block num %u, map first page is %u.",
+                         rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, forknum,
                          blknum, firstPage);
     } else if (info == XLOG_SEG_ADD_NEW_GROUP) {
         XLogRecGetBlockTag(record, 0, &rnode, &forknum, &blknum);
@@ -223,8 +204,8 @@ void segpage_smgr_desc(StringInfo buf, XLogReaderState *record)
         XLogRecGetBlockTag(record, 0, &rnode, &forknum, &blknum);
         BlockNumber nblocks = *(BlockNumber *)XLogRecGetBlockData(record, 0, NULL);
         appendStringInfo(buf, "[segpage] seg truncate for rel node[%u, %u, %u, %d] fork %d,"
-                         "block num %u truncate block to %u.", 
-                         rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, forknum, 
+                         "block num %u truncate block to %u.",
+                         rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, forknum,
                          blknum, nblocks);
     } else if (info == XLOG_SEG_SPACE_SHRINK) {
         XLogDataSpaceShrink *xlog_data = (XLogDataSpaceShrink *)XLogRecGetData(record);
@@ -268,4 +249,3 @@ const char* segpage_smgr_type_name(uint8 subtype)
         return "unknown_type";
     }
 }
-

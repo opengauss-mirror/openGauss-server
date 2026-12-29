@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeRecursiveunion.cpp
  *	  routines to handle RecursiveUnion nodes.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -1014,8 +1024,8 @@ void ExecSyncRecursiveUnionConsumer(RecursiveUnionController* controller, int st
                 stream_node_group->ConsumerGetSyncUpMessage(
                     controller, step, (StreamState*)state, RUSYNC_MSGTYPE_NODE_FINISH);
                 LOOP_ELOG(
-                    DEBUG1, "MPP with-recursive[DEBUG] consumer step:%d in-loop[%d] wait step-finish", 
-                    step, 
+                    DEBUG1, "MPP with-recursive[DEBUG] consumer step:%d in-loop[%d] wait step-finish",
+                    step,
                     loop_count);
                 loop_count++;
                 for (int i = 0; i < consumer_number; i++) {
@@ -1175,11 +1185,11 @@ void ExecSyncRecursiveUnionProducer(RecursiveUnionController* controller, int pr
             /* wait on current node-step1 to finish */
             while (true) {
                 LOOP_ELOG(
-                    DEBUG1, "MPP with-recursive[DEBUG] producer step:%d in-loop[%d] wait node-finish", 
-                    step, 
+                    DEBUG1, "MPP with-recursive[DEBUG] producer step:%d in-loop[%d] wait node-finish",
+                    step,
                     loop_count);
                 loop_count++;
-                tuple_produced = controller->controller.executor_stop ? 0 : 
+                tuple_produced = controller->controller.executor_stop ? 0 :
                     controller->none_recursive_tuples[u_sess->pgxc_cxt.PGXCNodeId];
                 if (tuple_produced != -1) {
                     /* send 'R' */
@@ -1222,8 +1232,8 @@ void ExecSyncRecursiveUnionProducer(RecursiveUnionController* controller, int pr
                 }
 
                 LOOP_ELOG(
-                    DEBUG1, "MPP with-recursive[DEBUG] producer step:%d in-loop[%d] wait step-finish", 
-                    step, 
+                    DEBUG1, "MPP with-recursive[DEBUG] producer step:%d in-loop[%d] wait step-finish",
+                    step,
                     loop_count);
                 loop_count++;
                 if (controller->none_recursive_finished) {
@@ -1275,8 +1285,8 @@ void ExecSyncRecursiveUnionProducer(RecursiveUnionController* controller, int pr
                 }
 
                 LOOP_ELOG(
-                    DEBUG1, "MPP with-recursive[DEBUG] producer step:%d in-loop[%d] wait node-finish", 
-                    step, 
+                    DEBUG1, "MPP with-recursive[DEBUG] producer step:%d in-loop[%d] wait node-finish",
+                    step,
                     loop_count);
                 loop_count++;
 
@@ -1314,8 +1324,8 @@ void ExecSyncRecursiveUnionProducer(RecursiveUnionController* controller, int pr
              */
             while (target_iteration <= current_iteration) {
                 LOOP_ELOG(
-                    DEBUG1, "MPP with-recursive[DEBUG] producer step:%d in-loop[%d] wait step-finish", 
-                    step, 
+                    DEBUG1, "MPP with-recursive[DEBUG] producer step:%d in-loop[%d] wait step-finish",
+                    step,
                     loop_count);
                 loop_count++;
                 /* the corresponding consumer may encounter a "short-circuit" */

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * selfuncs.c
@@ -127,6 +139,7 @@
 #include "optimizer/paths.h"
 #include "optimizer/plancat.h"
 #include "optimizer/predtest.h"
+#include "optimizer/pruning.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/streamplan.h"
 #include "optimizer/var.h"
@@ -846,8 +859,8 @@ double mcv_selectivity(VariableStatData* vardata, FmgrInfo* opproc, Datum constv
      */
     if (equaloperator != InvalidOid)
         fmgr_info(get_opcode(equaloperator), &opequal);
-    if (HeapTupleIsValid(vardata->statsTuple) && 
-        statistic_proc_security_check(vardata, opproc->fn_oid) && 
+    if (HeapTupleIsValid(vardata->statsTuple) &&
+        statistic_proc_security_check(vardata, opproc->fn_oid) &&
         get_attstatsslot(vardata->statsTuple,
                          vardata->atttype,
                          vardata->atttypmod,
@@ -922,8 +935,8 @@ double histogram_selectivity(VariableStatData* vardata, FmgrInfo* opproc, Datum 
     Assert(n_skip >= 0);
     Assert(min_hist_size > 2 * n_skip);
 
-    if (HeapTupleIsValid(vardata->statsTuple) && 
-        statistic_proc_security_check(vardata, opproc->fn_oid) && 
+    if (HeapTupleIsValid(vardata->statsTuple) &&
+        statistic_proc_security_check(vardata, opproc->fn_oid) &&
         get_attstatsslot(vardata->statsTuple,
                          vardata->atttype,
                          vardata->atttypmod,
@@ -988,8 +1001,8 @@ static double ineq_histogram_selectivity(
      * appears in pg_statistic is sorted the same way our operator sorts, or
      * the reverse way if isgt is TRUE.
      */
-    if (HeapTupleIsValid(vardata->statsTuple) && 
-        statistic_proc_security_check(vardata, opproc->fn_oid) && 
+    if (HeapTupleIsValid(vardata->statsTuple) &&
+        statistic_proc_security_check(vardata, opproc->fn_oid) &&
         get_attstatsslot(vardata->statsTuple,
                          vardata->atttype,
                          vardata->atttypmod,
@@ -2845,7 +2858,7 @@ static double EqjoinselSemiDistinct(double nd1, double nd2, double ndFull, doubl
          *      P(X=k) = (λ^k)/(k!)e^(-λ)
          * where λ is the expectation and the squared std. of the distribution, which can be derived
          * given these assumption:
-         *      1. Inner and Outer rels are filtered independently. 
+         *      1. Inner and Outer rels are filtered independently.
          *          P(Inner|Outer) = P(Inner) = ndistinct_inner / ndistinct_full
          *      2. Distinct values are uniform on the inner rel.
          *          inner_ntup_per_distinct = row_inner / ndistinct_inner
@@ -2859,7 +2872,7 @@ static double EqjoinselSemiDistinct(double nd1, double nd2, double ndFull, doubl
          * Also, to ameliorate extensive computation overhead of exp(), thresholds are set to avoid exp() calls.
          * 1 - exp(-4.6) = 0.99, anything higher than that can be treated as 100% for efficiency.
          */
-        const double shortCutThreshold = 4.6; 
+        const double shortCutThreshold = 4.6;
         if (row2 / ndFull > shortCutThreshold) {
             uncertainfrac = 1;
         } else {
@@ -2958,7 +2971,7 @@ static double eqjoinsel_semi(
         }
     }
 
-    if (HeapTupleIsValid(vardata2->statsTuple) && 
+    if (HeapTupleIsValid(vardata2->statsTuple) &&
         statistic_proc_security_check(vardata2, opfuncoid)) {
         have_mcvs2 = get_attstatsslot(vardata2->statsTuple,
             vardata2->atttype,
@@ -4967,10 +4980,10 @@ void examine_variable(PlannerInfo* root, Node* node, int varRelid, VariableStatD
                                 {
                                     /* Get index's table for permission check */
                                     RangeTblEntry *rte;
-                                
+
                                     rte = planner_rt_fetch(index->rel->relid, root);
                                     Assert(rte->rtekind == RTE_RELATION);
-                                
+
                                     /*
                                      * For simplicity, we insist on the whole
                                      * table being selectable, rather than trying
@@ -5222,7 +5235,7 @@ statistic_proc_security_check(const VariableStatData *vardata, Oid func_oid)
 
     if (get_func_leakproof(func_oid))
         return true;
-    
+
     instr_stmt_report_cause_type(NUM_F_LEAKPROOF);
 
     ereport(DEBUG2,
@@ -5348,10 +5361,9 @@ double get_variable_numdistinct(VariableStatData* vardata, bool* isdefault, bool
     /*
      * If no stats, try to get the estimation
      */
-    if (ENABLE_SQL_BETA_FEATURE(JOIN_SEL_WITH_CAST_FUNC) && !HeapTupleIsValid(vardata->statsTuple) && 
+    if (ENABLE_SQL_BETA_FEATURE(JOIN_SEL_WITH_CAST_FUNC) && !HeapTupleIsValid(vardata->statsTuple) &&
         stadistinct == 0.0) {
         stadistinct = GetExprNumDistinctRouter(vardata, adjust_rows, eType, isJoinVar);
-
         if (stadistinct > 0.0) {
             ereport(DEBUG2, (errmodule(MOD_OPT),
                 errmsg("[Get Variable Distinct]: direct distinct is %.0lf by router, early return", stadistinct)));
@@ -5619,7 +5631,7 @@ static bool get_actual_variable_range(PlannerInfo* root, VariableStatData* varda
     rte = root->simple_rte_array[rel->relid];
     Assert(rte->rtekind == RTE_RELATION);
 
-    if (rte->ispartrel || rte->relhasbucket)
+    if (rte->ispartrel)
         return false;
 
     /* Search through the indexes to see if any match our problem */
@@ -5947,26 +5959,29 @@ static Pattern_Prefix_Status like_fixed_prefix(
     match_pos = 0;
     pos = 0;
     while (pos < pattlen) {
-        int charlen = pg_mblen(patt + pos);
-
         /* % and _ are wildcard characters in LIKE */
         if (patt[pos] == '%' || patt[pos] == '_')
             break;
 
         /* Backslash escapes the next character */
         if (patt[pos] == '\\') {
-            pos++;
-            if (pos >= pattlen)
+            /* Leave a trailing escape unconsumed to avoid an exact-match index key. */
+            if (pos + 1 >= pattlen) {
                 break;
+            }
+            pos++;
         }
 
         /* Stop if case-varying character (it's sort of a wildcard) */
         if (case_insensitive && pattern_char_isalpha(patt[pos], is_multibyte, locale, locale_is_c))
             break;
 
-        charlen = (pos + charlen <= pattlen) ? (charlen) : (pattlen - pos);
-        for (int i = 0; i < charlen; i++)
+        /* Measure the literal after skipping the escape. A bytea pattern matches one byte at a time. */
+        int charLen = (typeId == BYTEAOID) ? 1 : pg_mblen(patt + pos);
+        charLen = Min(charLen, pattlen - pos);
+        for (int i = 0; i < charLen; i++) {
             match[match_pos++] = patt[pos++];
+        }
     }
 
     match[match_pos] = '\0';
@@ -6679,7 +6694,7 @@ List* deconstruct_indexquals(IndexPath *path)
 
         result = lappend(result, qinfo);
     }
-    
+
     return result;
 }
 
@@ -6739,8 +6754,9 @@ static List* add_predicate_to_quals(IndexOptInfo* index, List* indexQuals, Plann
  * visited.  If numIndexTuples is not 0 then it is used as the estimate,
  * otherwise we compute a generic estimate.
  */
-void genericcostestimate(PlannerInfo* root, IndexPath* path, double loop_count, double numIndexTuples,
-    Cost* indexStartupCost, Cost* indexTotalCost, Selectivity* indexSelectivity, double* indexCorrelation)
+static void genericcostestimate_internal(PlannerInfo* root, IndexPath* path, double loop_count, double numIndexTuples,
+    double indexTupleFraction, Cost* indexStartupCost, Cost* indexTotalCost, Selectivity* indexSelectivity,
+    double* indexCorrelation)
 {
     IndexOptInfo* index = path->indexinfo;
     List* indexQuals = path->indexquals;
@@ -6828,10 +6844,13 @@ void genericcostestimate(PlannerInfo* root, IndexPath* path, double loop_count, 
      * this seems a better approximation than charging for access to the upper
      * levels, perhaps because those tend to stay in cache under load.
      */
-    if (index->pages > 1 && idx_local_tupls > 1)
-        numIndexPages = ceil(numIndexTuples * index->pages / idx_local_tupls);
-    else
+    if (index->pages > 1 && idx_local_tupls > 1) {
+        numIndexPages = ceil(numIndexTuples * index->pages / (idx_local_tupls * indexTupleFraction));
+        if (indexTupleFraction < 1.0)
+            numIndexPages = Min(numIndexPages, index->pages);
+    } else {
         numIndexPages = 1.0;
+    }
 
     /* fetch estimated page cost for schema containing index */
     get_tablespace_page_costs(index->reltablespace, &spc_random_page_cost, &spc_seq_page_cost);
@@ -6959,6 +6978,13 @@ void genericcostestimate(PlannerInfo* root, IndexPath* path, double loop_count, 
     *indexCorrelation = 0.0;
 }
 
+void genericcostestimate(PlannerInfo* root, IndexPath* path, double loop_count, double numIndexTuples,
+    Cost* indexStartupCost, Cost* indexTotalCost, Selectivity* indexSelectivity, double* indexCorrelation)
+{
+    genericcostestimate_internal(root, path, loop_count, numIndexTuples, 1.0,
+        indexStartupCost, indexTotalCost, indexSelectivity, indexCorrelation);
+}
+
 Datum btcostestimate(PG_FUNCTION_ARGS)
 {
     PlannerInfo* root = (PlannerInfo*)PG_GETARG_POINTER(0);
@@ -6977,6 +7003,68 @@ Datum btcostestimate(PG_FUNCTION_ARGS)
 Datum ubtcostestimate(PG_FUNCTION_ARGS)
 {
     return btcostestimate(fcinfo);
+}
+
+static bool partition_key_overlaps(const int2vector* key, const Bitmapset* attrs)
+{
+    if (attrs == NULL) {
+        return false;
+    }
+    for (int i = 0; i < key->dim1; i++) {
+        if (bms_is_member(key->values[i] - FirstLowInvalidHeapAttributeNumber, attrs))
+            return true;
+    }
+    return false;
+}
+
+/* Check whether any base filter outside the B-tree bounds could prune either partition level. */
+static double btree_bound_tuple_fraction(PlannerInfo* root, IndexOptInfo* index, List* indexBoundQuals)
+{
+    RelOptInfo* rel = index->rel;
+    if (!index->ispartitionedindex || index->isGlobal || index->pages <= 1 || rel->pruning_result == NULL ||
+        indexBoundQuals == NIL || rel->baserestrictinfo == NIL) {
+        return 1.0;
+    }
+
+    RangeTblEntry* rte = planner_rt_fetch(rel->relid, root);
+    /* Explicit selections can narrow the index independently of its scan bounds. */
+    if (!rte->ispartrel || rte->partitionOidList != NIL || rte->isContainPartition || rte->isContainSubPartition) {
+        return 1.0;
+    }
+
+    List* bounds = extract_actual_clauses(indexBoundQuals, false);
+    ListCell* cell = NULL;
+    Bitmapset* boundAttrs = NULL;
+    Bitmapset* otherAttrs = NULL;
+    foreach (cell, rel->baserestrictinfo) {
+        RestrictInfo* rinfo = (RestrictInfo*)lfirst(cell);
+        Bitmapset** attrs = list_member(bounds, rinfo->clause) ? &boundAttrs : &otherAttrs;
+        pull_varattnos((Node*)rinfo->clause, rel->relid, attrs);
+    }
+    list_free(bounds);
+    if (boundAttrs == NULL) {
+        bms_free(otherAttrs);
+        return 1.0;
+    }
+
+    Relation relation = relation_open(rte->relid, NoLock);
+    double fraction = 1.0;
+    const int2vector* key = GetPartitionKey(relation->partMap);
+    bool boundsPrune = partition_key_overlaps(key, boundAttrs);
+    bool filtersMayPrune = partition_key_overlaps(key, otherAttrs);
+    if (!filtersMayPrune && RelationIsSubPartitioned(relation) && (!boundsPrune || otherAttrs != NULL)) {
+        int2vector* subKey = NULL;
+        RelationGetSubpartitionInfo(relation, NULL, NULL, &subKey);
+        boundsPrune = boundsPrune || partition_key_overlaps(subKey, boundAttrs);
+        filtersMayPrune = partition_key_overlaps(subKey, otherAttrs);
+        pfree(subKey);
+    }
+    if (boundsPrune && !filtersMayPrune)
+        fraction = get_partition_page_ratio(relation, rel);
+    relation_close(relation, NoLock);
+    bms_free(boundAttrs);
+    bms_free(otherAttrs);
+    return fraction > 0.0 && fraction < 1.0 ? fraction : 1.0;
 }
 
 void btcostestimate_internal(PlannerInfo *root, IndexPath *path, double loop_count, Cost *indexStartupCost,
@@ -7144,8 +7232,12 @@ void btcostestimate_internal(PlannerInfo *root, IndexPath *path, double loop_cou
         numIndexTuples = rint(numIndexTuples / num_sa_scans);
     }
 
-    genericcostestimate(
-        root, path, loop_count, numIndexTuples, indexStartupCost, indexTotalCost, indexSelectivity, indexCorrelation);
+    /* When the bounds already account for pruning, scope the index tuple denominator
+     * to the same partitions as index->pages. */
+    double indexTupleFraction = u_sess->attr.attr_sql.partition_page_estimation ?
+        btree_bound_tuple_fraction(root, index, indexBoundQuals) : 1.0;
+    genericcostestimate_internal(root, path, loop_count, numIndexTuples, indexTupleFraction,
+        indexStartupCost, indexTotalCost, indexSelectivity, indexCorrelation);
 
     if (ENABLE_CACHEDPLAN_MGR && root->glob->boundParams != NULL && root->glob->boundParams->uParamInfo != DEFUALT_INFO) {
         root->glob->boundParams->params_lazy_bind = true;
@@ -7551,14 +7643,12 @@ static bool gincost_pattern(IndexOptInfo* index, int indexcol, Oid clause_op, Da
                         get_rel_name(index->indexoid)))));
     }
 
-    OidFunctionCall7(extractProcOid,
-        query,
-        PointerGetDatum(&nentries),
-        UInt16GetDatum(strategy_op),
-        PointerGetDatum(&partial_matches),
-        PointerGetDatum(&extra_data),
-        PointerGetDatum(&nullFlags),
-        PointerGetDatum(&searchMode));
+    /* pg_trgm regex extraction needs the same collation during planning and scanning. */
+    OidFunctionCall7Coll(
+        extractProcOid,
+        OidIsValid(index->indexcollations[indexcol]) ? index->indexcollations[indexcol] : DEFAULT_COLLATION_OID, query,
+        PointerGetDatum(&nentries), UInt16GetDatum(strategy_op), PointerGetDatum(&partial_matches),
+        PointerGetDatum(&extra_data), PointerGetDatum(&nullFlags), PointerGetDatum(&searchMode));
 
     if (nentries <= 0 && searchMode == GIN_SEARCH_MODE_DEFAULT) {
         /* No match is possible */
@@ -8735,8 +8825,7 @@ void set_noanalyze_rellist(Oid relid, AttrNumber attid)
      * so only check the statistics of foreign table. do not check column statistic.
      */
     Relation rel = relation_open(relid, AccessShareLock);
-
-    if ((RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind || RELKIND_STREAM == rel->rd_rel->relkind) 
+    if ((RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind || RELKIND_STREAM == rel->rd_rel->relkind)
         && isSpecifiedSrvTypeFromRelId(relid, OBS_SERVER)) {
         isOBSFt = true;
     }
@@ -8749,7 +8838,7 @@ void set_noanalyze_rellist(Oid relid, AttrNumber attid)
 
     /* If the rel is DFS table or gds foreign table, don't add it to list */
     if (RelationIsPAXFormat(rel) || CSTORE_NAMESPACE == RelationGetNamespace(rel) ||
-        ((RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind || RELKIND_STREAM == rel->rd_rel->relkind) 
+        ((RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind || RELKIND_STREAM == rel->rd_rel->relkind)
         && IsSpecifiedFDWFromRelid(relid, DIST_FDW))) {
         relation_close(rel, AccessShareLock);
         return;
@@ -8903,7 +8992,7 @@ void output_noanalyze_rellist_to_log(int lev)
                 int attid = linitial_int(tmp_record_list);
                 /* 'attid = 0' means the whole rel has no statistics */
                 if (0 == attid) {
-                    if ((RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind 
+                    if ((RELKIND_FOREIGN_TABLE == rel->rd_rel->relkind
                         || RELKIND_STREAM == rel->rd_rel->relkind) &&
                         isSpecifiedSrvTypeFromRelId(relid, OBS_SERVER)) {
                         if (obsFtbuf.len > 0) {

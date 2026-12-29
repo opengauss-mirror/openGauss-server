@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nbtdesc.cpp
  *	  rmgr descriptor routines for access/nbtree/nbtxlog.cpp
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2016, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -604,7 +614,7 @@ void UBTree3InsertOrDeleteSplit(StringInfo buf, char* rec, TransactionId xid)
         xlrec->curXid, xlrec->prevXidOfTuple, xlrec->offNum, xlrec->tdId);
     appendStringInfo(buf, "IndexTuple: t_tid(blk: %u, off: %hu), t_info: 0x%hx ",
         BlockIdGetBlockNumber(&itup->t_tid.ip_blkid), itup->t_tid.ip_posid, itup->t_info);
-    
+
     XlUndoHeader *xlundohdr = (XlUndoHeader *)rec;
     rec += SizeOfXLUndoHeader;
     UBTreeUndoInfo undoInfo = (UBTreeUndoInfo)rec;
@@ -628,7 +638,7 @@ void UBTree3InsertOrDeleteSplit(StringInfo buf, char* rec, TransactionId xid)
     }
     appendStringInfo(buf, "UndoHeader: flag: %hhu, urecptr: %lu, blkPrev: %lu, prevUrp: %lu, partitionOid: %u",
         xlundohdr->flag, xlundohdr->urecptr, blkPrev, prevUrp, partitionOid);
-    
+
     undo::XlogUndoMeta *undoMeta = (undo::XlogUndoMeta *)rec;
     Oid dbId = (undoMeta->info & XLOG_UNDOMETA_INFO_SLOT) == 0 ? undoMeta->dbid : 0;
     appendStringInfo(buf, "UndoMeta: dbId: %u, xid: %lu, lastRecordSize: %hu, info: %hhu. ",
@@ -710,7 +720,7 @@ void UBTree3RollbackTxnDesc(StringInfo buf, XLogReaderState* record)
         "n_rollback %u", xlrec->xid, xlrec->td_id, xltd->xactid, xltd->undoRecPtr, xltd->tdStatus, xlrec->n_rollback);
     if (xlrec->n_rollback > 0) {
         appendStringInfo(buf, ", rollback_items:(");
-        UBTreeRedoRollbackItem items = 
+        UBTreeRedoRollbackItem items =
             (UBTreeRedoRollbackItem)(((char *)xlrec) + sizeOfUbtree3RollbackTxn + sizeof(UBTreeTDData));
         for (int i = 0; i < xlrec->n_rollback; i++) {
             appendStringInfo(buf, "[off:%u, lp_off:%u, lp_flag:%u, "

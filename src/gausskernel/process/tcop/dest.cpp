@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * dest.cpp
  *    support for communication destinations
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -43,8 +53,6 @@
 #include "libpq/pqformat.h"
 #include "utils/portal.h"
 #include "lib/stringinfo.h"
-
-#include "tcop/stmt_retry.h"
 
 typedef DestReceiver* (*ProcDestReciverHook)(CommandDest dest);
 
@@ -207,7 +215,7 @@ void SendATFSnapshot(const char* commandTag, CommandDest dest)
     StringInfoData sqlInfo;
     short msg_len = ATF_MSG_LEN_BASE;
     initStringInfo(&sqlInfo);
-    
+
     enlargeStringInfo(&sqlInfo, ATF_SQL_INFO_TOTAL_LEN);
 
     sqlInfo.len = 0;
@@ -250,7 +258,7 @@ void EndCommand(const char* commandTag, CommandDest dest)
         case DestTupleRedistribute:
         case DestBatchBroadCast:
         case DestBatchRedistribute: {
-            Port *MyPort = u_sess->proc_cxt.MyProcPort; 
+            Port *MyPort = u_sess->proc_cxt.MyProcPort;
             if (MyPort && MyPort->protocol_config && MyPort->protocol_config->fn_end_command) {
                 MyPort->protocol_config->fn_end_command(commandTag);
             } else {
@@ -391,7 +399,7 @@ void ReadyForQuery(CommandDest dest)
                 pq_beginmessage(&buf, 'Z');
                 if (u_sess->attr.attr_common.enable_full_encryption) {
                     unsigned short s = TransactionBlockStatusCode();
-                    s = s << 8; 
+                    s = s << 8;
                     s |= ce_cache_refresh_type;
                     pq_sendint16(&buf, s);
                 } else {

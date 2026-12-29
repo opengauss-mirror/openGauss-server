@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * syscache.c
@@ -587,7 +599,7 @@ const cachedesc cacheinfo[] = {
 #else
     {ProcedureRelationId, /* PROCNAMEARGSNSP */
         ProcedureNameArgsNspIndexId,
-        3,   
+        3,
         {Anum_pg_proc_proname, Anum_pg_proc_proargtypes, Anum_pg_proc_pronamespace, 0},
         2048},
 #endif
@@ -706,7 +718,7 @@ const cachedesc cacheinfo[] = {
             0
         },
         8
-    },    
+    },
 #endif
     {StreamingStreamRelationId, /* STREAMOID */
         StreamingStreamOidIndexId,
@@ -827,7 +839,7 @@ const cachedesc cacheinfo[] = {
     {AggregateRelationId, /* STREAMINGGATHERAGGOID */
         StreamingGatherAggIndexId,
         3,
-        {Anum_pg_aggregate_aggtransfn, Anum_pg_aggregate_aggcollectfn, 
+        {Anum_pg_aggregate_aggtransfn, Anum_pg_aggregate_aggcollectfn,
          Anum_pg_aggregate_aggfinalfn, 0},
         128},
     {PackageRelationId, /* PACKAGEOID */
@@ -1102,7 +1114,7 @@ bool SearchSysCacheExists(int cacheId, Datum key1, Datum key2, Datum key3, Datum
     /* For PROCALLARGS we have a suit of specific functions! */
     Assert(cacheId != PROCALLARGS);
 #endif
-    
+
     HeapTuple tuple;
 
     tuple = SearchSysCache(cacheId, key1, key2, key3, key4);

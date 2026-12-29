@@ -634,3 +634,22 @@ WITH RECURSIVE
           voct.h_configure_id)
 select tmp.*, voqt.* FROM  tmp , value_object_quality voqt where voqt.c1 = tmp.h_configure_id order by c31,h_configure_id;
 drop schema json_agg_schema cascade;
+
+-- Issue #8789: JSON_OBJECT colon separator.
+\pset format unaligned
+SELECT json_object('k':'value')->>'k' AS constructor_value;
+WITH t(col) AS (VALUES (2))
+SELECT json_typeof(json_object('k':1)->'k') AS number_type,
+       json_object('k':col)->>'k' AS column_value,
+       json_object('k':col+1)->>'k' AS expression_value,
+       json_object('k':json_object('b':true))->'k'->>'b' AS nested_value
+FROM t;
+PREPARE json_object_positional(int) AS
+SELECT json_object('k':1+$1)->>'k' AS positional_value;
+EXECUTE json_object_positional(6);
+DEALLOCATE json_object_positional;
+PREPARE json_object_bound(text, int) AS
+SELECT json_object(:key:col, 'arg': :value) AS bound_object FROM (VALUES (7)) AS t(col);
+EXECUTE json_object_bound('k', 8);
+DEALLOCATE json_object_bound;
+\pset format aligned

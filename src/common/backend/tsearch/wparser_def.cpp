@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * wparser_def.c
@@ -523,7 +535,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
         const pg_locale_t mylocale = 0;
 
         if (unlikely(prs->lenstr < 0)) {
-            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+            ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter  'len' should not be negative.")));
         }
         prs->usewide = true;
@@ -534,7 +546,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
              */
 
             if (unlikely(prs->lenstr > (int)(UINT_MAX / sizeof(pg_wchar)) - 1)) {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter 'len' is out of limit.")));
             } else {
                 prs->pgwstr = (pg_wchar*)palloc(sizeof(pg_wchar) * (prs->lenstr + 1));
@@ -542,7 +554,7 @@ static TParser* TParserInit(char* str, int len, Oid cfoid)
             }
         } else {
             if (unlikely(prs->lenstr > (int)(UINT_MAX / sizeof(wchar_t)) - 1)) {
-                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+                ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                             errmsg("the parameter 'len' is out of limit.")));
             } else {
                 prs->wstr = (wchar_t*)palloc(sizeof(wchar_t) * (prs->lenstr + 1));
@@ -663,7 +675,7 @@ static void TParserCopyClose(TParser* prs)
  *	- if locale is C the we use pgwstr instead of wstr
  */
 #ifdef USE_WIDE_UPPER_LOWER
-        
+
 #define p_iswhat(type)                                                        \
     static int p_is##type(TParser* prs)                                       \
     {                                                                         \

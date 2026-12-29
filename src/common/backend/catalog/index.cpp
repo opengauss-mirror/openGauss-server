@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * index.cpp
@@ -86,11 +98,8 @@
 #include "utils/snapmgr.h"
 #include "storage/lock/lock.h"
 #include "catalog/pg_partition_fn.h"
-#include "catalog/pg_hashbucket.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "pgxc/pgxc.h"
 #include "optimizer/planner.h"
-#include "postmaster/bgworker.h"
 #include "utils/rel.h"
 #include "pgxc/redistrib.h"
 
@@ -118,8 +127,6 @@ static void AppendAttributeTuples(Relation indexRelation, int numatts);
 static void UpdateIndexRelation(Oid indexoid, Oid heapoid, IndexInfo* indexInfo, Oid* collationOids, Oid* classOids,
     int16* coloptions, bool primary, bool isexclusion, bool immediate, bool isvalid, bool visible);
 static void IndexCheckExclusion(Relation heapRelation, Relation indexRelation, IndexInfo* indexInfo);
-static void IndexCheckExclusionForBucket(Relation heapRelation, Partition heapPartition, Relation indexRelation,
-    Partition indexPartition, IndexInfo* indexInfo);
 static bool validate_index_callback(ItemPointer itemptr, void* opaque, Oid partOid = InvalidOid,
     int2 bktId = InvalidBktId);
 static bool ReindexIsCurrentlyProcessingIndex(Oid indexOid);
@@ -146,16 +153,16 @@ static Oid binary_upgrade_get_next_part_index_pg_class_rfoid();
 static Oid bupgrade_get_next_psort_pg_class_rfoid();
 
 #ifndef ENABLE_LITE_MODE
-static const int max_hashbucket_index_worker = 128;
+static const int max_parallel_index_workers = 128;
 #else
-static const int max_hashbucket_index_worker = 10;
+static const int max_parallel_index_workers = 10;
 #endif
 
 static inline int get_parallel_workers(Relation heap)
 {
     int parallel_workers = RelationGetParallelWorkers(heap, 0);
     if (parallel_workers != 0) {
-        parallel_workers = Min(max_hashbucket_index_worker, parallel_workers);
+        parallel_workers = Min(max_parallel_index_workers, parallel_workers);
     }
 
     return parallel_workers;
@@ -295,7 +302,7 @@ void index_check_primary_key(Relation heapRel, IndexInfo* indexInfo, bool is_alt
         EventTriggerAlterTableStart((Node *) stmt);
         AlterTableInternal(RelationGetRelid(heapRel), cmds, false);
         EventTriggerAlterTableEnd();
-    }    
+    }
 }
 
 /*
@@ -357,7 +364,7 @@ static TupleDesc ConstructTupleDescriptor(Relation heapRelation, IndexInfo* inde
                  * here we are indexing on a system attribute (-1...-n)
                  */
                 from = SystemAttributeDefinition(atnum, heapRelation->rd_rel->relhasoids,
-                    RELATION_HAS_BUCKET(heapRelation), RELATION_HAS_UIDS(heapRelation));
+                    false, RELATION_HAS_UIDS(heapRelation));
             } else {
                 /*
                  * here we are indexing on a normal attribute (1...n)
@@ -931,7 +938,7 @@ Oid index_create(Relation heapRelation, const char *indexRelationName, Oid index
     if (extra->isGlobalPartitionedIndex) {
         relKind = RELKIND_GLOBAL_INDEX;
     }
-    /* 
+    /*
      * for normal relation index and global partition index, isLocalPart should be false.
      * more description refers to defination of IndexCreateExtraArgs;
      */
@@ -945,11 +952,11 @@ Oid index_create(Relation heapRelation, const char *indexRelationName, Oid index
      */
     StorageType storage_type = RelationGetStorageType(heapRelation);
     indexRelation = heap_create(indexRelationName, namespaceId, tableSpaceId, indexRelationId, relFileNode,
-        RELATION_CREATE_BUCKET(heapRelation) ? heapRelation->rd_bucketoid : InvalidOid, indexTupDesc, relKind,
+        indexTupDesc, relKind,
         relpersistence, isLocalPart, false, shared_relation, mapped_relation, allow_system_table_mods,
         REL_CMPRS_NOT_SUPPORT, (Datum)reloptions, heapRelation->rd_rel->relowner, skip_create_storage,
         isUstore ? TAM_USTORE : TAM_HEAP, /* XXX: Index tables are by default HEAP Table Type */
-        relindexsplit, storage_type, extra->crossBucket, accessMethodObjectId);
+        relindexsplit, storage_type, accessMethodObjectId);
 
     Assert(indexRelationId == RelationGetRelid(indexRelation));
 
@@ -986,8 +993,6 @@ Oid index_create(Relation heapRelation, const char *indexRelationName, Oid index
         // using index relation 's relcudescrelid store psort relation id
         indexRelation->rd_rel->relcudescrelid = psortRelationId;
     }
-
-    indexRelation->rd_bucketoid = heapRelation->rd_bucketoid;
 
     /*
      * store index's pg_class entry
@@ -1279,10 +1284,8 @@ Oid partition_index_create(const char* partIndexName, /* the name of partition i
         tspid,
         indexid,
         partIndexFileNode,
-        parentIndex->rd_bucketoid,
         parentIndex->rd_rel->relowner,
         RelationGetStorageType(parentIndex),
-        extra->crossbucket,
         indexRelOptions);
     partitionIndex->pd_part->parttype = PART_OBJ_TYPE_INDEX_PARTITION;
     partitionIndex->pd_part->rangenum = 0;
@@ -1352,16 +1355,16 @@ Oid partition_index_create(const char* partIndexName, /* the name of partition i
 
 /*
  * index_concurrently_create_copy
- * 
- * Create concurrently an index based on the definition of the one provided 
+ *
+ * Create concurrently an index based on the definition of the one provided
  * by caller. The index is inserted into catalogs and needs to be built later
  * on. This is called during concurrent reindex processing.
- * 
+ *
  * If index is partitioned, every index partitions will be created, but not be built.
- * 
+ *
  * If oldIndexPartId is not InvalidOid, return new index partition oid, this new index
  * partition is on the same partition with old index partition.
- * 
+ *
  * If oldIndexPartId is InvalidOid, return new index oid.
  */
 Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid oldIndexPartId, const char* newName)
@@ -1413,7 +1416,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
     if (indexInfo->ii_Expressions != NIL) {
         Datum       exprDatum;
         char       *exprString;
- 
+
         exprDatum = SysCacheGetAttr(INDEXRELID, indexTuple,
                                     Anum_pg_index_indexprs, &isnull);
         Assert(!isnull);
@@ -1431,7 +1434,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
         Assert(!isnull);
         predString = TextDatumGetCString(predDatum);
         indexInfo->ii_Predicate = (List *) stringToNode(predString);
- 
+
         /* Also convert to implicit-AND format */
         indexInfo->ii_Predicate = make_ands_implicit((Expr *) indexInfo->ii_Predicate);
         pfree(predString);
@@ -1450,16 +1453,16 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
 
     /* Make the indexCreateExtraArgs */
     IndexCreateExtraArgs extra;
-    SetIndexCreateExtraArgs(&extra, indexRelation->rd_rel->relcudescrelid, 
+    SetIndexCreateExtraArgs(&extra, indexRelation->rd_rel->relcudescrelid,
                             RelationIsPartitioned(indexRelation) ||
                             (indexRelation->rd_rel->relkind == RELKIND_GLOBAL_INDEX),
                             indexRelation->rd_rel->relkind == RELKIND_GLOBAL_INDEX);
 
     /* Now create the new index */
-    newIndexId = index_create(heapRelation, 
-                                            newName, 
-                                            InvalidOid, 
-                                            InvalidOid, 
+    newIndexId = index_create(heapRelation,
+                                            newName,
+                                            InvalidOid,
+                                            InvalidOid,
                                             indexInfo,
                                             indexColNames,
                                             indexRelation->rd_rel->relam,
@@ -1477,7 +1480,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
                                             true,
                                             &extra
                                             );
-    
+
     if (!RelationIsPartitioned(indexRelation)) {
         /* Close the relations used and clean up */
         index_close(indexRelation, NoLock);
@@ -1513,7 +1516,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
                 ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("cache lookup failed for partition index %u", partId)));
             }
             indexPartForm = (Form_pg_partition)GETSTRUCT(indexPartTuple);
-    
+
             heapPartId = indexPartForm->indextblid;
 
             partitiontspid = indexPartForm->reltablespace;
@@ -1534,16 +1537,16 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
                     (void)partition_index_create(partIndexname, InvalidOid, heapPart, partitiontspid, newIndexRelation, heapRelation,
                                             pg_partition_rel, indexInfo, indexColNames, optionDatum, true, &partExtra, false);
                 }
-            } else    
+            } else
                 (void)partition_index_create(partIndexname, InvalidOid, heapPart, partitiontspid, newIndexRelation, heapRelation,
                                             pg_partition_rel, indexInfo, indexColNames, optionDatum, true, &partExtra);
-            
+
             partitionClose(indexRelation, indexPart, NoLock);
             partitionClose(heapRelation, heapPart, NoLock);
             ReleaseSysCache(indexPartTuple);
         }
     }
-    
+
     /* Close the relations used and clean up */
     heap_close(pg_partition_rel, RowExclusiveLock);
     index_close(indexRelation, NoLock);
@@ -1558,7 +1561,7 @@ Oid index_concurrently_create_copy(Relation heapRelation, Oid oldIndexId, Oid ol
 
 /*
  * index_concurrently_build
- * 
+ *
  * Build index for a concurrent operation. Low-level locks are taken when
  * this operation is performed to prevent only schema change, but they need
  * to be kept until the end of the transaction performing this operation.
@@ -1617,7 +1620,7 @@ void index_concurrently_build(Oid heapRelationId, Oid indexRelationId, bool isPr
      * insert new entries into the index for insertions and non-HOT updates.
      */
     index_set_state_flags(indexRelationId, INDEX_CREATE_SET_READY);
-} 
+}
 
 /*
  * index_concurrently_swap_name
@@ -1638,7 +1641,7 @@ void index_concurrently_swap_name(Oid newIndexId, Oid oldIndexId, const char* ol
     newClassTuple = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(newIndexId));
     if (!HeapTupleIsValid(newClassTuple))
         elog(ERROR, "could not find tuple for relation %u", newIndexId);
-    
+
     oldClassForm = (Form_pg_class) GETSTRUCT(oldClassTuple);
     newClassForm = (Form_pg_class) GETSTRUCT(newClassTuple);
 
@@ -1650,7 +1653,7 @@ void index_concurrently_swap_name(Oid newIndexId, Oid oldIndexId, const char* ol
     CatalogUpdateIndexes(pg_class, oldClassTuple);
     simple_heap_update(pg_class, &newClassTuple->t_self, newClassTuple);
     CatalogUpdateIndexes(pg_class, newClassTuple);
-    
+
     heap_freetuple(oldClassTuple);
     heap_freetuple(newClassTuple);
 
@@ -1748,7 +1751,7 @@ void index_concurrently_swap_constraints(Oid newIndexId, Oid oldIndexId)
         constraintTuple = SearchSysCacheCopy1(CONSTROID, ObjectIdGetDatum(constraintOid));
         if (!HeapTupleIsValid(constraintTuple))
             elog(ERROR, "could not find tuple for constraint %u", constraintOid);
-        
+
         conForm = (Form_pg_constraint) GETSTRUCT(constraintTuple);
 
         if (conForm->conindid == oldIndexId) {
@@ -1762,9 +1765,9 @@ void index_concurrently_swap_constraints(Oid newIndexId, Oid oldIndexId)
 
         /* Search for trigger records */
         ScanKeyInit(&key[0], Anum_pg_trigger_tgconstraint, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(constraintOid));
-        
+
         scan = systable_beginscan(pg_trigger, TriggerConstraintIndexId, true, NULL, 1, key);
-        
+
         while (HeapTupleIsValid(triggerTuple = systable_getnext(scan))) {
             Form_pg_trigger tgForm = (Form_pg_trigger) GETSTRUCT(triggerTuple);
 
@@ -1850,7 +1853,7 @@ void index_concurrently_swap(Oid newIndexId, Oid oldIndexId, const char* oldName
 
     /* Move constraints and triggers over to the new index */
     index_concurrently_swap_constraints(newIndexId, oldIndexId);
-    
+
     /* Move comment if any */
     index_concurrently_swap_description(newIndexId, oldIndexId);
 
@@ -1909,7 +1912,7 @@ void index_concurrently_set_dead(Oid heapId, Oid indexId)
 
     /*
      * No more predicate locks will be acquired on this index, and we're
-     * about to stop doing inserts into the index which could show 
+     * about to stop doing inserts into the index which could show
      * conflicts with existing predicate locks, so now is the time to move
      * them to the heap relation.
      */
@@ -1939,7 +1942,7 @@ void index_concurrently_set_dead(Oid heapId, Oid indexId)
     index_close(userIndexRelation, NoLock);
 }
 
-/* 
+/*
  * index_concurrently_part_build
  *
  * Build index partition for a concurrent operation. Low-level locks are taken when
@@ -1998,10 +2001,10 @@ void index_concurrently_part_build(Oid heapRelationId, Oid heapPartitionId, Oid 
     heap_close(heapRelation, NoLock);
 }
 
-/* 
+/*
  * index_concurrently_part_swap
  *
- * Swap name of the old index partition over to the new  index partition, 
+ * Swap name of the old index partition over to the new  index partition,
  * swap parent index oid while marking the old index partition as unusable.
  */
 void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const char *oldName)
@@ -2014,7 +2017,7 @@ void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const 
 
     Oid oldIndexRelationId = PartIdGetParentId(oldIndexPartId, false);
     Oid newIndexRelationId = PartIdGetParentId(newIndexPartId, false);
-    
+
     Relation oldIndexRelation = index_open(oldIndexRelationId, AccessExclusiveLock);
     Relation newIndexRelation = index_open(newIndexRelationId, AccessExclusiveLock);
 
@@ -2030,7 +2033,7 @@ void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const 
     oldIndexPartTuple = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(oldIndexPartId));
     if (!HeapTupleIsValid(oldIndexPartTuple))
         elog(ERROR, "could not find tuple for relation %u", oldIndexPartId);
-    
+
     newIndexPartTuple = SearchSysCacheCopy1(PARTRELID, ObjectIdGetDatum(newIndexPartId));
     if (!HeapTupleIsValid(newIndexPartTuple))
         elog(ERROR, "could not find tuple for relation %u", newIndexPartId);
@@ -2059,7 +2062,7 @@ void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const 
     heap_freetuple(oldIndexPartTuple);
     heap_freetuple(newIndexPartTuple);
 
-    /* Get parentid from oldIndexPartition for init new index partition stat info, 
+    /* Get parentid from oldIndexPartition for init new index partition stat info,
      * because new index partition parentid in catalog is old partitioned index.
      *
      * if not swap and init, the old index partition stat info will be lost.
@@ -2131,7 +2134,7 @@ void index_concurrently_part_swap(Oid newIndexPartId, Oid oldIndexPartId, const 
  */
 ObjectAddress index_constraint_create(Relation heapRelation, Oid indexRelationId, IndexInfo* indexInfo,
     const char* constraintName, char constraintType, bool deferrable, bool initdeferred, bool mark_as_primary,
-    bool update_pgindex, bool remove_old_dependencies, bool allow_system_table_mods, 
+    bool update_pgindex, bool remove_old_dependencies, bool allow_system_table_mods,
     bool isvalidated, bool isdisable)
 {
     Oid namespaceId = RelationGetNamespace(heapRelation);
@@ -2175,7 +2178,7 @@ ObjectAddress index_constraint_create(Relation heapRelation, Oid indexRelationId
      * index into a UNIQUE or PRIMARY KEY constraint.
      */
     if (remove_old_dependencies) {
-        (void)deleteDependencyRecordsForClass(RelationRelationId, indexRelationId, 
+        (void)deleteDependencyRecordsForClass(RelationRelationId, indexRelationId,
             RelationRelationId, DEPENDENCY_AUTO);
     }
 
@@ -3347,10 +3350,10 @@ static void partition_index_update_stats(
 }
 
 static IndexBuildResult* index_build_storage(Relation heapRelation, Relation indexRelation, IndexInfo* indexInfo)
-{   
+{
     IndexBuildResult* stats;
     RegProcedure procedure = indexRelation->rd_am->ambuild;
-    
+
     if (use_index_am_routine(indexRelation)) {
         stats = indexRelation->rd_amroutine->ambuild(heapRelation, indexRelation, indexInfo);
     } else {
@@ -3361,142 +3364,6 @@ static IndexBuildResult* index_build_storage(Relation heapRelation, Relation ind
     Assert(PointerIsValid(stats));
     if (RELPERSISTENCE_UNLOGGED == heapRelation->rd_rel->relpersistence) {
         index_build_init_fork(heapRelation, indexRelation);
-    }
-    return stats;
-}
-
-static void index_build_bucketstorage_main(const BgWorkerContext *bwc)
-{
-    IndexBucketShared *ibshared = (IndexBucketShared *)bwc->bgshared;
-    Relation heapRel  = heap_open(ibshared->heaprelid, NoLock);
-    Relation indexRel = index_open(ibshared->indexrelid, NoLock);
-    IndexInfo* indexInfo = NULL;
-    oidvector *bucketlist = searchHashBucketByOid(indexRel->rd_bucketoid);
-    MemoryContext indexbuildContext = NULL;
-    MemoryContext old_context = NULL;
-    Partition heapPart = NULL;
-    Partition indexPart = NULL;
-    double indexTuples = 0;
-    double heapTuples = 0;
-
-    Assert(OidIsValid(ibshared->heappartid) == OidIsValid(ibshared->indexpartid));
-    indexbuildContext = AllocSetContextCreate(CurrentMemoryContext, "indexbucketbuild", ALLOCSET_DEFAULT_MINSIZE,
-        ALLOCSET_DEFAULT_INITSIZE, ALLOCSET_DEFAULT_MAXSIZE);
-
-    if (OidIsValid(ibshared->heappartid)) {
-         indexPart = partitionOpen(indexRel, ibshared->indexpartid, NoLock);
-         heapPart  = partitionOpen(heapRel,  ibshared->heappartid,  NoLock);
-    }
-    while (true) {
-        int bucketid = pg_atomic_fetch_add_u32(&ibshared->curiter, 1);
-        if (bucketid >= bucketlist->dim1) {
-            break;
-        }
-
-        bucketid = bucketlist->values[bucketid];
-        Relation indexBucketRel = bucketGetRelation(indexRel, indexPart, bucketid);
-        Relation heapBucketRel = bucketGetRelation(heapRel, heapPart, bucketid);
-        indexInfo = BuildIndexInfo(indexBucketRel);
-        old_context = MemoryContextSwitchTo(indexbuildContext);
-
-        IndexBuildResult* results = index_build_storage(heapBucketRel, indexBucketRel, indexInfo);
-        indexTuples += results->index_tuples;
-        heapTuples += results->heap_tuples;
-
-        MemoryContextReset(indexbuildContext);
-        MemoryContextSwitchTo(old_context);
-
-        bucketCloseRelation(heapBucketRel);
-        bucketCloseRelation(indexBucketRel);
-    }
-
-    SpinLockAcquire(&ibshared->mutex);
-    ibshared->indresult.heap_tuples += heapTuples;
-    ibshared->indresult.index_tuples += indexTuples;
-    SpinLockRelease(&ibshared->mutex);
-
-    if (OidIsValid(ibshared->heappartid)) {
-        partitionClose(indexRel, indexPart, NoLock);
-        partitionClose(heapRel, heapPart, NoLock);
-    }
-    index_close(indexRel, NoLock);
-    heap_close(heapRel, NoLock);
-    MemoryContextDelete(indexbuildContext);
-}
-
-static IndexBuildResult* index_build_bucketstorage_end(IndexBucketShared *ibshared)
-{
-    BgworkerListWaitFinish(&ibshared->nparticipants);
-
-    if (ibshared->nparticipants <= 0) {
-        /* no bgworker is available to do parallel index build */
-        return NULL;
-    }
-
-    IndexBuildResult* stats = (IndexBuildResult*)palloc0(sizeof(IndexBuildResult));
-
-    stats->index_tuples += ibshared->indresult.index_tuples;
-    stats->heap_tuples += ibshared->indresult.heap_tuples;
-
-    BgworkerListSyncQuit();
-    return stats;
-}
-
-static IndexBuildResult* index_build_bucketstorage_parallel(Relation heapRelation, Relation indexRelation,
-    Partition heapPartition, Partition indexPartition, int parallel_workers)
-{
-    IndexBucketShared *ibshared;
-
-    /* Store shared build state, for which we reserved space */
-    ibshared = (IndexBucketShared *)MemoryContextAllocZero(INSTANCE_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_STORAGE),
-        sizeof(IndexBucketShared));
-    /* Initialize immutable state */
-    ibshared->heaprelid  = RelationGetRelid(heapRelation);
-    ibshared->indexrelid = RelationGetRelid(indexRelation);
-    ibshared->heappartid  = heapPartition ? PartitionGetPartid(heapPartition) : InvalidOid;
-    ibshared->indexpartid = indexPartition ? PartitionGetPartid(indexPartition) : InvalidOid;
-    SpinLockInit(&ibshared->mutex);
-
-    ibshared->nparticipants = LaunchBackgroundWorkers(parallel_workers, ibshared, index_build_bucketstorage_main, NULL);
-    IndexBuildResult* stats = index_build_bucketstorage_end(ibshared);
-
-    return stats;
-}
-
-static IndexBuildResult* index_build_bucketstorage(Relation heapRelation, Relation indexRelation,
-    Partition heapPartition, Partition indexPartition, IndexInfo* indexInfo)
-{
-    IndexBuildResult* stats;
-
-    if (RelationAmIsBtree(indexRelation)) {
-        /* We do parallel index build for hashbucket table during cluster redistribution */
-        int parallel_workers = get_parallel_workers(heapRelation);
-        if (parallel_workers > 0) {
-            stats = index_build_bucketstorage_parallel(heapRelation,
-                indexRelation,
-                heapPartition,
-                indexPartition,
-                parallel_workers);
-            if (stats != NULL) {
-                return stats;
-            }
-        }
-    }
-
-    oidvector* bucketlist = searchHashBucketByOid(indexRelation->rd_bucketoid);
-    stats = (IndexBuildResult*)palloc0(sizeof(IndexBuildResult));
-    for (int i = 0; i < bucketlist->dim1; i++) {
-        Relation heapBucketRel = bucketGetRelation(heapRelation, heapPartition, bucketlist->values[i]);
-        Relation indexBucketRel = bucketGetRelation(indexRelation, indexPartition, bucketlist->values[i]);
-
-        IndexBuildResult* results = index_build_storage(heapBucketRel, indexBucketRel, indexInfo);
-
-        bucketCloseRelation(heapBucketRel);
-        bucketCloseRelation(indexBucketRel);
-
-        stats->index_tuples += results->index_tuples;
-        stats->heap_tuples += results->heap_tuples;
-        pfree_ext(results);
     }
     return stats;
 }
@@ -3584,7 +3451,6 @@ void index_build(Relation heapRelation, Partition heapPartition, Relation indexR
     Relation indexPartRel = NULL;
     Relation targetHeapRelation = heapRelation;
     Relation targetIndexRelation = indexRelation;
-    bool hasbucket = false;
 
     /*
      * sanity checks
@@ -3607,10 +3473,7 @@ void index_build(Relation heapRelation, Partition heapPartition, Relation indexR
         int parallel_workers = get_parallel_workers(heapRelation);
 
         /* The check order should not be changed. */
-        if (RelationIsCrossBucketIndex(indexRelation)) {
-            /* crossbucket index */
-            indexInfo->ii_ParallelWorkers = RELATION_OWN_BUCKET(heapRelation) ? parallel_workers : 0;
-        } else if (RelationIsGlobalIndex(indexRelation)) {
+        if (RelationIsGlobalIndex(indexRelation)) {
             /* pure global partitioned index */
             int nparts = 0;
             if (RelationIsSubPartitioned(heapRelation)) {
@@ -3622,10 +3485,10 @@ void index_build(Relation heapRelation, Partition heapPartition, Relation indexR
         } else if (parentOid != InvalidOid) {
             /* sub-partition */
             indexInfo->ii_ParallelWorkers = 0;
-        } else if (!RELATION_OWN_BUCKET(heapRelation)) {
+        } else {
             indexInfo->ii_ParallelWorkers = parallel_workers;
         }
-        
+
         if ((indexRelation->rd_rel->relam == UBTREE_AM_OID) &&
             RelationIsPartitioned(indexRelation) &&
             partitionType == INDEX_CREATE_LOCAL_PARTITION) {
@@ -3716,27 +3579,14 @@ void index_build(Relation heapRelation, Partition heapPartition, Relation indexR
             RelationCreateStorage(indexRelation->rd_node,
                 RELPERSISTENCE_GLOBAL_TEMP,
                 indexRelation->rd_rel->relowner,
-                indexRelation->rd_bucketoid, indexRelation);
+                indexRelation);
         }
     }
 
     /*
      * Call the access method's build procedure
      */
-    hasbucket = (partitionType == INDEX_CREATE_NONE_PARTITION && RELATION_CREATE_BUCKET_COMMON(heapRelation)) ||
-                (partitionType != INDEX_CREATE_NONE_PARTITION && RELATION_OWN_BUCKETKEY_COMMON(heapRelation));
-
-    IndexBuildResult* stats = NULL;
-
-    if (hasbucket && !RelationIsCrossBucketIndex(indexRelation)) {
-        stats = index_build_bucketstorage(heapRelation,
-            indexRelation,
-            heapPartition,
-            indexPartition,
-            indexInfo);
-    } else {
-        stats = index_build_storage(targetHeapRelation, targetIndexRelation, indexInfo);
-    }
+    IndexBuildResult* stats = index_build_storage(targetHeapRelation, targetIndexRelation, indexInfo);
     indextuples = stats->index_tuples;
     heaptuples = stats->heap_tuples;
 
@@ -3839,11 +3689,7 @@ void index_build(Relation heapRelation, Partition heapPartition, Relation indexR
      * see comments for IndexCheckExclusion.)
      */
     if (indexInfo->ii_ExclusionOps != NULL) {
-        if (hasbucket && !RelationIsCrossBucketIndex(indexRelation)) {
-            IndexCheckExclusionForBucket(heapRelation, heapPartition, indexRelation, indexPartition, indexInfo);
-        } else {
-            IndexCheckExclusion(targetHeapRelation, targetIndexRelation, indexInfo);
-        }
+        IndexCheckExclusion(targetHeapRelation, targetIndexRelation, indexInfo);
     }
     /* Roll back any GUC changes executed by index functions */
     AtEOXact_GUC(false, save_nestlevel);
@@ -3862,7 +3708,7 @@ static inline bool IsRedisExtraIndex(const Relation heapRelation, const Relation
 {
     int rc = 0;
     char index_name[NAMEDATALEN];
-    
+
     if (inRedistribute && indexInfo->ii_NumIndexAttrs == 2 &&
         (indexInfo->ii_KeyAttrNumbers[1] == slot->tts_tupleDescriptor->natts) &&
         (indexInfo->ii_KeyAttrNumbers[0] == (slot->tts_tupleDescriptor->natts - 1))) {
@@ -3962,7 +3808,7 @@ double IndexBuildHeapScan(Relation heapRelation, Relation indexRelation, IndexIn
     } else {
         predicate = (List*)ExecPrepareExpr((Expr *)indexInfo->ii_Predicate, estate);
     }
-    
+
 
     /*
      * Prepare for scan of the base relation.  In a normal index build, we use
@@ -4094,8 +3940,8 @@ double IndexBuildHeapScan(Relation heapRelation, Relation indexRelation, IndexIn
                 } else if (!inRedistribution) {
                 /*
                  * Determine the status of tuples for redistribution.
-                 * In redistribution, data in the temporary table is inserted into by 
-                 * original table, No delete or update operation is performed. 
+                 * In redistribution, data in the temporary table is inserted into by
+                 * original table, No delete or update operation is performed.
                  * All tuples are valid.
                  */
                     ereport(LOG, (errmsg("In redistribution, skip HeapTupleSatisfiesVacuum for table %s",
@@ -4495,12 +4341,8 @@ double* GetGlobalIndexTuplesForPartition(Relation heapRelation, Relation indexRe
         partitionId = lfirst_oid(partitionCell);
         partition = partitionOpen(heapRelation, partitionId, ShareLock);
         heapPartRel = partitionGetRelation(heapRelation, partition);
-        if (RelationIsCrossBucketIndex(indexRelation)) {
-            relTuples = IndexBuildHeapScanCrossBucket(heapPartRel, indexRelation, indexInfo, callback, callbackState);
-        } else {
-            relTuples =
-                tableam_index_build_scan(heapPartRel, indexRelation, indexInfo, true, callback, callbackState, NULL);
-        }
+        relTuples =
+            tableam_index_build_scan(heapPartRel, indexRelation, indexInfo, true, callback, callbackState, NULL);
         globalIndexTuples[partitionIdx] = relTuples;
         releaseDummyRelation(&heapPartRel);
         partitionClose(heapRelation, partition, NoLock);
@@ -4561,7 +4403,7 @@ double* GetGlobalIndexTuplesForSubPartition(Relation heapRelation, Relation inde
         subPartitionIdList = relationGetPartitionOidList(heapPartRel);
         Assert(subPartitionIdList != NULL);
         int subPartNum = subPartitionIdList->length;
-        
+
         if (globalIndexTuples != NULL) {
             globalIndexTuples = (double*)repalloc(globalIndexTuples, (subPartitionIdx + subPartNum) * sizeof(double));
         } else {
@@ -4598,23 +4440,6 @@ double* GlobalIndexBuildHeapScan(Relation heapRelation, Relation indexRelation, 
             GetGlobalIndexTuplesForPartition(heapRelation, indexRelation, indexInfo, callback, callbackState);
     }
     return globalIndexTuples;
-}
-
-double IndexBuildHeapScanCrossBucket(Relation heapRelation, Relation indexRelation, IndexInfo *indexInfo,
-    IndexBuildCallback callback, void *callbackState)
-{
-    double relTuples = 0;
-    Relation targetHeapRel = NULL;
-
-    oidvector *bucketlist = searchHashBucketByOid(indexRelation->rd_bucketoid);
-    for (int i = 0; i < bucketlist->dim1; i++) {
-        targetHeapRel = bucketGetRelation(heapRelation, NULL, bucketlist->values[i]);
-        relTuples += tableam_index_build_scan(targetHeapRel, indexRelation, indexInfo, true, callback, callbackState,
-            NULL);
-        bucketCloseRelation(targetHeapRel);
-    }
-
-    return relTuples;
 }
 
 double IndexBuildVectorBatchScan(Relation heapRelation, Relation indexRelation, IndexInfo* indexInfo,
@@ -4701,25 +4526,6 @@ double IndexBuildVectorBatchScan(Relation heapRelation, Relation indexRelation, 
     indexInfo->ii_PredicateState = NIL;
 
     return (double)rows;
-}
-
-static void IndexCheckExclusionForBucket(Relation heapRelation, Partition heapPartition, Relation indexRelation,
-    Partition indexPartition, IndexInfo* indexInfo)
-{
-    Relation heapBucketRel = NULL;
-    Relation indexBucketRel = NULL;
-
-    oidvector* bucketlist = searchHashBucketByOid(indexRelation->rd_bucketoid);
-
-    for (int i = 0; i < bucketlist->dim1; i++) {
-        heapBucketRel = bucketGetRelation(heapRelation, heapPartition, bucketlist->values[i]);
-        indexBucketRel = bucketGetRelation(indexRelation, indexPartition, bucketlist->values[i]);
-
-        IndexCheckExclusion(heapBucketRel, indexBucketRel, indexInfo);
-
-        bucketCloseRelation(heapBucketRel);
-        bucketCloseRelation(indexBucketRel);
-    }
 }
 
 /*
@@ -5336,7 +5142,7 @@ Oid PartIndexGetPartition(Oid partIndexId, bool missing_ok)
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for partition index %u", partIndexId)));
     }
     indexForm = (Form_pg_partition)GETSTRUCT(tuple);
-    
+
     result = indexForm->indextblid;
     ReleaseSysCache(tuple);
     return result;
@@ -5359,7 +5165,7 @@ Oid PartIdGetParentId(Oid partIndexId, bool missing_ok)
         ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), errmsg("cache lookup failed for partition %u", partIndexId)));
     }
     indexForm = (Form_pg_partition)GETSTRUCT(tuple);
-    
+
     result = indexForm->parentid;
     ReleaseSysCache(tuple);
     return result;
@@ -5746,10 +5552,6 @@ void reindex_index(Oid indexId, Oid indexPartId, bool skip_constraint_checks,
     if (indexLockMode == AccessExclusiveLock && !(IsGlobalTempTableParallelTrunc() && isTruncGTT)) {
         UpdatePgObjectMtime(indexId, OBJECT_TYPE_INDEX);
         CacheInvalidateRelcache(heapRelation);
-    }
-
-    if (RelationIsCrossBucketIndex(iRel) && IndexEnableWaitCleanCbi(iRel)) {
-        cbi_set_enable_clean(iRel);
     }
 
     /* Roll back any GUC changes executed by index functions */
@@ -6242,7 +6044,7 @@ bool reindexPartition(Oid relid, Oid partOid, int flags, int reindexType)
 
     /* Register invalidation of the relation's relcache entry. */
     CacheInvalidateRelcache(rel);
-    
+
     /*
      * Close rel, but continue to hold the lock.
      */
@@ -6485,245 +6287,6 @@ void reindexPartIndex(Oid indexId, Oid partOid, bool skip_constraint_checks)
     heap_close(heapRelation, NoLock);
 }
 
-void ScanHeapInsertCBI(Relation parentRel, Relation heapRel, Relation idxRel, Oid tmpPartOid)
-{
-    TransactionId oldestXmin;
-    ItemPointerData startCtid, endCtid;
-    bool isSystemCatalog   = false;
-    bool checking_uniqueness = false;
-    BlockNumber root_blkno = InvalidBlockNumber;
-    OffsetNumber root_offsets[MaxHeapTuplesPerPage];
-    List* predicate = NIL;
-    Tuple tuple            = NULL;
-    IndexInfo *idxInfo     = NULL;
-    EState* estate         = NULL;
-    ExprContext* econtext  = NULL;
-    TupleDesc tupleDesc    = NULL;
-    TupleTableSlot* slot   = NULL;
-    TableScanDesc scan     = NULL;
-    TableScanDesc currScan = NULL;
-
-    oldestXmin = GetOldestXmin(parentRel);
-    idxInfo = BuildIndexInfo(idxRel);
-    /* Remember if it's a system catalog */
-    isSystemCatalog = IsSystemRelation(parentRel);
-
-    /* See whether we're verifying uniqueness/exclusion properties */
-    checking_uniqueness = (idxInfo->ii_Unique || idxInfo->ii_ExclusionOps != NULL);
-
-    tupleDesc = heapRel->rd_att;
-    estate = CreateExecutorState();
-    econtext = GetPerTupleExprContext(estate);
-    slot = MakeSingleTupleTableSlot(RelationGetDescr(parentRel), false, parentRel->rd_tam_ops);
-    econtext->ecxt_scantuple = slot;
-    /* Set up execution state for predicate, if any. */
-    if (estate->es_is_flt_frame){
-        predicate = (List*)ExecPrepareQualByFlatten(idxInfo->ii_Predicate, estate);
-    } else {
-        predicate = (List*)ExecPrepareExpr((Expr *)idxInfo->ii_Predicate, estate);
-    }
-
-    scan = scan_handler_tbl_beginscan(heapRel, SnapshotAny, 0, NULL, NULL, true);
-    if (scan == NULL) {
-        ereport(PANIC, (errmsg("failed to create table scan.")));
-    }
-    while ((tuple = scan_handler_tbl_getnext(scan, ForwardScanDirection, NULL)) != NULL) {
-        currScan = GetTableScanDesc(scan, heapRel);
-        ItemPointer t_ctid = tableam_tops_get_t_self(parentRel, tuple);
-        RelationGetCtids(currScan->rs_rd, &startCtid, &endCtid);
-        if (ItemPointerCompare(t_ctid, &startCtid) < 0 || ItemPointerCompare(t_ctid, &endCtid) > 0) {
-            continue;
-        }
-        HeapTuple heapTuple = (HeapTuple)tuple;
-        bool tupleIsAlive = false;
-        HTSV_Result result = HEAPTUPLE_LIVE;
-
-        if (currScan->rs_cblock != root_blkno) {
-            Page page = BufferGetPage(currScan->rs_cbuf);
-            LockBuffer(currScan->rs_cbuf, BUFFER_LOCK_SHARE);
-            heap_get_root_tuples(page, root_offsets);
-            LockBuffer(currScan->rs_cbuf, BUFFER_LOCK_UNLOCK);
-            root_blkno = currScan->rs_cblock;
-        }
-
-        /* do our own time qual check */
-        bool indexIt = false;
-        TransactionId xwait;
-
-    recheck:
-
-        /*
-         * We could possibly get away with not locking the buffer here,
-         * since caller should hold ShareLock on the relation, but let's
-         * be conservative about it.  (This remark is still correct even
-         * with HOT-pruning: our pin on the buffer prevents pruning.)
-         */
-        LockBuffer(currScan->rs_cbuf, BUFFER_LOCK_SHARE);
-
-        result = HeapTupleSatisfiesVacuum(heapTuple, oldestXmin, currScan->rs_cbuf);
-        switch (result) {
-            case HEAPTUPLE_DEAD:
-                /* Definitely dead, we can ignore it */
-                indexIt = false;
-                tupleIsAlive = false;
-                break;
-            case HEAPTUPLE_LIVE:
-                /* Normal case, index and unique-check it */
-                indexIt = true;
-                tupleIsAlive = true;
-                break;
-            case HEAPTUPLE_RECENTLY_DEAD:
-                /*
-                 * If tuple is recently deleted then we must index it
-                 * anyway to preserve MVCC semantics.  (Pre-existing
-                 * transactions could try to use the index after we finish
-                 * building it, and may need to see such tuples.)
-                 *
-                 * However, if it was HOT-updated then we must only index
-                 * the live tuple at the end of the HOT-chain.	Since this
-                 * breaks semantics for pre-existing snapshots, mark the
-                 * index as unusable for them.
-                 */
-                if (HeapTupleIsHotUpdated(heapTuple)) {
-                    indexIt = false;
-                    /* mark the index as unsafe for old snapshots */
-                    idxInfo->ii_BrokenHotChain = true;
-                } else
-                    indexIt = true;
-                /* In any case, exclude the tuple from unique-checking */
-                tupleIsAlive = false;
-                break;
-            case HEAPTUPLE_INSERT_IN_PROGRESS:
-                ereport(ERROR,
-                    (errmsg("Current table is in append mode, heap tuple can not be insert in progress")));
-                break;
-            case HEAPTUPLE_DELETE_IN_PROGRESS:
-                /*
-                 * As with INSERT_IN_PROGRESS case, this is unexpected
-                 * unless it's our own deletion or a system catalog.
-                 */
-                Assert(!(heapTuple->t_data->t_infomask & HEAP_XMAX_IS_MULTI));
-                xwait = HeapTupleGetRawXmax(heapTuple);
-                if (!TransactionIdIsCurrentTransactionId(xwait)) {
-                    if (!isSystemCatalog)
-                    ereport(WARNING,
-                            (errmsg("concurrent delete in progress within table \"%s\"",
-                                    RelationGetRelationName(parentRel))));
-
-                    /*
-                     * If we are performing uniqueness checks, assuming
-                     * the tuple is dead could lead to missing a
-                     * uniqueness violation.  In that case we wait for the
-                     * deleting transaction to finish and check again.
-                     *
-                     * Also, if it's a HOT-updated tuple, we should not
-                     * index it but rather the live tuple at the end of
-                     * the HOT-chain.  However, the deleting transaction
-                     * could abort, possibly leaving this tuple as live
-                     * after all, in which case it has to be indexed. The
-                     * only way to know what to do is to wait for the
-                     * deleting transaction to finish and check again.
-                     */
-                    if (checking_uniqueness || HeapTupleIsHotUpdated(heapTuple)) {
-                        /*
-                         * Must drop the lock on the buffer before we wait
-                         */
-                        LockBuffer(currScan->rs_cbuf, BUFFER_LOCK_UNLOCK);
-                        XactLockTableWait(xwait);
-                        CHECK_FOR_INTERRUPTS();
-                        goto recheck;
-                    }
-
-                    /*
-                     * Otherwise index it but don't check for uniqueness,
-                     * the same as a RECENTLY_DEAD tuple.
-                     */
-                    indexIt = true;
-                } else if (HeapTupleIsHotUpdated(heapTuple)) {
-                    /*
-                     * It's a HOT-updated tuple deleted by our own xact.
-                     * We can assume the deletion will commit (else the
-                     * index contents don't matter), so treat the same as
-                     * RECENTLY_DEAD HOT-updated tuples.
-                     */
-                    indexIt = false;
-                    /* mark the index as unsafe for old snapshots */
-                    idxInfo->ii_BrokenHotChain = true;
-                } else {
-                    /*
-                     * It's a regular tuple deleted by our own xact. Index
-                     * it but don't check for uniqueness, the same as a
-                     * RECENTLY_DEAD tuple.
-                     */
-                    indexIt = true;
-                }
-                /* In any case, exclude the tuple from unique-checking */
-                tupleIsAlive = false;
-                break;
-            default:
-            ereport(ERROR,
-                    (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                            errmsg("unexpected HeapTupleSatisfiesVacuum result")));
-                indexIt = tupleIsAlive = false; /* keep compiler quiet */
-                break;
-        }
-        LockBuffer(currScan->rs_cbuf, BUFFER_LOCK_UNLOCK);
-        if (!indexIt) {
-            continue;
-        }
-        MemoryContextReset(econtext->ecxt_per_tuple_memory);
-        /*
-         * In a partial index, discard tuples that don't satisfy the
-         * predicate.
-         */
-        if (predicate != NIL) {
-            if (!ExecQual(predicate, econtext)) {
-                continue;
-            }
-        }
-        // insert the index tuple
-        (void)ExecStoreTuple(tuple, slot, InvalidBuffer, false);
-        if (RelationIsGlobalIndex(idxRel)) {
-            ((HeapTuple)(slot->tts_tuple))->t_tableOid = tmpPartOid;
-        }
-        Datum values[tupleDesc->natts];
-        bool isNull[tupleDesc->natts];
-        bool estateIsNotNull = false;
-        if (idxInfo->ii_Expressions != NIL || idxInfo->ii_ExclusionOps != NULL) {
-            ExprContext* econtext = GetPerTupleExprContext(estate);
-            econtext->ecxt_scantuple = slot;
-            estateIsNotNull = true;
-        }
-        FormIndexDatum(idxInfo, slot, estateIsNotNull ? estate : NULL, values, isNull);
-        if (HeapTupleIsHeapOnly(heapTuple)) {
-            /*
-             * For a heap-only tuple, pretend its TID is that of the root. See
-             * src/backend/access/heap/README.HOT for discussion.
-             */
-            HeapTupleData rootTuple;
-            OffsetNumber offnum;
-            rootTuple = *heapTuple;
-            offnum = ItemPointerGetOffsetNumber(&heapTuple->t_self);
-            Assert(OffsetNumberIsValid(root_offsets[offnum - 1]));
-            ItemPointerSetOffsetNumber(&rootTuple.t_self, root_offsets[offnum - 1]);
-            t_ctid = tableam_tops_get_t_self(currScan->rs_rd, (Tuple)(&rootTuple));
-        }
-        (void)index_insert(idxRel,
-                           values,
-                           isNull,
-                           t_ctid,
-                           currScan->rs_rd,
-                           idxRel->rd_index->indisunique ? UNIQUE_CHECK_YES : UNIQUE_CHECK_NO);
-    }
-    scan_handler_tbl_endscan(scan);
-    if (PointerIsValid(estate)) {
-        FreeExecutorState(estate);
-    }
-    if (PointerIsValid(slot)) {
-        ExecDropSingleTupleTableSlot(slot);
-    }
-}
-
 /*
  * @@GaussDB@@
  * Target		: This routine is used to scan partition tuples into all global partition indexes.
@@ -6731,7 +6294,7 @@ void ScanHeapInsertCBI(Relation parentRel, Relation heapRel, Relation idxRel, Oi
  * Description	:
  * Notes		:
  */
-void ScanPartitionInsertIndex(Relation partTableRel, Relation partRel, const List* indexRelList, 
+void ScanPartitionInsertIndex(Relation partTableRel, Relation partRel, const List* indexRelList,
     const List* indexInfoList)
 {
     TableScanDesc scan = NULL;
@@ -6751,7 +6314,7 @@ void ScanPartitionInsertIndex(Relation partTableRel, Relation partRel, const Lis
     if (scan == NULL) {
         ereport(PANIC, (errmsg("failed to create table scan.")));
     }
-    while ((tuple = scan_handler_tbl_getnext(scan, ForwardScanDirection, NULL)) != NULL) {
+    while ((tuple = scan_handler_tbl_getnext(scan, ForwardScanDirection)) != NULL) {
         // insert the index tuple
         if (PointerIsValid(indexRelList)) {
             (void)ExecStoreTuple(tuple, slot, InvalidBuffer, false);
@@ -6792,47 +6355,6 @@ void ScanPartitionInsertIndex(Relation partTableRel, Relation partRel, const Lis
     if (PointerIsValid(slot)) {
         ExecDropSingleTupleTableSlot(slot);
     }
-}
-
-/*
- * @@GaussDB@@
- * Target		: This routine is used to inserts the partition tuples into all global partition indexes.
- * Brief		:
- * Description	:
- * Notes		:
- */
-void AddCBIForPartition(Relation partTableRel, Relation tempTableRel, const List* indexRelList, 
-    const List* indexDestOidList)
-{
-    ListCell* cell1 = NULL;
-    ListCell* cell2 = NULL;
-
-    List* CBIRelList = NIL;
-    List* indexInfoList = NIL;
-    forboth(cell1, indexRelList, cell2, indexDestOidList) {
-        Relation currentIndex = (Relation)lfirst(cell1);
-        Oid clonedIndexRelationId = lfirst_oid(cell2);
-
-        Relation clonedIdx = index_open(clonedIndexRelationId, AccessExclusiveLock);
-        if (!RelationIsCrossBucketIndex(currentIndex) || clonedIdx->newcbi) {
-            /* here the crossbucket index was already merged */
-            index_close(clonedIdx, AccessExclusiveLock);
-            continue;
-        }
-        IndexInfo* indexInfo = BuildIndexInfo(clonedIdx);
-
-        CBIRelList = lappend(CBIRelList, clonedIdx);
-        indexInfoList = lappend(indexInfoList, indexInfo);
-    }
-    ScanPartitionInsertIndex(partTableRel, tempTableRel, CBIRelList, indexInfoList);
-    foreach (cell1, CBIRelList) {
-        Relation indexRel = (Relation)lfirst(cell1);
-        relation_close(indexRel, AccessExclusiveLock);
-    }
-
-    list_free_ext(CBIRelList);
-    list_free_ext(indexInfoList);
-
 }
 
 /*
@@ -6972,7 +6494,7 @@ void ScanPartitionDeleteGPITuples(Relation partTableRel, Relation partRel, const
     if (scan == NULL) {
         ereport(PANIC, (errmsg("failed to create table scan.")));
     }
-    while ((tuple = scan_handler_tbl_getnext(scan, ForwardScanDirection, NULL)) != NULL) {
+    while ((tuple = scan_handler_tbl_getnext(scan, ForwardScanDirection)) != NULL) {
         if (PointerIsValid(indexRelList)) {
             (void)ExecStoreTuple(tuple, slot, InvalidBuffer, false);
         }
@@ -7132,7 +6654,7 @@ bool DeleteGPITuplesForSubPartition(Oid partTableOid, Oid partOid, Oid subPartOi
     return all_ubtree;
 }
 
-void mergeBTreeIndexes(List* mergingBtreeIndexes, List* srcPartMergeOffset, int2 bktId)
+void mergeBTreeIndexes(List* mergingBtreeIndexes, List* srcPartMergeOffset)
 {
     Relation targetIndexRelation = NULL;
     Relation srcIndexRelation = NULL;
@@ -7171,11 +6693,7 @@ void mergeBTreeIndexes(List* mergingBtreeIndexes, List* srcPartMergeOffset, int2
             srcIndexScan = (IndexScanDesc)index_beginscan(NULL, srcIndexRelation, SnapshotAny, 0, 0);
             srcIndexScan->xs_want_itup = true;
             srcIndexScan->xs_want_xid = RelationIsUstoreIndex(targetIndexRelation);
-            srcIndexScan->xs_want_bucketid = RelationIsCrossBucketIndex(targetIndexRelation);
             index_rescan(srcIndexScan, NULL, 0, NULL, 0);
-            if (srcIndexScan->xs_want_bucketid) {
-                srcIndexScan->xs_cbi_scan->mergingBktId = bktId;
-            }
             mergeBTScanList = lappend(mergeBTScanList, srcIndexScan);
         }
     }
@@ -7184,7 +6702,7 @@ void mergeBTreeIndexes(List* mergingBtreeIndexes, List* srcPartMergeOffset, int2
      * step2: Call the access method's build procedure, merge is a special build method
      */
     procedure = targetIndexRelation->rd_am->ammerge;
-    
+
     if (use_index_am_routine(targetIndexRelation)) {
         targetIndexRelation->rd_amroutine->ammerge(targetIndexRelation, mergeBTScanList, srcPartMergeOffset);
     } else {
@@ -7234,7 +6752,7 @@ bool RecheckIndexTuple(const IndexScanDesc scan, TupleTableSlot *slot)
     /* form index datum with correct tuple descriptor */
     FormIndexDatum(so->indexInfo, slot, so->fakeEstate, values, isnull);
 
-    IndexTuple trueItup = index_form_tuple(RelationGetDescr(scan->indexRelation), values, isnull, 
+    IndexTuple trueItup = index_form_tuple(RelationGetDescr(scan->indexRelation), values, isnull,
                                            RelationIsUBTree(scan->indexRelation));
     trueItup->t_tid = itup->t_tid;
     /*
@@ -7290,11 +6808,11 @@ TupleDesc GetPsortTupleDesc(TupleDesc indexTupDesc)
     return psortTupDesc;
 }
 
-/* 
+/*
  * indexRelOptions is passed in by a third parameter but not fetched from indexRelation,
  * because when called indexRelation may not hold the options at all.
  * tablespaceId: tablespace used for psort index, which may be different from indexRelation
- *               if it's a partition. 
+ *               if it's a partition.
  */
 Oid psort_create(const char* indexRelationName, Relation indexRelation, Oid tablespaceId, Datum indexRelOptions)
 {
@@ -7343,7 +6861,6 @@ Oid psort_create(const char* indexRelationName, Relation indexRelation, Oid tabl
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         false);
 
     CommandCounterIncrement();
@@ -7594,71 +7111,13 @@ static Oid bupgrade_get_next_psort_array_pg_type_oid()
 /*
  * set IndexCreateExtraArgs, more info refer to defination of IndexCreateExtraArgs
  */
-void SetIndexCreateExtraArgs(IndexCreateExtraArgs* extra, Oid psortOid, bool isPartition, bool isGlobal,
-    bool crossBucket)
+void SetIndexCreateExtraArgs(IndexCreateExtraArgs* extra, Oid psortOid, bool isPartition, bool isGlobal)
 {
     extra->existingPSortOid = psortOid;
     extra->isPartitionedIndex = isPartition;
     extra->isGlobalPartitionedIndex = isGlobal;
-    extra->crossBucket = crossBucket;
 }
 
-Datum SetWaitCleanCbiRelOptions(Datum oldOptions, bool enable)
-{
-    Datum newOptions;
-    List* defList = NIL;
-    DefElem* def = NULL;
-    Value* defArg = enable ? makeString(OptEnabledWaitCleanCbi) : makeString(OptDisabledWaitCleanCbi);
-    def = makeDefElem(pstrdup("wait_clean_cbi"), (Node*)defArg);
-    defList = lappend(defList, def);
-    newOptions = transformRelOptions(oldOptions, defList, NULL, NULL, false, false);
-    pfree_ext(def->defname);
-    list_free_ext(defList);
-    return newOptions;
-}
-void cbi_set_enable_clean(Relation rel)
-{
-    HeapTuple newTuple;
-    Oid relid = RelationGetRelid(rel);
-    Relation pg_class;
-    HeapTuple tuple;
-    Datum relOptions;
-    Datum newOptions;
-    Datum replVal[Natts_pg_class];
-    bool replNull[Natts_pg_class];
-    bool replRepl[Natts_pg_class];
-    bool isNull = false;
-    errno_t rc;
-    pg_class = heap_open(RelationRelationId, RowExclusiveLock);
-    tuple = SearchSysCacheCopy1(RELOID, ObjectIdGetDatum(relid));
-    if (!HeapTupleIsValid(tuple)) {
-        ereport(ERROR,
-            (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("could not find tuple for relation %u", relid)));
-    }
-    relOptions = fastgetattr(tuple, Anum_pg_class_reloptions, RelationGetDescr(pg_class), &isNull);
-    newOptions = SetWaitCleanCbiRelOptions(isNull ? (Datum)0 : relOptions, false);
-    rc = memset_s(replVal, sizeof(replVal), 0, sizeof(replVal));
-    securec_check(rc, "\0", "\0");
-    rc = memset_s(replNull, sizeof(replNull), false, sizeof(replNull));
-    securec_check(rc, "\0", "\0");
-    rc = memset_s(replRepl, sizeof(replRepl), false, sizeof(replRepl));
-    securec_check(rc, "\0", "\0");
-    if (PointerIsValid(newOptions)) {
-        replVal[Anum_pg_class_reloptions - 1] = newOptions;
-        replNull[Anum_pg_class_reloptions - 1] = false;
-    } else {
-        replNull[Anum_pg_class_reloptions - 1] = true;
-    }
-    replRepl[Anum_pg_class_reloptions - 1] = true;
-    newTuple = heap_modify_tuple(tuple, RelationGetDescr(pg_class), replVal, replNull, replRepl);
-    simple_heap_update(pg_class, &newTuple->t_self, newTuple);
-    CatalogUpdateIndexes(pg_class, newTuple);
-    ereport(LOG, (errmsg("index %u set reloptions wait_clean_cbi success", HeapTupleGetOid(tuple))));
-    heap_freetuple_ext(tuple);
-    heap_freetuple_ext(newTuple);
-    heap_close(pg_class, RowExclusiveLock);
-    
-}
 
 
 #ifdef USE_SPQ

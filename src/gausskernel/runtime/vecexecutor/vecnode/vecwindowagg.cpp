@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * vecwindowagg.cpp
@@ -561,16 +559,16 @@ VecWinAggRuntime::VecWinAggRuntime(VecWindowAggState* runtime) : BaseAggRunner()
             m_cellvar_encoded[i] = CheckAggEncoded(peraggstate->transfn.fn_rettype);
 #ifndef ENABLE_MULTIPLE_NODES
             if (m_winruntime->ss.ps.state->es_is_flt_frame) {
-                /* 
+                /*
                 * fix some case that row agg function has both transfn and finnal
                 * but vec agg function only have transfn
                 */
-                if (OidIsValid(peraggstate->finalfn.fn_oid) && 
+                if (OidIsValid(peraggstate->finalfn.fn_oid) &&
                     runtime->windowAggInfo[i].vec_final_function->flinfo == NULL) {
                     m_cellvar_encoded[i] = CheckAggEncoded(peraggstate->finalfn.fn_rettype);
                 }
-                /* 
-                * in some case, vec agg function has its own rettyp 
+                /*
+                * in some case, vec agg function has its own rettyp
                 * XXX: hard code here
                 */
                 if (perfuncstate->flinfo.fn_oid == 2100 || perfuncstate->flinfo.fn_oid == 2103

@@ -1,16 +1,14 @@
 /* *
-Copyright (c) 2021 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
 
-openGauss is licensed under Mulan PSL v2.
-You can use this software according to the terms and conditions of the Mulan PSL v2.
-You may obtain a copy of Mulan PSL v2 at:
-
-  http://license.coscl.org.cn/MulanPSL2
-
-THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-See the Mulan PSL v2 for more details.
 ---------------------------------------------------------------------------------------
 
 distance_functions.cpp
@@ -286,7 +284,7 @@ static double l2_squared_128(double const * p, double const * q, uint32_t const 
 #else // aarch64
     sum = vpaddq_f64(sum, zero);
 #endif
-    
+
     /*
      * we extract the remaining term [x,0] to produce the final solution
      */
@@ -295,7 +293,7 @@ static double l2_squared_128(double const * p, double const * q, uint32_t const 
 #else // aarch64
     vst1q_f64(distance, sum);
 #endif
-    
+
     if (dimension_remainder > 0) {
         /* d[0] = d[0] + distance_first_terms */
         twoSum(distance[0], distance_first_terms, distance, &local_distance_correction);
@@ -410,11 +408,11 @@ static double linf_128(double const * p, double const * q, uint32_t const dimens
 #else // aarch64
     vst1q_f64(distance, max);
 #endif
-    
+
     double result = distance_first_terms;
     for (uint32_t m = 0; m < offset; ++m)
         result = distance[m] > result ? distance[m] : result;
-    
+
     return result;
 }
 

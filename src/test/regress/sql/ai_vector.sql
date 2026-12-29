@@ -1,5 +1,20 @@
 create database test;
 \c test
+-- Dotted vector options must not silently create custom placeholders.
+SET hnsw.ef_search = 150;
+SET hnsw.iterative_scan = off;
+SET ivfflat.probes = 20;
+SET ivfpq.kreorder = 10;
+SET diskann.probes = 64;
+SET rbq.refinek = 10;
+SET bm25.topk = 10;
+SET vbp.hash_partitions = 64;
+-- Unavailable options must not suggest a nonexistent setting.
+SET ivfflat.max_probes = 100;
+SET hnsw.scan_mem_multiplier = 2;
+-- A similar but unrelated prefix is still available to extensions.
+SET hnsw_custom.ef_search = 1;
+RESET hnsw_custom.ef_search;
 CREATE TABLE dimens3_scan_l2_100 (
     id serial PRIMARY KEY,
     name text,

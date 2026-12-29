@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * lightProxy.cpp
@@ -749,7 +747,7 @@ void lightProxy::initStmtHtab()
     HASHCTL hash_ctl;
     errno_t rc = 0;
     int htab_size = 64;
-    
+
     rc = memset_s(&hash_ctl, sizeof(hash_ctl), 0, sizeof(hash_ctl));
     securec_check(rc, "\0", "\0");
 
@@ -1340,7 +1338,7 @@ bool IsLightProxyOn(void)
 }
 
 #ifdef ENABLE_MULTIPLE_NODES
-bool exec_query_through_light_proxy(List* querytree_list, Node* parsetree, bool snapshot_set, StringInfo msg, 
+bool exec_query_through_light_proxy(List* querytree_list, Node* parsetree, bool snapshot_set, StringInfo msg,
                                     MemoryContext OptimizerContext)
 {
     OgRecordAutoController _local_opt(SRT5_LIGHT_QUERY);
@@ -1349,7 +1347,7 @@ bool exec_query_through_light_proxy(List* querytree_list, Node* parsetree, bool 
         ExecNodes* single_exec_node = NULL;
         lightProxy* proxy = NULL;
         Query* query = (Query*)linitial(querytree_list);
-        
+
         if (ENABLE_ROUTER(query->commandType)) {
             single_exec_node = lightProxy::checkRouterQuery(query);
         } else {

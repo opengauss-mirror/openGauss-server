@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * groupmgr.c
@@ -3739,26 +3751,6 @@ static void ClearInvalidBucketMapCache(void)
 }
 
 /*
- * Name: BucketMapCacheDestroy()
- *
- * Brief: destory the bucketmap cache
- *
- * Parameters:
- *    none
- *
- * Return:
- *    none
- */
-void BucketMapCacheDestroy(void)
-{
-    /*
-     * In current BuckeMapCache implementation, destroy is not necessary to implement as
-     * it persists with its belonging gaussdb session.
-     */
-    Assert(false);
-}
-
-/*
  * Name: BucketMapCacheGetBucketmap(Oid)
  *
  * Brief: fetch bucketmap content with given groupoid, and populate the bucketmap cache
@@ -4272,7 +4264,7 @@ int GetTableCountByDatabase(const char* database_name, char* query)
             (errcode(ERRCODE_SYSTEM_ERROR), errmsg("execute statement: %s failed: %s", query, PQerrorMessage(pgconn))));
     }
     if (PQntuples(res) <= 0) {
-        ereport(ERROR, (errcode(ERRCODE_SYSTEM_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_SYSTEM_ERROR),
             errmsg("PQtuples num is invalid : %d", PQntuples(res))));
     }
 
@@ -4419,31 +4411,6 @@ List* GetNodeGroupOidCompute(Oid role_id)
     heap_close(pgxc_group_rel, AccessShareLock);
 
     return objects;
-}
-
-uint2* GetBucketMapByGroupName(const char* groupname, int *bucketlen)
-{
-    Relation rel;
-    HeapTuple htup;
-    bool isNull = false;
-    Datum groupbucket;
-
-    uint2* bktmap = (uint2*)palloc0(BUCKETDATALEN * sizeof(uint2));
-
-    rel = heap_open(PgxcGroupRelationId, AccessShareLock);
-    htup = SearchSysCache1(PGXCGROUPNAME, CStringGetDatum(groupname));
-    if (!HeapTupleIsValid(htup)) /* should not happen */
-        ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("cache lookup failed for pgxc_group %s", groupname)));
-
-    groupbucket = heap_getattr(htup, Anum_pgxc_group_buckets, RelationGetDescr(rel), &isNull);
-    if (!isNull) {
-        text_to_bktmap((text*)groupbucket, bktmap, bucketlen);
-    }
-
-    ReleaseSysCache(htup);
-    heap_close(rel, AccessShareLock);
-
-    return bktmap;
 }
 
 void InitNodeGroupStatus(void)

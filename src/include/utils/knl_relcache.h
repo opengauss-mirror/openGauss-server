@@ -1,12 +1,9 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2020-2020. All rights reserved.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -51,7 +48,7 @@ extern const FormData_pg_attribute Desc_pg_user_status[Natts_pg_user_status];
 extern void RelationDestroyRelation(Relation relation, bool remember_tupdesc);
 extern void RelationClearRelation(Relation relation, bool rebuild);
 extern void RelationReloadIndexInfo(Relation relation);
-extern Relation RelationBuildDesc(Oid targetRelId, bool insertIt, bool buildkey = true);
+extern Relation RelationBuildDesc(Oid targetRelId, bool insertIt);
 
 extern void formrdesc(const char *relationName, Oid relationReltype, bool isshared, bool hasoids, int natts,
                       const FormData_pg_attribute *attrs);

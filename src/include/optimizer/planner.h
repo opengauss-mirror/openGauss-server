@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * planner.h
@@ -231,6 +243,7 @@ extern RelOptInfo* build_alternative_rel(const RelOptInfo* origin, RTEKind rteki
 extern Plan* get_foreign_scan(Plan* plan);
 extern uint64 adjust_plsize(Oid relid, uint64 plan_width, uint64 pl_size, uint64* width);
 extern bool check_stream_for_loop_fetch(Portal portal);
+extern Scan* GetPartitionScan(Plan* plan);
 extern bool IsPlanForPartitionScan(Plan* plan);
 extern bool queryIsReadOnly(Query* query);
 

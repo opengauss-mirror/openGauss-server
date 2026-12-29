@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * postgres.cpp
  *	  POSTGRES C Backend Interface
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2010-2012 Postgres-XC Development Group
@@ -71,7 +81,6 @@
 #include "nodes/print.h"
 #include "optimizer/planner.h"
 #include "optimizer/clauses.h"
-#include "optimizer/bucketpruning.h"
 #include "pgstat.h"
 #include "pg_trace.h"
 #include "parser/analyze.h"
@@ -170,7 +179,9 @@ extern int optreset; /* might not be declared by system headers */
 #include "parser/parser.h"
 #include "parser/parsetree.h"
 #include "pgxc/route.h"
+#ifdef ENABLE_MULTIPLE_NODES
 #include "tcop/stmt_retry.h"
+#endif
 #include "threadpool/threadpool.h"
 #ifdef ENABLE_MULTIPLE_NODES
 #include "pgxc/pgFdwRemote.h"
@@ -245,6 +256,12 @@ static inline bool fast_bind_text_input(Oid ptype, char* pstring, Datum* pval)
 {
     switch (ptype) {
         case INT4OID:
+#if (!defined(ENABLE_MULTIPLE_NODES)) && (!defined(ENABLE_PRIVATEGAUSS))
+            /* Use Dolphin's input function to honor its SQL mode. */
+            if (u_sess->attr.attr_sql.dolphin) {
+                return false;
+            }
+#endif
             *pval = DirectFunctionCall1(int4in, CStringGetDatum(pstring));
             return true;
         case FLOAT8OID:
@@ -344,7 +361,7 @@ void InitDBSD()
     DBSD_Callbacks cb;
     cb.memAlloc = palloc_func;
     cb.memFree = pfree;
-    
+
     char* rootDir = gs_getenv_r("GAUSSLOG");
     char logRootDir[PATH_MAX + 1] = {'\0'};
     if (rootDir == NULL) {
@@ -909,7 +926,7 @@ int SocketBackend(StringInfo inBuf)
         case 'n': /* Committing */
         case 'N': /* Commit csn */
         case 'l': /* get and handle csn for csnminsync */
-        case 'G': /* PGXCBucketMap and PGXCNodeId */
+        case 'G': /* Legacy bucket map */
         case 'j': /* Check gtm mode */
         case 'a': /* Not reach : Trigger shipped to DN */
         case 'k': /* Global session ID */
@@ -1998,7 +2015,7 @@ void exec_simple_plan(PlannedStmt* plan)
     char msec_str[PRINTF_DST_MAX];
 
     if (plan == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invaild parameter.")));
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invalid parameter.")));
     }
 
     ChangeDMLPlanForRONode(plan);
@@ -2342,7 +2359,7 @@ static size_t split_querystring_sql_info(const char* query_string, char*& sql_qu
     constNodeString[iLen] = '\0';
     Const* n = (Const*)stringToNode(constNodeString);
     if (n == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invaild query string.")));
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invalid query string.")));
     }
     queryStringLen = DatumGetUInt32(n->constvalue);
 
@@ -2549,7 +2566,7 @@ static void attach_info_to_plantree_list(List* plantree_list, AttachInfoContext*
                         attachInfoCtx->info_node = n;
                     } else {
                         ereport(ERROR,
-                            (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invaild UUID Message for CREATE SEQUENCE.")));
+                            (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invalid UUID Message for CREATE SEQUENCE.")));
                     }
                 }
 
@@ -2589,7 +2606,7 @@ static void attach_info_to_plantree_list(List* plantree_list, AttachInfoContext*
                 } else {
                     ereport(ERROR,
                         (errcode(ERRCODE_DATA_CORRUPTED),
-                            errmsg("Invaild UUID Message while CREATE SEQUENCE by serial.")));
+                            errmsg("Invalid UUID Message while CREATE SEQUENCE by serial.")));
                 }
                 break;
             }
@@ -2602,7 +2619,7 @@ static void attach_info_to_plantree_list(List* plantree_list, AttachInfoContext*
                     csstmt->uuids = uuids;
                 } else {
                     ereport(
-                        ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invaild UUID Message while CREATE SCHEMA.")));
+                        ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invalid UUID Message while CREATE SCHEMA.")));
                 }
                 break;
             }
@@ -3031,7 +3048,7 @@ static void exec_simple_query(const char* query_string, MessageType messageType,
             ReleaseCurrentSubTransaction();
             u_sess->is_xact_abort_sub = false;
         }
-        
+
         /* D_FORMAT xact_abort off ReleaseCurrentSubTransaction */
         if (DB_IS_CMPT(D_FORMAT) && !u_sess->attr.attr_common.enable_xact_abort &&
             TransactionBlockStatusCode() == 'T' && !IsA(parsetree, TransactionStmt) &&
@@ -3200,10 +3217,41 @@ static void exec_simple_query(const char* query_string, MessageType messageType,
          * @hdfs
          * If we received a hybridmessage, we use sql_query_string to analyze and rewrite.
          */
-        if (HYBRID_MESSAGE != messageType)
-            querytree_list = pg_analyze_and_rewrite(parsetree, query_string, NULL, 0, NULL, true);
-        else
-            querytree_list = pg_analyze_and_rewrite(parsetree, sql_query_string, NULL, 0);
+        /* pg_stat_statements needs original offsets while analyzing each
+         * statement in a batch. Keep the parser/error positions unchanged. */
+        PgssUsage* pgssUsage = u_sess->instr_cxt.pgssUsage;
+        const char* saved_pgss_source = pgssUsage ? pgssUsage->querySource : NULL;
+        int saved_pgss_location = pgssUsage ? pgssUsage->queryLocation : 0;
+        int saved_pgss_len = pgssUsage ? pgssUsage->queryLen : 0;
+        if (pgssUsage) {
+            pgssUsage->querySource = query_string;
+            pgssUsage->queryLocation =
+                is_multistmt && stmt_num > 1 ? list_nth_int(query_string_locationlist, stmt_num - 2) + 1 : 0;
+            pgssUsage->queryLen = is_multistmt ? strlen(query_string_single[stmt_num - 1]) : strlen(query_string);
+        }
+        PG_TRY();
+        {
+            if (HYBRID_MESSAGE != messageType) {
+                querytree_list = pg_analyze_and_rewrite(parsetree, query_string, NULL, 0, NULL, true);
+            } else {
+                querytree_list = pg_analyze_and_rewrite(parsetree, sql_query_string, NULL, 0);
+            }
+        }
+        PG_CATCH();
+        {
+            if (pgssUsage) {
+                pgssUsage->querySource = saved_pgss_source;
+                pgssUsage->queryLocation = saved_pgss_location;
+                pgssUsage->queryLen = saved_pgss_len;
+            }
+            PG_RE_THROW();
+        }
+        PG_END_TRY();
+        if (pgssUsage) {
+            pgssUsage->querySource = saved_pgss_source;
+            pgssUsage->queryLocation = saved_pgss_location;
+            pgssUsage->queryLen = saved_pgss_len;
+        }
 
         if (g_instance.sqlLimit_cxt.entryCount > 0) {
             LimitCurrentQuery(commandTag, query_string);
@@ -3663,7 +3711,7 @@ static void exec_plan_with_params(StringInfo input_message)
     InitGlobalNodeDefinition(planstmt);
 
     if (planstmt == NULL) {
-        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invaild parameter.")));
+        ereport(ERROR, (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), errmsg("Invalid parameter.")));
     }
 
     ChangeDMLPlanForRONode(planstmt);
@@ -3965,7 +4013,7 @@ static void GetParamOidFromName(char** paramTypeNames, Oid* paramTypes, int numP
 
 void exec_pre_parse_message()
 {
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled())
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('P');
 #endif
@@ -3978,6 +4026,7 @@ void exec_after_parse_message(const char* stmt_name)
 {
     statement_commit_metirc_context();
 
+#ifdef ENABLE_MULTIPLE_NODES
     /*
      * since AbortTransaction can't clean named prepared statement, we need to
      * cache prepared statement name here, and clean it later in long jump routine.
@@ -3987,6 +4036,7 @@ void exec_after_parse_message(const char* stmt_name)
     if (IsStmtRetryEnabled() && stmt_name[0] != '\0') {
         u_sess->exec_cxt.RetryController->CacheStmtName(stmt_name);
     }
+#endif
 
     resetErrorDataArea(true, false);
 }
@@ -5047,7 +5097,7 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
     MemoryContextSwitchTo(valueCtx);
     for (paramno = 0; paramno < numParams; paramno++) {
         Oid ptype = psrc->param_types[paramno];
-#ifndef ENABLE_MULTIPLE_NODES			
+#ifndef ENABLE_MULTIPLE_NODES
         char* pmode = NULL;
         if (psrc->param_modes != NULL) {
             pmode = &(psrc->param_modes[paramno]);
@@ -5202,7 +5252,7 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
             }
 #else
             pval = OidReceiveFunctionCall(typreceive, bufptr, typioparam, -1);
-#endif               
+#endif
 
             /* Trouble if it didn't eat the whole buffer */
             if (!isNull && pbuf.cursor != pbuf.len)
@@ -5243,7 +5293,7 @@ void get_param_list_info(BindMessage* pqBindMessage, CachedPlanSource* psrc, Par
 
 void exec_pre_bind_message()
 {
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled()) {
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('B');
     }
@@ -5387,12 +5437,6 @@ void exec_bind_message(BindMessage* pqBindMessage, PreparedStatement *pstmt, Cac
             opFusionObj->updatePreAllocParamter(pqBindMessage, psrc, get_param_func);
             opFusionObj->setCurrentOpFusionObj(opFusionObj);
             opFusionObj->storeFusion(portal_name);
-#ifdef ENABLE_MULTIPLE_NODES
-            CachedPlanSource* cps = opFusionObj->m_global->m_psrc;
-            if (cps != NULL && cps->gplan) {
-                setCachedPlanBucketId(cps->gplan, opFusionObj->m_local.m_params);
-            }
-#endif
             /*
              * Send BindComplete.
              */
@@ -5745,7 +5789,7 @@ bool exec_pre_execute_message(const char* portal_name, long max_rows, bool send_
     SetCurrentStatementStartTimestamp();
 
     pgstatCountSQL4SessionLevel();
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled())
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('E');
 #endif
@@ -5788,6 +5832,11 @@ void exec_execute_message(const char* portal_name, long max_rows, bool send_end_
     portal = GetPortalByName(portal_name);
     if (!PortalIsValid(portal))
         ereport(ERROR, (errcode(ERRCODE_UNDEFINED_CURSOR), errmsg("portal \"%s\" does not exist", portal_name)));
+
+    /* A failed portal cannot be run; its stmts may reference freed memory. */
+    if (portal->status == PORTAL_FAILED)
+        ereport(ERROR,
+            (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("portal \"%s\" cannot be run", portal_name)));
 
     /*
      * If the original query was a null string, just return
@@ -6060,7 +6109,7 @@ void exec_execute_message(const char* portal_name, long max_rows, bool send_end_
 void exec_sync_message()
 {
     OgRecordAutoController _local_opt(SRT10_S);
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled()) {
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('S');
     }
@@ -6078,9 +6127,11 @@ void exec_sync_message()
 
     u_sess->debug_query_id = 0;
 
+#ifdef ENABLE_MULTIPLE_NODES
     if (IsStmtRetryEnabled()) {
         t_thrd.log_cxt.flush_message_immediately = false;
     }
+#endif
 }
 
 /*
@@ -6505,7 +6556,7 @@ static void exec_describe_portal_message(const char* portal_name)
             (psrc != NULL) ? CachedPlanGetTargetList(psrc) : FetchPortalTargetList(portal),
             portal->formats,
             psrc);
-    } else if (u_sess->hook_cxt.pluginCheckSelectProcHook && 
+    } else if (u_sess->hook_cxt.pluginCheckSelectProcHook &&
                 ((bool (*)(void))u_sess->hook_cxt.pluginCheckSelectProcHook)() &&
                     portal->commandTag && strcasecmp(portal->commandTag, "call") == 0) {
         /* nothing input */
@@ -8609,7 +8660,7 @@ void deal_fronted_lost()
  }
 
 // Update ATF global task counter when Session executes a task
-void GlobalTaskCounterInc() 
+void GlobalTaskCounterInc()
 {
     if (!ENABLE_ATF_TIMEOUT) {
         return;
@@ -9502,6 +9553,7 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
 
     t_thrd.proc_cxt.postgres_initialized = true;
 
+#ifdef ENABLE_MULTIPLE_NODES
     PG_TRY();
     {
         pq_disk_discard_temp_file();
@@ -9513,7 +9565,6 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
     }
     PG_END_TRY();
     /* statement retry phase : RI */
-#ifdef ENABLE_MULTIPLE_NODES
     if (IsStmtRetryEnabled() && u_sess->exec_cxt.RetryController->IsQueryRetrying()) {
         /*
          * if stmt is retring, we can't send ready for query
@@ -9696,7 +9747,7 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
             if (BEENTRY_STMEMENET_CXT.nettime_trace_is_working) {
                 send_dbtime_to_driver(BEENTRY_STMEMENET_CXT.total_db_time);
                 BEENTRY_STMEMENET_CXT.total_db_time = 0;
-            } 
+            }
 
             /*
              * If connection to client is lost, we do not need to send message to client.
@@ -9857,7 +9908,7 @@ int PostgresMain(int argc, char* argv[], const char* dbname, const char* usernam
 #endif
         if (!query_started) {
             query_started = true;
-            BEENTRY_STMEMENET_CXT.nettime_trace_is_working = nettime_trace_is_working();        
+            BEENTRY_STMEMENET_CXT.nettime_trace_is_working = nettime_trace_is_working();
         }
 
         /* update our elapsed time statistics. */
@@ -10095,6 +10146,11 @@ static void ProcessCommandUpperY(StringInfo input_message, volatile bool& send_r
 }
 #endif
 
+/* Bits used to split a 64-bit session id into two 32-bit advisory lock tag fields. */
+static const uint32 UINT32_BITS = 32;
+/* LOCKTAG_ADVISORY field 4 variant: the tag is built from two 32-bit keys. */
+static const uint32 ADVISORY_LOCKTAG_TWO_KEYS = 2;
+
 /*
  * ProcessCommandLowerU
  *
@@ -10116,7 +10172,7 @@ static void ProcessCommandLowerU(StringInfo input_message, volatile bool& send_r
         /* we use session memory context to remember all node info in this cluster. */
         MemoryContext old = MemoryContextSwitchTo(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_EXECUTOR));
 
-        ResourceOwner tmpOwner = 
+        ResourceOwner tmpOwner =
                 ResourceOwnerCreate(t_thrd.utils_cxt.CurrentResourceOwner, "CheckUserOid",
                     THREAD_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_SECURITY));
         t_thrd.utils_cxt.CurrentResourceOwner = tmpOwner;
@@ -10163,8 +10219,33 @@ static void ProcessCommandLowerU(StringInfo input_message, volatile bool& send_r
         (void)MemoryContextSwitchTo(old);
     }
 
-    /* continue deal with simple query */
-    ProcessCommandUpperQ(input_message, send_ready_for_query, query_started);
+    /*
+     * The autonomous session holds a session-level exclusive advisory lock
+     * keyed by the parent session id, which conflicts with the shared
+     * advisory lock requested by the parent in PQexecAutonm(isLockWait). The
+     * lock must survive the transactions opened after an explicit COMMIT
+     * inside the autonomous block (session scope), so that the parent's wait
+     * can serve as a parent->child wait edge for deadlock detection. Release
+     * it right after each 'u' message is processed (including the error
+     * path) to avoid needless blocking on the parent side.
+     */
+    LOCKTAG autonmLockTag;
+    uint64 parentSessionId = u_sess->autonomous_parent_sessionid;
+    SET_LOCKTAG_ADVISORY(autonmLockTag, u_sess->proc_cxt.MyDatabaseId, (uint32)(parentSessionId >> UINT32_BITS),
+        (uint32)parentSessionId, ADVISORY_LOCKTAG_TWO_KEYS);
+    (void)LockAcquire(&autonmLockTag, ExclusiveLock, true, false);
+    PG_TRY();
+    {
+        /* continue deal with simple query */
+        ProcessCommandUpperQ(input_message, send_ready_for_query, query_started);
+    }
+    PG_CATCH();
+    {
+        (void)LockRelease(&autonmLockTag, ExclusiveLock, true);
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
+    (void)LockRelease(&autonmLockTag, ExclusiveLock, true);
 }
 
 /*
@@ -10200,7 +10281,7 @@ static void ProcessCommandUpperQ(StringInfo input_message, volatile bool& send_r
         BEENTRY_STMEMENET_CXT.previous_stmt_flushed = true;
     }
     statement_init_metric_context();
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled()) {
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('Q');
         u_sess->exec_cxt.RetryController->stub_.ECodeStubTest();
@@ -11087,7 +11168,7 @@ static void ProcessCommandUpperD(StringInfo input_message, volatile bool& send_r
     describe_type = pq_getmsgbyte(input_message);
     describe_target = pq_getmsgstring(input_message);
     pq_getmsgend(input_message);
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled()) {
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest(firstchar);
     }
@@ -11119,7 +11200,9 @@ static void ProcessCommandUpperH(StringInfo input_message, volatile bool& send_r
 {
     pq_getmsgend(input_message);
     if (t_thrd.postgres_cxt.whereToSendOutput == DestRemote) {
+#ifdef ENABLE_MULTIPLE_NODES
         StmtRetrySetQuerytUnsupportedFlag();
+#endif
 
         pq_flush();
     }
@@ -11198,7 +11281,7 @@ static void ProcessCommandUpperU(StringInfo input_message, volatile bool& send_r
 
     pgstatCountSQL4SessionLevel();
     statement_init_metric_context();
-#ifdef USE_RETRY_STUB
+#if defined(ENABLE_MULTIPLE_NODES) && defined(USE_RETRY_STUB)
     if (IsStmtRetryEnabled())
         u_sess->exec_cxt.RetryController->stub_.StartOneStubTest('U');
 #endif
@@ -11868,12 +11951,6 @@ static void exec_one_in_batch(CachedPlanSource* psrc, ParamListInfo params, int 
             opFusionObj->setCurrentOpFusionObj(opFusionObj);
             opFusionObj->CopyFormats(rformats, numRFormats);
             opFusionObj->storeFusion("");
-#ifdef ENABLE_MULTIPLE_NODES
-            CachedPlanSource* cps = opFusionObj->m_global->m_psrc;
-            if (cps != NULL && cps->gplan) {
-                setCachedPlanBucketId(cps->gplan, params);
-            }
-#endif
             if (OpFusion::process(FUSION_EXECUTE, NULL, 0, completionTag, true, NULL)) {
                 CommandCounterIncrement();
                 return;
@@ -13469,14 +13546,13 @@ static void ProcessCommandLowerZ(StringInfo input_message, volatile bool& send_r
 }
 
 /*
- * ProcessCommandUpperG - Process the 'G' command (MSG_TYPE_PGXC_BUCKET_MAP for PGXCBucketMap and PGXCNodeId)
+ * ProcessCommandUpperG - Consume a legacy bucket map message.
  *
  * @param input_message: The input message buffer containing the command data.
  * @param send_ready_for_query: Flag to indicate if we need to send ready for query message.
  */
 static void ProcessCommandUpperG(StringInfo input_message, volatile bool& send_ready_for_query, bool& query_started)
 {
-    errno_t rc = EOK;
     if (u_sess->top_transaction_mem_cxt == NULL) {
         ereport(
             ERROR, (errcode(ERRCODE_INVALID_TRANSACTION_STATE),
@@ -13486,18 +13562,10 @@ static void ProcessCommandUpperG(StringInfo input_message, volatile bool& send_r
     if (!IS_PGXC_DATANODE)
         ereport(
             ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("Only dn can receive the bucket map")));
-    t_thrd.xact_cxt.PGXCNodeId = pq_getmsgint(input_message, 4);
-    if (t_thrd.xact_cxt.PGXCNodeId != MAX_DN_NODE_NUM) {
-        int len = input_message->len - 4;
-        if (t_thrd.xact_cxt.PGXCBucketCnt != (int)(len / sizeof(uint2))) {
-            pfree_ext(t_thrd.xact_cxt.PGXCBucketMap);
-            t_thrd.xact_cxt.PGXCBucketCnt = len / sizeof(uint2);
-            t_thrd.xact_cxt.PGXCBucketMap =
-                (uint2*)MemoryContextAlloc(u_sess->top_transaction_mem_cxt, len);
 
-        }
-        rc = memcpy_s(t_thrd.xact_cxt.PGXCBucketMap, len, pq_getmsgbytes(input_message, len), len);
-        securec_check(rc, "", "");
+    const unsigned int nodeId = pq_getmsgint(input_message, 4);
+    if (nodeId != MAX_DN_NODE_NUM) {
+        (void)pq_getmsgbytes(input_message, input_message->len - input_message->cursor);
     }
     pq_getmsgend(input_message);
 }
@@ -13637,7 +13705,7 @@ static void ProcessCommandLowerN(StringInfo input_message, volatile bool& send_r
 {
     errno_t rc = EOK;
     uint64 csn = 0;
-    
+
     /* Get the csn passed down */
     rc = memcpy_s(&csn, sizeof(uint64), pq_getmsgbytes(input_message, sizeof(uint64)), sizeof(uint64));
     securec_check(rc, "", "");
@@ -13667,7 +13735,7 @@ static void ProcessCommandUpperN(StringInfo input_message, volatile bool& send_r
 {
     errno_t rc = EOK;
     uint64 csn = 0;
-    
+
     /* Set the commit csn passed down */
     rc = memcpy_s(&csn, sizeof(uint64), pq_getmsgbytes(input_message, sizeof(uint64)), sizeof(uint64));
     securec_check(rc, "", "");

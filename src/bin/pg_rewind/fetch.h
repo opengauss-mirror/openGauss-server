@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * fetch.h
@@ -40,14 +52,11 @@ extern void libpqDisconnect(void);
 extern BuildErrorCode libpqGetParameters(void);
 extern XLogRecPtr libpqGetCurrentXlogInsertLocation(void);
 
-extern void libpqRequestCheckpoint(void);
-
 typedef void (*process_file_callback_t)(const char* path, file_type_t type, size_t size, const char* link_target,
     const RewindCompressInfo* rewindCompressInfo);
 
 extern BuildErrorCode traverse_datadir(const char* datadir, process_file_callback_t callback);
 
-extern void get_source_slotname(void);
 extern BuildErrorCode backupFileMap(filemap_t* map);
 
 extern bool checkDummyStandbyConnection(void);

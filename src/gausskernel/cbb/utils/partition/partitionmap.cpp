@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  * File Name	: partitionmap.cpp
  * Target		: data partition
@@ -278,7 +276,7 @@ static void PartMapHashEntryDestroy(ListPartitionMap* listMap)
     HASH_SEQ_STATUS status;
     PartElementHashEntry *entry;
     hash_seq_init(&status, listMap->ht);
-    
+
     while ((entry = (PartElementHashEntry*)hash_seq_search(&status)) != NULL) {
         for (int i = 0; i < entry->key.partKey.count; i++) {
             Const* value = entry->key.partKey.values[i];
@@ -612,12 +610,12 @@ void unserializeListPartitionAttribute(int *len, PartitionKey** listValues, Oid*
     /* unstransform string items to Value list */
     boundary = untransformPartitionBoundary(attribute_raw_value);
     *len = list_length(boundary);
-   
+
     *listValues = (PartitionKey*)palloc0(sizeof(PartitionKey) * (*len));
     PartitionKey* partKey = *listValues;
      /* Now, for each max value item, call it's typin function, save it in datum */
     counter = 0;
-    
+
     foreach (cell, boundary) {
         Const** listkeys = NULL;
         Value* list_value = (Value*)lfirst(cell);
@@ -651,7 +649,7 @@ void unserializeListPartitionAttribute(int *len, PartitionKey** listValues, Oid*
     list_free_ext(boundary);
 }
 
-void unserializeHashPartitionAttribute(Const** hashBuckets, int outMaxValueLen, 
+void unserializeHashPartitionAttribute(Const** hashBuckets, int outMaxValueLen,
     Oid relid, int2vector* partKeyAttrNo, HeapTuple partition_tuple, int att_num,
     TupleDesc pg_partition_tupledsc)
 {
@@ -884,7 +882,7 @@ static void RelationInitPartitionMapExtended(Relation relation, bool isSubPartit
     } else {
         partitioned_tuple = searchPgPartitionByParentIdCopy(PART_OBJ_TYPE_PARTED_TABLE, relation->rd_id);
     }
-    
+
     if (!HeapTupleIsValid(partitioned_tuple)) {
         if (RecoveryInProgress()) {
             ereport(ERROR,
@@ -1343,7 +1341,7 @@ ListPartElement* CopyListElements(ListPartElement* src, int elementNum)
     securec_check(rc, "\0", "\0");
 
     for (i = 0; i < elementNum; i++) {
-        ret[i].boundary = (PartitionKey*)palloc0(sizeof(PartitionKey) * src[i].len); 
+        ret[i].boundary = (PartitionKey*)palloc0(sizeof(PartitionKey) * src[i].len);
         for (j = 0; j < src[i].len; j++) {
             keyCount = src[i].boundary[j].count;
             ret[i].boundary[j].count = keyCount;
@@ -1394,6 +1392,9 @@ ListPartitionMap *CopyListPartitionMap(ListPartitionMap *src_lpm)
 {
     ListPartitionMap *dst_lpm = (ListPartitionMap *)palloc0(sizeof(ListPartitionMap));
     *dst_lpm = *src_lpm;
+    /* Each local map builds its own hash table. */
+    dst_lpm->lastFoundEntry = NULL;
+    dst_lpm->lastFoundCount = 0;
 
     /* copy base class */
     dst_lpm->base.partitionKey = int2vectorCopy(src_lpm->base.partitionKey);
@@ -1474,7 +1475,7 @@ void PartitionMapDestroyHashArray(HashPartElement* hashArray, int arrLen)
 
             pfree_ext(value);
             value = NULL;
-        } 
+        }
     }
     pfree_ext(hashArray);
 }
@@ -2094,8 +2095,8 @@ bool CheckHashPartitionMap(HashPartElement* hash_eles, int len)
             actualPartitionNum = DatumGetInt32(hash_eles[i].boundary[0]->constvalue);
         }
     }
-    /* During DDL, like exchange partition, a temporary partition is added. 
-     * In this case, we do not check because the actual number of partitions may be larger than the original. 
+    /* During DDL, like exchange partition, a temporary partition is added.
+     * In this case, we do not check because the actual number of partitions may be larger than the original.
      */
     if (actualPartitionNum != len - 1) {
         return true;
@@ -2202,7 +2203,7 @@ static void BuildHashPartitionMap(Relation relation, Form_pg_partition partition
             BuildElementForPartKeyExpr(&(hash_eles[hash_itr]), partition_tuple, partitionno,
                 RelationGetDescr(pg_partition), partkeystr, PART_STRATEGY_HASH);
         }
-    
+
         hash_itr++;
     }
 
@@ -2372,7 +2373,7 @@ Const* transformDatum2ConstForPartKeyExpr(PartitionMap* partMap, PartKeyExprResu
     cnst->constbyval = boundary->constbyval;
     cnst->location = -1; /* "unknown" */
     cnst->ismaxvalue = false;
-    return cnst;    
+    return cnst;
 }
 
 /*
@@ -2588,7 +2589,6 @@ Const* CalcLowBoundary(const Const* upBoundary, Interval* intervalValue)
 void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation rel, Oid partOid,
                                    Relation *fakeRelation, Partition *partition, LOCKMODE lmode)
 {
-    PartRelIdCacheKey _key = {partOid, -1};
     Relation partParentRel = rel;
     if (PointerIsValid(*partition)) {
         return;
@@ -2599,18 +2599,18 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
         return;
     }
     if (PointerIsValid(*fakeRels)) {
-        FakeRelationIdCacheLookup((*fakeRels), _key, *fakeRelation, *partition);
+        FakeRelationIdCacheLookup((*fakeRels), partOid, *fakeRelation, *partition);
         if (!RelationIsValid(*fakeRelation)) {
             *partition = partitionOpen(partParentRel, partOid, lmode);
             *fakeRelation = partitionGetRelation(partParentRel, *partition);
-            FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition), -1);
+            FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition));
         }
     } else {
         HASHCTL ctl;
         errno_t errorno = EOK;
         errorno = memset_s(&ctl, sizeof(ctl), 0, sizeof(ctl));
         securec_check_c(errorno, "\0", "\0");
-        ctl.keysize = sizeof(PartRelIdCacheKey);
+        ctl.keysize = sizeof(Oid);
         ctl.entrysize = sizeof(PartRelIdCacheEnt);
         ctl.hash = tag_hash;
         ctl.hcxt = cxt;
@@ -2618,7 +2618,7 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
                                 HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT);
         *partition = partitionOpen(partParentRel, partOid, lmode);
         *fakeRelation = partitionGetRelation(partParentRel, *partition);
-        FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition), -1);
+        FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition));
     }
 }
 
@@ -3027,9 +3027,9 @@ int getPartitionNumber(PartitionMap* map)
 
     if (map->type == PART_TYPE_RANGE || map->type == PART_TYPE_INTERVAL) {
         result = ((RangePartitionMap*)map)->rangeElementsNum;
-    } else if (map->type == PART_TYPE_LIST) { 
+    } else if (map->type == PART_TYPE_LIST) {
         result = ((ListPartitionMap*)map)->listElementsNum;
-    } else if (map->type == PART_TYPE_HASH) { 
+    } else if (map->type == PART_TYPE_HASH) {
         result = ((HashPartitionMap*)map)->hashElementsNum;
     } else {
         ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("unsupported partitioned strategy")));
@@ -3172,7 +3172,7 @@ static HTAB* CreateFakeRelationCache(MemoryContext memoryContext)
      * executor context is released; GPI callers destroy it in GPIScanEnd.
      */
     HASHCTL ctl = {0};
-    ctl.keysize = sizeof(PartRelIdCacheKey);
+    ctl.keysize = sizeof(Oid);
     ctl.entrysize = sizeof(PartRelIdCacheEnt);
     ctl.hash = tag_hash;
     ctl.hcxt = memoryContext;
@@ -3193,7 +3193,6 @@ bool trySearchFakeReationForPartitionOid(HTAB** fakeRels, MemoryContext cxt, Rel
     if (!ResolvePartitionParentOid(partOid, &parentOid)) {
         return false;
     }
-    PartRelIdCacheKey key = {*partOid, -1};
     if (checkSubPart && RelationIsSubPartitioned(rel) && !RelationIsIndex(rel)) {
         if (parentOid != rel->rd_id) {
             Partition partForSubPart = NULL;
@@ -3213,17 +3212,17 @@ bool trySearchFakeReationForPartitionOid(HTAB** fakeRels, MemoryContext cxt, Rel
     }
     /* Keep the lock until transaction end; cache destruction closes with NoLock. */
     if (PointerIsValid(*fakeRels)) {
-        FakeRelationIdCacheLookup((*fakeRels), key, *fakeRelation, *partition);
+        FakeRelationIdCacheLookup((*fakeRels), *partOid, *fakeRelation, *partition);
         if (!RelationIsValid(*fakeRelation)) {
             *partition = PartitionOpenWithPartitionno(partParentRel, *partOid, partitionno, lmode);
             *fakeRelation = partitionGetRelation(partParentRel, *partition);
-            FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition), -1);
+            FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition));
         }
     } else {
         *fakeRels = CreateFakeRelationCache(cxt);
         *partition = PartitionOpenWithPartitionno(partParentRel, *partOid, partitionno, lmode);
         *fakeRelation = partitionGetRelation(partParentRel, *partition);
-        FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition), -1);
+        FakeRelationCacheInsert((*fakeRels), (*fakeRelation), (*partition));
     }
 
     if (*partOid != (*partition)->pd_id) {

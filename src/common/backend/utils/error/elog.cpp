@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * elog.c
@@ -64,6 +76,7 @@
 #include "nodes/parsenodes.h"
 #include "access/transam.h"
 #include "access/xact.h"
+#include "distributelayer/streamMain.h"
 #include "libpq/libpq.h"
 #include "libpq/pqformat.h"
 #include "mb/pg_wchar.h"
@@ -77,6 +90,7 @@
 #include "storage/proc.h"
 #include "storage/dss/fio_dss.h"
 #include "tcop/tcopprot.h"
+#include "threadpool/threadpool_stream.h"
 #include "utils/be_module.h"
 #include "utils/guc.h"
 #include "utils/memutils.h"
@@ -95,7 +109,9 @@
 #include "optimizer/randomplan.h"
 #include <execinfo.h>
 
+#ifdef ENABLE_MULTIPLE_NODES
 #include "tcop/stmt_retry.h"
+#endif
 #include "replication/walsender.h"
 #include "nodes/pg_list.h"
 #include "utils/builtins.h"
@@ -349,7 +365,7 @@ bool errstart(int elevel, const char* filename, int lineno, const char* funcname
         if (elevel == FATAL && (t_thrd.role == JOB_WORKER || t_thrd.role == DMS_WORKER
 #ifdef USE_SPQ
         || t_thrd.spq_ctx.spq_in_processing
-#endif        
+#endif
         )) {
             elevel = ERROR;
         }
@@ -632,7 +648,7 @@ void errfinish(int dummy, ...)
     }
 #endif
 
-    /* 
+    /*
      * Make sure reset create schema flag if error happen,
      * even in pg_try_catch case and procedure exception case.
      * Top transaction memcxt will release the memory, just set NULL.
@@ -722,6 +738,28 @@ void errfinish(int dummy, ...)
         if (edata->output_to_client) {
             /* report NOTICE to consumer here. */
             u_sess->stream_cxt.producer_obj->reportNotice();
+        }
+    } else if (StreamThreadAmI() && u_sess->stream_cxt.producer_obj == NULL &&
+        t_thrd.threadpool_cxt.payload != NULL && elevel == FATAL) {
+        switch (t_thrd.role) {
+            case STREAM_WORKER: {
+                StreamProducer* proObj = (StreamProducer*)t_thrd.threadpool_cxt.payload;
+                SetStreamWorkerInfo(proObj);
+                ((StreamProducer*)u_sess->stream_cxt.producer_obj)->reportError();
+                break;
+            }
+            case THREADPOOL_STREAM: {
+                t_thrd.threadpool_cxt.stream = (ThreadPoolStream*)t_thrd.threadpool_cxt.payload;
+                t_thrd.threadpool_cxt.group = t_thrd.threadpool_cxt.stream->GetGroup();
+                StreamProducer* proObj = t_thrd.threadpool_cxt.stream->GetProducer();
+                SetStreamWorkerInfo(proObj);
+                ((StreamProducer*)u_sess->stream_cxt.producer_obj)->reportError();
+                break;
+            }
+            default: {
+                Assert(0);
+                break;
+            }
         }
     } else {
         /* Emit the message to the right places */
@@ -2066,16 +2104,12 @@ void EmitErrorReport(void)
         send_message_to_server_log(edata);
 
     /* Send to client, if enabled */
-    if (edata->output_to_client) {
-        bool need_skip_by_retry = IsStmtRetryAvaliable(edata->elevel, edata->sqlerrcode);
-        bool can_skip = (edata->elevel < FATAL);
-        if (can_skip && need_skip_by_retry) {
-            /* skip sending messsage to front, do noting for now */
-        } else {
-            if (u_sess->proc_cxt.MyProcPort && u_sess->proc_cxt.MyProcPort->protocol_config) {
-                u_sess->proc_cxt.MyProcPort->protocol_config->fn_send_message(edata);
-            }
-        }
+    if (edata->output_to_client &&
+#ifdef ENABLE_MULTIPLE_NODES
+        (!IsStmtRetryAvaliable(edata->elevel, edata->sqlerrcode) || edata->elevel >= FATAL) &&
+#endif
+        u_sess->proc_cxt.MyProcPort && u_sess->proc_cxt.MyProcPort->protocol_config) {
+        u_sess->proc_cxt.MyProcPort->protocol_config->fn_send_message(edata);
     }
 
     MemoryContextSwitchTo(oldcontext);
@@ -2423,7 +2457,7 @@ void ReThrowError(ErrorData* edata)
     if (newedata->mysql_errno)
         newedata->mysql_errno = pstrdup(newedata->mysql_errno);
     t_thrd.log_cxt.recursion_depth--;
-    
+
     if (DB_IS_CMPT(B_FORMAT)) {
         if (edata->elevel == WARNING) {
             EmitErrorReport();
@@ -3432,7 +3466,7 @@ int output_backtrace_to_log(StringInfoData* pOutBuf)
     AutoMutexLock btLock(&bt_lock);
 
     btLock.lock();
-    
+
     t_thrd.log_cxt.output_backtrace_log = true;
 
     if (t_thrd.log_cxt.thd_bt_symbol) {
@@ -3591,7 +3625,7 @@ static void send_message_to_server_log(ErrorData* edata)
             if (mask_string != NULL) {
                 truncate_identified_by(mask_string, strlen(mask_string));
             } else {
-                mask_string = mask_error_password(t_thrd.postgres_cxt.debug_query_string, 
+                mask_string = mask_error_password(t_thrd.postgres_cxt.debug_query_string,
                     strlen(t_thrd.postgres_cxt.debug_query_string));
             }
         }
@@ -3742,6 +3776,8 @@ static void send_message_to_server_log(ErrorData* edata)
         pfree(buf.data);
     }
 }
+
+#ifdef ENABLE_MULTIPLE_NODES
 /*
  * @Description: Write error report to server's log in a simple way without errstack
  * @param: elevel, fmt
@@ -3777,6 +3813,8 @@ void SimpleLogToServer(int elevel, bool silent, const char* fmt, ...)
 
     send_message_to_server_log(edata);
 }
+#endif
+
 /*
  * @Description: Write error report to server's log for stream thread
  *
@@ -4057,8 +4095,8 @@ void send_message_to_frontend(ErrorData* edata)
      * If u_sess->utils_cxt.qunit_case_number != 0, it(CN/DN) serves as a QUNIT backend thread, and it(CN/DN)
      * needs to send all ERROR messages to the client(gsql).
      */
-    if ((IsConnFromCoord() || StreamThreadAmI() || 
-        (t_thrd.proc_cxt.MyProgName != NULL && strcmp(t_thrd.proc_cxt.MyProgName, "BackgroundWorker") == 0)) && 
+    if ((IsConnFromCoord() || StreamThreadAmI() ||
+        (t_thrd.proc_cxt.MyProgName != NULL && strcmp(t_thrd.proc_cxt.MyProgName, "BackgroundWorker") == 0)) &&
         edata->elevel < ERROR && !edata->handle_in_client
 
 #ifdef ENABLE_QUNIT
@@ -4280,10 +4318,12 @@ void send_message_to_frontend(ErrorData* edata)
          * flush won't hurt much ...
          */
 
+#ifdef ENABLE_MULTIPLE_NODES
         /* if CN retry is enabled, we need to avoid flushing data to client before ReadyForQuery is called */
         if (STMT_RETRY_ENABLED && edata->elevel < ERROR && IS_PGXC_COORDINATOR &&
             !t_thrd.log_cxt.flush_message_immediately)
             return;
+#endif
 
         /*
          * If it is WalSender's timeout message, choose pq_flush_if_writable()
@@ -4295,8 +4335,10 @@ void send_message_to_frontend(ErrorData* edata)
             pq_flush();
         }
 
+#ifdef ENABLE_MULTIPLE_NODES
         if (edata->elevel == FATAL)
             t_thrd.log_cxt.flush_message_immediately = true;
+#endif
     }
     if (AM_WAL_DB_SENDER) {
         ReadyForQuery((CommandDest)t_thrd.postgres_cxt.whereToSendOutput);
@@ -4748,7 +4790,7 @@ char* mask_error_password(const char* query_string, int str_len)
     pfree_ext(tmp_string);
 
     return mask_string;
-} 
+}
 
 static char* mask_execute_direct_cmd(const char* query_string)
 {
@@ -4778,7 +4820,7 @@ static char* mask_execute_direct_cmd(const char* query_string)
     }
     /* Parsing execute direct on detail content */
     parse_query = (char*)palloc0(query_len - position);
-    rc = memcpy_s(parse_query, (query_len - position), 
+    rc = memcpy_s(parse_query, (query_len - position),
                 (query_string + position), (query_len - position - delete_position));
     securec_check(rc, "\0", "\0");
     rc = strcat_s(parse_query, (query_len - position), ";\0");
@@ -4793,7 +4835,7 @@ static char* mask_execute_direct_cmd(const char* query_string)
     tmp_string = (char*)palloc0(mask_len + 1 + position + 1);
     rc = memcpy_s(tmp_string, (mask_len + 1 + position + 1), exe_direct, exe_len);
     securec_check(rc, "\0", "\0");
-    rc = memcpy_s((tmp_string + exe_len), (mask_len + 1 + position + 1), 
+    rc = memcpy_s((tmp_string + exe_len), (mask_len + 1 + position + 1),
                 (query_string + exe_len), (position - exe_len));
     securec_check(rc, "\0", "\0");
     rc = memcpy_s((tmp_string + position), (mask_len + 1 + position + 1), mask_query, (mask_len - 1));
@@ -4801,7 +4843,7 @@ static char* mask_execute_direct_cmd(const char* query_string)
     rc = strcat_s(tmp_string, (mask_len + 1 + position + 1), "';\0");
     securec_check(rc, "\0", "\0");
     mask_string = MemoryContextStrdup(SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_SECURITY), tmp_string);
-    
+
     pfree_ext(parse_query);
     pfree_ext(tmp_string);
     return mask_string;
@@ -4916,7 +4958,7 @@ char* mask_funcs3_parameters(const char* query_string, int* pwd_num)
             }
             /* take the original string and replace the key value with '*' */
             apply_funcs3_mask(mask_string, &start, '*', &step);
-            
+
             /* 1: cal total steps */
             step = step + start_step;
             /* 2: init mask_str_tmp */
@@ -5212,11 +5254,11 @@ static char* mask_Password_internal(const char* query_string)
                     }
                     int maskLen = u_sess->attr.attr_security.Password_min_length;
                     for (i = 0; i < idx; ++i) {
-                        /* 
-                         *  while masking password, if password is't quoted by \' or \", 
-                         *  the len of password may be shorter than actual, 
+                        /*
+                         *  while masking password, if password is't quoted by \' or \",
+                         *  the len of password may be shorter than actual,
                          *  we need to find the start position of password word by looking forward.
-                         */ 
+                         */
                         char wordHead = position[i] > 0 ? query_string[position[i] - 1] : '\0';
                         if (isPassword && wordHead != '\0' && wordHead != '\'' && wordHead != '\"') {
                             while (position[i] > 0 && !isspace(wordHead) && wordHead != '\'' && wordHead != '\"') {
@@ -5462,7 +5504,7 @@ static char* mask_Password_internal(const char* query_string)
                                     SESS_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_SECURITY), query_string);
                                 vol_mask_string = mask_string;
                             }
-                            
+
                             if (yylloc > position_crypt) {
                                 int len_mask_string = strlen(mask_string);
                                 rc = memset_s(mask_string + position_crypt,
@@ -5470,7 +5512,7 @@ static char* mask_Password_internal(const char* query_string)
                                     '*',
                                     yylloc - position_crypt);
                                 securec_check(rc, "\0", "\0");
-                                if ((mask_string[yylloc + 1] == ';') || 
+                                if ((mask_string[yylloc + 1] == ';') ||
                                     (mask_string[yylloc + 1] == '\0')) {
                                     const int maskLen = 8; /* for funCrypt, we will mask all contents in () with 8 '*' */
                                     if (yylloc - position_crypt > maskLen) {
@@ -5491,7 +5533,7 @@ static char* mask_Password_internal(const char* query_string)
                         }
                         break;
                     }
-                    
+
                     if (curStmtType == 8) {
                         if (NULL == mask_string) {
                             mask_string = MemoryContextStrdup(
@@ -6113,7 +6155,7 @@ void pushErrorData(ErrorData *edata)
             errorLevelToDolphin(edata->elevel) != enum_dolphin_error_level::B_NOTE) {
             DolphinErrorData *dolphinErrorData = (DolphinErrorData *)palloc(sizeof(DolphinErrorData));
             dolphinErrorData->elevel = errorLevelToDolphin(edata->elevel);
-            
+
             const char* cls = plpgsql_get_sqlstate(edata->sqlerrcode);
             char* class_origin = NULL;
             char* subclass_origin = NULL;

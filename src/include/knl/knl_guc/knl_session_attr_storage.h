@@ -1,12 +1,9 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -264,7 +261,6 @@ typedef struct knl_session_attr_storage {
     int max_size_xlog_force_prune;
 
     bool enable_defer_calculate_snapshot;
-    bool enable_hashbucket;
     bool enable_segment;
 
     /* for GTT */
@@ -294,6 +290,7 @@ typedef struct knl_session_attr_storage {
     knl_session_attr_dms dms_attr;
 #endif
     int catchup2normal_wait_time;
+    int max_parallel_apply_workers_per_subscription;
     int max_sync_workers_per_subscription;
 
     char* logical_decode_options_default_str;

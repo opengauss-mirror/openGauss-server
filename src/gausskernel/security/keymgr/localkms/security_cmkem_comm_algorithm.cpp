@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * security_cmkem_comm_algorithm.cpp
@@ -185,7 +183,7 @@ RSA *create_rsa_keypair(size_t rsa_key_len)
 CmkemErrCode write_rsa_keypair_to_biobuf(RSA *rsa_key_pair, BIO **pub_key_biobuf, BIO **priv_key_biobuf)
 {
     int ssl_ret = 0;
-    
+
     *pub_key_biobuf = BIO_new(BIO_s_mem());
     if (*pub_key_biobuf == NULL) {
         return CMKEM_MALLOC_MEM_ERR;
@@ -210,19 +208,19 @@ CmkemErrCode write_rsa_keypair_to_biobuf(RSA *rsa_key_pair, BIO **pub_key_biobuf
         BIO_free(*priv_key_biobuf);
         return CMKEM_WRITE_TO_BIO_ERR;
     }
-    
+
     return CMKEM_SUCCEED;
 }
 
 CmkemErrCode read_rsa_key_from_biobuf(BIO *key_biobuf, CmkemUStr **key)
 {
     size_t key_len = BIO_pending(key_biobuf);
-    
+
     *key = malloc_cmkem_ustr(key_len);
     if (*key == NULL) {
         return CMKEM_MALLOC_MEM_ERR;
     }
-    
+
     if (BIO_read(key_biobuf, (*key)->ustr_val, key_len) < 0) {
         free_cmkem_ustr_with_erase(*key);
         return CMKEM_READ_FROM_BIO_ERR;

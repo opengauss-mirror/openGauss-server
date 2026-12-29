@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+/*
  *	openGauss type definitions for MAC addresses.
  *
  *	src/backend/utils/adt/mac.c
@@ -53,7 +65,7 @@ Datum macaddr_in(PG_FUNCTION_ARGS)
         ereport(level,
             (errcode(ERRCODE_INVALID_TEXT_REPRESENTATION),
                 errmsg("invalid input syntax for type macaddr: \"%s\"", str)));
-        
+
         /* ignore error case: reset to base value */
         a = b = c = d = e = f = 0;
     }
@@ -62,7 +74,7 @@ Datum macaddr_in(PG_FUNCTION_ARGS)
         ereport(level,
             (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                 errmsg("invalid octet value in \"macaddr\" value: \"%s\"", str)));
-        
+
         /* ignore error case: reset to base value */
         a = b = c = d = e = f = 0;
     }

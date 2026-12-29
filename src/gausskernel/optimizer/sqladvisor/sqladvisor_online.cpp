@@ -1,22 +1,20 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * ---------------------------------------------------------------------------------------
  *
  * sqladvisor_online.cpp
  *		sqladvisor online model.
- * 
+ *
  *
  * IDENTIFICATION
  *      src/gausskernel/optimizer/commands/sqladvisor_online.cpp
@@ -114,12 +112,12 @@ static bool equalStmtParam(SQLStatementParam* stmtParam, ParamListInfo boundPara
     if (stmtParam->cursorOptions == cursorOptions) {
         return equalParam(stmtParam->boundParams, boundParams);
     }
-    
+
     return false;
 }
 
 static bool equalParam(ParamListInfo bpA, ParamListInfo bpB)
-{   
+{
     /* if bpA = bpB == NULL */
     if (bpA == bpB) {
         return true;
@@ -199,7 +197,7 @@ ParamListInfo copyDynParam(ParamListInfo srcParamLI)
 static SQLStatementKey initSQLStatementKey(const char *src)
 {
     SQLStatementKey key;
-    key.queryString = pstrdup(src); 
+    key.queryString = pstrdup(src);
     key.querylength = strlen(src);
 
     return key;
@@ -486,7 +484,7 @@ static PLpgSQL_execstate* copyPLpgEstate(PLpgSQL_execstate* srcEstate)
     destEstate->plugin_info = NULL;
     destEstate->goto_labels = NIL;
     destEstate->goto_target_label = NULL;
-    destEstate->goto_target_stmt = NULL; 
+    destEstate->goto_target_stmt = NULL;
     destEstate->block_level = srcEstate->block_level;
     destEstate->cursor_return_data = NULL;
     destEstate->stack_entry_start = srcEstate->stack_entry_start;
@@ -556,7 +554,7 @@ void checkRtable(List* rtable, TableConstraint* tableConstraint)
     if (rtable == NULL) {
         return ;
     }
-        
+
     ListCell* lc = NULL;
     foreach (lc, rtable) {
         RangeTblEntry* rte = (RangeTblEntry*)lfirst(lc);
@@ -574,7 +572,7 @@ void checkRtable(List* rtable, TableConstraint* tableConstraint)
             }
         } else if (rte->rtekind == RTE_FUNCTION) {
             tableConstraint->isHasFunction = true;
-        } 
+        }
 
         if (tableConstraint->isHasFunction || tableConstraint->isHasTempTable) {
             return ;
@@ -638,7 +636,7 @@ void checkQuery(List* querytreeList, TableConstraint* tableConstraint)
                 }
             }
         }
-        
+
         checkRtable(query->rtable, tableConstraint);
         if (tableConstraint->isHasFunction || tableConstraint->isHasTempTable) {
             return ;
@@ -675,7 +673,7 @@ bool checkAdivsorState()
             ereport(DEBUG1, (errmodule(MOD_ADVISOR),
                 errmsg("SQL Advisor collect number is out of range, please call end_collect_workload.")));
             return false;
-        } 
+        }
         return checkGlobalAdvMemSize();
     }
     return false;

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* Processed by ecpg (regression mode) */
 /* These include files are added by the preprocessor */
 #include <ecpglib.h>
@@ -130,16 +142,16 @@ static void* fn(void* arg)
 	int i;
 
 	/* exec sql begin declare section */
-	  
-	 
-	   
-	
+
+
+
+
 #line 39 "prep.pgc"
  int value ;
- 
+
 #line 40 "prep.pgc"
  char name [ 100 ] ;
- 
+
 #line 41 "prep.pgc"
  char query [ 256 ] = "INSERT INTO T VALUES ( ? )" ;
 /* exec sql end declare section */
@@ -149,7 +161,7 @@ static void* fn(void* arg)
 	value = (long)arg;
 	sprintf(name, "Connection: %d", value);
 
-	{ ECPGconnect(__LINE__, 0, "regress1" , NULL, NULL , name, 0); 
+	{ ECPGconnect(__LINE__, 0, "regress1" , NULL, NULL , name, 0);
 #line 47 "prep.pgc"
 
 if (sqlca.sqlcode < 0) sqlprint();}
@@ -169,8 +181,8 @@ if (sqlca.sqlcode < 0) sqlprint();}
 if (sqlca.sqlcode < 0) sqlprint();}
 #line 51 "prep.pgc"
 
-		{ ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_execute, "i", 
-	ECPGt_int,&(value),(long)1,(long)1,sizeof(int), 
+		{ ECPGdo(__LINE__, 0, 1, NULL, 0, ECPGst_execute, "i",
+	ECPGt_int,&(value),(long)1,(long)1,sizeof(int),
 	ECPGt_NO_INDICATOR, NULL , 0L, 0L, 0L, ECPGt_EOIT, ECPGt_EORT);
 #line 52 "prep.pgc"
 
@@ -206,7 +218,7 @@ int main ()
 	pthread_t threads[THREADS];
 #endif
 
-	{ ECPGconnect(__LINE__, 0, "regress1" , NULL, NULL , NULL, 0); 
+	{ ECPGconnect(__LINE__, 0, "regress1" , NULL, NULL , NULL, 0);
 #line 69 "prep.pgc"
 
 if (sqlca.sqlcode < 0) sqlprint();}

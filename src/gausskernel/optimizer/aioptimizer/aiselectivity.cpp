@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  *  aiselectivity.cpp
@@ -243,15 +241,15 @@ void ES_SELECTIVITY::set_up_attnum_order_reversed(es_candidate* es, int* attnum_
  */
 Selectivity ES_SELECTIVITY::cal_eqsel_ai(es_candidate *es)
 {
-    
+
     if (es->left_extended_stats == NULL) {
         return (Selectivity)-1;
     }
     if (es->left_extended_stats->bayesnet_model == NULL) {
         return (Selectivity)-1;
     }
-    
-    
+
+
     Selectivity result = 1.0;
     ListCell *lc = NULL;
     int column_count = 0;
@@ -272,7 +270,7 @@ Selectivity ES_SELECTIVITY::cal_eqsel_ai(es_candidate *es)
     foreach (lc, es->clause_group) {
         clause_array[j++] = lc;
     }
-    
+
     Datum *values = (Datum *)palloc0(sizeof(Datum) * stats_ncolumn);
     Oid *typids = (Oid *)palloc0(sizeof(Oid) * stats_ncolumn);
     bool *isnulls = (bool *)palloc0(sizeof(bool) * stats_ncolumn);

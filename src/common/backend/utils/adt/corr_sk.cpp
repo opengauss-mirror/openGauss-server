@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 #include <cmath>
 #include <cstdlib>
 #include "postgres.h"
@@ -112,7 +124,7 @@ static void CorrPutDatum(CorrBuildState* cstate, Datum xvalue, Datum yvalue)
             yvalue = datumCopy(yvalue, cstate->typbyval, cstate->typlen);
         }
     }
-    
+
     cstate->x_data_array[cstate->count] = xvalue;
     cstate->y_data_array[cstate->count] = yvalue;
     cstate->count++;
@@ -160,7 +172,7 @@ static CorrBuildState* init_corr_sk_trans_fn(PG_FUNCTION_ARGS, bool check_mode)
         if (PG_ARGISNULL(3)) {
             ereport(ERROR, (errmsg("illegal argument for function")));
         }
-        
+
         text *mode_text = PG_GETARG_TEXT_P(3);
         // text -> ModeType
         ModeType mode = parse_mode_type(mode_text);
@@ -194,7 +206,7 @@ struct DataWithIndex {
 int compare(const void *a, const void *b) {
     DataWithIndex *dp1 = (DataWithIndex *)a;
     DataWithIndex *dp2 = (DataWithIndex *)b;
-    
+
     if (dp1->value < dp2->value) return -1;
     if (dp1->value > dp2->value) return 1;
     return 0;
@@ -286,7 +298,7 @@ Datum corr_s_final_fn(PG_FUNCTION_ARGS)
     // Spearman's correlation coefficient
     float8 mean_rank = ((float8)((1 + n) * n) / 2.0) / n;
     float8 sum_diff = 0.0;
-        
+
     for (uint32 i = 0; i < n; i++) {
         sum_diff += (x_ranks[i] - mean_rank) * (y_ranks[i] - mean_rank);
     }
@@ -344,7 +356,7 @@ Datum corr_k_final_fn(PG_FUNCTION_ARGS)
     if (PG_ARGISNULL(0)) {
         PG_RETURN_NULL(); /* returns null if no input values */
     }
-    
+
     CorrBuildState *state = (CorrBuildState *) PG_GETARG_POINTER(0);
 
     if (state->count == 0 || state->count == 1) {
@@ -404,7 +416,7 @@ Datum corr_k_final_fn(PG_FUNCTION_ARGS)
         float8 one_sided_p_value = (one_sided_p_value_pos < one_sided_p_value_neg) ?
                 one_sided_p_value_pos : one_sided_p_value_neg;
         float8 two_sided_p_value = 2 * one_sided_p_value;
-        
+
         if (mode == ModeType::ONE_SIDED_SIG_NEG) {
             result = one_sided_p_value_neg;
         } else if (mode == ModeType::TWO_SIDED_SIG) {

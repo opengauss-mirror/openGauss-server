@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  * oracle_compat.c
  *	Oracle compatible functions.
@@ -194,8 +206,8 @@ Datum nls_lower_fmt(PG_FUNCTION_ARGS)
     } else {
         ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("invalid format: %s", arg1_val)));
     }
-    pfree(arg1_val);    
-    return lower(fcinfo);    
+    pfree(arg1_val);
+    return lower(fcinfo);
 }
 
 Datum nls_lower_byte(PG_FUNCTION_ARGS)
@@ -291,7 +303,7 @@ Datum lpad(PG_FUNCTION_ARGS)
     if (unlikely(pg_mul_s32_overflow(pg_database_encoding_max_length(), len, &bytelen)) ||
         unlikely(pg_add_s32_overflow(bytelen, VARHDRSZ, &bytelen)) ||
         unlikely(!AllocSizeIsValid(bytelen))) {
-            ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("requested length too large")));    
+            ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("requested length too large")));
     }
 
     ret = (text*)palloc(bytelen);
@@ -390,7 +402,7 @@ Datum rpad(PG_FUNCTION_ARGS)
     if (unlikely(pg_mul_s32_overflow(pg_database_encoding_max_length(), len, &bytelen)) ||
         unlikely(pg_add_s32_overflow(bytelen, VARHDRSZ, &bytelen)) ||
         unlikely(!AllocSizeIsValid(bytelen))) {
-            ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("requested length too large")));    
+            ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("requested length too large")));
     }
 
     ret = (text*)palloc(bytelen);
@@ -914,7 +926,7 @@ Datum translate(PG_FUNCTION_ARGS)
     if (unlikely(pg_mul_s32_overflow(pg_database_encoding_max_length(), m, &bytelen)) ||
         unlikely(pg_add_s32_overflow(bytelen, VARHDRSZ, &bytelen)) ||
         unlikely(!AllocSizeIsValid(bytelen))) {
-            ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("requested length too large")));    
+            ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("requested length too large")));
     }
 
     result = (text*)palloc(bytelen);
@@ -1196,7 +1208,7 @@ Datum repeat(PG_FUNCTION_ARGS)
         unlikely(!AllocSizeIsValid(tlen))) {
             ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("requested length too large")));
     }
-        
+
 
     result = (text*)palloc(tlen);
 

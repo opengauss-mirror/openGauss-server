@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * hashpage.cpp
  *	  Hash table page management code for the openGauss hash access method
  *
- * Portions Copyright (c) 2021 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -40,7 +50,7 @@
 #include "utils/aiomem.h"
 
 static bool _hash_alloc_buckets(Relation rel, BlockNumber firstblock, uint32 nblocks);
-static void _hash_splitbucket(Relation rel, Buffer metabuf, Bucket obucket, 
+static void _hash_splitbucket(Relation rel, Buffer metabuf, Bucket obucket,
                               Bucket nbucket, Buffer obuf, Buffer nbuf, HTAB *htab,
                               uint32 maxbucket, uint32 highmask, uint32 lowmask);
 static void log_split_page(Relation rel, Buffer buf);
@@ -123,11 +133,11 @@ Buffer _hash_getbuf_with_condlock_cleanup(Relation rel, BlockNumber blkno, int f
  *		the index's filesystem EOF, but are to be filled from scratch.
  *		_hash_pageinit() is applied automatically.  Otherwise it has
  *		effects similar to _hash_getbuf() with access = HASH_WRITE.
- *		
+ *
  *		When this routine returns, a write lock is set on the
  *		requested buffer and its reference count has been incremented
  *		(ie, the buffer is "locked and pinned").
- *		
+ *
  *		P_NEW is disallowed because this routine can only be used
  *		to access pages that are known to be before the filesystem EOF.
  *		Extending the index should be done with _hash_getnewbuf.

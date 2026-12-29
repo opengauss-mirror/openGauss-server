@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * segxlog.cpp
@@ -58,43 +56,6 @@ static void redo_truncate(XLogReaderState *record)
     }
 }
 
-/*
- * Move a list of buckets.
- */
-static void redo_move_buckets(Buffer buffer, const char *data)
-{
-    xl_seg_bktentry_tag_t *bktentry;
-    uint32 nentry;
-
-    nentry = *(uint32 *)data;
-    bktentry = (xl_seg_bktentry_tag_t *)(data + sizeof(uint32));
-
-    BktHeadMapBlock *mapblock = (BktHeadMapBlock *)PageGetContents(BufferGetPage(buffer));
-    for (uint32 i = 0; i < nentry; i++) {
-        uint32 mapentry_id = bktentry[i].bktentry_id;
-        mapblock->head_block[mapentry_id] = bktentry[i].bktentry_header;
-    }
-}
-
-/*
- * Record redis info for bucket relation.
- */
-static void redo_bucket_add_redisinfo(Buffer buffer, const char *data)
-{
-    SegRedisInfo *redis_info  = (SegRedisInfo *)data;
-
-    if (redis_info->nwords  == 0) {
-        BufferDesc *buf_desc = GetBufferDescriptor(buffer - 1);
-        Relation reln = CreateFakeRelcacheEntry(buf_desc->tag.rnode);
-
-        RelationOpenSmgr(reln);
-        flush_all_buffers(reln, InvalidOid);
-        FreeFakeRelcacheEntry(reln);
-    }
-
-    BktMainHead *head = (BktMainHead *)PageGetContents(BufferGetPage(buffer));
-    head->redis_info  = *redis_info;
-}
 
 static void redo_unset_bitmap(Buffer buffer, const char *data)
 {
@@ -109,7 +70,7 @@ static void redo_unset_bitmap(Buffer buffer, const char *data)
                 (errmsg("MapPage's first_page is not consistent, it's %u on disk but should be %u according to xlog",
                         map_page->first_page, log_map_page->first_page)));
     }
-    
+
     if (DF_MAP_FREE(map_page->bitmap, bitid)) {
         ereport(PANIC, (errmsg("Try to unset bitmap which is free: %u", bitid)));
     }
@@ -227,52 +188,6 @@ static void redo_unlink_seghead_ptr(Buffer buffer, const char *data)
     *owner_pointer = InvalidBlockNumber;
 }
 
-static void redo_init_bucket_main_head(Buffer buffer, const char *data)
-{
-    Page main_head_page = BufferGetPage(buffer);
-    SegPageInit(main_head_page, BLCKSZ);
-    ((PageHeader)main_head_page)->pd_lower += sizeof(BktMainHead);
-
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(main_head_page);
-    main_head->magic = BUCKET_SEGMENT_MAGIC;
-    main_head->lsn = *(XLogRecPtr *)data;
-    main_head->redis_info.redis_xid = InvalidTransactionId;
-    main_head->redis_info.nwords = 0;
-}
-
-static void redo_bucket_free_mapblock(Buffer buffer, const char *data)
-{
-    uint32 map_id = *(uint32 *)data;
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(BufferGetPage(buffer));
-    main_head->bkt_map[map_id] = InvalidBlockNumber;
-}
-
-static void redo_bucket_add_mapblock(Buffer buffer, const char *data)
-{
-    uint32 blockid = *(uint32 *)data;
-    data += sizeof(uint32);
-    BlockNumber mapblock = *(BlockNumber *)data;
-
-    BktMainHead *main_head = (BktMainHead *)PageGetContents(BufferGetPage(buffer));
-    main_head->bkt_map[blockid] = mapblock;
-}
-
-static void redo_bucket_init_mapblock(Buffer buffer, const char *data)
-{
-    XLogRecPtr lsn = *(XLogRecPtr *)data;
-    bucket_init_map_page(buffer, lsn);
-}
-
-static void redo_bucket_add_bkthead(Buffer buffer, const char *data)
-{
-    int map_entry_id = *(int *)data;
-    data += sizeof(int);
-    BlockNumber head_block = *(BlockNumber *)data;
-
-    BktHeadMapBlock *map_block = (BktHeadMapBlock *)PageGetContents(BufferGetPage(buffer));
-    map_block->head_block[map_entry_id] = head_block;
-}
-
 static void redo_space_update_hwm(Buffer buffer, const char *data)
 {
     XLogDataUpdateSpaceHWM *xlog_data = (XLogDataUpdateSpaceHWM *)data;
@@ -321,15 +236,15 @@ static void redo_shrink_seghead_update(Buffer buffer, const char *data)
 struct HTAB* redo_create_remain_segs_htbl()
 {
     HASHCTL ctl;
-    
+
     errno_t errorno = memset_s(&ctl, sizeof(ctl), 0, sizeof(ctl));
     securec_check(errorno, "", "");
-    
+
     ctl.keysize = sizeof(RemainExtentHashTag);
     ctl.entrysize = sizeof(ExtentTag);
     ctl.hash = tag_hash;
     int flag = HASH_ELEM | HASH_FUNCTION;
-    
+
     return HeapMemInitHash("remain_segs", 1000, DF_MAP_GROUP_EXTENTS, &ctl, flag);
 }
 
@@ -339,7 +254,7 @@ static void redo_xlog_log_alloc_seg(Buffer buffer, TransactionId xid)
     remainSegsLock.lock();
 
     Assert(TransactionIdIsValid(xid));
-    
+
     if (t_thrd.xlog_cxt.remain_segs == NULL) {
         t_thrd.xlog_cxt.remain_segs = redo_create_remain_segs_htbl();
     }
@@ -350,7 +265,7 @@ static void redo_xlog_log_alloc_seg(Buffer buffer, TransactionId xid)
     remainExtentHashTag.rnode = bufDesc->tag.rnode;
     remainExtentHashTag.rnode.relNode = bufDesc->tag.blockNum;
     remainExtentHashTag.extentType = bufDesc->tag.rnode.relNode;
-    
+
     bool found = false;
     ExtentTag* extentTag = (ExtentTag *)hash_search(t_thrd.xlog_cxt.remain_segs, (void *)&remainExtentHashTag,
                                                     HASH_ENTER, &found);
@@ -363,7 +278,7 @@ static void redo_xlog_log_alloc_seg(Buffer buffer, TransactionId xid)
         extentTag->xid = xid;
         extentTag->forkNum = InvalidForkNumber;
         extentTag->lsn = InvalidXLogRecPtr;
-        
+
         ereport(DEBUG5, (errmodule(MOD_SEGMENT_PAGE), errmsg("Segment [%u, %u, %u, %d] is alloced, cur xid %lu.",
                 REL_NODE_FORMAT(remainExtentHashTag.rnode), xid)));
     }
@@ -386,7 +301,7 @@ static void redo_xlog_forget_alloc_seg(Buffer buffer, const char* data, int data
     remainExtentHashTag.rnode = bufDesc->tag.rnode;
     remainExtentHashTag.rnode.relNode = *blk_num;
     remainExtentHashTag.extentType = bufDesc->tag.rnode.relNode;
-    
+
     AutoMutexLock remain_segs_lock(&g_instance.xlog_cxt.remain_segs_lock);
     remain_segs_lock.lock();
     if (t_thrd.xlog_cxt.remain_segs == NULL) {
@@ -428,17 +343,17 @@ static void redo_xlog_log_shrink_extent(Buffer buffer, const char* data)
     remainExtentHashTag.rnode.bucketNode = SegmentBktId;
     /* extentType is calculated by extent id */
     remainExtentHashTag.extentType = EXTENT_SIZE_TO_TYPE(ExtentSizeByCount(xlog_data->extent_id));
-    
+
     ExtentTag* extentTag = (ExtentTag *)hash_search(t_thrd.xlog_cxt.remain_segs, (void *)&remainExtentHashTag,
                                                     HASH_ENTER, &found);
     if (found) {
-        ereport(WARNING, (errmsg("Segment [%u, %u, %u, %d] Extent %u should not be repeatedly founded, xid %lu," 
+        ereport(WARNING, (errmsg("Segment [%u, %u, %u, %d] Extent %u should not be repeatedly founded, xid %lu,"
                 "remainExtentType %u", REL_NODE_FORMAT(remainExtentHashTag.rnode), xlog_data->old_extent, extentTag->xid,
                 extentTag->remainExtentType)));
     } else {
         extentTag->remainExtentType = SHRINK_EXTENT;
         extentTag->forkNum = xlog_data->forknum;
-        
+
         extentTag->xid = InvalidTransactionId;
         extentTag->lsn = InvalidXLogRecPtr;
         ereport(DEBUG5, (errmodule(MOD_SEGMENT_PAGE), errmsg("Segment [%u, %u, %u, %d] Extent %u is replaced "
@@ -454,8 +369,6 @@ void redo_xlog_deal_alloc_seg(uint8 opCode, Buffer buffer, const char* data, int
         if (is_seg_head == 0) {
             return;
         }
-        redo_xlog_log_alloc_seg(buffer, xid);
-    } else if (opCode == SPCXLOG_INIT_BUCKET_HEAD) {
         redo_xlog_log_alloc_seg(buffer, xid);
     } else if (opCode == SPCXLOG_FREE_BITMAP) {
         redo_xlog_forget_alloc_seg(buffer, data, data_len);
@@ -486,24 +399,10 @@ void redo_atomic_xlog_dispatch(uint8 opCode, RedoBufferInfo *redo_buf, const cha
         redo_seghead_add_fork_segment(buffer, data);
     } else if (opCode == SPCXLOG_UNLINK_SEGHEAD_PTR) {
         redo_unlink_seghead_ptr(buffer, data);
-    } else if (opCode == SPCXLOG_INIT_BUCKET_HEAD) {
-        redo_init_bucket_main_head(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_FREE_MAPBLOCK) {
-        redo_bucket_free_mapblock(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_ADD_MAPBLOCK) {
-        redo_bucket_add_mapblock(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_INIT_MAPBLOCK) {
-        redo_bucket_init_mapblock(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_ADD_BKTHEAD) {
-        redo_bucket_add_bkthead(buffer, data);
     } else if (opCode == SPCXLOG_SPACE_UPDATE_HWM) {
         redo_space_update_hwm(buffer, data);
     } else if (opCode == SPCXLOG_SET_INVERSE_POINTER) {
         redo_set_inverse_pointer(buffer, data);
-    } else if (opCode == SPCXLOG_SEG_MOVE_BUCKETS) {
-        redo_move_buckets(buffer, data);
-    } else if (opCode == SPCXLOG_BUCKET_ADD_REDISINFO) {
-        redo_bucket_add_redisinfo(buffer, data);
     } else {
         SegmentCheck(opCode == SPCXLOG_SHRINK_SEGHEAD_UPDATE);
         redo_shrink_seghead_update(buffer, data);
@@ -896,7 +795,7 @@ static void redo_new_page(XLogReaderState *record)
 
     seg_redo_new_page_copy_and_flush(&tag,
                                      (char *)XLogRecGetData(record) + sizeof(XLogCopyExtent),
-                                     record->ReadRecPtr, 
+                                     record->ReadRecPtr,
                                      record->EndRecPtr);
 }
 

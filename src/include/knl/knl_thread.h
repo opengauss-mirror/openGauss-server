@@ -1,6 +1,14 @@
 /*
  * Portions Copyright (c) 2021, openGauss Contributors
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -424,15 +432,6 @@ typedef struct knl_t_xact_context {
 
 #ifdef PGXC
     bool useLocalSnapshot;
-    /*
-     * Hash bucket map of the group.
-     * Used only in the DN for DDL operations.
-     * Allocated from t_thrd.mem_cxt.top_transaction_mem_cxt.
-     */
-    uint2 *PGXCBucketMap;
-    int    PGXCBucketCnt;
-    int    PGXCGroupOid;
-    int    PGXCNodeId;
     bool   inheritFileNode;
     bool enable_lock_cancel;
 #endif
@@ -1228,7 +1227,9 @@ typedef struct knl_t_log_context {
 
     char** thd_bt_symbol;
 
+#ifdef ENABLE_MULTIPLE_NODES
     bool flush_message_immediately;
+#endif
 
     int Log_destination;
 
@@ -1938,7 +1939,7 @@ typedef struct knl_t_utils_context {
 
     bool backend_reserved;
 
-    /* Skip transient cross-parameter checks while restoring the GUC snapshot. */
+    /* Defer cross-parameter checks during startup configuration and GUC snapshot restore. */
     bool restoringGucOptions;
 } knl_t_utils_context;
 
@@ -2193,10 +2194,12 @@ typedef struct knl_t_libpq_context {
     int UnBlockSig, BlockSig, StartupBlockSig;
 #endif
 
-    /* variables for save query results to temp file*/
-    bool save_query_result_to_disk;
     bool WorkerRecvStartupPacket;
+#ifdef ENABLE_MULTIPLE_NODES
+    /* Save query results to a temporary file for statement retry. */
+    bool save_query_result_to_disk;
     struct TempFileContextInfo* PqTempFileContextInfo;
+#endif
 
     /*
      * pre-parsed content of HBA config file: list of HbaLine structs.
@@ -2936,6 +2939,8 @@ typedef struct knl_t_postmaster_context {
 
     struct knl_t_postmaster_addr_cold_context* addr_cold;
 
+    void (*worker_tick_hook)(bool canStart, bool reload);
+
     /* flag when process startup packet for logic conn */
     bool ProcessStartupPacketForLogicConn;
 
@@ -3090,6 +3095,7 @@ typedef struct knl_t_stat_context {
 } knl_t_stat_context;
 
 typedef struct knl_t_thread_pool_context {
+    void* payload;
     class ThreadPoolGroup* group;
     class ThreadPoolListener* listener;
     class ThreadPoolWorker* worker;
@@ -3402,6 +3408,8 @@ typedef struct knl_t_apply_launcher_context {
     ApplyLauncherShmStruct *applyLauncherShm;
 } knl_t_apply_launcher_context;
 
+enum TableSyncCacheState { TABLESYNC_CACHE_INVALID, TABLESYNC_CACHE_REBUILDING, TABLESYNC_CACHE_VALID };
+
 /* replication apply worker, for subscription */
 typedef struct knl_t_apply_worker_context {
     dlist_head lsnMapping;
@@ -3419,7 +3427,7 @@ typedef struct knl_t_apply_worker_context {
     MemoryContext logicalRepRelMapContext;
     MemoryContext applyContext;
     StringInfo copybuf;
-    bool tableStatesValid;
+    TableSyncCacheState tableStatesState;
     List *tableStates;
     XLogRecPtr remoteFinalLsn;
     CommitSeqNo curRemoteCsn;
@@ -3431,6 +3439,9 @@ typedef struct knl_t_apply_worker_context {
     HTAB *streamXidHash;
     MemoryContext logicalStreamingContext;
     bool streamCleanupRegistered;
+    List *parallelApplyWorkers;
+    void *parallelApplyCurrent;
+    List *parallelApplySubxacts;
 } knl_t_apply_worker_context;
 
 typedef struct knl_t_publication_context {

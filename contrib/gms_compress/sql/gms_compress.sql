@@ -675,6 +675,95 @@ BEGIN
 END;
 /
 
+DECLARE
+  content BLOB;
+  v_handle int;
+  v_raw raw;
+BEGIN
+  content := '123';
+  content := GMS_COMPRESS.LZ_COMPRESS(content);
+  v_handle := GMS_COMPRESS.LZ_UNCOMPRESS_OPEN(content);
+  content := NULL;
+  GMS_COMPRESS.LZ_UNCOMPRESS_EXTRACT(v_handle, v_raw);
+  GMS_COMPRESS.LZ_UNCOMPRESS_CLOSE(v_handle);
+  RAISE NOTICE 'v_raw=%', v_raw;
+END;
+/
+
+DECLARE
+  content BLOB;
+  v_handle int;
+  v_raw raw;
+BEGIN
+  content := '1234ddddddddddddddddddffffffffffffffff';
+  v_handle := GMS_COMPRESS.LZ_UNCOMPRESS_OPEN(content);
+  content := NULL;
+  BEGIN
+    GMS_COMPRESS.LZ_UNCOMPRESS_EXTRACT(v_handle, v_raw);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'extract failed as expected: %', SQLERRM;
+    GMS_COMPRESS.LZ_UNCOMPRESS_CLOSE(v_handle);
+  END;
+END;
+/
+
+DECLARE
+  content BLOB;
+  v_handle int;
+BEGIN
+  content := '123';
+  content := GMS_COMPRESS.LZ_COMPRESS(content);
+  v_handle := GMS_COMPRESS.LZ_UNCOMPRESS_OPEN(content);
+  GMS_COMPRESS.LZ_UNCOMPRESS_CLOSE(v_handle);
+  RAISE NOTICE 'closed without extract';
+END;
+/
+
+DECLARE
+  content BLOB;
+  v_handle int;
+  v_raw raw;
+BEGIN
+  content := '1234ddddddddddddddddddffffffffffffffff';
+  v_handle := GMS_COMPRESS.LZ_UNCOMPRESS_OPEN(content);
+  content := NULL;
+  BEGIN
+    GMS_COMPRESS.LZ_UNCOMPRESS_EXTRACT(v_handle, v_raw);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'first extract failed as expected: %', SQLERRM;
+  END;
+  BEGIN
+    GMS_COMPRESS.LZ_UNCOMPRESS_EXTRACT(v_handle, v_raw);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'second extract failed as expected: %', SQLERRM;
+  END;
+  GMS_COMPRESS.LZ_UNCOMPRESS_CLOSE(v_handle);
+  RAISE NOTICE 'close ok';
+END;
+/
+
+DECLARE
+  content BLOB;
+  v_handle int;
+  v_raw raw;
+BEGIN
+  content := '1F8B0800000000000003FFFFFFFFFFFFFFFF02000000';
+  v_handle := GMS_COMPRESS.LZ_UNCOMPRESS_OPEN(content);
+  BEGIN
+    GMS_COMPRESS.LZ_UNCOMPRESS_EXTRACT(v_handle, v_raw);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'inflate failed as expected: %', SQLERRM;
+  END;
+  BEGIN
+    GMS_COMPRESS.LZ_UNCOMPRESS_EXTRACT(v_handle, v_raw);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'second extract failed as expected: %', SQLERRM;
+  END;
+  GMS_COMPRESS.LZ_UNCOMPRESS_CLOSE(v_handle);
+  RAISE NOTICE 'closed after inflate failure';
+END;
+/
+
 -- test gms_compress.lz_isopen
 DECLARE
   content BLOB;

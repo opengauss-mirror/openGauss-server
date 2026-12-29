@@ -29,6 +29,7 @@ test: explain_pbe smp_2
 # test: gs_basebackup
 
 # autonomous transaction Test
+test: autonomous_deadlock
 
 # test object type
 #test: pg_object_type dump_object_type
@@ -96,6 +97,9 @@ test: skiplocked_prep
 test: skiplocked_test1_1 skiplocked_test1_2
 test: skiplocked_test1_1 skiplocked_test1_3
 test: skiplocked_post
+
+# SELECT FOR UPDATE must lock rows skipped by OFFSET
+test: opfusion_for_update_offset
 
 # store and restore comment on ora function and procedure
 #test: comment_proc
@@ -181,7 +185,7 @@ test: dolphin_guc_config
 
 # optimizing_index_scan
 test: optimizing_index_scan_cstore
-test: optimizing_index_scan_ustore
+test: optimizing_index_scan_ustore ustore_mergejoin_restrpos
 
 # ----------
 # D_FORMAT DATABASE

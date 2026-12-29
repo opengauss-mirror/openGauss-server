@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * security_hwc_iam.cpp
@@ -53,7 +51,7 @@ void hwc_iam_free(HwcIamMgr *iam)
     if (iam == NULL) {
         return;
     }
-    
+
     km_safe_free(iam->username);
     km_safe_free(iam->passwd);
     km_safe_free(iam->domain);
@@ -79,7 +77,7 @@ void hwc_iam_set_arg(HwcIamMgr *iam, const char *key, const char *value)
     if (key == NULL || value == NULL) {
         return;
     }
-    
+
     /*
      * if we have cached the http reqbody and token.
      * when we change any parameters, we need to clear the cache at the same time.
@@ -154,7 +152,7 @@ static char *hwc_iam_get_req_body(HwcIamMgr *iam)
     if (km_err_catch(iam->err)) {
         return NULL;
     }
-    
+
     const char *reqtemp = JS_TO_STR((
         {
             "auth": {

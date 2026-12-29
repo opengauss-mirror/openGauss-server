@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* Processed by ecpg (regression mode) */
 /* These include files are added by the preprocessor */
 #include <ecpglib.h>
@@ -133,49 +145,49 @@ int main(void)
 {
 	struct sa x = { 14 },*y = &x;
 	/* exec sql begin declare section */
-		 
-		 
-		 
-		 
-		 
-		 
-		 
 
-		 
-		 
-		 
-		  /* = 1L */ 
-	
+
+
+
+
+
+
+
+
+
+
+		  /* = 1L */
+
 #line 60 "init.pgc"
  int a = ( int ) 2 ;
- 
+
 #line 61 "init.pgc"
  int b = 2 + 2 ;
- 
+
 #line 62 "init.pgc"
  int b2 = ( 14 * 7 ) ;
- 
+
 #line 63 "init.pgc"
  int d = x . member ;
- 
+
 #line 64 "init.pgc"
  int g = fb ( 2 ) ;
- 
+
 #line 65 "init.pgc"
  int i = 3 ^ 1 ;
- 
+
 #line 66 "init.pgc"
  int j = 1 ? 1 : 2 ;
- 
+
 #line 68 "init.pgc"
  int e = y -> member ;
- 
+
 #line 69 "init.pgc"
  int c = 10 >> 2 ;
- 
+
 #line 70 "init.pgc"
  bool h = 2 || 1 ;
- 
+
 #line 71 "init.pgc"
  long iay ;
 /* exec sql end declare section */
@@ -187,7 +199,7 @@ int main(void)
 #ifdef _cplusplus
 	/* exec sql begin declare section */
 	  /* compile error */
-	
+
 #line 78 "init.pgc"
  int k = N : : i ;
 /* exec sql end declare section */

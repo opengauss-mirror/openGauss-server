@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * pagewriter.cpp
@@ -1633,14 +1631,27 @@ static void SetupPageWriterSignalHook(void)
 
 static void logSnapshotForLogicalDecoding()
 {
-    if (!SS_SINGLE_CLUSTER && XLogLogicalInfoActive() && !RecoveryInProgress()) {
+    bool snapshotEnabled = XLogLogicalInfoActive();
+#ifdef ENABLE_NEON
+    snapshotEnabled = snapshotEnabled || (NeonRecoveryRequested && XLogStandbyInfoActive());
+#endif
+    if (!SS_SINGLE_CLUSTER && snapshotEnabled && !RecoveryInProgress()) {
         TimestampTz timeout = 0;
         TimestampTz currentTime = GetCurrentTimestamp();
         timeout = TimestampTzPlusMilliseconds(g_last_snapshot_ts, LOG_SNAPSHOT_INTERVAL_MS);
 
         /* Log a new xl_running_xacts every 15 seconds for logical replication */
-        if (currentTime >= timeout && !XLByteEQ(g_last_snapshot_lsn, GetXLogInsertRecPtr())) {
+        bool snapshotNeeded = !XLByteEQ(g_last_snapshot_lsn, GetXLogInsertRecPtr());
+#ifdef ENABLE_NEON
+        snapshotNeeded = snapshotNeeded || NeonRecoveryRequested;
+#endif
+        if (currentTime >= timeout && snapshotNeeded) {
             g_last_snapshot_lsn = LogStandbySnapshot();
+#ifdef ENABLE_NEON
+            if (NeonRecoveryRequested) {
+                XLogWaitFlush(g_last_snapshot_lsn);
+            }
+#endif
             g_last_snapshot_ts = currentTime;
         }
     }
@@ -2296,17 +2307,17 @@ static void incre_ckpt_pgwr_flush_dirty_list(WritebackContext *wb_context, uint3
 }
 
 static bool check_buffer_dirty_flag(BufferDesc* buf_desc)
-{   
+{
     /* This function in the pagewriter thread has a concurrency problem with invalidatebuffer of dms reform rebuild,
      * there probably exists condition that one page is mark as dirty page in pagewriter thread and invalidatebuffer
-     * of rebuild is executed before PinBuffer in this function. When flushbuffer function is executed, the tag of 
+     * of rebuild is executed before PinBuffer in this function. When flushbuffer function is executed, the tag of
      * this buffer is cleaned so that flushbuffer cause core problem.The dirty operation is performed by other normal
      * dirty operation logics (for example, the dirty operation is placed back).
      */
     if (ENABLE_DMS) {
         return false;
     }
-    
+
     bool segment_buf = (buf_desc->buf_id >= SegmentBufferStartID);
     Block tmpBlock = BufHdrGetBlock(buf_desc);
     uint64 local_buf_state = pg_atomic_read_u64(&buf_desc->state);

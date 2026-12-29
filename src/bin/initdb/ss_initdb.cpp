@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * ss_initdb.cpp
@@ -168,7 +166,7 @@ static char *ss_concat_path(const char *parent_dir, const char *dir)
 
 /* check dms url when gs_initdb */
 bool ss_check_nodedatainfo(bool enable_dss)
-{   
+{
     bool issharedstorage = false;
 
     if (!enable_dss) {
@@ -176,7 +174,7 @@ bool ss_check_nodedatainfo(bool enable_dss)
             fprintf(stderr, _("ss_nodeid is valid or nodedatainfo exist without enable-dss.\n"));
             exit(1);
         }
-        return issharedstorage;   
+        return issharedstorage;
     }
 
     if ((ss_nodeid == INVALID_INSTANCEID || ss_nodedatainfo == NULL)) {

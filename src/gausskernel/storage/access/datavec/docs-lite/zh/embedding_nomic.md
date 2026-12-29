@@ -119,4 +119,4 @@ print(f"id : {ids[0]}, contents: {contents[0]}")
 id: [0], contents: ['openGauss 是一款开源数据库']
 ```
 
-openGauss DataVec的具体使用可以参考[Python SDK对接向量数据库](integrationpython.md)
+openGauss DataVec的具体使用可以参考[Python SDK对接向量数据库](integration_python.md)

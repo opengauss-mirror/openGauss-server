@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * sequence.cpp
  *	  openGauss sequences support code.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2010-2012 Postgres-XC Development Group
@@ -533,7 +543,7 @@ static int64 GetNextvalGlobal(SeqTable sess_elm, Relation seqrel)
             AssignInt<int128, true>(&(sess_elm->cached), (int128)elm->last);
         }
         sess_elm->last_valid = true;
-        LWLockRelease(GetMainLWLockByIndex(bucket->lock_id)); 
+        LWLockRelease(GetMainLWLockByIndex(bucket->lock_id));
         return result;
     }
 
@@ -570,7 +580,7 @@ static int64 GetNextvalGlobal(SeqTable sess_elm, Relation seqrel)
         tmpcached = result + (sesscache - 1) * sess_elm->increment;
         tmpcached = (tmpcached <= rangemax) ? tmpcached : rangemax;
         AssignInt<int128, true>(&(sess_elm->cached), (int128)tmpcached);
-        sess_elm->last_valid = true; 
+        sess_elm->last_valid = true;
         /* save info in global cache */
         AssignInt<int128, true>(&(elm->last), (int128)sess_elm->cached);
         AssignInt<int128, true>(&(elm->cached), (int128)rangemax); /* last fetched number */
@@ -754,7 +764,7 @@ static T_Int GetLastAndIncrementValue(SeqTable elm, Relation seqrel, T_Int* incr
     *is_called = seq->is_called;
 
     UnlockReleaseBuffer(buf);
-    
+
     return last_value;
 }
 
@@ -983,7 +993,7 @@ static ObjectAddress DefineSequence(CreateSeqStmt* seq)
 #ifdef ENABLE_MULTIPLE_NODES
     if (!IS_SINGLE_NODE && seq->uuid == INVALIDSEQUUID)
         ereport(ERROR,
-            (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invaild UUID for CREATE SEQUENCE %s.", seq->sequence->relname)));
+            (errcode(ERRCODE_DATA_CORRUPTED), errmsg("Invalid UUID for CREATE SEQUENCE %s.", seq->sequence->relname)));
 #endif
 
     /* Check and set all option values */
@@ -3864,7 +3874,7 @@ static void sendUpdateSequenceMsgToDn(List* dbname, List* schemaname, List* seqn
             (errcode(ERRCODE_OPERATE_FAILED),
                 errmsg("Failed to send sendUpdateSequenceMsgToDn request "
                        "to the node")));
-    
+
     ListCell* v = NULL;
     int dbname_len = 0;
     int schemaname_len = 0;
@@ -3898,12 +3908,12 @@ static void sendUpdateSequenceMsgToDn(List* dbname, List* schemaname, List* seqn
     rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, &msglen, sizeof(int));
     securec_check(rc, "\0", "\0");
     handle->outEnd += 4;
-    
+
     number1 = htonl(number1);
     rc = memcpy_s(handle->outBuffer + handle->outEnd, sizeof(int), &number1, sizeof(int));
     securec_check(rc, "\0", "\0");
     handle->outEnd += sizeof(int);
-    
+
     ListCell* cell1 = NULL;
     ListCell* cell2 = NULL;
     ListCell* cell3 = NULL;
@@ -3929,16 +3939,16 @@ static void sendUpdateSequenceMsgToDn(List* dbname, List* schemaname, List* seqn
         securec_check(rc, "\0", "\0");
         handle->outEnd += sizeof(low);
 
-        rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, 
+        rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd,
             (char*)lfirst(cell2), strlen((char*)lfirst(cell2)) + 1);
         securec_check(rc, "\0", "\0");
         handle->outEnd += strlen((char*)lfirst(cell2)) + 1;
-        rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, 
+        rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd,
             (char*)lfirst(cell3), strlen((char*)lfirst(cell3)) + 1);
         securec_check(rc, "\0", "\0");
         handle->outEnd += strlen((char*)lfirst(cell3)) + 1;
 
-        rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd, 
+        rc = memcpy_s(handle->outBuffer + handle->outEnd, handle->outSize - handle->outEnd,
             (char*)lfirst(cell4), strlen((char*)lfirst(cell4)) + 1);
         securec_check(rc, "\0", "\0");
         handle->outEnd += strlen((char*)lfirst(cell4)) + 1;
@@ -4362,7 +4372,7 @@ char* get_serial_column_and_seq_table(List* range_var, char* table_name, Oid* se
                 ObjectIdGetDatum(RelationGetRelid(rel)));
     Relation adrel = heap_open(AttrDefaultRelationId, AccessShareLock);
     SysScanDesc adscan = systable_beginscan(adrel, AttrDefaultIndexId, true, NULL, 1, &skey);
-    
+
     while (HeapTupleIsValid(htup = systable_getnext(adscan))) {
         Datum val;
         bool isnull = false;
@@ -4372,7 +4382,7 @@ char* get_serial_column_and_seq_table(List* range_var, char* table_name, Oid* se
         if (isnull) {
             continue;
         }
-        
+
         char* adbin_str = TextDatumGetCString(val);
         Oid seqoid_temp = adbin_to_relid(adbin_str, false);
         if (OidIsValid(seqoid_temp) && OidIsValid(seqoid)) {
@@ -4512,7 +4522,7 @@ Oid get_auto_increase_seq_table(Oid relid, AclMode perm_required, bool exclude_n
                 ObjectIdGetDatum(RelationGetRelid(rel)));
     Relation adrel = heap_open(AttrDefaultRelationId, AccessShareLock);
     SysScanDesc adscan = systable_beginscan(adrel, AttrDefaultIndexId, true, NULL, 1, &skey);
-    
+
     while (HeapTupleIsValid(htup = systable_getnext(adscan))) {
         Datum val;
         bool isnull = false;
@@ -4522,7 +4532,7 @@ Oid get_auto_increase_seq_table(Oid relid, AclMode perm_required, bool exclude_n
         if (isnull) {
             continue;
         }
-        
+
         char* adbin_str = TextDatumGetCString(val);
         Oid seqoid_temp = adbin_to_relid(adbin_str, true);
         if (OidIsValid(seqoid_temp) && OidIsValid(seqoid)) {
@@ -4602,7 +4612,7 @@ Datum get_auto_increment_nextval(PG_FUNCTION_ARGS)
     PG_TRY();
     {
         result = get_auto_increment_nextval_internal(relid, exclude_null_column);
-    } 
+    }
     PG_CATCH();
     {
         is_error = true;

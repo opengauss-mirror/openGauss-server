@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeWindowAgg.cpp
@@ -22,7 +33,6 @@
  * As required by the SQL spec, the output represents the value of the
  * aggregate function over all rows in the current row's window frame.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -118,7 +128,7 @@ void updateAggregateState(WindowStatePerAgg peraggstate, Datum *values, bool *is
 {
     for (int i = 0; i < peraggstate->numKeepCols; i++) {
         KeepRank *keep_data = &peraggstate->keepRank[i];
-        
+
         if (!keep_data->keeptypeByVal && DatumGetPointer(values[i]) != DatumGetPointer(keep_data->keepValue)
             && !keep_data->keepValueIsNull) {
             pfree(DatumGetPointer(keep_data->keepValue));
@@ -140,7 +150,7 @@ void initialize_peraggstate(WindowStatePerAgg peraggstate)
         peraggstate->transValue =
             datumCopy(peraggstate->initValue, peraggstate->transtypeByVal, peraggstate->transtypeLen);
     }
-    
+
     peraggstate->transValueIsNull = peraggstate->initValueIsNull;
     peraggstate->noTransValue = peraggstate->initValueIsNull;
 }
@@ -1110,7 +1120,7 @@ static TupleTableSlot* ExecWindowAgg(PlanState* state)
     int numfuncs;
 
     CHECK_FOR_INTERRUPTS();
-    
+
     if (winstate->all_done)
         return NULL;
 
@@ -1626,7 +1636,7 @@ void ExecReScanWindowAgg(WindowAggState* node)
  *
  * Almost same as in nodeAgg.c, except we don't support DISTINCT currently.
  */
-WindowStatePerAggData* initialize_peragg(WindowAggState* winstate, WindowFunc* wfunc, 
+WindowStatePerAggData* initialize_peragg(WindowAggState* winstate, WindowFunc* wfunc,
     WindowStatePerAgg peraggstate)
 {
     Oid input_types[FUNC_MAX_ARGS];

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * pg_resetxlog.c
@@ -330,7 +342,7 @@ int main(int argc, char* argv[])
     }
 
     if (chdir(DataDir) < 0) {
-        fprintf(stderr, _("%s: could not change directory to \"%s\": %s\n"), 
+        fprintf(stderr, _("%s: could not change directory to \"%s\": %s\n"),
             progname, DataDir, strerror(errno));
         exit(1);
     }
@@ -406,7 +418,7 @@ int main(int argc, char* argv[])
 
         if (set_xid > (FREEZE_MAX_AGE + FirstNormalTransactionId)) {
             ControlFile.checkPointCopy.oldestXid = set_xid - FREEZE_MAX_AGE;
-        } else { 
+        } else {
             ControlFile.checkPointCopy.oldestXid = FirstNormalTransactionId;
         }
         ControlFile.checkPointCopy.oldestXidDB = InvalidOid;
@@ -663,7 +675,7 @@ static void GuessControlValues(void)
  *    result: "port   =  ' 5432  '  #  database port"
  * 2. ensure that the last guc value is valid
  *      key = value     key = value #...
- *      key = 'value'   key = 'value' #... 
+ *      key = 'value'   key = 'value' #...
  *    result: "port   =  ' 5432  '  #  database port"
  * 3. get the string between the first '=' and the first '#'
  *    result: "  ' 5432  '  "
@@ -737,7 +749,7 @@ static void PrintControlValues(bool guessed)
     char sysident_str[32];
     int nRet = 0;
     char fname[MAXFNAMELEN];
-    
+
     CheckGuessed(guessed);
     /*
      * Format system_identifier separately to keep platform-dependent format
@@ -967,11 +979,11 @@ static void FindEndOfXLOG(void)
     xlogbytepos = newXlogSegNo * ControlFile.xlog_seg_size;
 
     if (xlogbytepos / ControlFile.xlog_seg_size != newXlogSegNo) {
-        fprintf(stderr, _("%s: newXlogSegNo(%lu) * ControlFile.xlog_seg_size(%u) is overflow"), progname, newXlogSegNo, 
+        fprintf(stderr, _("%s: newXlogSegNo(%lu) * ControlFile.xlog_seg_size(%u) is overflow"), progname, newXlogSegNo,
             ControlFile.xlog_seg_size);
         exit(1);
     }
-    
+
     newXlogSegNo = (xlogbytepos + XLogSegSize - 1) / XLogSegSize;
     newXlogSegNo++;
 }
@@ -1311,4 +1323,3 @@ static void usage(void)
     printf("\nReport bugs to openGauss community by raising an issue.\n");
 #endif
 }
-

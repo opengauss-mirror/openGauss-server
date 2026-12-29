@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * logicalfuncs.cpp
@@ -6,7 +17,6 @@
  *	 logical replication slots via SQL.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2012-2014, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
@@ -212,7 +222,7 @@ static void XLogRead(char *buf, TimeLineID tli, XLogRecPtr startptr, Size count,
                 }
                 securec_check_ss(nRet, "", "");
 
-                ereport(ERROR, (errcode_for_file_access(), errmsg("could not seek in log segment %s to offset %u: %s", 
+                ereport(ERROR, (errcode_for_file_access(), errmsg("could not seek in log segment %s to offset %u: %s",
                                                                     path, startoff, TRANSLATE_ERRNO)));
             }
             t_thrd.logical_cxt.sendOff = startoff;
@@ -766,7 +776,7 @@ static Datum pg_logical_get_area_changes_guts(FunctionCallInfo fcinfo)
     oldcontext = MemoryContextSwitchTo(per_query_ctx);
 
     CheckAreaDecodeOption(fcinfo);
- 
+
     if (ndim == 1) {
         int i = 0;
         Datum *datum_opts = NULL;

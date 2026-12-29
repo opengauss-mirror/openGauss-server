@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * postmaster.h
@@ -260,4 +272,10 @@ extern int SSCountAndPrintChildren(int target);
 #ifdef ENABLE_NEON
 extern void InitProcessGlovbals(void);
 #endif
+/* Register from the postmaster during shared library preload. Returns the previous hook.
+ * Called in the postmaster main loop. Hooks must not block or raise ERROR.
+ * canStart is false during recovery, shutdown and role transitions.
+ * reload reports a completed postmaster configuration reload. */
+typedef void (*postmaster_worker_tick_hook_type)(bool canStart, bool reload);
+extern postmaster_worker_tick_hook_type RegisterPostmasterWorkerTickHook(postmaster_worker_tick_hook_type hook);
 #endif /* _POSTMASTER_H */

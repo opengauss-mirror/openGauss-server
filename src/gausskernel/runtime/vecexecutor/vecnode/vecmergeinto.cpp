@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * vecmergeinto.cpp
@@ -129,8 +127,6 @@ static JunkFilter* build_dummy_junk_filter(
         result_rel_info->ri_partOidAttNum = tableOidAttNum;
         junk_filter->jf_xc_part_id = result_rel_info->ri_partOidAttNum;
     }
-
-    Assert(!RELATION_HAS_BUCKET(result_rel_info->ri_RelationDesc));
 
     if (!IS_SINGLE_NODE)
         junk_filter->jf_xc_node_id = ExecFindJunkAttribute(junk_filter, "xc_node_id");
@@ -258,7 +254,7 @@ void ExecVecMerge(VecModifyTableState* mtstate)
 
         if (merge_not_matched_action_states != NIL) {
             /* copy all batch data, must before updateBatch pack */
-            
+
             insert_batch->Reset(true);
             insert_batch->Copy<true, false>(plan_batch);
             insert_batch->PackT<true, false>(insert_sel);
@@ -361,7 +357,7 @@ void ExecVecMerge(VecModifyTableState* mtstate)
     }
 
     /* process last data in operator cached */
-    
+
     if (merge_matched_action_states != NIL) {
         if (RelationIsCUFormat(result_relation_desc)) {
             ((CStoreUpdate*)batch_opt_update)->EndUpdate(update_options);
@@ -388,7 +384,7 @@ void ExecVecMerge(VecModifyTableState* mtstate)
     }
 
     /* Restore es_result_relation_info before exiting */
-    
+
     estate->es_result_relation_info = saved_result_rel_info;
     estate->es_result_remoterel = saved_result_remote_rel;
 

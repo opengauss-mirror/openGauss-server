@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  * logical.cpp
  *	 openGauss logical decoding coordination
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2012-2014, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
@@ -1131,7 +1141,7 @@ static void ddl_cb_wrapper(ReorderBuffer *cache, ReorderBufferTXN *txn, Transact
 
     if (ctx->callbacks.ddl_cb == NULL)
         return;
-    
+
     /* Push callback + info on the error context stack */
     state.ctx = ctx;
     state.callback_name = "ddl";

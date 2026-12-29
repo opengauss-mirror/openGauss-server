@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * pg_proc_ext.cpp
@@ -98,7 +110,7 @@ void InsertPgProcExt(Oid oid, FunctionPartitionInfo* partInfo, Oid proprocoid, b
         return;
     }
     InsertPgProcExtInternal(rel, oldtuple, oid, partInfo, proprocoid, resultCache);
-    
+
     heap_close(rel, RowExclusiveLock);
 }
 
@@ -186,7 +198,7 @@ void UpdatePgProcExt(Oid funcOid, DefElem* result_cache_item, Form_pg_proc procF
 
             rc = memset_s(repl_repl, sizeof(repl_repl), false, sizeof(repl_repl));
             securec_check(rc, "\0", "\0");
-        
+
             if (result_cache_item != NULL) {
                 repl_repl[Anum_pg_proc_ext_result_cache - 1] = true;
                 repl_val[Anum_pg_proc_ext_result_cache - 1] = BoolGetDatum(intVal(result_cache_item->arg));
@@ -274,7 +286,7 @@ FunctionPartitionStrategy GetParallelStrategyAndKey(Oid oid, List** partkey)
     FunctionPartitionStrategy strategy = FUNC_PARTITION_ANY;
     bool isNull;
     HeapTuple tuple = SearchSysCache1(PROCEDUREEXTENSIONOID, ObjectIdGetDatum(oid));
-    
+
     if (!HeapTupleIsValid(tuple)) {
         return strategy;
     }

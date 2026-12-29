@@ -1,5 +1,13 @@
 /* -------------------------------------------------------------------------
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 2005-2008, Google Inc.
  *
  *
@@ -262,7 +270,7 @@ long SYS_NAME(_clone)(
         register void* __tls __asm__("r8") = newtls;
         register int* __ctid __asm__("r10") = child_tidptr;
 
-        __asm__ __volatile__( 
+        __asm__ __volatile__(
 
             /* example: if (fn == NULL) return -EINVAL; */
             "testq  %4,%4\n"
@@ -370,7 +378,7 @@ long SYS_NAME(_clone)(
 {
     long ___res;
 
-    __asm__ __volatile__( 
+    __asm__ __volatile__(
         /* example: if (fn == NULL) return -EINVAL; */
         "movl   %3,%%ecx\n"
         "jecxz  1f\n"
@@ -544,7 +552,7 @@ long SYS_NAME(_clone)(
         register void* __tls __asm__("x5") = newtls;
         register int* __ctid __asm__("x6") = child_tidptr;
 
-        __asm__ __volatile__( 
+        __asm__ __volatile__(
 
             /* example: if (fn == NULL || child_stack == NULL) return -EINVAL; */
             "cbz     x0,1f\n"

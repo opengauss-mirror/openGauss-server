@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * ---------------------------------------------------------------------------------------
  *
  * nbtsearch_parallel.cpp
@@ -513,9 +511,6 @@ bool _bt_parallel_first_exec_scan(IndexScanDesc bt_scan, ScanDirection dir, Bloc
     if (bt_scan->xs_want_ext_oid && GPIScanCheckPartOid(bt_scan->xs_gpi_scan, curr_item->partitionOid)) {
         GPISetCurrPartOid(bt_scan->xs_gpi_scan, curr_item->partitionOid);
     }
-    if (bt_scan->xs_want_bucketid && cbi_scan_need_change_bucket(bt_scan->xs_cbi_scan, curr_item->bucketid)) {
-        cbi_set_bucketid(bt_scan->xs_cbi_scan, curr_item->bucketid);
-    }
     return true;
 }
 
@@ -538,11 +533,6 @@ bool _bt_parallel_first_exec_scan(IndexScanDesc bt_scan, ScanDirection dir, Bloc
 *
 * When a new plan node performs parallel scan, the realloc shared memory is as follows:
 * | oidn | nodeid_num | plan_node_id0 | th0_start | ... | thn_end | plan_node_id1 | th0_start | ... | thn_end | ...
-*
-* In the hashbucket table, the first 16 bits of the paln_node_id record the pland nodeid value, and the last 16
-* bits record the bucket id value. |    32      |    32      |       16      |    16     |    32     |    32     |
-* ... |    32     |    32   | | index_oidn | nodeid_num | plan_node_id0 | bucket_id | th0_start | th1_start | ... |
-* thn_start | thn_end |
 *
 * @param bt_scan                       IndexScanDesc
 * @param dir                           Scanning direction
@@ -645,9 +635,6 @@ bool _bt_parallel_next(IndexScanDesc bt_scan, ScanDirection dir)
     }
     if (bt_scan->xs_want_ext_oid && GPIScanCheckPartOid(bt_scan->xs_gpi_scan, para_curr_item->partitionOid)) {
         GPISetCurrPartOid(bt_scan->xs_gpi_scan, para_curr_item->partitionOid);
-    }
-    if (bt_scan->xs_want_bucketid && cbi_scan_need_change_bucket(bt_scan->xs_cbi_scan, para_curr_item->bucketid)) {
-        cbi_set_bucketid(bt_scan->xs_cbi_scan, para_curr_item->bucketid);
     }
     return true;
 }

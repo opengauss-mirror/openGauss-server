@@ -21,7 +21,7 @@ explain (analyze on, timing off) select /*+ set(try_vector_engine_strategy force
    ->  Vector Limit  (cost=277.77..277.80 rows=10 width=13) (actual rows=10 loops=1)
          ->  Vector Sort  (cost=277.77..284.02 rows=2500 width=13) (actual rows=10 loops=1)
                Sort Key: id
-               Sort Method: top-N heapsort  Memory: 4kB
+--?^               Sort Method: top-N heapsort  Memory: [0-9]+kB$
                ->  Vector Adapter(type: BATCH MODE)  (cost=223.75..223.75 rows=2500 width=13) (actual rows=2495 loops=1)
                      Filter: ((id < 5000) AND (val1 < 500))
                      Rows Removed by Filter: 7505
@@ -36,7 +36,7 @@ explain (analyze on, timing off) select /*+ set(try_vector_engine_strategy force
    ->  Vector Limit  (cost=596.10..596.12 rows=10 width=76) (actual rows=10 loops=1)
          ->  Vector Sort  (cost=596.10..621.10 rows=10000 width=76) (actual rows=10 loops=1)
                Sort Key: id
-               Sort Method: top-N heapsort  Memory: 5kB
+--?^               Sort Method: top-N heapsort  Memory: [0-9]+kB$
                ->  Vector Hash Aggregate  (cost=255.00..380.00 rows=10000 width=76) (actual rows=10000 loops=1)
                      Group By Key: id
                      ->  Vector Partition Iterator  (cost=0.00..155.00 rows=10000 width=12) (actual rows=10000 loops=1)

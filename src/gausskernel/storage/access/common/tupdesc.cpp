@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * tupdesc.cpp
  *	  openGauss tuple descriptor support code
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -347,7 +357,7 @@ static bool IsTupdescRemembered(TupleDesc tupdesc)
                     tupdesc->tdtypmod)));
         }
     }
-    
+
     return found;
 }
 
@@ -863,7 +873,7 @@ static bool ComparePgAttribute(Form_pg_attribute attr1, Form_pg_attribute attr2)
         return false;
     if (attr1->atthasdef != attr2->atthasdef)
         return false;
-    
+
     if (attr1->attisdropped != attr2->attisdropped)
         return false;
     if (attr1->attislocal != attr2->attislocal)

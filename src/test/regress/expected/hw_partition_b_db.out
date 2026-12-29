@@ -2723,17 +2723,14 @@ SELECT b FROM t_multi_keys_list_null WHERE b = 1;
 
 EXPLAIN (costs false)
 SELECT a FROM t_multi_keys_list_null WHERE a = 4;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Partition Iterator
    Iterations: 0
-   ->  Partitioned Bitmap Heap Scan on t_multi_keys_list_null
-         Recheck Cond: (a = 4)
+   ->  Partitioned Index Only Scan using t_multi_keys_list_null_idx_l on t_multi_keys_list_null
+         Index Cond: (a = 4)
          Selected Partitions:  NONE
-         ->  Partitioned Bitmap Index Scan on t_multi_keys_list_null_idx_l
-               Index Cond: (a = 4)
-               Selected Partitions:  NONE
-(8 rows)
+(5 rows)
 
 SELECT a FROM t_multi_keys_list_null WHERE a = 4;
  a 

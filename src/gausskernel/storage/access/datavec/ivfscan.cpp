@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2024 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * ivfscan.cpp
@@ -238,7 +236,7 @@ static void GetScanItems(IndexScanDesc scan, Datum value)
 
                 tuples++;
             }
-            
+
             searchPage = IvfflatPageGetOpaque(page)->nextblkno;
 
             UnlockReleaseBuffer(buf);
@@ -998,7 +996,7 @@ static void GetScanItemsRabitQ(IndexScanDesc scan, Datum value)
 
                 tuples++;
             }
-            
+
             searchPage = IvfflatPageGetOpaque(page)->nextblkno;
 
             UnlockReleaseBuffer(buf);
@@ -1267,7 +1265,7 @@ IndexScanDesc ivfflatbeginscan_internal(Relation index, int nkeys, int norderbys
 
     GetPQInfoOnDisk(so, index);
     so->pqCtx = AllocSetContextCreate(CurrentMemoryContext, "IVFPQ scan temporary context", ALLOCSET_DEFAULT_SIZES);
-    
+
     so->RabitqCtx = AllocSetContextCreate(CurrentMemoryContext,
         "IVFRabitQ scan temporary context", ALLOCSET_DEFAULT_SIZES);
     so->rbqParams = (RabitqQueryParams *)palloc0(sizeof(RabitqQueryParams));
@@ -1444,7 +1442,7 @@ bool ivfflatgettuple_internal(IndexScanDesc scan, ScanDirection dir)
             }
         }
         isDone = tuplesort_gettupleslot(so->sortstate, true, so->slot, NULL);
-        
+
         /* Clean up if we allocated a new value */
         if (value != scan->orderByData->sk_argument) {
             pfree(DatumGetPointer(value));

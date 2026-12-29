@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * like_match.c
@@ -93,15 +105,16 @@ static int MatchText(char* t, int tlen, char* p, int plen, pg_locale_t locale, b
      */
     while (tlen > 0 && plen > 0) {
         if (*p == '\\') {
-            /* Next pattern byte must match literally, whatever it is */
+            /* Compare the whole escaped character before advancing by one character. */
             NextByte(p, plen);
             /* ... and there had better be one, per SQL standard */
             if (plen <= 0)
                 ereport(ERROR,
                     (errcode(ERRCODE_INVALID_ESCAPE_SEQUENCE),
                         errmsg("LIKE pattern must not end with escape character")));
-            if (GETCHAR(*p) != GETCHAR(*t))
+            if (!CHAREQ(p, t)) {
                 return LIKE_FALSE;
+            }
         } else if (*p == '%') {
             char firstpat;
 

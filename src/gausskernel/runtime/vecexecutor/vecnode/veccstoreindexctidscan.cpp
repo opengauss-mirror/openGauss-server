@@ -1,5 +1,13 @@
 /* -------------------------------------------------------------------------
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 1996-2010, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -226,7 +234,7 @@ CstoreBitmapIndexScanState* ExecInitCstoreBitmapIndexScan(CStoreIndexCtidScan* n
             /* get the first index partition */
             if (indexstate->biss_IndexPartitionList != NIL) {
                 currentindex = (Partition)list_nth(indexstate->biss_IndexPartitionList, 0);
-                indexstate->biss_CurrentIndexPartition = 
+                indexstate->biss_CurrentIndexPartition =
                     partitionGetRelation(indexstate->biss_RelationDesc, currentindex);
 
                 indexstate->biss_ScanDesc = scan_handler_idx_beginscan_bitmap(indexstate->biss_CurrentIndexPartition,
@@ -388,19 +396,9 @@ VectorBatch* ExecCstoreIndexCtidScan(CStoreIndexCtidScanState* state)
         tids = sort->m_tids;
 
         if (!sort->m_tidEnd) {
-            /* check if need to switch hash bucket */
-            if (unlikely(hbkt_idx_need_switch_bkt(scandesc, node->ss.ps.hbktScanSlot.currSlot))) {
-                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("hash bucket is not supported in column store.")));
-            }
             while (doscan) {
                 tids->Reset(true);
-                if (likely(!RELATION_OWN_BUCKET(scandesc->indexRelation))) {
-                    ntids = index_column_getbitmap(scandesc, (const void*)sort, tids);
-                } else {
-                    ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        errmsg("hash bucket is not supported in column store.")));
-                }
+                ntids = index_column_getbitmap(scandesc, (const void*)sort, tids);
                 CHECK_FOR_INTERRUPTS();
 
                 doscan = ExecIndexAdvanceArrayKeys(node->biss_ArrayKeys, node->biss_NumArrayKeys);
@@ -495,7 +493,7 @@ void ExecReScanCstoreIndexCtidScan(CStoreIndexCtidScanState* state)
 }
 
 /*
- * handle with where clause is like that t1.a in [value1, values2, ..., valueN], as for cbtree index, 
+ * handle with where clause is like that t1.a in [value1, values2, ..., valueN], as for cbtree index,
  * in cstoreIndexCtidScan,we get each scalar element from [value1, values2, ..., valueN] clause, then scan cbtree.
  * if the [value1, values2, ..., valueN] clause have duplicate data, cstoreIndexCtidScan will scan duplicate result
  * set, so we must eliminate.
@@ -552,4 +550,3 @@ static void EliminateDuplicateScalarArrayElem(BitmapIndexScanState* node)
         securec_check(rc, "\0", "\0");
     }
 }
-

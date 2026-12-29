@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2024 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * --------------------------------------------------------------------------------------
 *
  * ubtpcrrollback.cpp
@@ -299,7 +297,7 @@ static void PruneCRPage(Relation rel, Page page)
         ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
             errmsg("corrupted page pointers: lower = %d, upper = %d, special = %d",
             pdLower, pdUpper, pdSpecial)));
-    
+
     int tdCount = UBTreePageGetTDSlotCount(page);
     int maxOff = UBTreePCRPageGetMaxOffsetNumber(page);
     int activeTDCount = tdCount;
@@ -460,7 +458,7 @@ void RollbackCRPage(IndexScanDesc scan, Page page, uint8 tdid, CommandId *page_c
     if (page_cid != NULL) {
         *page_cid = InvalidCommandId;
     }
-    
+
     int rollbackCount = 0;
     while (true) {
         UndoTraversalState state = FetchUndoRecord(urec, NULL, InvalidBlockNumber, InvalidOffsetNumber,
@@ -577,8 +575,8 @@ int UBTreePCRRollback(URecVector *urecvec, int startIdx, int endIdx, Transaction
     }
 
     /*
-     * When a transaction does a DDL, it is possible that either relid/partitionoid maps to the 
-     * old relfilenode during rollback and hence it does not match the 
+     * When a transaction does a DDL, it is possible that either relid/partitionoid maps to the
+     * old relfilenode during rollback and hence it does not match the
      * relfilenode in the undorecord anymore. But we know we need to do the rollback
      * on the relfilenode pointed to by the undorecord because that's where we did the operation.
      * In this case, we need to find the correct relid that maps to this relfilenode.

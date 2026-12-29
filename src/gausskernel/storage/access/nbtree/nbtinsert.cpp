@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nbtinsert.cpp
  *    Item insertion in Lehman and Yao btrees for Postgres.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -167,7 +177,6 @@ bool _bt_doinsert(Relation rel, IndexTuple itup, IndexUniqueCheck checkUnique, R
     Relation partRel = NULL;
 
     GPIScanDesc gpiScan = NULL;
-    CBIScanDesc cbiScan = NULL;
     CUDescScan* cudescScan = NULL;
 
     if (RelationIsGlobalIndex(rel)) {
@@ -184,10 +193,6 @@ bool _bt_doinsert(Relation rel, IndexTuple itup, IndexUniqueCheck checkUnique, R
             gpiScan->parentRelation = relation_open(heapRel->parentId, AccessShareLock);
         }
     }
-    if (RelationIsCrossBucketIndex(rel)) {
-        cbi_scan_init(&cbiScan);
-        cbiScan->parentRelation = heapRel->parent;
-    }
 
     if (RelationIsCUFormat(heapRel)) {
         cudescScan = (CUDescScan*)New(CurrentMemoryContext) CUDescScan(heapRel);
@@ -203,7 +208,7 @@ bool _bt_doinsert(Relation rel, IndexTuple itup, IndexUniqueCheck checkUnique, R
     element.buffer = InvalidBuffer;
     element.offset = InvalidOffsetNumber;
     is_unique = SearchBufferAndCheckUnique(rel, itup, checkUnique, heapRel,
-        gpiScan, cbiScan, cudescScan, &element, itup_values, itup_isnull);
+        gpiScan, cudescScan, &element, itup_values, itup_isnull);
 
     itup_key = element.itup_key;
     stack = element.btStack;
@@ -243,9 +248,6 @@ bool _bt_doinsert(Relation rel, IndexTuple itup, IndexUniqueCheck checkUnique, R
         GPIScanEnd(gpiScan);
     }
 
-    if (cbiScan != NULL) {
-        cbi_scan_end(cbiScan);
-    }
 
     if (cudescScan != NULL) {
         cudescScan->Destroy();
@@ -309,7 +311,7 @@ static void _bt_search_insert(Relation rel, BTCheckElement* element)
 }
 
 bool SearchBufferAndCheckUnique(Relation rel, IndexTuple itup, IndexUniqueCheck checkUnique, Relation heapRel,
-    GPIScanDesc gpiScan, CBIScanDesc cbiScan, CUDescScan* cudescScan, BTCheckElement* element,
+    GPIScanDesc gpiScan, CUDescScan* cudescScan, BTCheckElement* element,
     Datum *itup_values, const bool *itup_isnull)
 {
     bool is_unique = false;
@@ -383,7 +385,7 @@ top:
 
         _bt_binsrch_insert(rel, element);
 
-        xwait = _bt_check_unique(rel, itup, heapRel, element, checkUnique, &is_unique, gpiScan, cbiScan,
+        xwait = _bt_check_unique(rel, itup, heapRel, element, checkUnique, &is_unique, gpiScan,
                                  cudescScan);
 
         if (TransactionIdIsValid(xwait)) {
@@ -427,7 +429,7 @@ top:
  * core code must redo the uniqueness check later.
  */
 TransactionId _bt_check_unique(Relation rel, IndexTuple itup, Relation heapRel, BTCheckElement* element,
-    IndexUniqueCheck checkUnique, bool* is_unique, GPIScanDesc gpiScan, CBIScanDesc cbiScan,
+    IndexUniqueCheck checkUnique, bool* is_unique, GPIScanDesc gpiScan,
     CUDescScan* cudescScan)
 {
     int indnkeyatts = IndexRelationGetNumberOfKeyAttributes(rel);
@@ -441,7 +443,6 @@ TransactionId _bt_check_unique(Relation rel, IndexTuple itup, Relation heapRel, 
     Buffer nbuf = InvalidBuffer;
     bool found = false;
     Relation tarRel = heapRel;
-    Relation hbktParentHeapRel = NULL;
 
     /* Assume unique until we find a duplicate */
     *is_unique = true;
@@ -536,9 +537,7 @@ TransactionId _bt_check_unique(Relation rel, IndexTuple itup, Relation heapRel, 
                 }
 
                 Oid curPartOid = InvalidOid;
-                int2 bucketid = InvalidBktId;
                 if (RelationIsGlobalIndex(rel)) {
-                    /* global partitioned index without crossbucket */
                     curPartOid = index_getattr_tableoid(rel, cur_index_itup);
                     if (curPartOid != gpiScan->currPartOid) {
                         GPISetCurrPartOid(gpiScan, curPartOid);
@@ -548,23 +547,8 @@ TransactionId _bt_check_unique(Relation rel, IndexTuple itup, Relation heapRel, 
                             }
                             goto next;
                         } else {
-                            hbktParentHeapRel = tarRel = gpiScan->fakePartRelation;
+                            tarRel = gpiScan->fakePartRelation;
                         }
-                    }
-                }
-                if (RelationIsCrossBucketIndex(rel) && RELATION_OWN_BUCKET(rel)) {
-                    bucketid = index_getattr_bucketid(rel, cur_index_itup);
-                    if (cbiScan->bucketid != bucketid) {
-                        cbi_set_bucketid(cbiScan, bucketid);
-                    }
-                    if (cbiScan->parentRelation != hbktParentHeapRel && RelationIsValid(hbktParentHeapRel)) {
-                        cbiScan->parentRelation = hbktParentHeapRel;
-                    }
-                    if (!cbi_get_bucket_relation(cbiScan, CurrentMemoryContext)) {
-                        MarkItemDeadAndDirtyBuffer(cur_item_id, opaque, buf, nbuf);
-                        goto next;
-                    } else {
-                        tarRel = cbiScan->fakeBucketRelation;
                     }
                 }
 
@@ -2425,7 +2409,7 @@ static Buffer _bt_newroot(Relation rel, Buffer lbuf, Buffer rbuf)
     left_item_sz = sizeof(IndexTupleData);
     left_item = (IndexTuple)palloc(left_item_sz);
     left_item->t_info = (unsigned short)left_item_sz;
-    
+
     if (t_thrd.proc->workingVersionNum < SUPPORT_GPI_VERSION_NUM) {
         ItemPointerSet(&(left_item->t_tid), lbkno, P_HIKEY);
     } else {
@@ -2441,7 +2425,7 @@ static Buffer _bt_newroot(Relation rel, Buffer lbuf, Buffer rbuf)
     right_item_sz = ItemIdGetLength(itemid);
     item = (IndexTuple)PageGetItem(lpage, itemid);
     right_item = CopyIndexTuple(item);
-    
+
     if (t_thrd.proc->workingVersionNum < SUPPORT_GPI_VERSION_NUM) {
         ItemPointerSet(&(right_item->t_tid), rbkno, P_HIKEY);
     } else {

@@ -2,7 +2,7 @@
 
 ## Availability
 
-This feature has been available since **openGauss 7.0.0**.
+This feature has been available since **openGauss 7.0.0**. All cluster nodes must support UnifiedBus SuperPoD (UB) capabilities, the UBS Memory service, and the `ubs-atomic` open-source library runtime environment.
 
 ## Feature Overview
 
@@ -28,6 +28,8 @@ In resource pooling scenarios, this feature utilizes UB shared memory to establi
 
 This feature does not alter the disk formats of CLOG or CSNLOG, change transaction visibility semantics, or introduce new user-visible SQL interfaces. The existing DMS path is retained as an exception fallback mechanism for the shared memory path.
 
+## Enhancements
+
 Compared to the legacy solution relying on DMS messaging and broadcasting, this feature introduces the following enhancements based on UB shared memory:
 
 1. **CLOG/CSNLOG Shared Memory as Cross-Node L1 Hot Cache**: Local SLRU caches remain as node-local L2 caches. When the primary commits a transaction or advances its state, it updates the SLRU pages via the existing flow and then synchronizes to UB shared memory, preserving the original transaction state persistence order and recovery semantics.
@@ -36,20 +38,17 @@ Compared to the legacy solution relying on DMS messaging and broadcasting, this 
 4. **SLRU Pre-warming**: During **Startup Reform**, an SLRU pre-warming mechanism refills the CLOG/CSNLOG shared memory in the tail phase of `StartupXLOG`. The pre-warming window size is controlled by the `ss_init_clog_size` parameter.
 5. **Automatic Shared Memory Lifecycle Management**: All nodes initialize their local shared memory during startup. During normal operation, the primary's shared memory provides acceleration, while standby shared memory acts as a reserved resource for future role transitions, minimizing the need for manual shared memory cleanup.
 
-## Enhancements
-
-None.
-
 ## Constraints
 
 1. This feature is effective **only** in openGauss **Resource Pooling** architecture. All cluster nodes must be equipped with **Kunpeng SuperPoD (LingQu)** capability, and the UB dynamic library path must be configured in the database parameter file.
 2. This feature must be uniformly enabled across **all nodes** in the cluster. Partial enablement on a subset of nodes is **not supported**.
-3. The CLOG partition consumes approximately **8 GB**, the CSNLOG partition **2 GB**, and the OldestXmin and Snapshot partitions are aligned to a minimum granularity of **128 MB** each. The total contiguous shared memory footprint is approximately **11 GB**. Ensure the SuperPoD has sufficient shared memory resources.
-4. The shared memory created by this feature is primarily used for transaction and snapshot cache acceleration. It is **not cleaned up upon exit** to facilitate reuse during the next startup.
-5. Due to permission constraints regarding UB shared memory mapping, the **UID** of the OS user running openGauss must be **identical across all nodes** in the cluster.
-6. The UBS Memory software package depends on specific versions of underlying components. It is **not recommended** to use the bundled `libstdc++.so.6` included in the installation package. Instead, use the dynamic library located at `/usr/lib64/` on the system; otherwise, startup may fail. 
-7. Handling of UB memory failure scenarios relies on OS-level reliability features, which are currently under adaptation and development. Therefore, explicit handling for these scenarios is **not yet included** in this feature. 
-8. SLRU pre-warming during primary startup increases boot time; higher `ss_init_clog_size` values result in higher pre-warming overhead. During **Online Failover** and **Switchover**, the new primary copies the old primary's shared memory to avoid cold starts, which adds to the RTO duration.  
+3. `enable_ub`, `ss_init_clog_size`, and interconnect-type related configurations are static (`PGC_POSTMASTER`) and do not support dynamic reload. A cluster node restart is required after modification.
+4. The CLOG partition consumes approximately **8 GB**, the CSNLOG partition **2 GB**, and the OldestXmin and Snapshot partitions are aligned to a minimum granularity of **128 MB** each. The total contiguous shared memory footprint is approximately **11 GB**. Ensure the SuperPoD has sufficient shared memory resources.
+5. The shared memory created by this feature is primarily used for transaction and snapshot cache acceleration. It is **not cleaned up upon exit** to facilitate reuse during the next startup.
+6. Due to permission constraints regarding UB shared memory mapping, the **UID** of the OS user running openGauss must be **identical across all nodes** in the cluster.
+7. The UBS Memory software package depends on specific versions of underlying components. It is **not recommended** to use the bundled `libstdc++.so.6` included in the installation package. Instead, use the dynamic library located at `/usr/lib64/` on the system; otherwise, startup may fail.
+8. Handling of UB memory failure scenarios relies on OS-level reliability features, which are currently under adaptation and development. Therefore, explicit handling for these scenarios is **not yet included** in this feature.
+9. SLRU pre-warming during primary startup increases boot time; higher `ss_init_clog_size` values result in higher pre-warming overhead. During **Online Failover** and **Switchover**, the new primary copies the old primary's shared memory to avoid cold starts, which adds to the RTO duration.
 
 ## Dependencies
 

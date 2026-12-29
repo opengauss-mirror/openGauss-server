@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * jit_plan_sp.cpp
@@ -69,10 +67,10 @@ static bool NameMatchesRegExList(const std::string& name, const std::string& reg
     bool has_null = false;
 
     text* name_text = string_to_text(name);
-    
+
     std::string::size_type pos = 0;
     std::string::size_type nextPos = regExList.find(';');
-    
+
     pg_re_flags re_flags;
     re_flags.glob = true;
 #define DEFAULT_COLLATION 100

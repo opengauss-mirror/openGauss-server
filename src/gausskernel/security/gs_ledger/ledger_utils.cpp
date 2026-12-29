@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * ledger_utils.cpp
@@ -31,7 +29,7 @@ static HTAB *g_recnum_cache = NULL;
 
 /*
  * reload_next_g_blocknum -- load next blocknum from gchain.
- * 
+ *
  * Note:If gchain is empty, next blocknum will start from 0.
  */
 static uint32 reload_next_g_blocknum()
@@ -61,7 +59,7 @@ static uint32 reload_next_g_blocknum()
 
 /*
  * get_next_g_blocknum -- get next blocknum for gchain record.
- * 
+ *
  * Note:provide next blocknum and auto increment itself.
  */
 uint64 get_next_g_blocknum()
@@ -498,20 +496,6 @@ bool is_ledger_rowstore(List *defList)
     return true;
 }
 
-bool is_ledger_hashbucketstore(List *defList)
-{
-    ListCell *lc = NULL;
-    /* Scan list to see if hashbucket store. */
-    foreach (lc, defList) {
-        DefElem* def = (DefElem*)lfirst(lc);
-        if (pg_strcasecmp(def->defname, "bucketcnt") == 0 ||
-            (pg_strcasecmp(def->defname, "hashbucket") == 0 &&
-            defGetBoolean(def))) {
-            return true;
-        }
-    }
-    return false;
-}
 /*
  * check_ledger_attrs_support -- check attrs is ledger supported.
  *

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * inverse_ptr.cpp
@@ -26,13 +24,6 @@
 #include "executor/executor.h"
 #include "storage/smgr/segment.h"
 
-static const char *ExtentUsageName[] = {"Not used", "Non-bucket table segment head", "Non-bucket table fork head",
-                                        "Bucket table main head", "Bucket table map block", "Bucket segment head",
-                                        "Data extent",
-
-                                        /* must be last one */
-                                        "Invalid Usage Type"};
-
 IpBlockLocation GetIpBlock(BlockNumber extent, uint32 extent_size)
 {
     /* Exclude MapHead */
@@ -43,7 +34,7 @@ IpBlockLocation GetIpBlock(BlockNumber extent, uint32 extent_size)
     uint32 group_id = extent / group_total_blocks;
 
     /*
-     * Group inverse pointer start, plus 
+     * Group inverse pointer start, plus
      *  1. DF_MAP_HEAD_PAGE
      *  2. previous groups
      *  3. Map pages in this group
@@ -57,7 +48,7 @@ IpBlockLocation GetIpBlock(BlockNumber extent, uint32 extent_size)
     uint32 extent_id = group_offset / extent_size;
 
     IpBlockLocation result = {
-        .ipblock = group_ip_start + extent_id / EXTENTS_PER_IPBLOCK, 
+        .ipblock = group_ip_start + extent_id / EXTENTS_PER_IPBLOCK,
         .offset = extent_id % EXTENTS_PER_IPBLOCK
     };
     return result;
@@ -65,12 +56,18 @@ IpBlockLocation GetIpBlock(BlockNumber extent, uint32 extent_size)
 
 const char *GetExtentUsageName(ExtentInversePointer iptr)
 {
-    int usage = SPC_INVRSPTR_GET_USAGE(iptr);
-    if (usage >= INVALID_EXTNT_USAGE) {
-        usage = INVALID_EXTNT_USAGE;
+    switch (SPC_INVRSPTR_GET_USAGE(iptr)) {
+        case NOT_USED:
+            return "Not used";
+        case SEGMENT_HEAD:
+            return "Non-bucket table segment head";
+        case FORK_HEAD:
+            return "Non-bucket table fork head";
+        case DATA_EXTENT:
+            return "Data extent";
+        default:
+            return "Invalid Usage Type";
     }
-
-    return ExtentUsageName[usage];
 }
 
 /* Inverse pointer read buffer */
@@ -139,7 +136,9 @@ ExtentInversePointer GetInversePointer(SegExtentGroup *seg, BlockNumber extent, 
     ExtentInversePointer *eips = (ExtentInversePointer *)PageGetContents(BufferGetBlock(*buf));
     ExtentInversePointer res = eips[loc.offset];
     LockBuffer(*buf, BUFFER_LOCK_UNLOCK);
-    SegmentCheck(InversePointerIsValid(res));
+    /* Allow diagnostics and owner lookup to read reserved on-disk values. */
+    ExtentUsageType usage = SPC_INVRSPTR_GET_USAGE(res);
+    SegmentCheck(usage > NOT_USED && usage < INVALID_EXTNT_USAGE);
 
     return res;
 }
@@ -159,4 +158,3 @@ ExtentInversePointer RepairGetInversePointer(SegExtentGroup *seg, BlockNumber ex
     SegReleaseBuffer(buf);
     return res;
 }
-

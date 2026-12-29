@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* ---------------------------------------------------------------------------------------
  *
  * pg_basebackup.cpp
@@ -5,7 +16,6 @@
  *
  * Author: Magnus Hagander <magnus@hagander.net>
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
@@ -143,7 +153,7 @@ void replace_password(int argc, char** argv, const char* optionName)
     int count = 0;
     char* pchPass = NULL;
     char* pchTemp = NULL;
-    
+
     // Check if password option is specified in command line
     for (count = 0; count < argc; count++) {
         // Password can be specified by optionName
@@ -1301,9 +1311,9 @@ static void BaseBackup(void)
         sysidentifier = NULL;
         disconnect_and_exit(1);
     }
-    
+
     PQclear(res);
- 
+
 
     /*
      * Get the starting xlog position
@@ -2234,7 +2244,7 @@ static int GsBaseBackup(int argc, char** argv)
             fprintf(stderr, _("%s:The specified port is missing, it can be specified by -p parameter "
                    "or import environment variables PGPORT.\n"), progname);
             fprintf(stderr, _("Try \"%s --help\" for more information.\n"), progname);
-            exit(1); 
+            exit(1);
         }
     }
 

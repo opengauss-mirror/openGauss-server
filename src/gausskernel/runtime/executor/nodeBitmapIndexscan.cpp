@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeBitmapIndexscan.cpp
  *	  Routines to support bitmapped index scans of relations
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -85,14 +95,7 @@ Node* MultiExecBitmapIndexScan(BitmapIndexScanState* node)
         /* XXX should we use less than u_sess->attr.attr_memory.work_mem for this? */
         long maxbytes = u_sess->attr.attr_memory.work_mem * 1024L;
         tbm = tbm_create(maxbytes, RelationIsGlobalIndex(node->biss_RelationDesc),
-                         RelationIsCrossBucketIndex(node->biss_RelationDesc),
                          RelationIsPartitioned(node->biss_RelationDesc), isUstore);
-    }
-
-    /* Cross-bucket index scan should not switch the index bucket. */
-    if (hbkt_idx_need_switch_bkt(scandesc, node->ss.ps.hbktScanSlot.currSlot) && 
-        !RelationIsCrossBucketIndex(node->biss_RelationDesc)) {
-        hbkt_idx_bitmapscan_switch_bucket(scandesc, node->ss.ps.hbktScanSlot.currSlot);
     }
 
     /*
@@ -105,7 +108,7 @@ Node* MultiExecBitmapIndexScan(BitmapIndexScanState* node)
 
         doscan = ExecIndexAdvanceArrayKeys(node->biss_ArrayKeys, node->biss_NumArrayKeys);
         if (doscan) /* reset index scan */
-            scan_handler_idx_rescan_local(node->biss_ScanDesc, node->biss_ScanKeys, node->biss_NumScanKeys, NULL, 0);
+            scan_handler_idx_rescan(node->biss_ScanDesc, node->biss_ScanKeys, node->biss_NumScanKeys, NULL, 0);
     }
 
     /* must provide our own instrumentation support */
@@ -190,7 +193,7 @@ void ExecReScanBitmapIndexScan(BitmapIndexScanState* node)
 
     /* reset index scan */
     if (node->biss_RuntimeKeysReady)
-        scan_handler_idx_rescan_local(node->biss_ScanDesc, node->biss_ScanKeys, node->biss_NumScanKeys, NULL, 0);
+        scan_handler_idx_rescan(node->biss_ScanDesc, node->biss_ScanKeys, node->biss_NumScanKeys, NULL, 0);
 }
 
 /* ----------------------------------------------------------------
@@ -362,7 +365,7 @@ BitmapIndexScanState* ExecInitBitmapIndexScan(BitmapIndexScan* node, EState* est
     }
 
     /*
-     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise 
+     * Choose user-specified snapshot if TimeCapsule clause exists, otherwise
      * estate->es_snapshot instead.
      */
     scanSnap = TvChooseScanSnap(indexstate->biss_RelationDesc, &node->scan, &indexstate->ss);
@@ -388,16 +391,15 @@ BitmapIndexScanState* ExecInitBitmapIndexScan(BitmapIndexScan* node, EState* est
                 } else {
                     currentindex = (Partition)list_nth(indexstate->biss_IndexPartitionList, 0);
                 }
-                indexstate->biss_CurrentIndexPartition = 
+                indexstate->biss_CurrentIndexPartition =
                     partitionGetRelation(indexstate->biss_RelationDesc, currentindex);
-
-                ExecCloseScanRelation(currentrel);
 
                 indexstate->biss_ScanDesc = scan_handler_idx_beginscan_bitmap(indexstate->biss_CurrentIndexPartition,
                     scanSnap,
                     indexstate->biss_NumScanKeys,
                     (ScanState*)indexstate);
             }
+            ExecCloseScanRelation(currentrel);
         }
     } else {
         /*
@@ -413,7 +415,7 @@ BitmapIndexScanState* ExecInitBitmapIndexScan(BitmapIndexScan* node, EState* est
      */
     if ((indexstate->biss_NumRuntimeKeys == 0 && indexstate->biss_NumArrayKeys == 0) &&
         PointerIsValid(indexstate->biss_ScanDesc))
-        scan_handler_idx_rescan_local(
+        scan_handler_idx_rescan(
             indexstate->biss_ScanDesc, indexstate->biss_ScanKeys, indexstate->biss_NumScanKeys, NULL, 0);
 
     if (!PointerIsValid(indexstate->biss_ScanDesc)) {

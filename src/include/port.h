@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * port.h
@@ -383,6 +395,9 @@ extern int pqGethostbyname(
 extern void pg_qsort(void* base, size_t nel, size_t elsize, int (*cmp)(const void*, const void*));
 extern int pg_qsort_strcmp(const void *a, const void *b);
 #define qsort(a, b, c, d) pg_qsort(a, b, c, d)
+
+/* port/timingsafe_bcmp.cpp - constant-time compare for secrets */
+extern int timingsafe_bcmp(const void* b1, const void* b2, size_t n);
 
 typedef int (*qsort_arg_comparator)(const void* a, const void* b, void* arg);
 

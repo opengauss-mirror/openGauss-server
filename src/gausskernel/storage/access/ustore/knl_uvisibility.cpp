@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * knl_uvisibility.cpp
  * Tuple visibility interfaces of inplace update engine.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -139,7 +149,7 @@ static UVersionSelector UHeapTupleSatisfies(UTupleTidOp op, Snapshot snapshot,
     } else if (snapshot->satisfies == SNAPSHOT_DIRTY) {
         selector = UHeapSelectVersionDirty(op, uinfo, snapshot, snapshot_requests);
     } else if (snapshot->satisfies == SNAPSHOT_TOAST) {
-        /* 
+        /*
          * We can only get here when a toast tuple is pruned and rp is marked as deleted,
          * we need the newest older version in undo
          */
@@ -172,6 +182,9 @@ static TransactionId UHeapTupleGetModifiedXid(UHeapTuple tup)
  *
  * Notes: Assumes uheap tuple is valid, and buffer at least share locked.
  *
+ * A caller passing tdXmin wants the transaction that really modified the tuple to be checked, even
+ * if the tuple is locked by the current transaction: upsert locks the latest version of the tuple
+ * regardless of the snapshot, so its lock does not imply visibility.
  */
 bool UHeapTupleSatisfiesVisibility(UHeapTuple uhtup, Snapshot snapshot, Buffer buffer, TransactionId *tdXmin)
 {
@@ -257,7 +270,7 @@ bool UHeapTupleSatisfiesVisibility(UHeapTuple uhtup, Snapshot snapshot, Buffer b
         if (TransactionIdIsValid(tdinfo.xid) && TransactionIdPrecedes(tdinfo.xid, globalFrozenXid)) {
             /* The slot is old enough that we can treat it as frozen. */
             tdinfo.td_slot = UHEAPTUP_SLOT_FROZEN;
-        } else if (tupleIsExclusivelyLocked && TransactionIdEquals(fxid, lockerXid)) {
+        } else if (tdXmin == NULL && tupleIsExclusivelyLocked && TransactionIdEquals(fxid, lockerXid)) {
             /* If we're able to do a SELECT FOR UPDATE on this tuple then it should be visible */
             tdinfo.td_slot = UHEAPTUP_SLOT_FROZEN;
         } else if (isInvalidSlot) {
@@ -372,7 +385,7 @@ bool UHeapTupleSatisfiesVisibility(UHeapTuple uhtup, Snapshot snapshot, Buffer b
  * return UVERSION_CHECK_CID; caller is responsible for calling UHeapCheckCID
  * with the appropriate CID to obtain a final answer.
  */
-static UVersionSelector UHeapSelectVersionMVCC(UTupleTidOp op, TransactionId xid, Snapshot snapshot, 
+static UVersionSelector UHeapSelectVersionMVCC(UTupleTidOp op, TransactionId xid, Snapshot snapshot,
     Buffer buffer, bool *has_cur_xact_write)
 {
     TransactionIdStatus hintstatus;
@@ -678,7 +691,7 @@ out:
     DELETE_EX(urec);
 }
 
-static bool UHeapTupleSatisfiesDelta(UHeapTuple uhtup, Snapshot snapshot, 
+static bool UHeapTupleSatisfiesDelta(UHeapTuple uhtup, Snapshot snapshot,
     Buffer buffer, bool savedTuple, bool visibleNow)
 {
     if (!visibleNow) {
@@ -692,7 +705,7 @@ static bool UHeapTupleSatisfiesDelta(UHeapTuple uhtup, Snapshot snapshot,
     return false;
 }
 
-static bool UHeapTupleSatisfiesLost(UHeapTuple uhtup, Snapshot snapshot, 
+static bool UHeapTupleSatisfiesLost(UHeapTuple uhtup, Snapshot snapshot,
     Buffer buffer, bool savedTuple, bool visible, bool tupleFromUndo)
 {
     if (visible && tupleFromUndo) {
@@ -702,7 +715,7 @@ static bool UHeapTupleSatisfiesLost(UHeapTuple uhtup, Snapshot snapshot,
     return false;
 }
 
-static bool UHeapTupleSatisfiesVersionMVCC(UHeapTuple uhtup, Snapshot snapshot, 
+static bool UHeapTupleSatisfiesVersionMVCC(UHeapTuple uhtup, Snapshot snapshot,
     Buffer buffer, bool savedTuple, bool visible, bool tupleFromUndo)
 {
     if (snapshot->satisfies == SNAPSHOT_DELTA) {
@@ -827,7 +840,7 @@ bool UHeapTupleFetch(Relation rel, Buffer buffer, OffsetNumber offnum, Snapshot 
         if (RecoveryInProgress()) {
             /* in hot standby mode, if globalRecycleXid advance during query, it may cause data inconsistency */
             oldestXidHavingUndo = pg_atomic_read_u64(&g_instance.undo_cxt.hotStandbyRecycleXid);
-        } 
+        }
         if (TransactionIdIsValid(tdinfo.xid) && TransactionIdPrecedes(tdinfo.xid, oldestXidHavingUndo)) {
             if (TransactionIdOlderThanAllUndo(tdinfo.xid)) {
                 isFrozen = true;
@@ -971,8 +984,8 @@ bool UHeapTupleFetch(Relation rel, Buffer buffer, OffsetNumber offnum, Snapshot 
         UHeapTuple priorTuple = NULL;
         TransactionId saveXidForDelete = InvalidTransactionId;
 
-        /* 
-         * Fetch the full tuple from page if utuple was from a partial seq scan. 
+        /*
+         * Fetch the full tuple from page if utuple was from a partial seq scan.
          * This is important as the undo has the difference between the old and new tuple in the page.
          */
         if (utuple != NULL && lastVar != -1 && !savedTuple) {
@@ -1086,7 +1099,7 @@ out:
     bool visible = (utuple != NULL && valid);
     if (savedSnapshot != NULL || IsVersionMVCCSnapshot(snapshot)) {
         snapshot = savedSnapshot ? savedSnapshot : snapshot;
-        visible = UHeapTupleSatisfiesVersionMVCC(utuple, snapshot, 
+        visible = UHeapTupleSatisfiesVersionMVCC(utuple, snapshot,
             buffer, savedTuple, visible, tupleFromUndo);
     }
 
@@ -1149,8 +1162,8 @@ static void FronzenTDInfo(UHeapTupleTransInfo *txactinfo)
  * updated in place.
  */
 TM_Result UHeapTupleSatisfiesUpdate(Relation rel, Snapshot snapshot, ItemPointer tid, UHeapTuple utuple,
-    CommandId cid, Buffer buffer, ItemPointer ctid, UHeapTupleTransInfo *tdinfo, SubTransactionId *updateSubXid, 
-    TransactionId *lockerXid, SubTransactionId *lockerSubXid, bool avoidVisCheck, bool multixidIsMyself, 
+    CommandId cid, Buffer buffer, ItemPointer ctid, UHeapTupleTransInfo *tdinfo, SubTransactionId *updateSubXid,
+    TransactionId *lockerXid, SubTransactionId *lockerSubXid, bool avoidVisCheck, bool multixidIsMyself,
     bool *inplaceUpdated, bool selfVisible, bool isLockForUpdate, TransactionId conflictXid, bool isUpsert)
 {
     BlockNumber blocknum = ItemPointerGetBlockNumber(tid);
@@ -1343,7 +1356,7 @@ restart:
             } else { // aborted
                 result = TM_BeingModified;
             }
-        } 
+        }
     } else if (tupleStatus == UHEAPTUPLESTATUS_DELETED) {
         // tuple is deleted or non-inplace updated
         // tuple can pass visibility test so DELETE operation on it cannot be all-visible
@@ -2596,7 +2609,7 @@ bool UHeapSearchBufferShowAnyTuplesFromUndo(ItemPointer tid, Relation relation,
         undoChainEnd = true;
         goto END;
     }
-    
+
     if (uinfo.td_slot != prevTdSlotId) {
         UHeapUpdateTDInfo(uinfo.td_slot, buffer, offnum, &uinfo);
     }
@@ -2617,4 +2630,3 @@ END:
     securec_check(rc, "\0", "\0");
     return undoChainEnd;
 }
-

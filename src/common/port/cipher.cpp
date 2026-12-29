@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * cipher.cpp
@@ -473,9 +471,9 @@ static bool WriteContentToFile(const char* filename, const void* content, size_t
 /* Judge if the KeyMode is legal */
 static bool isModeExists(KeyMode mode)
 {
-    if (mode != SERVER_MODE && mode != CLIENT_MODE && mode != HADR_MODE && 
-#ifdef USE_TASSL 
-        mode != SERVER_ENC_MODE && mode != CLIENT_ENC_MODE && 
+    if (mode != SERVER_MODE && mode != CLIENT_MODE && mode != HADR_MODE &&
+#ifdef USE_TASSL
+        mode != SERVER_ENC_MODE && mode != CLIENT_ENC_MODE &&
 #endif
         mode != OBS_MODE && mode != SOURCE_MODE && mode != GDS_MODE &&
         mode != USER_MAPPING_MODE && mode != SUBSCRIPTION_MODE && mode != OGAI_MODE && mode != TDE_MODE) {
@@ -899,7 +897,7 @@ bool decode_cipher_files(
 
     /* firstly we get key from memory, and then try to read from file. */
     if (!ReadKeyContentFromFile(mode, cipherkeyfile, randfile, &cipher_file_content, &rand_file_content,
-            obsnormal_or_initdb, false) && 
+            obsnormal_or_initdb, false) &&
         !ReadKeyContentFromFile(mode, cipherkeyfile, randfile, &cipher_file_content, &rand_file_content,
             obsnormal_or_initdb, true)) {
         ClearCipherKeyFile(&cipher_file_content);

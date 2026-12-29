@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  *
  * The function generate_unique_queryid() needs to be called when generating the queryid
  * and the function normalized_unique_querystring() is called when generating the query text.
@@ -113,7 +111,7 @@ void init_builtin_unique_sql()
     for (uint32 i = 0; i < (sizeof(BuiltinUniqueSQLArray) / sizeof(BuiltinUniqueSQLArray[0])); i++) {
         if (BuiltinUniqueSQLArray[i].unique_sql != NULL) {
             BuiltinUniqueSQLArray[i].unique_sql_len = strlen(BuiltinUniqueSQLArray[i].unique_sql);
-            BuiltinUniqueSQLArray[i].unique_sql_id = UniqueSql::pgss_hash_string(BuiltinUniqueSQLArray[i].unique_sql); 
+            BuiltinUniqueSQLArray[i].unique_sql_id = UniqueSql::pgss_hash_string(BuiltinUniqueSQLArray[i].unique_sql);
             if (BuiltinUniqueSQLArray[i].unique_sql_id == 0) {
                 BuiltinUniqueSQLArray[i].unique_sql_id = 1;
             }
@@ -181,7 +179,7 @@ static void update_multi_sql_location(pgssJumbleState* jstate, int32 multi_sql_o
     if (multi_sql_offset > 0 && jstate != NULL) {
         for (int i = 0; i < jstate->clocations_count; i++) {
             if (jstate->clocations[i].location >= multi_sql_offset) {
-                jstate->clocations[i].location = jstate->clocations[i].location - multi_sql_offset; 
+                jstate->clocations[i].location = jstate->clocations[i].location - multi_sql_offset;
             }
         }
     }

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * auth.cpp
@@ -45,6 +57,7 @@
 #include "pgxc/pgxc.h"
 #include "portability/instr_time.h"
 #include "postmaster/postmaster.h"
+#include "threadpool/threadpool.h"
 #include "utils/acl.h"
 #include "gs_policy/policy_common.h"
 #include "alarm/alarm.h"
@@ -89,8 +102,8 @@ int recv_and_check_password_packet(Port* port);
 
 #define CLEAR_AND_FREE_PASSWORD(passwd, len) \
     do {\
-        int _rc = memset_s(passwd, len, 0, len);\
-        securec_check(_rc, "", "");\
+        int rc = memset_s(passwd, len, 0, len); \
+        securec_check(rc, "", ""); \
         pfree(passwd);\
         (passwd) = NULL;\
     } while (0)
@@ -349,7 +362,7 @@ static
         user_login_hook(port->database_name, port->user_name, false, true);
 	}
     pgaudit_user_login(FALSE, port->database_name, details);
-    ereport(FATAL, (errcode(errcode_return), errmsg(errstr, port->user_name)));
+    ereport(IS_THREAD_POOL_WORKER ? ERROR : FATAL, (errcode(errcode_return), errmsg(errstr, port->user_name)));
     /* doesn't return */
 }
 
@@ -369,11 +382,12 @@ bool isRemoteInitialUser(Port* port)
 
 /*
  * Client authentication starts here.  If there is an error, this
- * function does not return and the backend process is terminated.
+ * function does not return and the connection is closed.
  */
 void ClientAuthentication(Port* port)
 {
     int status = STATUS_ERROR;
+    const int elevel = IS_THREAD_POOL_WORKER ? ERROR : FATAL;
     /* Database Security: Support password complexity */
     char details[PGAUDIT_MAXLENGTH] = {0};
     char token[TOKEN_LENGTH + 1] = {0};
@@ -413,7 +427,7 @@ void ClientAuthentication(Port* port)
          */
 #ifdef USE_SSL
         if (port->peer == NULL) {
-            ereport(FATAL,
+            ereport(elevel,
                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     errmsg("connection requires a valid client certificate")));
         }
@@ -428,20 +442,20 @@ void ClientAuthentication(Port* port)
     }
 
     /*
-     * To prevent external applications from being spoofing coordinators, 
+     * To prevent external applications from being spoofing coordinators,
      * here we check auth_method from coordinators. Connection from coor-
      * dinators must use trust auth method or Kerberos(uaGss) auth method.
      */
     if (IS_PGXC_DATANODE && IsConnFromCoord()) {
 #ifdef ENABLE_GSS
         if (port->hba->auth_method != uaTrust && port->hba->auth_method != uaGSS) {
-            ereport(FATAL,
+            ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("Connection from CN must use trust or gss auth method.")));
         }
 #else
         if (port->hba->auth_method != uaTrust) {
-            ereport(FATAL,
+            ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("Connection from CN must use trust auth method.")));
         }
@@ -465,9 +479,9 @@ void ClientAuthentication(Port* port)
              */
             {
                 char hostinfo[NI_MAXHOST];
-                /* 
+                /*
                  * Audit user login
-                 * it's unsafe to deal with plugins hooks as dynamic lib may be released 
+                 * it's unsafe to deal with plugins hooks as dynamic lib may be released
                  */
                 if (!(g_instance.status > NoShutdown) && user_login_hook) {
                     user_login_hook(port->database_name, port->user_name, false, true);
@@ -485,14 +499,14 @@ void ClientAuthentication(Port* port)
                     &port->raddr.addr, port->raddr.salen, hostinfo, sizeof(hostinfo), NULL, 0, NI_NUMERICHOST);
                 if (AM_WAL_SENDER) {
 #ifdef USE_SSL
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("pg_hba.conf rejects replication connection for host \"%s\", user \"%s\", %s",
                                 hostinfo,
                                 port->user_name,
                                 port->ssl ? _("SSL on") : _("SSL off"))));
 #else
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("pg_hba.conf rejects replication connection for host \"%s\", user \"%s\"",
                                 hostinfo,
@@ -500,7 +514,7 @@ void ClientAuthentication(Port* port)
 #endif
                 } else {
 #ifdef USE_SSL
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("pg_hba.conf rejects connection for host \"%s\", user \"%s\", database \"%s\", %s",
                                 hostinfo,
@@ -508,7 +522,7 @@ void ClientAuthentication(Port* port)
                                 port->database_name,
                                 port->ssl ? _("SSL on") : _("SSL off"))));
 #else
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("pg_hba.conf rejects connection for host \"%s\", user \"%s\", database \"%s\"",
                                 hostinfo,
@@ -552,7 +566,7 @@ void ClientAuthentication(Port* port)
 
                 if (AM_WAL_SENDER) {
 #ifdef USE_SSL
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("no pg_hba.conf entry for replication connection from host \"%s\", user \"%s\", %s",
                                 hostinfo,
@@ -560,7 +574,7 @@ void ClientAuthentication(Port* port)
                                 port->ssl ? _("SSL on") : _("SSL off")),
                             HOSTNAME_LOOKUP_DETAIL(port)));
 #else
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("no pg_hba.conf entry for replication connection from host \"%s\", user \"%s\"",
                                 hostinfo,
@@ -569,7 +583,7 @@ void ClientAuthentication(Port* port)
 #endif
                 } else {
 #ifdef USE_SSL
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("no pg_hba.conf entry for host \"%s\", user \"%s\", database \"%s\", %s",
                                 hostinfo,
@@ -578,7 +592,7 @@ void ClientAuthentication(Port* port)
                                 port->ssl ? _("SSL on") : _("SSL off")),
                             HOSTNAME_LOOKUP_DETAIL(port)));
 #else
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("no pg_hba.conf entry for host \"%s\", user \"%s\", database \"%s\"",
                                 hostinfo,
@@ -636,7 +650,7 @@ void ClientAuthentication(Port* port)
         case uaMD5:
             /*Forbid remote connection with initial user.*/
             if (isRemoteInitialUser(port)) {
-                ereport(FATAL,
+                ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("Forbid remote connection with initial user.")));
             }
@@ -649,7 +663,7 @@ void ClientAuthentication(Port* port)
         case uaSM3:
             /*Forbid remote connection with initial user.*/
             if (isRemoteInitialUser(port)) {
-                ereport(FATAL,
+                ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("Forbid remote connection with initial user.")));
             }
@@ -693,7 +707,7 @@ void ClientAuthentication(Port* port)
 #ifdef USE_SSL
             /* Forbid remote connection with initial user. */
             if (isRemoteInitialUser(port)) {
-                ereport(FATAL,
+                ereport(elevel,
                     (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                         errmsg("Forbid remote connection with initial user.")));
             }
@@ -745,7 +759,7 @@ void ClientAuthentication(Port* port)
                 } else {
                     unlocked = TryUnlockAccount(roleid, false, false);
                 }
-                if (!unlocked && status != STATUS_EOF) { 
+                if (!unlocked && status != STATUS_EOF) {
                     /* it's unsafe to deal with plugins hooks as dynamic lib may be released */
                     if (!(g_instance.status > NoShutdown) && user_login_hook) {
                         user_login_hook(port->database_name, port->user_name, false, true);
@@ -761,7 +775,7 @@ void ClientAuthentication(Port* port)
 
                     /* Show locked errror messages when the account has been locked. */
                     ReportAlarmLoginFailed(port->user_name);
-                    ereport(FATAL,
+                    ereport(elevel,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION), errmsg("The account has been locked.")));
                 }
             } else if (status == STATUS_OK) {
@@ -857,7 +871,7 @@ static
     char fake_serverkey[HMAC_LENGTH * ENCRY_LENGTH_DOUBLE + 1] = {0};
     char fake_storedkey_bytes[STORED_KEY_LENGTH + 1] = {0};
     char fake_storedkey[STORED_KEY_LENGTH * ENCRY_LENGTH_DOUBLE + 1] = {0};
-    
+
     GenerateFakeSaltBytes(port->user_name, fake_salt_bytes, SALT_LENGTH);
     retval = RAND_bytes((GS_UCHAR*)fake_serverkey_bytes, (GS_UINT32)(HMAC_LENGTH));
     if (retval != 1) {
@@ -890,6 +904,7 @@ static
 #endif
  void sendAuthRequest(Port* port, AuthRequest areq)
 {
+    const int elevel = IS_THREAD_POOL_WORKER ? ERROR : FATAL;
     /* Database Security:  Support SHA256.*/
     int32 stored_method = 0;
     StringInfoData buf;
@@ -915,12 +930,12 @@ static
      * t_thrd.int_cxt.ImmediateInterruptOK to true in some block condition and reset it at the end.
      */
     t_thrd.int_cxt.ImmediateInterruptOK = false;
-    
+
 #ifdef ENABLE_MULTIPLE_NODES
     if (IsDSorHaWalSender() && !AM_WAL_HADR_SENDER && !AM_WAL_HADR_CN_SENDER) {
-#else        
+#else
     if (IsDSorHaWalSender() && is_node_internal_connection(port) && !AM_WAL_HADR_SENDER) {
-#endif        
+#endif
         /*
          * Internal HA/DS WalSender used to force trust, so a placeholder
          * stored_method was enough for AUTH_REQ_OK / GSS / PAM, etc.
@@ -969,7 +984,7 @@ static
             if (PG_PROTOCOL_MINOR(FrontendProtocol) < PG_PROTOCOL_GAUSS_BASE) {
                 stored_method = MD5_PASSWORD;
             } else {
-                
+
                 if (u_sess->attr.attr_security.Password_encryption_type == PASSWORD_TYPE_SM3) {
                     stored_method = SM3_PASSWORD;
                 } else {
@@ -1022,7 +1037,7 @@ static
                         return;
                     } else {
                         if (!is_cluster_internal_connection(port)) {
-                            ereport(FATAL,
+                            ereport(elevel,
                                 (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                                     errmsg("GSS authentication method is not allowed because %s user password is not "
                                            "disabled.",
@@ -1047,7 +1062,7 @@ static
         t_thrd.int_cxt.ImmediateInterruptOK = save_ImmediateInterruptOK;
         rc = memset_s(encryptString, ENCRYPTED_STRING_LENGTH + 1, 0, ENCRYPTED_STRING_LENGTH + 1);
         securec_check(rc, "\0", "\0");
-        ereport(FATAL,
+        ereport(elevel,
             (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION), errmsg("Invalid username/password,login denied.")));
     }
 
@@ -1166,7 +1181,7 @@ static
         }
 
     }
-        
+
     if (areq == AUTH_REQ_SM3 && stored_method == SM3_PASSWORD) {
         /*calculate SeverSignature */
         rc = strncpy_s(
@@ -1352,6 +1367,18 @@ static
      * t_thrd.int_cxt.ImmediateInterruptOK to true in some block condition and reset it at the end.
      */
     t_thrd.int_cxt.ImmediateInterruptOK = false;
+
+    extern THR_LOCAL volatile bool g_authenticationTimedOut;
+    if (g_authenticationTimedOut) {
+        /* The read side was shut down. Use the existing EOF cleanup path. */
+        if (passwd != NULL) {
+            CLEAR_AND_FREE_PASSWORD(passwd, strlen(passwd));
+        }
+        ereport(LOG, (errcode(ERRCODE_QUERY_CANCELED),
+            errmsg("terminate because authentication timeout(%ds)", u_sess->attr.attr_security.AuthenticationTimeout)));
+        t_thrd.int_cxt.ImmediateInterruptOK = save_ImmediateInterruptOK;
+        return STATUS_EOF;
+    }
 
     /* client wouldn't send password */
     if (passwd == NULL) {
@@ -2367,8 +2394,8 @@ retry_init:
         return 1;
     }
 
-    /* 
-     * for kerberos client side, gss security context should be released 
+    /*
+     * for kerberos client side, gss security context should be released
      * under scenarios success & fail as connection(need continue handshake) holds target name
      */
     clear_gssconn_info(gss_conn);
@@ -2508,8 +2535,8 @@ static int GssServerAccept(GssConn* gss_conn)
         return 1;
     }
 
-    /* 
-     * for kerberos server side, gss security context should be released 
+    /*
+     * for kerberos server side, gss security context should be released
      * under all scenarios such as success\fail\continue as connection not need hold any status
      */
     clear_gssconn_info(gss_conn);
@@ -2599,8 +2626,8 @@ int GssServerAuth(int socket, const char* krb_keyfile)
 }
 
 /*
- * release kerberos gss connection info 
- * if the handle to be released is specified GSS_C_NO_CREDENTIAL or GSS_C_NO_CONTEXT(which is initial status), 
+ * release kerberos gss connection info
+ * if the handle to be released is specified GSS_C_NO_CREDENTIAL or GSS_C_NO_CONTEXT(which is initial status),
  * the function will complete successfully but do nothing, so that it's safe to invoke the function without pre-judge
  */
 #ifndef ENABLE_UT
@@ -2619,7 +2646,7 @@ static
 }
 
 /*
- * release kerberos gss stream connection info 
+ * release kerberos gss stream connection info
  * the function will complete successfully but do nothing, so that it's safe to invoke the function without pre-judge
  */
 #ifndef ENABLE_UT

@@ -1,8 +1,18 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+/*
  * foreign.cpp
  *    support for foreign-data wrappers, servers and user mappings.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
@@ -1798,16 +1808,16 @@ bool rel_is_external_table(Oid relid)
     Form_pg_foreign_table tableform;
     HeapTuple tp;
     bool result;
- 
+
     tp = SearchSysCache1(FOREIGNTABLEREL, ObjectIdGetDatum(relid));
     if (!HeapTupleIsValid(tp))
         return false;
     tableform = (Form_pg_foreign_table) GETSTRUCT(tp);
- 
+
     result = (tableform->ftserver == get_foreign_server_oid(GS_EXTTABLE_SERVER_NAME, false));
- 
+
     ReleaseSysCache(tp);
- 
+
     return result;
 }
 #endif

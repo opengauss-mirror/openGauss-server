@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * rewriteSupport.cpp
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -142,7 +152,7 @@ char* get_rewrite_rulename(Oid ruleid, bool missing_ok)
     systable_endscan(scan);
 
     heap_close(rewrite_rel, AccessShareLock);
-    return rulename;   
+    return rulename;
 }
 
 /*
@@ -161,14 +171,14 @@ bool rel_has_rule(Oid relid, char ev_type)
     scan = systable_beginscan(rewrite_rel, RewriteRelRulenameIndexId, true, NULL, 1, &entry);
     while (HeapTupleIsValid((rewrite_tup = systable_getnext(scan)))) {
         Form_pg_rewrite pg_rewrite = (Form_pg_rewrite)GETSTRUCT(rewrite_tup);
-        if (pg_rewrite->ev_type == ev_type) {            
+        if (pg_rewrite->ev_type == ev_type) {
             has_rule = true;
             break;
         }
-    }    
+    }
     systable_endscan(scan);
     heap_close(rewrite_rel, AccessShareLock);
-    return has_rule;   
+    return has_rule;
 }
 
 /*

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /*	$OpenBSD: sha2.cpp,v 1.6 2004/05/03 02:57:36 millert Exp $	*/
 
 /*
@@ -731,7 +743,7 @@ bool pg_sha256_encrypt_for_md5(const char* password, const char* salt, size_t sa
     if (password == NULL || salt == NULL || buf == NULL) {
         return false;
     }
-        
+
 
     password_len = strlen(password);
     /* +1 here is just to avoid risk of unportable malloc(0) */
@@ -918,4 +930,3 @@ bool GsSm3Encrypt(
 
     return true;
 }
-

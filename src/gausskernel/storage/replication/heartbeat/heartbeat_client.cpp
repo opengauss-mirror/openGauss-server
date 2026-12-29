@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  *  heartbeat_client.cpp
@@ -137,6 +135,16 @@ static void ProcessHeartbeatPacketClient(int epollFd, int events, void *arg, voi
     HeartbeatPacket inPacket;
     if (pq_getbytes(con->port, (char *)(&inPacket), sizeof(HeartbeatPacket)) != 0) {
         ereport(LOG, (errmsg("connection closed by peer, disconnect.")));
+        HeartbeatClient *client = (HeartbeatClient *)con->arg;
+        client->DisConnect();
+        *releasedConnPtr = con;
+        return;
+    }
+
+    int peerRole = GetHeartbeatPeerRole(&inPacket);
+    if (!IsHeartbeatPeerRoleMatched(peerRole)) {
+        ereport(LOG, (errmsg("heartbeat peer role %d is not matched with local role, rebuild the connection.",
+                             peerRole)));
         HeartbeatClient *client = (HeartbeatClient *)con->arg;
         client->DisConnect();
         *releasedConnPtr = con;

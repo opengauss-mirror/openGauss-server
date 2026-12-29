@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * parse_relation.cpp
@@ -56,7 +68,6 @@
 #include "workload/workload.h"
 #include "storage/lmgr.h"
 #include "tcop/utility.h"
-#include "optimizer/bucketinfo.h"
 #include "optimizer/planner.h"
 #include "storage/tcap.h"
 #include "gs_ledger/ledger_utils.h"
@@ -77,7 +88,7 @@ enum ValidateDependResult {
     ValidateDependInvalid,
     ValidateDependValid,
     ValidateDependCircularDepend,
-    
+
 };
 
 static RangeTblEntry* scanNameSpaceForRefname(ParseState* pstate, const char* refname, int location);
@@ -587,7 +598,7 @@ Node* scanRTEForColumn(ParseState* pstate, RangeTblEntry* rte, char* colname, in
     ListCell* c = NULL;
     if (rte->eref == NULL)
         return result;
-    
+
     /*
      * Scan the user column names (or aliases) for a match. Complain if
      * multiple matches.
@@ -1019,21 +1030,21 @@ static void buildScalarFunctionAlias(Node* funcexpr, char* funcname, Alias* alia
         eref->colnames = (List*)copyObject(alias->colnames);
     } else {
         char *pname = NULL;
- 
+
         /*
          * If the expression is a simple function call, and the function has a
          * single OUT parameter that is named, use the parameter's name.
          */
         if (funcexpr && IsA(funcexpr, FuncExpr))
             pname = get_func_result_name(((FuncExpr *) funcexpr)->funcid);
- 
+
         /*
          * Otherwise, use the previously-determined alias name provided by the
          * caller (which is not necessarily the function name!)
          */
         if (!pname)
             pname = eref->aliasname;
- 
+
         eref->colnames = list_make1(makeString(pname));
     }
 
@@ -1041,7 +1052,7 @@ static void buildScalarFunctionAlias(Node* funcexpr, char* funcname, Alias* alia
 
     if (ordinality && list_length(eref->colnames) < aliasCnt)
         eref->colnames = lappend(eref->colnames, makeString(pstrdup("ordinality")));
- 
+
     return;
 }
 
@@ -1100,12 +1111,12 @@ static bool CheckPartitionRelation(RangeTblEntry *rte, Oid relationOid)
     hasPartName = CheckPartitionList(partitionList, rte->partitionNameList, rte->partitionOidList);
     releasePartitionList(rel, &partitionList, AccessShareLock);
     relation_close(rel, AccessShareLock);
-    
+
     if ((rte->isContainPartition && hasPartName) ||
         (rte->isContainSubPartition && hasSubpartName && hasPartName)) {
         result = true;
     }
-    
+
     return result;
 }
 
@@ -1625,7 +1636,7 @@ static ValidateDependResult ValidateDependView(Oid view_oid, char objType, List*
                 ereport(ERROR,
                     (errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
                         errmsg(
-                            "infinite recursion detected in rules for relation: \"%s\"", get_rel_name(view_oid)))); 
+                            "infinite recursion detected in rules for relation: \"%s\"", get_rel_name(view_oid))));
             }
             isValid &= (result != ValidateDependInvalid);
             if (isValid) {
@@ -1947,13 +1958,13 @@ Relation parserOpenTable(ParseState *pstate, const RangeVar *relation, int lockm
 
     if (RelationGetRelkind(rel) == RELKIND_VIEW && rel->rd_rules != NULL) {
         char* sqlText = GetForceViewSqlText(rel);
-        
+
         if (sqlText != NULL) {
             Oid relid = RelationGetRelid(rel);
             /* Save the view name before closing, since rel will be invalid afterwards. */
             char* viewName = pstrdup_ext(RelationGetRelationName(rel));
-            /* 
-             * Close dummy table but KEEP the lock to prevent concurrent DDLs from 
+            /*
+             * Close dummy table but KEEP the lock to prevent concurrent DDLs from
              * dropping/replacing the view during the recompilation window.
              */
             relation_close(rel, NoLock);
@@ -1986,7 +1997,7 @@ Relation parserOpenTable(ParseState *pstate, const RangeVar *relation, int lockm
                         errhint("Please re-add missing table fields.")));
         }
     }
-    
+
     if (!u_sess->attr.attr_common.XactReadOnly && rel->rd_id == UserStatusRelationId) {
         TryUnlockAllAccounts();
     }
@@ -2066,8 +2077,6 @@ RangeTblEntry* addRangeTableEntry(ParseState* pstate, RangeVar* relation, Alias*
 
     rte->is_ustore = RelationIsUstoreFormat(rel);
     rte->ispartrel = RELATION_IS_PARTITIONED(rel);
-    rte->relhasbucket = RELATION_HAS_BUCKET(rel);
-    rte->bucketmapsize = rel->rd_bucketmapsize;
     /* mark the referenced synonym oid. */
     rte->refSynOid = rel->rd_refSynOid;
 
@@ -2083,20 +2092,6 @@ RangeTblEntry* addRangeTableEntry(ParseState* pstate, RangeVar* relation, Alias*
     if (list_length(relation->partitionNameList) > 0) {
         GetPartitionOidListForRTE(rte, relation);
     }
-#ifdef ENABLE_MULTIPLE_NODES
-    if (!rte->relhasbucket && relation->isbucket) {
-        ereport(ERROR, (errmsg("table is normal,cannot contains buckets(0,1,2...)")));
-    }
-    /* select from cluase contain bucketids. */
-    if (hasValidBuckets(relation, rel->rd_bucketmapsize)) {
-        if (!(rte->relhasbucket)) {
-            ereport(ERROR, (errmsg("relation \"%s\" does not have hash buckets", refname)));
-        }
-
-        rte->isbucket = true;
-        rte->buckets = RangeVarGetBucketList(relation);
-    }
-#endif
 
 #ifdef PGXC
     rte->relname = pstrdup(RelationGetRelationName(rel));
@@ -2183,8 +2178,6 @@ RangeTblEntry* addRangeTableEntryForRelation(ParseState* pstate, Relation rel, A
     rte->relkind = rel->rd_rel->relkind;
     rte->is_ustore = RelationIsUstoreFormat(rel);
     rte->ispartrel = RELATION_IS_PARTITIONED(rel);
-    rte->relhasbucket = RELATION_HAS_BUCKET(rel);
-    rte->bucketmapsize = rel->rd_bucketmapsize;
     rte->isexcluded = false;
     /*
      * In cases that target relation's rd_refSynOid is valid, it has been referenced from one synonym.
@@ -2409,7 +2402,7 @@ RangeTblEntry* addRangeTableEntryForFunction(
                     (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                      errmsg("WITH ORDINALITY is not supported for functions returning \"record\""),
                      parser_errposition(pstate, exprLocation(funcexpr))));
- 
+
         /*
          * Use the column definition list to form the alias list and
          * funccoltypes/funccoltypmods/funccolcollations lists.
@@ -2768,8 +2761,6 @@ RangeTblEntry* getRangeTableEntryByRelation(Relation rel)
     rte->relid = RelationGetRelid(rel);
     rte->relkind = rel->rd_rel->relkind;
     rte->ispartrel = RELATION_IS_PARTITIONED(rel);
-    rte->relhasbucket = RELATION_HAS_BUCKET(rel);
-    rte->bucketmapsize = rel->rd_bucketmapsize;
     rte->isexcluded = false;
     /*
      * In cases that target relation's rd_refSynOid is valid, it has been referenced from one synonym.
@@ -2869,7 +2860,7 @@ void addRTEtoQuery(
     if (addToRelNameSpace || addToVarNameSpace)
     {
         ParseNamespaceItem *nsitem;
-    
+
         nsitem = (ParseNamespaceItem *) palloc(sizeof(ParseNamespaceItem));
         nsitem->p_rte = rte;
         nsitem->p_lateral_only = false;
@@ -3886,7 +3877,7 @@ int attnameAttNum(Relation rd, const char* attname, bool sysColOK)
     if (sysColOK) {
         if ((i = specialAttNum(attname)) != InvalidAttrNumber) {
             if ((i != ObjectIdAttributeNumber || rd->rd_rel->relhasoids) &&
-                (i != BucketIdAttributeNumber || RELATION_HAS_BUCKET(rd)) &&
+                i != BucketIdAttributeNumber &&
                 (i != UidAttributeNumber || RELATION_HAS_UIDS(rd))) {
                 return i;
             }
@@ -3933,8 +3924,7 @@ Name attnumAttName(Relation rd, int attid)
     if (attid <= 0) {
         Form_pg_attribute sysatt;
 
-        sysatt = SystemAttributeDefinition(attid, rd->rd_rel->relhasoids,
-            RELATION_HAS_BUCKET(rd), RELATION_HAS_UIDS(rd));
+        sysatt = SystemAttributeDefinition(attid, rd->rd_rel->relhasoids, false, RELATION_HAS_UIDS(rd));
         return &sysatt->attname;
     }
     if (attid > rd->rd_att->natts) {
@@ -3955,8 +3945,7 @@ Oid attnumTypeId(Relation rd, int attid)
     if (attid <= 0) {
         Form_pg_attribute sysatt;
 
-        sysatt = SystemAttributeDefinition(attid, rd->rd_rel->relhasoids,
-            RELATION_HAS_BUCKET(rd), RELATION_HAS_UIDS(rd));
+        sysatt = SystemAttributeDefinition(attid, rd->rd_rel->relhasoids, false, RELATION_HAS_UIDS(rd));
         return sysatt->atttypid;
     }
     if (attid > rd->rd_att->natts) {
@@ -4020,9 +4009,9 @@ void errorMissingRTE(ParseState* pstate, RangeVar* relation, bool hasplus)
         ereport(ERROR,
             (errcode(ERRCODE_UNDEFINED_TABLE),
                 errmsg("invalid reference to FROM-clause entry for table \"%s\"", relation->relname),
-                (badAlias ? errhint("Perhaps you meant to reference the table alias \"%s\".", badAlias) 
+                (badAlias ? errhint("Perhaps you meant to reference the table alias \"%s\".", badAlias)
                 : errhint("There is an entry for table \"%s\", but it cannot be referenced from this part of "
-                "the query.", 
+                "the query.",
                 rte->eref->aliasname)),
                 parser_errposition(pstate, relation->location)));
     } else if (rte != NULL && hasplus) {
@@ -4059,7 +4048,7 @@ errorMissingColumn(ParseState *pstate,
     * no need to work hard on this case.)
     */
    if (relname) {
-        char message[MAXSTRLEN]; 
+        char message[MAXSTRLEN];
         errno_t rc = 0;
         rc = sprintf_s(message, MAXSTRLEN, "column %s.%s does not exist", relname, colname);
         securec_check_ss_c(rc, "", "");

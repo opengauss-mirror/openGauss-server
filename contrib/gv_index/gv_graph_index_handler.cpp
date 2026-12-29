@@ -1,21 +1,18 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2026. All rights reserved.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * --------------------------------------------------------------------------------------
  *
  * gv_graph_index_handler.cpp
  *
- * Portions Copyright (c) 2026, Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 2020, AWS
  * Portions Copyright (c) 1996-2018, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
@@ -312,7 +309,17 @@ static void graph_build_indexfile(Relation heap, Relation index, IndexInfo *inde
     IndexType* graph_index = CreateGraphIndex(&light_env_impl);
     // create_metapage 内部会先调用DocFactory::init初始化存储，再创建page0的metapage
     graph_index->create_metapage(build_options);
-    graph_index->train(&data_source, build_options);
+    PG_TRY();
+    {
+        graph_index->train(&data_source, build_options);
+    }
+    PG_CATCH();
+    {
+        light_env_impl.get_compute_task_runner()->destroy();
+        ereport(LOG, (errmsg("[gv-graph] exception occurs while diskann index is building.")));
+        PG_RE_THROW();
+    }
+    PG_END_TRY();
     graph_index->close();
     DestroyGraphIndex(graph_index);
     *heapTuples = data_source.heap_tuples();

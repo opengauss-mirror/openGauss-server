@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * miscadmin.h
@@ -38,6 +50,8 @@
 /*****************************************************************************
  *	  Backend version and inplace upgrade staffs
  *****************************************************************************/
+extern const uint32 INDEX_SCAN_OPTIMIZATION_VERSION_NUM;
+extern const uint32 PARTITION_SCAN_OPTIMIZATION_VERSION_NUM;
 extern const uint32 BATCH_INSERT_VERSION_NUM;
 
 extern const uint32 STREAMABLE_DECODE_VERSION_NUM;
@@ -132,6 +146,7 @@ extern const uint32 RELMAP_4K_VERSION_NUM;
 extern const uint32 PUBLICATION_VERSION_NUM;
 extern const uint32 SUBSCRIPTION_BINARY_VERSION_NUM;
 extern const uint32 SUBSCRIPTION_STREAMING_VERSION_NUM;
+extern const uint32 SUBSCRIPTION_PARALLEL_APPLY_VERSION_NUM;
 extern const uint32 ANALYZER_HOOK_VERSION_NUM;
 extern const uint32 SUPPORT_HASH_XLOG_VERSION_NUM;
 extern const uint32 PITR_INIT_VERSION_NUM;

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * mcxt.c
@@ -541,7 +553,7 @@ void std_MemoryContextResetAndDeleteChildren(MemoryContext context)
     }
 
     List context_list = {T_List, 0, NULL, NULL};
-    
+
     MemoryContextDeleteChildren(context, &context_list);
 
     FreeMemoryContextList(&context_list);
@@ -1177,7 +1189,7 @@ void MemoryContextCheckSessionMemory(MemoryContext context, Size size, const cha
     if ((t_thrd.shemem_ptr_cxt.mySessionMemoryEntry != NULL) &&
         (t_thrd.comm_cxt.LibcommThreadType == LIBCOMM_NONE) && (context->level >= MEMORY_CONTEXT_CONTROL_LEVEL) &&
         !t_thrd.int_cxt.CritSectionCount && !(AmPostmasterProcess()) && IsNormalProcessingMode()) {
-        int used = (t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->queryMemInChunks << (chunkSizeInBits - BITS_IN_MB)) 
+        int used = (t_thrd.shemem_ptr_cxt.mySessionMemoryEntry->queryMemInChunks << (chunkSizeInBits - BITS_IN_MB))
             << BITS_IN_KB;
         if (u_sess->attr.attr_sql.statement_max_mem < used)
             ereport(ERROR,
@@ -1349,8 +1361,8 @@ void* MemoryContextAllocZeroAlignedDebug(MemoryContext context, Size size, const
 /*
  * MemoryContextAllocExtended
  *	  Allocate space within the specified context using the given flags.
- *   
- *    This method supports all three memory allocation flags which makes it   
+ *
+ *    This method supports all three memory allocation flags which makes it
  *    suitable for almost all circumstances.
  */
 void* MemoryContextAllocExtendedDebug(MemoryContext context, Size size, int flags, const char* file, int line)
@@ -1727,7 +1739,7 @@ void* MemoryContextAllocHugeDebug(MemoryContext context, Size size, const char* 
     AssertArg(MemoryContextIsValid(context));
 
     if (!AllocHugeSizeIsValid(size)) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("invalid memory alloc request size %zu in %s:%d", size, file, line)));
     }
 
@@ -1773,7 +1785,7 @@ void* MemoryContextAllocHugeZeroDebug(MemoryContext context, Size size, const ch
     AssertArg(MemoryContextIsValid(context));
 
     if (!AllocHugeSizeIsValid(size)) {
-        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), 
+        ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
                 errmsg("invalid memory alloc request size %zu in %s:%d", size, file, line)));
     }
 

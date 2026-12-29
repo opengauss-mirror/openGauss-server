@@ -1,16 +1,14 @@
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2020-2020. All rights reserved.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * tcap_manager.cpp
@@ -178,7 +176,7 @@ void TrPartDescInit(Relation rel, Partition part, TrObjDesc *desc, TrObjOperType
     rc = strncpy_s(desc->originname, NAMEDATALEN, RelationGetRelationName(rel),
         strlen(RelationGetRelationName(rel)));
     securec_check(rc, "\0", "\0");
-    
+
     int len = strlen(PartitionGetPartitionName(part)) + strlen(RelationGetRelationName(rel)) + 1;
     rc = strcat_s(desc->originname, len, PartitionGetPartitionName(part));
     securec_check(rc, "\0", "\0");
@@ -760,8 +758,6 @@ bool NeedTrComm(Oid relid)
         classForm->relhasclusterkey ||
         /* is cstore table, or */
         (rel->rd_options && StdRelOptIsColStore(rel->rd_options)) || RelationIsColStore(rel) ||
-        /* is hbkt table, or */
-        (RELATION_HAS_BUCKET(rel) || RELATION_OWN_BUCKET(rel)) ||
         /* is dfs table, or */
         RelationIsPAXFormat(rel) ||
         /* is resizing, or */
@@ -1090,7 +1086,7 @@ void TrPurgeRecyclebin(int64 id)
     bool eof = false;
 
     do {
-        eof = TrPurgeBatch(TrFetchBeginRecyclebin, TrFetchMatchRecyclebin, 
+        eof = TrPurgeBatch(TrFetchBeginRecyclebin, TrFetchMatchRecyclebin,
             InvalidOid, req->authId, PURGE_BATCH, &localRes);
         RbMsgSetStatistics(id, &localRes);
     } while (!eof && localRes.skippedNum == 0);
@@ -1175,12 +1171,12 @@ static void TrFetchBeginAuto(SysScanDesc *sd, Oid objId)
 bool TrFetchMatchAuto(Relation rbRel, HeapTuple rbTup, Oid objId)
 {
     bool isNull = false;
-    Datum datumRcyTime = heap_getattr(rbTup, Anum_pg_recyclebin_rcyrecycletime, 
+    Datum datumRcyTime = heap_getattr(rbTup, Anum_pg_recyclebin_rcyrecycletime,
         RelationGetDescr(rbRel), &isNull);
 
     long secs;
     int msecs;
-    TimestampDifference(isNull ? 0 : DatumGetTimestampTz(datumRcyTime), 
+    TimestampDifference(isNull ? 0 : DatumGetTimestampTz(datumRcyTime),
         GetCurrentTimestamp(), &secs, &msecs);
 
     return secs > u_sess->attr.attr_storage.recyclebin_retention_time || secs < 0;
@@ -1354,7 +1350,7 @@ void TrBaseRelMatched(TrObjDesc *baseDesc)
     }
 
     if (RelationGetChangecsn(rel) > (CommitSeqNo)baseDesc->changecsn) {
-        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR),
             errmsg("The table definition of \"%s\" has been changed.",
                 RelationGetRelationName(rel))));
     }
@@ -1689,7 +1685,7 @@ List *TrGetDbListAuto(void)
 
     while ((tup = systable_getnext(sd)) != NULL) {
         Form_pg_database pgdatabase = (Form_pg_database)GETSTRUCT(tup);
-        if (strcmp(NameStr(pgdatabase->datname), "template0") == 0 || 
+        if (strcmp(NameStr(pgdatabase->datname), "template0") == 0 ||
             strcmp(NameStr(pgdatabase->datname), "template1") == 0) {
             continue;
         }

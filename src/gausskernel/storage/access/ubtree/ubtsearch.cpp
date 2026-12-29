@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * ubtsearch.cpp
  *	  Search code for openGauss btrees.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -1430,9 +1440,11 @@ static void UBTreeSaveItem(BTScanOpaque so, int itemIndex, OffsetNumber offnum, 
     currItem->tupleOffset = INVALID_TUPLE_OFFSET;
     currItem->needRecheck = needRecheck;
 
-    if (needRecheck) {
+    /* with wantItup the index tuple is saved below, saving it twice could overrun currTuples */
+    if (needRecheck && !wantItup) {
         if (!so->currTuples) {
-            so->currTuples = (char*)palloc(BLCKSZ);
+            so->currTuples = (char *)palloc(BLCKSZ << 1);
+            so->markTuples = so->currTuples + BLCKSZ;
         }
         Size itupsz = IndexTupleSize(itup);
         currItem->tupleOffset = (uint16)so->currPos.nextTupleOffset;
@@ -1510,11 +1522,11 @@ static bool UBTreeStepPage(IndexScanDesc scan, ScanDirection dir)
             memcpy_s(&so->markPos, offsetof(BTScanPosData, items[1]) + so->currPos.lastItem * sizeof(BTScanPosItem),
                 &so->currPos, offsetof(BTScanPosData, items[1]) + so->currPos.lastItem * sizeof(BTScanPosItem));
         securec_check(rc, "", "");
-        if (so->markTuples) {
-            rc = memcpy_s(so->markTuples, (size_t)so->currPos.nextTupleOffset, so->currTuples,
-                          (size_t)so->currPos.nextTupleOffset);
+        if (so->markTuples && so->currPos.nextTupleOffset > 0) {
+            rc = memcpy_s(so->markTuples, BLCKSZ, so->currTuples, (size_t)so->currPos.nextTupleOffset);
             securec_check(rc, "", "");
         }
+        UBTreeMarkSelfModifiedItup(so);
         so->markPos.itemIndex = so->markItemIndex;
         so->markItemIndex = -1;
     }

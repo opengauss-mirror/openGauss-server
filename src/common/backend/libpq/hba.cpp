@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * hba.cpp
@@ -40,6 +52,7 @@
 #include "replication/walsender.h"
 #include "storage/smgr/fd.h"
 #include "storage/ipc.h"
+#include "threadpool/threadpool.h"
 #include "funcapi.h"
 #include "utils/acl.h"
 #include "utils/guc.h"
@@ -1374,8 +1387,8 @@ static void check_hba_replication(hbaPort* port)
     PG_ENSURE_ERROR_CLEANUP(hba_rwlock_cleanup, (Datum)0);
     (void)pthread_rwlock_rdlock(&hba_rwlock);
     foreach (line, g_instance.libpq_cxt.comm_parsed_hba_lines) {
-        /* 
-         * memory copy here will not copy pointer types like List* and char*, 
+        /*
+         * memory copy here will not copy pointer types like List* and char*,
          * the char* type in HbaLine will copy to session memctx by copy_hba_line()
          */
         errno_t rc = memcpy_s(hba, sizeof(HbaLine), lfirst(line), sizeof(HbaLine));
@@ -1469,7 +1482,7 @@ static void check_hba_replication(hbaPort* port)
     copy_hba_line(hba);
     (void)pthread_rwlock_unlock(&hba_rwlock);
     PG_END_ENSURE_ERROR_CLEANUP(hba_rwlock_cleanup, (Datum)0);
-    
+
     port->hba = hba;
     return;
 }
@@ -1818,7 +1831,7 @@ static void check_hba(hbaPort* port)
                 } else {
                     ConnAuthMethodCorrect = false;
                     pfree_ext(hba);
-                    ereport(FATAL,
+                    ereport(IS_THREAD_POOL_WORKER ? ERROR : FATAL,
                         (errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                             errmsg("Forbid remote connection with trust method!")));
                 }
@@ -2002,7 +2015,7 @@ void check_old_hba(bool need_old_hba)
 }
 
 /*
- * Check whether the username actually matched or not 
+ * Check whether the username actually matched or not
  */
 static void check_username_matched(bool case_insensitive, const char* regexp_pgrole, const char* pg_role, bool* found_p)
 {
@@ -2741,8 +2754,8 @@ Datum gs_get_hba_conf(PG_FUNCTION_ARGS)
     ListCell* line = NULL;
     (void)pthread_rwlock_rdlock(&hba_rwlock);
     foreach (line, g_instance.libpq_cxt.comm_parsed_hba_lines) {
-        /* 
-        * memory copy here will not copy pointer types like List* and char*, 
+        /*
+        * memory copy here will not copy pointer types like List* and char*,
         * the char* type in HbaLine will copy to session memctx by copy_hba_line()
         */
         errno_t rc = memcpy_s(hba, sizeof(HbaLine), lfirst(line), sizeof(HbaLine));
@@ -2884,24 +2897,24 @@ Datum gs_get_hba_conf(PG_FUNCTION_ARGS)
                 appendStringInfoString(item, hba->krb_realm);
             }
         } else if (hba->auth_method == uaReject) {
-            appendStringInfoString(item, "reject");    
+            appendStringInfoString(item, "reject");
         } else if (hba->auth_method == uaMD5) {
-            appendStringInfoString(item, "md5");  
+            appendStringInfoString(item, "md5");
         } else if (hba->auth_method == uaSHA256) {
-            appendStringInfoString(item, "sha256");  
+            appendStringInfoString(item, "sha256");
         } else if (hba->auth_method == uaSM3) {
             appendStringInfoString(item, "sm3");
         } else if (hba->auth_method == uaPAM) {
-            appendStringInfoString(item, "pam"); 
+            appendStringInfoString(item, "pam");
                 if(hba->pamservice != NULL) {
                 appendStringInfoString(item, " pamservice=");
                 appendStringInfoString(item, hba->pamservice);
-            }       
+            }
         } else if (hba->auth_method == uaLDAP) {
             appendStringInfoString(item, "ldap");
             if(hba->ldaptls) {
                 appendStringInfoString(item, " ldaptls=1");
-            }  
+            }
             if(hba->ldapserver != NULL) {
                 appendStringInfoString(item, " ldapserver=");
                 appendStringInfoString(item, hba->ldapserver);
@@ -2939,15 +2952,15 @@ Datum gs_get_hba_conf(PG_FUNCTION_ARGS)
                 securec_check_ss(rc, "\0", "\0");
                 appendStringInfoString(item, " ldapport=");
                 appendStringInfoString(item, portstr);
-            } 
+            }
         } else if (hba->auth_method == uaCert) {
-            appendStringInfoString(item, "cert"); 
+            appendStringInfoString(item, "cert");
             if(hba->usermap != NULL) {
                 appendStringInfoString(item, " map=");
                 appendStringInfoString(item, hba->usermap);
-            }  
+            }
         }
-        values[4] = CStringGetTextDatum(item->data);        
+        values[4] = CStringGetTextDatum(item->data);
         tuplestore_putvalues(tupstore, tupdesc, values, nulls);
     }
 

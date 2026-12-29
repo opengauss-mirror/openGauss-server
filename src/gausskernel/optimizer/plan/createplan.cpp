@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * createplan.cpp
@@ -5,7 +16,6 @@
  *	  Planning is complete, we just need to convert the selected
  *	  Path into a Plan.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -52,6 +62,7 @@
 #include "optimizer/planner.h"
 #include "optimizer/predtest.h"
 #include "optimizer/prep.h"
+#include "optimizer/pruning.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/subselect.h"
 #include "optimizer/tlist.h"
@@ -159,9 +170,6 @@ static TsStoreScan* make_tsstorescan(List* qptlist, List* qpqual, Index scanreli
 static PartIterator* create_partIterator_plan(
     PlannerInfo* root, PartIteratorPath* pIterpath, GlobalPartIterator* gpIter);
 static Plan* setPartitionParam(PlannerInfo* root, Plan* plan, RelOptInfo* rel);
-#ifdef ENABLE_MULTIPLE_NODES
-static Plan* setBucketInfoParam(PlannerInfo* root, Plan* plan, RelOptInfo* rel);
-#endif
 Plan* create_globalpartInterator_plan(PlannerInfo* root, PartIteratorPath* pIterpath, bool* may_change = NULL);
 static bool is_ann_partiterator_local_limit_safe(Node* limitCount);
 static bool need_ann_partiterator_local_limit(PlannerInfo* root, PartIteratorPath* pIterpath);
@@ -349,8 +357,8 @@ static void func_retcache_expr(FuncExpr *fexpr, FuncRetCacheWalkerContext *wcxt)
     bool found = false;
 
     if (!wcxt->isSupportedCmd) {
-        /* 
-         * SQL that does not support function result caching, 
+        /*
+         * SQL that does not support function result caching,
          * mark the function as checked and exit directly.
          */
         set_func_checked(fexpr);
@@ -699,7 +707,7 @@ static Plan* create_plan_recurse(PlannerInfo* root, Path* best_path, bool *may_c
                 plan = (Plan*)create_globalpartInterator_plan(root, (PartIteratorPath*)best_path, may_change);
                 change = *may_change;
             }
-            
+
             break;
 #ifdef PGXC
         case T_RemoteQuery:
@@ -817,7 +825,7 @@ Plan* create_stream_plan(PlannerInfo* root, StreamPath* best_path)
     stream->sort = NULL;
     stream->smpDesc.consumerDop = 1;
     stream->smpDesc.producerDop = subplan->dop;
-#ifdef ENABLE_MULTIPLE_NODES    
+#ifdef ENABLE_MULTIPLE_NODES
     stream->smpDesc.distriType = REMOTE_DISTRIBUTE;
 #else
     stream->smpDesc.distriType = LOCAL_DISTRIBUTE;
@@ -1071,9 +1079,6 @@ static Plan* create_scan_plan(PlannerInfo* root, Path* best_path)
     if (!CheckPathUseGlobalPartIndex(best_path)) {
         (void*)setPartitionParam(root, plan, best_path->parent);
     }
-#ifdef ENABLE_MULTIPLE_NODES
-    (void*)setBucketInfoParam(root, plan, best_path->parent);
-#endif
     /*
      * If there are any pseudoconstant clauses attached to this node, insert a
      * gating Result node that evaluates the pseudoconstants as one-time
@@ -1871,7 +1876,7 @@ static BaseResult* create_result_plan(PlannerInfo* root, ResultPath* best_path)
             Assert(best_path->path.parent == NULL);
             tlist = NIL;
         }
-        
+
     }
 
     /* best_path->quals is just bare clauses */
@@ -2236,13 +2241,13 @@ static Plan* create_unique_plan(PlannerInfo* root, UniquePath* best_path)
         newtlist = subplan->targetlist;
         numGroupCols = list_length(uniq_exprs);
         groupCollations = (Oid*)palloc(numGroupCols * sizeof(Oid));
- 
+
         groupColPos = 0;
         foreach(l, uniq_exprs)
         {
             Node* uniqexpr = (Node*)lfirst(l);
             TargetEntry *tle = NULL;
- 
+
             tle = tlist_member(uniqexpr, newtlist);
             if (tle == NULL) /* shouldn't happen */
                 ereport(ERROR, (errmodule(MOD_OPT),
@@ -2616,7 +2621,7 @@ static List* fix_tsstore_scan_qual(PlannerInfo* root, List* qpqual)
         fixed_quals = lappend(fixed_quals, clause);
     }
 
-    return fixed_quals; 
+    return fixed_quals;
 }
 #endif   /* ENABLE_MULTIPLE_NODES */
 
@@ -2881,51 +2886,51 @@ static TsStoreScan* create_tsstorescan_plan(PlannerInfo* root, Path* best_path, 
     TsStoreScan* scan_plan = NULL;
     Index scan_relid = best_path->parent->relid;
     RangeTblEntry* rte = NULL;
- 
+
     /* build tsstore scan tlist, should only contain columns referenced, one column at least */
     if (tlist != NIL) {
-        list_free_ext(tlist); 
+        list_free_ext(tlist);
     }
     tlist = build_relation_tlist(best_path->parent);
     if (tlist == NIL) {
         tlist = build_one_column_tlist(root, best_path->parent);
     }
-    
+
     /* Sort clauses into best execution order */
     scan_clauses = order_qual_clauses(root, scan_clauses);
- 
+
     /* Reduce RestrictInfo list to bare expressions; ignore pseudoconstants */
     scan_clauses = extract_actual_clauses(scan_clauses, false);
- 
+
     scan_plan = make_tsstorescan(tlist, scan_clauses, scan_relid);
- 
+
     rte = planner_rt_fetch(scan_relid, root);
     if (rte->tablesample != NULL) {
         ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                  errmsg("Unsupported Table Sample FOR TIMESERIES.")));
     }
- 
+
     scan_plan->relStoreLocation = best_path->parent->relStoreLocation;
- 
+
 #ifdef STREAMPLAN
-    add_distribute_info(root, &scan_plan->plan, scan_relid, best_path, scan_clauses);   
+    add_distribute_info(root, &scan_plan->plan, scan_relid, best_path, scan_clauses);
 #endif
- 
+
     // set replica info.
     if (IsExecNodesReplicated(scan_plan->plan.exec_nodes)) {
         scan_plan->is_replica_table = true;
     }
-    
+
     copy_path_costsize(&scan_plan->plan, best_path);
- 
+
     // Add some hints for better performance
     scan_plan->selectionRatio = scan_plan->plan.plan_rows / best_path->parent->tuples;
- 
+
     /*Fix the qual to support pushing predicate down to tsstore scan.*/
     scan_plan->tsstorequal = (u_sess->attr.attr_sql.enable_csqual_pushdown ?
                               fix_tsstore_scan_qual(root, scan_clauses) : NIL);
- 
+
     return scan_plan;
  }
 #endif   /* ENABLE_MULTIPLE_NODES */
@@ -3551,11 +3556,9 @@ static Plan* create_bitmap_subplan(PlannerInfo* root, Path* bitmapqual, List** q
         inherit_plan_locator_info(plan, indexscan);
 #endif
 
-        BitmapIndexScan* btindexscan = (BitmapIndexScan*)plan;
-        btindexscan->scan.bucketInfo = bitmapqual->parent->bucketInfo;
         /* Global partition index don't need set part interator infomartition */
         if (root->isPartIteratorPlanning && !CheckIndexPathUseGPI(ipath)) {
-            btindexscan = (BitmapIndexScan*)plan;
+            BitmapIndexScan* btindexscan = (BitmapIndexScan*)plan;
             btindexscan->scan.isPartTbl = true;
             btindexscan->scan.itrs = root->curItrs;
             btindexscan->scan.pruningInfo = bitmapqual->parent->pruning_result;
@@ -3683,7 +3686,7 @@ static TidRangeScan* create_tidrangescan_plan(PlannerInfo* root, TidRangePath* b
     /* Reduce RestrictInfo lists to bare expressions; ignore pseudoconstants */
     tidrangequals = extract_actual_clauses(tidrangequals, false);
     scan_clauses = extract_actual_clauses(scan_clauses, false);
-    
+
     /* Replace any outer-relation variables with nestloop params */
     if (best_path->path.param_info)
     {
@@ -3776,7 +3779,7 @@ static SubqueryScan* create_subqueryscan_plan(PlannerInfo* root, Path* best_path
     /* If we apply row hint, modify rows of subplan as well */
     if (scan_clauses == NIL)
         scan_plan->subplan->plan_rows = scan_plan->scan.plan.plan_rows;
-    
+
     return scan_plan;
 }
 
@@ -4490,7 +4493,7 @@ static List* build_one_column_tlist(PlannerInfo* root, RelOptInfo* rel)
 
     switch (rte->rtekind) {
         case RTE_RELATION: {
-              
+
               Expr *colexpr = NULL;
               /* append plan need a real tlist for later mark_distribute_setop() */
               if (u_sess->opt_cxt.is_under_append_plan) {
@@ -4515,7 +4518,7 @@ static List* build_one_column_tlist(PlannerInfo* root, RelOptInfo* rel)
 
                   relation_close(relation, AccessShareLock);
 
-              } 
+              }
 
               /* otherwise, use a Dummy tlist */
               if (colexpr == NULL) {
@@ -4616,7 +4619,7 @@ static ForeignScan* create_foreignscan_plan(PlannerInfo* root, ForeignPath* best
      * Assign task to the datanodes where target table exists so that
      * the error information will be saved only in these nodes.
      */
-    scan_plan = rel->fdwroutine->GetForeignPlan(root, rel, 
+    scan_plan = rel->fdwroutine->GetForeignPlan(root, rel,
         target_rte == NULL ? scan_relid : target_rte->relid,
         best_path, tlist, scan_clauses, outer_plan);
 
@@ -5264,7 +5267,7 @@ static void  extract_actual_asofjoin_clauses(List* restrictinfo_list, List** joi
                 *joinquals = lappend(*joinquals, clause);
                 rinfo->outer_is_left = true;
             }
-        } 
+        }
     }
 }
 
@@ -5683,8 +5686,8 @@ static HashJoin* create_hashjoin_plan(PlannerInfo* root, HashPath* best_path, Pl
 
     /* If we expect batching, suppress excess columns in outer tuples too */
     if (best_path->num_batches > 1 ||
-        (u_sess->attr.attr_sql.enable_vector_engine && 
-         u_sess->attr.attr_sql.vectorEngineStrategy != OFF_VECTOR_ENGINE && 
+        (u_sess->attr.attr_sql.enable_vector_engine &&
+         u_sess->attr.attr_sql.vectorEngineStrategy != OFF_VECTOR_ENGINE &&
          u_sess->attr.attr_sql.enable_vector_targetlist))
         disuse_physical_tlist(root, outer_plan, best_path->jpath.outerjoinpath);
 
@@ -6945,7 +6948,7 @@ Plan* create_globalpartInterator_plan(PlannerInfo* root, PartIteratorPath* pIter
                 int record_dop = plan->dop;
                 inherit_plan_locator_info(plan, piterIndexPlan);
                 /*
-                 * For append path, it could be paralleized only if all the paths are parallelized, 
+                 * For append path, it could be paralleized only if all the paths are parallelized,
                  * we have managed it in optplan_make_append(), do not bother here.
                  */
                 plan->dop = record_dop;
@@ -6974,7 +6977,7 @@ Plan* create_globalpartInterator_plan(PlannerInfo* root, PartIteratorPath* pIter
 
     if (isPartiteratorElimination(root, pIterpath->subPath->parent, plan)) {
         plan = plan->lefttree;
-        ((Scan *)plan)->partition_iterator_elimination = true;
+        GetPartitionScan(plan)->partition_iterator_elimination = true;
     }
 
     return plan;
@@ -7220,7 +7223,7 @@ static FunctionScan* make_functionscan(List* qptlist, List* qpqual,
                                             LOCAL_DISTRIBUTE : stream->smpDesc.distriType;
         }
     } else {
-        /* 
+        /*
          * if functionscan is disallowed to smp, and cursorPlan has stream node,
          * rebuild non-smp plan. For example, subplan is not support smp.
          */
@@ -8135,12 +8138,12 @@ SortGroup* make_sortgroup(PlannerInfo* root, Plan* lefttree, int numCols, AttrNu
 #ifdef STREAMPLAN
     inherit_plan_locator_info((Plan*)node, lefttree);
 #endif
-    
-    cost_sort_group(&sort_path, 
-                    root, 
-                    lefttree->total_cost, 
-                    lefttree->plan_rows, 
-                    lefttree->plan_width, 
+
+    cost_sort_group(&sort_path,
+                    root,
+                    lefttree->total_cost,
+                    lefttree->plan_rows,
+                    lefttree->plan_width,
                     0.0,
                     u_sess->opt_cxt.op_work_mem,
                     dNumGroup);
@@ -8159,7 +8162,7 @@ SortGroup* make_sortgroup(PlannerInfo* root, Plan* lefttree, int numCols, AttrNu
     node->sortOperators = sortOperators;
     node->collations = collations;
     node->nullsFirst = nullsFirst;
-    return node;   
+    return node;
 }
 
 /*
@@ -8921,7 +8924,7 @@ Agg* make_agg(PlannerInfo* root, List* tlist, List* qual, AggStrategy aggstrateg
         plan_rows = clamp_row_est(plan_rows * DEFAULT_MATCH_SEL);
 
     if (plan->exec_nodes ==NULL) {
-        
+
     } else if (plan->exec_nodes->baselocatortype == LOCATOR_TYPE_REPLICATED && is_execute_on_datanodes(plan)) {
         plan->multiple = 1.0;
         plan->plan_rows = plan_rows;
@@ -9665,13 +9668,13 @@ Plan* make_stream_sort(PlannerInfo* root, Plan* lefttree)
 /*
  * for correlated replicate plan like:
  *    HashJoin
- *      Scan t1 
+ *      Scan t1
  *      Limit 1 (on all dns)
  *         Scan t2 -replicate table, correlate qual: (t1.b=t2.b)
  * the results for limit 1 is not stable for each execution of dn,
  * so a Sort is added
  *    HashJoin
- *      Scan t1 
+ *      Scan t1
  *      Limit 1 (on all dns)
  *        Sort --to keep results on each dn stable
  *         Scan t2 -replicate table, correlate qual: (t1.b=t2.b)
@@ -9700,7 +9703,7 @@ Plan* add_sort_for_correlated_replicate_limit_plan(PlannerInfo* root,
     if (sortPlan != NULL) {
         result_plan = (Plan*)make_limit(root, sortPlan, limitOffset, limitCount, offset_est, count_est);
     } else {
-        /* 
+        /*
          * oops, cannot add sort above lefttree since the targetlist does not support sort op
          * later shall add a dummy tlist for sort
          */
@@ -9709,7 +9712,7 @@ Plan* add_sort_for_correlated_replicate_limit_plan(PlannerInfo* root,
 
     return result_plan;
 }
-                                                                
+
 /*
  * Why we add a broadcast stream on sort-limit plan after we pick a single dn ?
  * -----------------------------------------------------------------------------
@@ -9917,7 +9920,7 @@ BaseResult* make_result(PlannerInfo* root, List* tlist, Node* resconstantqual, P
     plan->righttree = NULL;
     node->resconstantqual = resconstantqual;
 
-    /* 
+    /*
      * We currently apply this optimization in multiple nodes mode only
      * while sticking to the original plans in the single node mode, because
      * dummy path implementation for single node mode has not been completed yet.
@@ -10416,7 +10419,7 @@ ModifyTable* make_modifytable(CmdType operation, bool canSetTag, List* resultRel
         }
 
         /*
-         * If the FROM clause is empty, append a dummy RTE_RESULT RTE at the end of the parse->rtable 
+         * If the FROM clause is empty, append a dummy RTE_RESULT RTE at the end of the parse->rtable
          * during subquery_planner. For that case, vec_output should be false.
          */
         RangeTblEntry* result_add = root->simple_rte_array[root->simple_rel_array_size - 1];
@@ -10682,28 +10685,29 @@ bool is_projection_capable_plan(Plan* plan)
     return true;
 }
 
+Scan* GetPartitionScan(Plan* plan)
+{
+    while (plan != NULL && (IsA(plan, RowToVec) || IsA(plan, VecToRow))) {
+        plan = plan->lefttree;
+    }
+    if (plan != NULL && (IsA(plan, SeqScan) || IsA(plan, IndexScan) || IsA(plan, IndexOnlyScan) ||
+        IsA(plan, BitmapHeapScan) || IsA(plan, BitmapIndexScan) || IsA(plan, TidScan) || IsA(plan, AnnIndexScan) ||
+        IsA(plan, CStoreScan) || IsA(plan, CStoreIndexScan) || IsA(plan, CStoreIndexCtidScan) ||
+        IsA(plan, CStoreIndexHeapScan))) {
+        return (Scan*)plan;
+    }
+    return NULL;
+}
+
 bool IsPlanForPartitionScan(Plan* plan)
 {
-    if (plan == NULL) {
-        return false;
-    }
-    if (IsA(plan, SeqScan) || IsA(plan, IndexScan) || IsA(plan, IndexOnlyScan) || IsA(plan, BitmapHeapScan) ||
-        IsA(plan, BitmapIndexScan) || IsA(plan, TidScan) || IsA(plan, VecToRow) || IsA(plan, AnnIndexScan)) {
-        return true;
-    }
-    if (IsA(plan, CStoreScan) || IsA(plan, CStoreIndexScan) || IsA(plan, CStoreIndexCtidScan) ||
-        IsA(plan, CStoreIndexHeapScan) || IsA(plan, RowToVec)) {
-        return true;
-    }
-    return false;
+    return GetPartitionScan(plan) != NULL;
 }
 
 static bool isPartiteratorElimination(PlannerInfo *root, RelOptInfo *relopt, Plan* plan)
 {
-    if (!u_sess->attr.attr_sql.partition_iterator_elimination) {
-        return false;
-    }
-    if (!IsPlanForPartitionScan(plan->lefttree)) {
+    if (!u_sess->attr.attr_sql.partition_iterator_elimination || relopt->partItrs != 1 ||
+        !IsA(plan, PartIterator) || !IsPlanForPartitionScan(plan->lefttree)) {
         return false;
     }
 
@@ -10711,8 +10715,10 @@ static bool isPartiteratorElimination(PlannerInfo *root, RelOptInfo *relopt, Pla
     Index varno = relopt->relid;
     RangeTblEntry *rte = planner_rt_fetch(varno, root);
     Relation rel = relation_open(rte->relid, NoLock);
-    if (RelationIsCommonPartitioned(rel) && relopt->partItrs == 1) {
+    if (RelationIsCommonPartitioned(rel)) {
         result = true;
+    } else if (RelationIsSubPartitioned(rel)) {
+        result = PrunesToSingleSubpartition(relopt);
     }
     relation_close(rel, NoLock);
 
@@ -10771,54 +10777,6 @@ static Plan* setPartitionParam(PlannerInfo* root, Plan* plan, RelOptInfo* rel)
     return plan;
 }
 
-#ifdef ENABLE_MULTIPLE_NODES
-static Plan* setBucketInfoParam(PlannerInfo* root, Plan* plan, RelOptInfo* rel)
-{
-    if (rel->bucketInfo != NULL) {
-        if (!PointerIsValid(plan) || !PointerIsValid(rel) || !PointerIsValid(root)) {
-            ereport(ERROR,
-                (errmodule(MOD_OPT),
-                    (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
-                        errmsg("Fail to create path for partitioned table by the lack of info"))));
-        }
-        switch (plan->type) {
-            case T_SeqScan:
-            case T_CStoreScan:
-#ifdef ENABLE_HTAP
-            case T_IMCStoreScan:
-#endif
-            case T_IndexScan:
-            case T_IndexOnlyScan:
-            case T_AnnIndexOnlyScan:
-            case T_BitmapHeapScan:
-            case T_BitmapIndexScan:
-            case T_TidScan:
-            case T_CStoreIndexScan:
-            case T_CStoreIndexCtidScan:
-            case T_CStoreIndexHeapScan: {
-                Scan* scan = (Scan*)plan;
-                if (rel->bucketInfo->buckets == NIL &&
-                    plan->exec_nodes->bucketid != INVALID_BUCKET_ID) {
-                     /* we use bucketid computed by GetRelationNodes */
-                     scan->bucketInfo = makeNode(BucketInfo);
-                     scan->bucketInfo->buckets = lappend_int(scan->bucketInfo->buckets, plan->exec_nodes->bucketid);
-                } else {
-                     /* we use bucketid computed by BucketPruningMain */
-                     scan->bucketInfo = rel->bucketInfo;
-                }
-            } break;
-            default:
-                ereport(ERROR,
-                    (errmodule(MOD_OPT),
-                        (errcode(ERRCODE_UNEXPECTED_NODE_STATE),
-                            errmsg("Only Scan operator have BucketInfo attribute"))));
-                break;
-        }
-    }
-
-    return plan;
-}
-#endif
 #ifdef PGXC
 /*
  * Wrapper functions to expose some functions to PGXC planner. These functions

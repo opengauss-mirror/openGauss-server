@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * nodeModifyTable.h
@@ -24,7 +36,7 @@ typedef TupleTableSlot* (*ExecUpdateMtd)(ItemPointer, Oid, Oid, HeapTupleHeader,
 extern ModifyTableState* ExecInitModifyTable(ModifyTable* node, EState* estate, int eflags);
 extern void ExecEndModifyTable(ModifyTableState* node);
 extern void ExecReScanModifyTable(ModifyTableState* node);
-extern void RecordDeletedTuple(Oid relid, int2 bucketid, const ItemPointer tupleid, const Relation deldelta_rel);
+extern void RecordDeletedTuple(Oid relid, const ItemPointer tupleid, const Relation deldelta_rel);
 extern bool CanUseHeapMultiInsert(Relation rel, const TriggerDesc* trigDesc, UpsertAction upsertAction, bool isReplace);
 
 /* May move all resizing declaration to appropriate postion sometime. */
@@ -42,10 +54,10 @@ extern bool ClusterResizingInProgress();
 extern void RelationGetNewTableName(Relation rel, char* newtable_name);
 extern bool RelationInClusterResizingWriteErrorMode(const Relation rel);
 
-extern TupleTableSlot* ExecDelete(ItemPointer tupleid, Oid deletePartitionOid, int2 bucketid, HeapTupleHeader oldtuple,
+extern TupleTableSlot* ExecDelete(ItemPointer tupleid, Oid deletePartitionOid, HeapTupleHeader oldtuple,
     TupleTableSlot* planSlot, EPQState* epqstate, ModifyTableState* node, bool canSetTag);
 
-extern TupleTableSlot* ExecUpdate(ItemPointer tupleid, Oid oldPartitionOid, int2 bucketid, HeapTupleHeader oldtuple,
+extern TupleTableSlot* ExecUpdate(ItemPointer tupleid, Oid oldPartitionOid, HeapTupleHeader oldtuple,
     TupleTableSlot* slot, TupleTableSlot* planSlot, EPQState* epqstate, ModifyTableState* node, bool canSetTag,
     bool partKeyUpdate, TM_Result* uresultp = NULL, char* partExprKeyStr = NULL, TM_FailureData* tmfd = NULL);
 
@@ -68,7 +80,7 @@ extern void ExecComputeStoredGenerated(ResultRelInfo *resultRelInfo, EState *est
     Tuple oldtuple, CmdType cmdtype);
 
 extern bool ExecComputeStoredUpdateExpr(ResultRelInfo *resultRelInfo, EState *estate, TupleTableSlot *slot, Tuple tuple,
-    CmdType cmdtype, ItemPointer otid, Oid oldPartitionOid, int2 bucketid);
+    CmdType cmdtype, ItemPointer otid, Oid oldPartitionOid);
 
 /* whether the relation has on default update constrain */
 inline bool ExecHasDefaultUpdateExpr(TupleDesc rd_att)

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
- * http://license.coscl.org.cn/MulanPSL2
- *
+ *          http://license.coscl.org.cn/MulanPSL2
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * storage_exrto_file.cpp
@@ -184,16 +182,16 @@ static ExRTOFileState *exrto_open_file(SMgrRelation reln, ForkNumber forknum, Bl
 
     return state;
 }
- 
+
 bool exrto_check_unlink_relfilenode(const RelFileNode rnode)
 {
     HTAB *relfilenode_hashtbl = g_instance.bgwriter_cxt.unlink_rel_hashtbl;
     bool found = false;
- 
+
     LWLockAcquire(g_instance.bgwriter_cxt.rel_hashtbl_lock, LW_SHARED);
     (void)hash_search(relfilenode_hashtbl, &(rnode), HASH_FIND, &found);
     LWLockRelease(g_instance.bgwriter_cxt.rel_hashtbl_lock);
- 
+
     return found;
 }
 
@@ -238,7 +236,7 @@ void exrto_init(void)
 void exrto_close(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum)
 {
     ExRTOFileState* state = (ExRTOFileState*)reln->fileState;
- 
+
     /* No work if already closed */
     if (state == NULL) {
         return;
@@ -546,7 +544,7 @@ void exrto_truncate(SMgrRelation reln, ForkNumber forknum, BlockNumber nblocks)
     if (curnblk == 0) {
         return;
     }
-    
+
     if (nblocks > curnblk) {
         ereport(ERROR,
             (errcode_for_file_access(), errmsg("could not truncate file \"%s\" to %u blocks: it's only %u blocks now",
@@ -616,7 +614,7 @@ void exrto_writeback(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum
         }
         segnum_start = total_block_num / EXRTO_FILE_BLOCKS[type];
         segnum_end = (total_block_num + nblocks - 1) / EXRTO_FILE_BLOCKS[type];
- 
+
         if (segnum_start != segnum_end) {
             nflush = EXRTO_FILE_BLOCKS[type] - (uint32)(total_block_num % EXRTO_FILE_BLOCKS[type]);
         }

@@ -1,20 +1,18 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  *  vechashjoincodegen.cpp
- *        Routines to handle vector hashjoin nodes. We only focuse on 
+ *        Routines to handle vector hashjoin nodes. We only focuse on
  *          the CPU intensive part of hashjoin operation.
  * IDENTIFICATION
  *        src/gausskernel/runtime/codegen/vecexecutor/vechashjoincodegen.cpp
@@ -608,7 +606,7 @@ llvm::Function* VecHashJoinCodeGen::HashJoinCodeGen_normal(VecHashJoinState* nod
     DEFINE_CG_PTRTYPE(hashCellPtrType, "struct.hashCell");
     DEFINE_CG_PTRPTRTYPE(hashCellPtrPtrType, "struct.hashCell");
     DEFINE_CG_PTRTYPE(scalarVecPtrType, "class.ScalarVector");
-    
+
     DEFINE_CGVAR_INT8(int8_0, 0);
     DEFINE_CGVAR_INT8(int8_1, 1);
     DEFINE_CGVAR_INT32(int32_0, 0);
@@ -1134,7 +1132,7 @@ llvm::Function* VecHashJoinCodeGen::HashJoinCodeGen_fastpath(VecHashJoinState* n
     DEFINE_CG_PTRTYPE(HashJoinTblPtrType, "class.HashJoinTbl");
     DEFINE_CG_PTRTYPE(hashCellPtrType, "struct.hashCell");
     DEFINE_CG_PTRTYPE(scalarVecPtrType, "class.ScalarVector");
-    
+
     DEFINE_CGVAR_INT8(int8_0, 0);
     DEFINE_CGVAR_INT8(int8_1, 1);
     DEFINE_CGVAR_INT32(int32_0, 0);

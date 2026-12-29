@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeBitmapOr.cpp
  *	  routines to handle BitmapOr nodes.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -114,7 +124,6 @@ Node* MultiExecBitmapOr(BitmapOrState* node)
      */
     for (i = 0; i < nplans; i++) {
         PlanState* subnode = bitmapplans[i];
-        subnode->hbktScanSlot.currSlot = node->ps.hbktScanSlot.currSlot;
         TIDBitmap* subresult = NULL;
 
         /*
@@ -129,7 +138,6 @@ Node* MultiExecBitmapOr(BitmapOrState* node)
                 long maxbytes = u_sess->attr.attr_memory.work_mem * 1024L;
                 result = tbm_create(maxbytes,
                                     RelationIsGlobalIndex(((BitmapIndexScanState *)subnode)->biss_RelationDesc),
-                                    RelationIsCrossBucketIndex(((BitmapIndexScanState *)subnode)->biss_RelationDesc),
                                     RelationIsPartitioned(((BitmapIndexScanState *)subnode)->biss_RelationDesc),
                                     isUstore);
             }

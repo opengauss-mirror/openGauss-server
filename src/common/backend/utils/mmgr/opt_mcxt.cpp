@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * std_mcxt.cpp
@@ -52,7 +64,7 @@ static McxtOperationMethods OptMcxtOpMtd = {
     opt_MemoryContextDelete,
     opt_MemoryContextDeleteChildren,
     opt_MemoryContextDestroyAtThreadExit,
-    opt_MemoryContextReset,
+    opt_MemoryContextResetAndDeleteChildren,
     opt_MemoryContextSetParent
 #ifdef MEMORY_CONTEXT_CHECKING
     ,
@@ -282,8 +294,8 @@ void* opt_MemoryContextAllocZeroDebug(MemoryContext context, Size size, const ch
 /*
  * opt_MemoryContextAllocExtended
  *	  Allocate space within the specified context using the given flags.
- *   
- *    This method supports all three memory allocation flags which makes it   
+ *
+ *    This method supports all three memory allocation flags which makes it
  *    suitable for almost all circumstances.
  */
 void* opt_MemoryContextAllocExtendedDebug(MemoryContext context, Size size, int flags, const char* file, int line)
@@ -380,7 +392,7 @@ void opt_MemoryContextDeleteChildren(MemoryContext context, List* context_list)
     AssertArg(MemoryContextIsValid(context));
 
     while (context->firstchild != NULL)
-        MemoryContextDelete(context->firstchild); 
+        MemoryContextDelete(context->firstchild);
 }
 
 void opt_MemoryContextReset(MemoryContext context)
@@ -394,6 +406,16 @@ void opt_MemoryContextReset(MemoryContext context)
         (*context->methods->reset)(context);
         context->isReset = true;
     }
+}
+
+void opt_MemoryContextResetAndDeleteChildren(MemoryContext context)
+{
+    AssertArg(IsOptAllocSetContext(context));
+
+    if (context->firstchild != NULL)
+        opt_MemoryContextDeleteChildren(context, NULL);
+
+    opt_MemoryContextReset(context);
 }
 
 void opt_MemoryContextDestroyAtThreadExit(MemoryContext context)
@@ -468,7 +490,7 @@ opt_repalloc_noexcept_Debug(void* pointer, Size size, const char *file, int line
     return ret;
 }
 
-void* 
+void*
 opt_palloc_extended(Size size, int flags)
 {
     void* ret = NULL;

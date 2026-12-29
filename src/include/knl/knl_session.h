@@ -1,19 +1,16 @@
 /*
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 1996-2009, PostgreSQL Global Development Group
- * Portions Copyright (c) 1994, Regents of the University of California
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 1996-2009, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1994, Regents of the University of California
+ * Portions Copyright (c) 2021, openGauss Contributors
  * ---------------------------------------------------------------------------------------
  *
  * knl_session.h
@@ -159,8 +156,10 @@ typedef struct knl_u_executor_context {
 
     HTAB* PortalHashTable;
     unsigned int unnamed_portal_count;
+#ifdef ENABLE_MULTIPLE_NODES
     /* the single instance for statement retry controll per thread*/
     struct StatementRetryController* RetryController;
+#endif
 
     bool hasTempObject;
     bool DfsDDLIsTopLevelXact;
@@ -306,6 +305,9 @@ typedef struct knl_u_instrument_context {
     struct Qpid* gs_query_id;
 
     struct BufferUsage* pg_buffer_usage;
+
+    /* Allocated only by a preloaded pg_stat_statements module. */
+    struct PgssUsage* pgssUsage;
 
     int    plan_size;
 } knl_u_instrument_context;
@@ -2092,8 +2094,10 @@ typedef struct knl_u_storage_context {
 
     /* true if datanode is within the process of two phase commit */
     bool twoPhaseCommitInProgress;
+#ifdef ENABLE_MULTIPLE_NODES
     int32 dumpHashbucketIdNum;
     int2 *dumpHashbucketIds;
+#endif
 
     /* Pointers to shared state */
     // struct BufferStrategyControl* StrategyControl;
@@ -2670,15 +2674,11 @@ typedef struct knl_u_cache_context {
 
     struct HTAB* PartRelCache;
 
-    struct HTAB* BucketIdCache;
-
     struct HTAB* dn_hash_table;
 
     bool PartCacheNeedEOXActWork;
 
     bool PartRelCacheNeedEOXActWork;
-
-    bool bucket_cache_need_eoxact_work;
 
     bool cachedSequenceOidIsAutoInc;
 

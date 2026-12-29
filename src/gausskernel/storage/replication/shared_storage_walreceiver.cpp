@@ -1,5 +1,13 @@
 /*
- * Portions Copyright (c) 2021 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 2010-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 2021, openGauss Contributors
  *
@@ -371,7 +379,7 @@ bool shared_storage_connect(char *conninfo, XLogRecPtr *startpoint, char *slotna
 
     if (SS_DORADO_CLUSTER) {
         libpgConnected = libpqrcv_connect(conninfo, startpoint, slotname, channel_identifier);
-        return libpgConnected; 
+        return libpgConnected;
     }
 
     if (IS_SHARED_STORAGE_MODE) {
@@ -434,7 +442,7 @@ bool shared_storage_receive(int timeout, unsigned char *type, char **buffer, int
         }
     }
 
-    /* 
+    /*
      * When ss cluster replication enabled, no xlog will receive, so return false directly.
      * Xlog will replicated by Dorado synchronous replication.
      */

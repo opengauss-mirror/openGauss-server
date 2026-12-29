@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * postgres_ext.h
@@ -48,8 +60,6 @@ typedef unsigned int Oid;
 #define EXRTO_READ_SPECIAL_LSN (-7)
 #define EXRTO_SEGMENT_STANDBY_READ_BUCKETID (-16384)
 
-#define BUCKET_NODE_IS_VALID(bucket_node) ((bucket_node) > InvalidBktId && (bucket_node) < SegmentBktId)
-#define BUCKET_OID_IS_VALID(bucketOid) ((bucketOid) >= FirstNormalObjectId)
 #define BUCKET_NODE_IS_EXRTO_READ(bucket_node)               \
     ((bucket_node) == EXRTO_SEGMENT_STANDBY_READ_BUCKETID || \
     (bucket_node == EXRTO_READ_SPECIAL_LSN))

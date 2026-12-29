@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * timestamp.h
@@ -270,6 +282,12 @@ extern Datum generate_series_timestamptz(PG_FUNCTION_ARGS);
 extern Datum make_timestamp(PG_FUNCTION_ARGS);
 
 /* Internal routines (not fmgr-callable) */
+
+/* The offset in whole seconds must fit in an int even after negation. */
+static inline bool IsValidTimeZoneOffset(double seconds)
+{
+    return seconds > (double)PG_INT32_MIN && seconds < -(double)PG_INT32_MIN;
+}
 
 extern TimestampTz GetCurrentTimestamp(void);
 extern TimestampTz GetCurrentStatTime(void);

@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * xact.cpp
@@ -5,7 +16,6 @@
  *
  * See src/backend/access/transam/README for more information.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2010-2012 Postgres-XC Development Group
@@ -60,7 +70,6 @@
 #include "commands/trigger.h"
 #include "commands/sequence.h"
 #include "commands/verify.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "distributelayer/streamCore.h"
 #include "catalog/storage_xlog.h"
 #include "distributelayer/streamMain.h"
@@ -248,6 +257,7 @@ static void AtCleanup_Memory(void);
 static void AtAbort_ResourceOwner(void);
 static void AtCCI_LocalCache(void);
 static void AtCommit_Memory(void);
+static bool BM25BatchInsertStatePresent(void);
 static void AtStart_Cache(void);
 static void AtStart_Memory(void);
 static void AtStart_ResourceOwner(void);
@@ -326,13 +336,13 @@ void InitTopTransactionState(void)
 
 /* ----------------------------------------------------------------
  *      Transaction routines for store procedure
- *     
- * For supporting transaction state in transaction block(transaction is started 
- * by begin/start statement) transforms with transaction state in STP's. When the 
- * STP run in transaction started by begin/start statement and STP contains transaction 
- * statement, it should call SaveCurrentSTPTopTransactionState() to save Top 
+ *
+ * For supporting transaction state in transaction block(transaction is started
+ * by begin/start statement) transforms with transaction state in STP's. When the
+ * STP run in transaction started by begin/start statement and STP contains transaction
+ * statement, it should call SaveCurrentSTPTopTransactionState() to save Top
  * Transaction's state and restore transaction state with RestoreCurrentSTPTopTransactionState.
- * to keep the Top transaction state. 
+ * to keep the Top transaction state.
  *
  * ----------------------------------------------------------------
  */
@@ -343,16 +353,16 @@ void SaveCurrentSTPTopTransactionState()
 
     /* Only support call this in STP.*/
     if (u_sess->SPI_cxt._stack == NULL || !u_sess->SPI_cxt.is_stp) {
-        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE), 
+        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE),
             errmsg("SaveCurrentSTPTopTransactionState can only be called in STP.")));
     }
 
     /* TBLOCK_STARTED: the transaction block state when call or select STP immediately. */
     /* TBLOCK_INPROGRESS: the transaction block state when call or select STP in existed transactions. */
-    if (s->blockState != TBLOCK_STARTED 
+    if (s->blockState != TBLOCK_STARTED
         && s->blockState != TBLOCK_INPROGRESS) {
-        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE), 
-            errmsg("SaveCurrentSTPTopTransactionState: unexpected state %s", 
+        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE),
+            errmsg("SaveCurrentSTPTopTransactionState: unexpected state %s",
             BlockStateAsString(s->blockState))));
     }
 
@@ -366,23 +376,23 @@ void RestoreCurrentSTPTopTransactionState()
 
     /* Only support call this in STP.*/
     if (u_sess->SPI_cxt._stack == NULL || !u_sess->SPI_cxt.is_stp) {
-        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE), 
+        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE),
             errmsg("RestoreCurrentSTPTopTransactionState can only be called in STP.")));
     }
 
-    /* STP's transaction state can't be TBLOCK_DEFAULT. */	
+    /* STP's transaction state can't be TBLOCK_DEFAULT. */
     if (SavedSTPTransactionBlockState == TBLOCK_DEFAULT) {
-        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE), 
+        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE),
             errmsg("RestoreCurrentSTPTopTransactionState:NULL, call RestoreCurrentSTPTopTransactionState firstly.")));
     }
 
-    /* TBLOCK_STARTED: The transaction block state whatever call or select STP immediately or in */ 
+    /* TBLOCK_STARTED: The transaction block state whatever call or select STP immediately or in */
     /* outer transaction block. */
     /* TBLOCK_INPROGRESS: the transaction block state when call or select STP in existed sub transaction. */
     if (s->blockState != TBLOCK_STARTED
         && s->blockState != TBLOCK_INPROGRESS) {
-        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE), 
-            errmsg("RestoreCurrentSTPTopTransactionState: unexpected state %s", 
+        ereport(FATAL, (errcode(ERRCODE_INVALID_TRANSACTION_STATE),
+            errmsg("RestoreCurrentSTPTopTransactionState: unexpected state %s",
             BlockStateAsString(s->blockState))));
     }
 
@@ -392,11 +402,11 @@ void RestoreCurrentSTPTopTransactionState()
     SavedSTPTransactionState = TRANS_DEFAULT;
 }
 
-bool IsStpInOuterSubTransaction() 
+bool IsStpInOuterSubTransaction()
 {
     TransactionState s = CurrentTransactionState;
     if (s->blockState >= TBLOCK_SUBBEGIN
-        && u_sess->SPI_cxt.is_stp 
+        && u_sess->SPI_cxt.is_stp
         && s->nestingLevel > (u_sess->SPI_cxt.portal_stp_exception_counter
             + u_sess->plsql_cxt.stp_savepoint_cnt + 1)) {
         return true;
@@ -460,18 +470,18 @@ bool IsTransactionState(void)
     return (s->state == TRANS_INPROGRESS);
 }
 
-#ifdef ENABLE_MULTIPLE_NODES 
+#ifdef ENABLE_MULTIPLE_NODES
 static void CheckDeleteLock(bool is_commit)
 {
     ereport(DEBUG2, (errcode(ERRCODE_INVALID_TABLE_DEFINITION), errmsg("check delete query enter.")));
-    if (g_instance.attr.attr_common.enable_tsdb  && 
+    if (g_instance.attr.attr_common.enable_tsdb  &&
         Tsdb::TableStatus::GetInstance().is_in_deletion()) {
         Tsdb::TableStatus::GetInstance().remove_query();
     }
 
-    return;    
+    return;
 }
-#endif   /* ENABLE_MULTIPLE_NODES */ 
+#endif   /* ENABLE_MULTIPLE_NODES */
 
 bool WorkerThreadCanSeekAnotherMission(ThreadStayReason* reason)
 {
@@ -814,7 +824,7 @@ static void AssignTransactionId(TransactionState s)
         undo::UndoZone *uzone = undo::UndoZoneGroup::GetUndoZone(zone_id, true);
         uzone->set_max_xid(GetTopTransactionId());
     }
-    
+
     if (!isSubXact) {
         ProcXactHashTableAdd(s->transactionId, t_thrd.proc->pgprocno);
     }
@@ -1157,9 +1167,9 @@ bool TransactionIdIsCurrentTransactionId(TransactionId xid)
      * We always say that BootstrapTransactionId is "not my transaction ID"
      * even when it is (ie, during bootstrap).	Along with the fact that
      * transam.c always treats BootstrapTransactionId as already committed,
-     * this causes the heapam_visibility.c routines to see all tuples as 
-     * committed, which is what we need during bootstrap.  (Bootstrap mode 
-     * only inserts tuples, it never updates or deletes them, so all tuples 
+     * this causes the heapam_visibility.c routines to see all tuples as
+     * committed, which is what we need during bootstrap.  (Bootstrap mode
+     * only inserts tuples, it never updates or deletes them, so all tuples
      * can be presumed good immediately.)
      *
      * Likewise, InvalidTransactionId and FrozenTransactionId are certainly
@@ -1304,8 +1314,6 @@ static void AtStart_Memory(void)
     Assert(u_sess->top_transaction_mem_cxt == NULL);
 
     /* Create a toplevel context for the transaction. */
-    Assert(t_thrd.xact_cxt.PGXCBucketMap == NULL);
-
     u_sess->top_transaction_mem_cxt = AllocSetContextCreate(u_sess->top_mem_cxt, "TopTransactionContext",
                                                             ALLOCSET_DEFAULT_MINSIZE, ALLOCSET_DEFAULT_INITSIZE,
                                                             ALLOCSET_DEFAULT_MAXSIZE);
@@ -1387,7 +1395,7 @@ CommitSeqNo getLocalNextCSN()
 
 void UpdateNextMaxKnownCSN(CommitSeqNo csn)
 {
-    /* 
+    /*
      * GTM-Free mode use getLocalNextCSN to update nextCommitSeqNo,
      * GTM mode update nextCommitSeqNo in UpdateCSNAtTransactionCommit.
      * GTM-Lite mode update nextCommitSeqNo in this function.
@@ -1898,8 +1906,26 @@ static void AtCCI_LocalCache(void)
     CommandEndInvalidationMessages();
 }
 
+/*
+ * BM25 records index OIDs in the top transaction context.  A subtransaction
+ * can abort its XID while leaving that top-level list in place, so the XID
+ * alone is not a safe indication that the list needs to be cleared.
+ */
+static bool BM25BatchInsertStatePresent(void)
+{
+    const knl_u_bm25_context *bm25_ctx = &u_sess->bm25_ctx;
+    return bm25_ctx->indexOids != NIL || OidIsValid(bm25_ctx->indexOidForCount) ||
+        bm25_ctx->insertTupleNum != 0 || TransactionIdIsValid(bm25_ctx->insertXid);
+}
+
 static void AtCommit_Memory(void)
 {
+    /* PREPARE also releases the transaction context. Clear the BM25 session
+     * record whenever the transaction left any BM25 state behind. */
+    if (unlikely(BM25BatchInsertStatePresent())) {
+        BM25BatchInsertResetRecord();
+    }
+
     /*
      * Now that we're "out" of a transaction, have the system allocate things
      * in the top memory context instead of per-transaction contexts.
@@ -1916,10 +1942,6 @@ static void AtCommit_Memory(void)
         u_sess->pcache_cxt.action = NULL;
     }
 
-    t_thrd.xact_cxt.PGXCBucketMap = NULL;
-    t_thrd.xact_cxt.PGXCBucketCnt = 0;
-    t_thrd.xact_cxt.PGXCGroupOid = InvalidOid;
-    t_thrd.xact_cxt.PGXCNodeId = -1;
     t_thrd.xact_cxt.ActiveLobRelid = InvalidOid;
 
     CStoreMemAlloc::Reset();
@@ -2223,7 +2245,7 @@ static TransactionId RecordTransactionAbort(bool isSubXact)
             t_thrd.proc->procArrayGroupSubXactXids = children;
             t_thrd.proc->procArrayGroupSubXactLatestXid = latestXid;
             XidCacheRemoveRunningXids(t_thrd.proc, t_thrd.pgxact);
-            
+
             /* clear the group member cache after XidCacheRemoveRunningXids*/
             t_thrd.proc->procArrayGroupMemberXid = InvalidTransactionId;
             t_thrd.proc->procArrayGroupSubXactNXids = 0;
@@ -2313,6 +2335,11 @@ static void AtCleanup_Memory(void)
 {
     Assert(StreamThreadAmI() || IsBgWorkerProcess() || CurrentTransactionState->parent == NULL);
 
+    /* Clear session pointers if an early abort skipped the index cleanup. */
+    if (BM25BatchInsertStatePresent()) {
+        BM25BatchInsertResetRecord();
+    }
+
     /*
      * Now that we're "out" of a transaction, have the system allocate things
      * in the top memory context instead of per-transaction contexts.
@@ -2338,10 +2365,6 @@ static void AtCleanup_Memory(void)
     t_thrd.asy_cxt.upperPendingNotifies = NULL;
 
     CurrentTransactionState->curTransactionContext = NULL;
-    t_thrd.xact_cxt.PGXCBucketMap = NULL;
-    t_thrd.xact_cxt.PGXCBucketCnt = 0;
-    t_thrd.xact_cxt.PGXCGroupOid = InvalidOid;
-    t_thrd.xact_cxt.PGXCNodeId = -1;
 }
 
 /* CleanupSubTransaction stuff */
@@ -2384,8 +2407,10 @@ static void StartTransaction(bool begin_on_gtm)
     t_thrd.xact_cxt.bInAbortTransaction = false;
     t_thrd.xact_cxt.handlesDestroyedInCancelQuery = false;
 
+#ifdef ENABLE_MULTIPLE_NODES
     /* enable CN retry by transaction flag */
     StmtRetrySetTransactionCommitFlag(false);
+#endif
 
     /* check the current transaction state */
     if (s->state != TRANS_DEFAULT) {
@@ -2587,7 +2612,7 @@ static void StartTransaction(bool begin_on_gtm)
     ResetPartitionLockInfo();
 #endif
 
-    /* 
+    /*
      * Get node group status and save in cache,
      * if we are doing two phase commit, skip init cache.
      */
@@ -2663,8 +2688,7 @@ static void CommitTransaction(bool STP_commit)
     ResetPartitionLockInfo();
 #endif
 
-    if (unlikely(TransactionIdIsValid(u_sess->bm25_ctx.insertXid) &&
-        TransactionIdIsCurrentTransactionId(u_sess->bm25_ctx.insertXid))) {
+    if (unlikely(BM25BatchInsertStatePresent())) {
         BM25BatchInsertResetRecord();
     }
 
@@ -2770,7 +2794,7 @@ static void CommitTransaction(bool STP_commit)
                  * and that will lead to transaction abortion.
                  */
                 Assert(GlobalTransactionIdIsValid(s->transactionId));
-                
+
                 /* let gs_clean know local prepared xact is running */
                 t_thrd.pgxact->prepare_xid = GetCurrentTransactionIdIfAny();
 
@@ -2879,7 +2903,9 @@ static void CommitTransaction(bool STP_commit)
             (void)LWLockAcquire(BarrierLock, LW_SHARED);
             barrierLockHeld = true;
             FinishPreparedTransaction(u_sess->xact_cxt.savePrepareGID, true);
+#ifdef ENABLE_MULTIPLE_NODES
             StmtRetrySetTransactionCommitFlag(true);
+#endif
         } else {
             /*
              * Run Remote prepare on the remote nodes.
@@ -2956,8 +2982,10 @@ static void CommitTransaction(bool STP_commit)
      */
     latestXid = RecordTransactionCommit();
 
+#ifdef ENABLE_MULTIPLE_NODES
     if (TwoPhaseCommit)
         StmtRetrySetTransactionCommitFlag(true);
+#endif
 
     /*
      * Delete sequence record from GTM
@@ -3095,7 +3123,6 @@ static void CommitTransaction(bool STP_commit)
 
     AtEOXact_PartitionCache(true);
 
-    AtEOXact_BucketCache(true);
     AtEOXact_OpfusionReuse();
     /*
      * Make catalog changes visible to all backends.  This has to happen after
@@ -3110,9 +3137,18 @@ static void CommitTransaction(bool STP_commit)
         g_instance.plan_cache->Commit();
     }
 
-#ifdef ENABLE_MOT
-    /* Post commit cleanup of MOT JIT sources. */
-    CallXactCallbacks(XACT_EVENT_POST_COMMIT_CLEANUP);
+#if defined(ENABLE_MOT) || defined(USE_SPQ)
+    /*
+     * MOT releases dropped JIT sources here. SPQ commits prepared workers
+     * here, after RecordTransactionCommit and ProcArrayEndTransaction made
+     * the coordinator's decision visible (SPQ forces a WAL flush for 2PC).
+     * XACT_EVENT_COMMIT is
+     * too early for that: it runs before the local commit record is written.
+     * Transaction locks and memory must survive the remote commit/cleanup.
+     */
+    if (u_sess->xact_cxt.Xact_callbacks != NULL) {
+        CallXactCallbacks(XACT_EVENT_POST_COMMIT_CLEANUP);
+    }
 #endif
 
     /*
@@ -3235,10 +3271,10 @@ static void CommitTransaction(bool STP_commit)
     AtEOXact_Remote();
     /* flush all profile log about this worker thread */
     flush_plog();
-#ifdef ENABLE_MULTIPLE_NODES 
+#ifdef ENABLE_MULTIPLE_NODES
     CheckDeleteLock(true);
     Tsdb::PartCacheMgr::GetInstance().commit_item();
-#endif   /* ENABLE_MULTIPLE_NODES */        
+#endif   /* ENABLE_MULTIPLE_NODES */
     print_leak_warning_at_commit();
 #ifdef ENABLE_MULTIPLE_NODES
     closeAllVfds();
@@ -3466,6 +3502,13 @@ static void PrepareTransaction(bool STP_commit)
         ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("cannot PREPARE a transaction that has exported snapshots")));
 
+#ifndef ENABLE_MULTIPLE_NODES
+    /* Serialize partition DDL with readers before recording the two-phase
+     * lock state, so the prepared transaction retains the commit barrier.
+     */
+    LockPartitionDDLOperation();
+#endif
+
     /* Prevent cancel/die interrupt while cleaning up */
     HOLD_INTERRUPTS();
 
@@ -3558,7 +3601,6 @@ static void PrepareTransaction(bool STP_commit)
 
     AtEOXact_PartitionCache(true);
 
-    AtEOXact_BucketCache(true);
 
     AtEOXact_OpfusionReuse();
 
@@ -3647,6 +3689,13 @@ static void PrepareTransaction(bool STP_commit)
     t_thrd.utils_cxt.TopTransactionResourceOwner = NULL;
 
     AtCommit_RelationSync();
+
+#ifndef ENABLE_MULTIPLE_NODES
+    /* PREPARE also deletes the transaction context that owns these lists.
+     * Clear the session pointers before the next transaction can reuse them.
+     */
+    ResetPartitionLockInfo();
+#endif
 
     AtCommit_Memory();
 
@@ -3742,11 +3791,11 @@ static void AbortTransaction(bool PerfectRollback, bool STP_rollback)
      */
     AtAbort_ResourceOwner();
 
-#ifdef ENABLE_MULTIPLE_NODES 
+#ifdef ENABLE_MULTIPLE_NODES
     /* check and release delete LW lock for timeseries store */
     CheckDeleteLock(false);
     Tsdb::PartCacheMgr::GetInstance().abort_item();
-#endif   /* ENABLE_MULTIPLE_NODES */   
+#endif   /* ENABLE_MULTIPLE_NODES */
 
     /* CStoreMemAlloc Reset is not allowed interrupt */
     CStoreMemAlloc::Reset();
@@ -3755,12 +3804,6 @@ static void AbortTransaction(bool PerfectRollback, bool STP_rollback)
     CStoreAbortCU();
     /* abort async io, must before LWlock release */
     AbortAsyncListIO();
-
-    /* when insert data failed, set bm25 index flag if exist */
-    if (unlikely(TransactionIdIsValid(u_sess->bm25_ctx.insertXid) &&
-        TransactionIdIsCurrentTransactionId(u_sess->bm25_ctx.insertXid))) {
-        BM25BatchInsertAbort();
-    }
 
     /*
      * clean urecvec when transaction is aborted
@@ -4036,9 +4079,14 @@ static void AbortTransaction(bool PerfectRollback, bool STP_rollback)
         AtEOXact_RelationCache(false);
         AtEOXact_FreeTupleDesc();
         AtEOXact_PartitionCache(false);
-        AtEOXact_BucketCache(false);
         AtEOXact_OpfusionReuse();
         AtEOXact_Inval(false);
+        /* Resolve BM25 indexes after aborted catalog changes and cache
+         * invalidations have been undone. A partition may have been dropped
+         * after a BM25 write; its original catalog entry is visible again now.
+         * Keep transaction locks and storage until this cleanup has finished.
+         */
+        BM25BatchInsertAbort();
         smgrDoPendingDeletes(false);
         release_conn_to_compute_pool();
         release_pgfdw_conn();
@@ -4423,13 +4471,16 @@ void CommitTransactionCommand(bool STP_commit)
             /* Stream thread just run in top transaction state even in sub xact */
             Assert(!StreamThreadAmI());
             do {
-                for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-                    if (IS_VALID_UNDO_REC_PTR(s->latest_urp[i])) {
-                        s->parent->latest_urp[i] = s->latest_urp[i];
-                        s->parent->latest_urp_xact[i] = s->latest_urp[i];
+                /* The parent needs the child's undo range if the outer transaction later rolls back. */
+                if (g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery) {
+                    for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+                        if (IS_VALID_UNDO_REC_PTR(s->latest_urp[i])) {
+                            s->parent->latest_urp[i] = s->latest_urp[i];
+                            s->parent->latest_urp_xact[i] = s->latest_urp[i];
+                        }
+                        if (!IS_VALID_UNDO_REC_PTR(s->parent->first_urp[i]))
+                            s->parent->first_urp[i] = s->first_urp[i];
                     }
-                    if (!IS_VALID_UNDO_REC_PTR(s->parent->first_urp[i]))
-                        s->parent->first_urp[i] = s->first_urp[i];
                 }
                 CommitSubTransaction(STP_commit);
                 s = CurrentTransactionState; /* changed by pop */
@@ -5613,15 +5664,17 @@ void ReleaseSavepoint(const char* name, bool inSTP)
      * CommitTransactionCommand.
      */
     TransactionState xact = CurrentTransactionState;
-    errno_t rc;
+    /* Always mark the savepoints for release, even when there are no undo pointers to propagate. */
+    const bool trackUndo = g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery;
     UndoRecPtr latestUrecPtr[UNDO_PERSISTENCE_LEVELS];
     UndoRecPtr startUrecPtr[UNDO_PERSISTENCE_LEVELS];
 
-    rc = memcpy_s(latestUrecPtr, sizeof(latestUrecPtr), xact->latest_urp, sizeof(latestUrecPtr));
-    securec_check(rc, "\0", "\0");
-    rc = memcpy_s(startUrecPtr, sizeof(startUrecPtr), xact->first_urp, sizeof(startUrecPtr));
-
-    securec_check(rc, "\0", "\0");
+    if (trackUndo) {
+        errno_t rc = memcpy_s(latestUrecPtr, sizeof(latestUrecPtr), xact->latest_urp, sizeof(latestUrecPtr));
+        securec_check(rc, "\0", "\0");
+        rc = memcpy_s(startUrecPtr, sizeof(startUrecPtr), xact->first_urp, sizeof(startUrecPtr));
+        securec_check(rc, "\0", "\0");
+    }
     for (;;) {
         Assert(xact->blockState == TBLOCK_SUBINPROGRESS);
         xact->blockState = TBLOCK_SUBRELEASE;
@@ -5643,28 +5696,32 @@ void ReleaseSavepoint(const char* name, bool inSTP)
         }
         xact = xact->parent;
 
-        /* Propogate start and end undo address to parent transaction */
-        for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-            if (!IS_VALID_UNDO_REC_PTR(latestUrecPtr[i])) {
-                latestUrecPtr[i] = xact->latest_urp[i];
-            }
+        /* Propagate start and end undo addresses to the parent transaction. */
+        if (trackUndo) {
+            for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+                if (!IS_VALID_UNDO_REC_PTR(latestUrecPtr[i])) {
+                    latestUrecPtr[i] = xact->latest_urp[i];
+                }
 
-            if (IS_VALID_UNDO_REC_PTR(xact->first_urp[i])) {
-                startUrecPtr[i] = xact->first_urp[i];
+                if (IS_VALID_UNDO_REC_PTR(xact->first_urp[i])) {
+                    startUrecPtr[i] = xact->first_urp[i];
+                }
             }
         }
 
         Assert(PointerIsValid(xact));
     }
 
-    for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-        if (IS_VALID_UNDO_REC_PTR(latestUrecPtr[i])) {
-            xact->parent->latest_urp[i] = latestUrecPtr[i];
-            xact->parent->latest_urp_xact[i] = latestUrecPtr[i];
-        }
+    if (trackUndo) {
+        for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+            if (IS_VALID_UNDO_REC_PTR(latestUrecPtr[i])) {
+                xact->parent->latest_urp[i] = latestUrecPtr[i];
+                xact->parent->latest_urp_xact[i] = latestUrecPtr[i];
+            }
 
-        if (!IS_VALID_UNDO_REC_PTR(xact->parent->first_urp[i])) {
-            xact->parent->first_urp[i] = startUrecPtr[i];
+            if (!IS_VALID_UNDO_REC_PTR(xact->parent->first_urp[i])) {
+                xact->parent->first_urp[i] = startUrecPtr[i];
+            }
         }
     }
 }
@@ -5845,14 +5902,16 @@ void ReleaseCurrentSubTransaction(bool inSTP)
     Assert(s->state == TRANS_INPROGRESS);
     (void)MemoryContextSwitchTo(t_thrd.mem_cxt.cur_transaction_mem_cxt);
 
-    for (i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-        if (IS_VALID_UNDO_REC_PTR(s->latest_urp[i])) {
-            s->parent->latest_urp[i] = s->latest_urp[i];
-            s->parent->latest_urp_xact[i] = s->latest_urp[i];
-        }
+    if (g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery) {
+        for (i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+            if (IS_VALID_UNDO_REC_PTR(s->latest_urp[i])) {
+                s->parent->latest_urp[i] = s->latest_urp[i];
+                s->parent->latest_urp_xact[i] = s->latest_urp[i];
+            }
 
-        if (!IS_VALID_UNDO_REC_PTR(s->parent->first_urp[i]))
-            s->parent->first_urp[i] = s->first_urp[i];
+            if (!IS_VALID_UNDO_REC_PTR(s->parent->first_urp[i]))
+                s->parent->first_urp[i] = s->first_urp[i];
+        }
     }
 
     CommitSubTransaction(inSTP);
@@ -6376,10 +6435,13 @@ static void StartSubTransaction(void)
         s->txnKey = s->parent->txnKey;
     }
 
-    for (i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
-        s->first_urp[i] = INVALID_UNDO_REC_PTR;
-        s->latest_urp[i] = INVALID_UNDO_REC_PTR;
-        s->latest_urp_xact[i] = s->parent->latest_urp_xact[i];
+    /* The zeroed pointers from PushTransaction suffice unless the child inherits an undo chain. */
+    if (g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery) {
+        for (i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
+            s->first_urp[i] = INVALID_UNDO_REC_PTR;
+            s->latest_urp[i] = INVALID_UNDO_REC_PTR;
+            s->latest_urp_xact[i] = s->parent->latest_urp_xact[i];
+        }
     }
     s->subXactLock = false;
 
@@ -6477,7 +6539,6 @@ static void CommitSubTransaction(bool STP_commit)
     ResourceOwnerRelease(s->curTransactionOwner, RESOURCE_RELEASE_BEFORE_LOCKS, true, false);
     AtEOSubXact_RelationCache(true, s->subTransactionId, s->parent->subTransactionId);
     AtEOSubXact_PartitionCache(true, s->subTransactionId, s->parent->subTransactionId);
-    AtEOSubXact_BucketCache(true, s->subTransactionId, s->parent->subTransactionId);
     AtEOSubXact_Inval(true);
     AtSubCommit_smgr();
 
@@ -6722,7 +6783,6 @@ void AbortSubTransaction(bool STP_rollback)
         ResourceOwnerRelease(s->curTransactionOwner, RESOURCE_RELEASE_BEFORE_LOCKS, false, false);
         AtEOSubXact_RelationCache(false, s->subTransactionId, s->parent->subTransactionId);
         AtEOSubXact_PartitionCache(false, s->subTransactionId, s->parent->subTransactionId);
-        AtEOSubXact_BucketCache(false, s->subTransactionId, s->parent->subTransactionId);
         AtEOSubXact_Inval(false);
         AtSubAbort_smgr();
         ResourceOwnerRelease(s->curTransactionOwner, RESOURCE_RELEASE_LOCKS, false, false);
@@ -6859,8 +6919,11 @@ static void PushTransaction(void)
     s->blockState = TBLOCK_SUBBEGIN;
     GetUserIdAndSecContext(&s->prevUser, &s->prevSecContext);
     s->prevXactReadOnly = u_sess->attr.attr_common.XactReadOnly;
-    (void)pg_atomic_fetch_add_u64(&t_thrd.undo_cxt.curSequence, 1);
-    s->curSequence = pg_atomic_read_u64(&t_thrd.undo_cxt.curSequence);
+    /* The sequence number tells rollback where this subtransaction begins in the undo chain. */
+    if (g_instance.attr.attr_storage.enable_ustore || t_thrd.xlog_cxt.InRecovery) {
+        (void)pg_atomic_fetch_add_u64(&t_thrd.undo_cxt.curSequence, 1);
+        s->curSequence = pg_atomic_read_u64(&t_thrd.undo_cxt.curSequence);
+    }
     s->assigned = false;
 
     CurrentTransactionState = s;
@@ -7156,7 +7219,7 @@ static void xact_redo_forget_alloc_segs(TransactionId xid, TransactionId *subXid
                         t_thrd.xact_cxt.ShmemVariableCache->oldestXid)));
             continue;
         }
-        
+
         if (extentTag->xid != xid && !xact_redo_match_xids(subXids, subXidCnt, xid)) {
             ereport(DEBUG5, (errmodule(MOD_SEGMENT_PAGE),
                     errmsg("Extent [%u, %u, %u, %d] xid %lu, remain type %u is not equal xid %lu.",
@@ -7180,7 +7243,7 @@ static void xact_redo_forget_alloc_segs(TransactionId xid, TransactionId *subXid
                         extentTag->xid, extentTag->remainExtentType)));
         }
     }
-    
+
     remainSegsLock.unLock();
 }
 
@@ -7340,7 +7403,6 @@ void unlink_relfiles(_in_ ColFileNode *xnodes, _in_ int nrels, bool is_old_delay
             RelFileNode relFileNode = colFileNode.filenode;
 
             LockRelFileNode(relFileNode, AccessExclusiveLock);
-            /* Column relation not support hash bucket now */
             ColumnRelationDoDeleteFiles(&colFileNode.filenode, colFileNode.forknum, InvalidBackendId,
                                         colFileNode.ownerid);
             UnlockRelFileNode(relFileNode, AccessExclusiveLock);
@@ -7359,7 +7421,7 @@ void send_delay_invalid_message()
         t_thrd.page_redo_cxt.invalid_msg.valid = false;
     }
 }
- 
+
 void record_delay_invalid_message(
     SharedInvalidationMessage* msgs, int nmsgs, bool relcache_init_file_inval, Oid dbid, Oid tsid, XLogRecPtr lsn)
 {
@@ -7894,12 +7956,12 @@ void xact_redo(XLogReaderState *record)
 bool xact_has_invalid_msg_or_delete_file(XLogReaderState *record)
 {
     Assert(XLogRecGetRmid(record) == RM_XACT_ID);
- 
+
     uint8 info = (XLogRecGetInfo(record) & (~XLR_INFO_MASK));
     xl_xact_commit *commit = NULL;
     xl_xact_abort *abort = NULL;
     int msg_files = 0;
- 
+
     switch (info) {
         case XLOG_XACT_COMMIT_COMPACT:
         case XLOG_XACT_PREPARE:
@@ -7927,10 +7989,10 @@ bool xact_has_invalid_msg_or_delete_file(XLogReaderState *record)
             ereport(PANIC, (errmodule(MOD_REDO), errcode(ERRCODE_LOG),
                             errmsg("xactWillRemoveRelFiles: unknown op code %u", (uint32)info)));
     }
- 
+
     return (msg_files > 0);
 }
- 
+
 
 void XactGetRelFiles(XLogReaderState *record, ColFileNode **xnodesPtr, int *nrelsPtr)
 {
@@ -8011,7 +8073,7 @@ void xactApplyXLogDropRelation(XLogReaderState *record)
 {
     int nrels = 0;
     ColFileNode *xnodes = NULL;
-    
+
     bool compress = (bool)(XLogRecGetInfo(record) & XLR_REL_COMPRESS);
     XactGetRelFiles(record, &xnodes, &nrels);
     for (int i = 0; i < nrels; i++) {
@@ -8195,6 +8257,7 @@ void StreamTxnContextSaveXact(StreamTxnContext *stc)
     STCSaveElem(stc->currentSubTransactionId, t_thrd.xact_cxt.currentSubTransactionId);
     STCSaveElem(stc->currentCommandId, t_thrd.xact_cxt.currentCommandId);
     STCSaveElem(stc->currentCommandIdUsed, t_thrd.xact_cxt.currentCommandIdUsed);
+    STCSaveElem(stc->xactIsoLevel, u_sess->utils_cxt.XactIsoLevel);
     STCSaveElem(stc->xactStartTimestamp, t_thrd.xact_cxt.xactStartTimestamp);
     STCSaveElem(stc->stmtStartTimestamp, t_thrd.xact_cxt.stmtStartTimestamp);
     STCSaveElem(stc->xactStopTimestamp, t_thrd.xact_cxt.xactStopTimestamp);
@@ -8208,6 +8271,7 @@ void StreamTxnContextRestoreXact(StreamTxnContext *stc)
     STCRestoreElem(stc->currentSubTransactionId, t_thrd.xact_cxt.currentSubTransactionId);
     STCRestoreElem(stc->currentCommandId, t_thrd.xact_cxt.currentCommandId);
     STCRestoreElem(stc->currentCommandIdUsed, t_thrd.xact_cxt.currentCommandIdUsed);
+    STCRestoreElem(stc->xactIsoLevel, u_sess->utils_cxt.XactIsoLevel);
     STCRestoreElem(stc->xactStartTimestamp, t_thrd.xact_cxt.xactStartTimestamp);
     STCRestoreElem(stc->stmtStartTimestamp, t_thrd.xact_cxt.stmtStartTimestamp);
     STCRestoreElem(stc->xactStopTimestamp, t_thrd.xact_cxt.xactStopTimestamp);
@@ -8533,7 +8597,8 @@ void TryExecuteUndoActions(TransactionState s, UndoPersistence pLevel, bool stpR
 
 void ApplyUndoActions(bool stpRollback)
 {
-    if (StreamThreadAmI()) {
+    /* Outside recovery, transactions cannot acquire undo slots when Ustore is disabled. */
+    if (StreamThreadAmI() || (!g_instance.attr.attr_storage.enable_ustore && !t_thrd.xlog_cxt.InRecovery)) {
         return;
     }
 
@@ -8734,7 +8799,11 @@ extern void SetUndoActionsInfo(void)
 
 extern void ResetUndoActionsInfo(void)
 {
+    /* Always clear the rollback flag, even when there is no undo state to reset. */
     CurrentTransactionState->perform_undo = false;
+    if (!g_instance.attr.attr_storage.enable_ustore && !t_thrd.xlog_cxt.InRecovery) {
+        return;
+    }
 
     for (int i = 0; i < UNDO_PERSISTENCE_LEVELS; i++) {
         CurrentTransactionState->first_urp[i] = INVALID_UNDO_REC_PTR;
@@ -9091,7 +9160,7 @@ bool PrepareForSQLInTryCatch(TransactionStmtKind kind)
     }
     return execSql;
 }
- 
+
 void FinishSQLInTryCatch()
 {
     TransactionState s = CurrentTransactionState;

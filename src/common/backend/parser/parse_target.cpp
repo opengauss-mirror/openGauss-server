@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * parse_target.cpp
@@ -461,7 +473,7 @@ Expr* transformAssignedExpr(ParseState* pstate, Expr* expr, ParseExprKind exprKi
     }
 
     if (IsA(expr, Param) && DISABLE_RECORD_TYPE_IN_DML && type_id == RECORDOID) {
-        ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR), 
+        ereport(ERROR, (errcode(ERRCODE_PLPGSQL_ERROR),
                            errmsg("The record type variable cannot be used as an insertion value.")));
     }
     ELOG_FIELD_NAME_START(colname);
@@ -550,7 +562,7 @@ Expr* transformAssignedExpr(ParseState* pstate, Expr* expr, ParseExprKind exprKi
             }
         }
         if (expr == NULL) {
-            bool invalid_encrypted_column = 
+            bool invalid_encrypted_column =
                 ((attrtype == BYTEAWITHOUTORDERWITHEQUALCOLOID || attrtype == BYTEAWITHOUTORDERCOLOID) &&
                 coerce_to_target_type(pstate, orig_expr, type_id, attrtypmod, -1, COERCION_ASSIGNMENT,
                     COERCE_IMPLICIT_CAST, NULL, NULL, -1));
@@ -687,7 +699,12 @@ static Node* transformAssignmentIndirection(ParseState* pstate, Node* basenode, 
 
         if (IsA(n, A_Indices)) {
             subscripts = lappend(subscripts, n);
-            if (((A_Indices*)n)->lidx != NULL) {
+            A_Indices* ai = (A_Indices*)n;
+            if (ai->is_slice && (ai->lidx == NULL || ai->uidx == NULL)) {
+                ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    errmsg("array slice assignment requires both bounds")));
+            }
+            if (ai->lidx != NULL) {
                 isSlice = true;
             }
         } else if (IsA(n, A_Star)) {
@@ -1428,7 +1445,7 @@ static List* ExpandRowReference(ParseState* pstate, Node* expr, bool targetlist)
 
     if (unlikely(tupleDesc == NULL)) {
         ereport(ERROR,
-            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE), 
+            (errcode(ERRCODE_UNEXPECTED_NULL_VALUE),
                 errmsg("tupleDesc should not be null")));
     }
 
@@ -1493,9 +1510,9 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
 
     if (attnum == InvalidAttrNumber) {
         /* Whole-row reference to an RTE, so expand the known fields */
-        List *names = NIL; 
+        List *names = NIL;
         List *vars = NIL;
-        ListCell *lname = NULL; 
+        ListCell *lname = NULL;
         ListCell *lvar = NULL;
         int i;
 
@@ -1536,7 +1553,7 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
                 ereport(ERROR,
                     (errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
                         errmsg("subquery %s does not have attribute %d", rte->eref->aliasname, attnum)));
-            }    
+            }
             expr = (Node*)ste->expr;
             if (IsA(expr, Var)) {
                 /*
@@ -1589,7 +1606,7 @@ TupleDesc expandRecordVariable(ParseState* pstate, Var* var, int levelsup)
                     ereport(ERROR,
                         (errcode(ERRCODE_OPTIMIZER_INCONSISTENT_STATE),
                             errmsg("subquery %s does not have attribute %d", rte->eref->aliasname, attnum)));
-                }    
+                }
                 expr = (Node*)ste->expr;
                 if (IsA(expr, Var)) {
                     /*
@@ -1731,7 +1748,7 @@ static int FigureColnameInternal(Node* node, char** name)
             securec_check_ss(rc, "\0", "\0");
             *name = colname;
             return 1;
-        } break;    
+        } break;
         case T_TypeCast:
             strength = FigureColnameInternal(((TypeCast*)node)->arg, name);
             if (strength <= 1) {

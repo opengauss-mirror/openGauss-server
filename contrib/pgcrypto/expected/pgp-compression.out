@@ -77,3 +77,37 @@ select length(pgp_sym_decrypt_bytea(
  100000
 (1 row)
 
+-- malformed max-decompressed-size values are rejected, not taken as 0 (no limit)
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=invalid');
+ERROR:  Illegal argument to function
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=16junk');
+ERROR:  Illegal argument to function
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=-1');
+ERROR:  Illegal argument to function
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=+16');
+ERROR:  Illegal argument to function
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=2147483648');
+ERROR:  Illegal argument to function
+
+select pgp_sym_decrypt(
+	pgp_sym_encrypt('Secret message', 'key', 'compress-algo=1'),
+	'key', 'max-decompressed-size=2147483647');
+ pgp_sym_decrypt 
+-----------------
+ Secret message
+(1 row)
+

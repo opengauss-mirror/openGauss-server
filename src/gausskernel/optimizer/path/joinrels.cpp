@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * joinrels.cpp
  *	  Routines to determine which relations should be joined
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -72,7 +82,7 @@ void join_search_one_level(PlannerInfo* root, int level)
      */
     foreach (r, joinrels[level - 1]) {
         RelOptInfo* old_rel = (RelOptInfo*)lfirst(r);
-        bool isTrue = old_rel->joininfo != NIL || old_rel->has_eclass_joins 
+        bool isTrue = old_rel->joininfo != NIL || old_rel->has_eclass_joins
                                                || has_join_restriction(root, old_rel);
         if (isTrue) {
             /*
@@ -799,10 +809,10 @@ RelOptInfo* make_join_rel(PlannerInfo* root, RelOptInfo* rel1, RelOptInfo* rel2)
 
     if (IS_STREAM && NIL == joinrel->pathlist) {
         /*
-         * We remove the useless RelOptInfo and then try other join path if the current level 
+         * We remove the useless RelOptInfo and then try other join path if the current level
          * is not the top level.
          */
-        if (ENABLE_PRED_PUSH_ALL(root) && root->join_rel_level && 
+        if (ENABLE_PRED_PUSH_ALL(root) && root->join_rel_level &&
             root->join_cur_level < list_length(root->join_rel_level[1])) {
             remove_join_rel(root, joinrel);
             return NULL;
@@ -1099,4 +1109,3 @@ static bool restriction_is_constant_false(List* restrictlist, bool only_pushed_d
     }
     return false;
 }
-

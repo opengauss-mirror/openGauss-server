@@ -1,12 +1,9 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -203,8 +200,6 @@ public:
         
         int16* m_attrno; /* target attribute number, length is m_tupDesc->natts */
         
-        bool m_is_bucket_rel;
-
         FusionType m_type;
 
         int m_natts;
@@ -266,9 +261,13 @@ public:
         ResourceOwner m_resOwner;
 
         bool m_has_init_param;
+
+        struct Instrumentation* mPgssInstr;
     };
 
     OpFusionLocaleVariable m_local;
+
+    void reportPgss();
 
     bool m_hasRelationLock;
 private:

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeSort.cpp
  *	  Routines to handle sorting of relations.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -216,7 +226,7 @@ static TupleTableSlot* ExecSort(PlanState* state)
                 tuplesort_puttupleslot(tuple_sortstate, slot);
             }
         }
-        
+
         pgstat_report_waitstatus(STATE_EXEC_SORT);
 
         sort_count(tuple_sortstate);
@@ -264,17 +274,17 @@ static TupleTableSlot* ExecSort(PlanState* state)
 
         /* Cache sort info into SortState for display of explain analyze */
         if (node->ss.ps.instrument != NULL) {
-            tuplesort_get_stats(tuple_sortstate, &(node->sortMethodId), &(node->spaceTypeId), &(node->spaceUsed));
+            node->usedMultikeyGroupSort =
+                TuplesortGetStats(tuple_sortstate, &node->sortMethodId, &node->spaceTypeId, &node->spaceUsed);
         }
 
         if (HAS_INSTR(&node->ss, true)) {
             plan_state->instrument->width = (int)tuplesort_get_avgwidth(tuple_sortstate);
             plan_state->instrument->sysBusy = tuplesort_get_busy_status(tuple_sortstate);
             plan_state->instrument->spreadNum = tuplesort_get_spread_num(tuple_sortstate);
-            tuplesort_get_stats(tuple_sortstate,
-                &(plan_state->instrument->sorthashinfo.sortMethodId),
-                &(plan_state->instrument->sorthashinfo.spaceTypeId),
-                &(plan_state->instrument->sorthashinfo.spaceUsed));
+            plan_state->instrument->sorthashinfo.sortMethodId = node->sortMethodId;
+            plan_state->instrument->sorthashinfo.spaceTypeId = node->spaceTypeId;
+            plan_state->instrument->sorthashinfo.spaceUsed = node->spaceUsed;
         }
         SO1_printf("ExecSort: %s\n", "sorting done");
     }

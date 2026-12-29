@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * numutils.c
@@ -204,7 +216,7 @@ bool fe_pg_strtoint32(const PGconn* conn, const char *s, int32 *res, char *err_m
     } else if (*ptr == '+') {
         ptr++;
     }
-    
+
     /* require at least one digit */
     if (unlikely(!isdigit((unsigned char)*ptr))) {
         if (conn->client_logic->m_cached_column_manager->get_sql_compatibility() == ORA_FORMAT) {

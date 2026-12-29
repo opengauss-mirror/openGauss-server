@@ -117,6 +117,20 @@ INTERSECT
 SELECT /*+ no tablescan(t) */ count(1) FROM t_collate_index t WHERE a like 'abc %';
 DROP TABLE if exists t_collate_index;
 
+-- A byte increment from backtick to 'a' reverses order under utf8mb4_general_ci.
+CREATE TABLE t_collate_index(a varchar(1024) collate utf8mb4_general_ci);
+INSERT INTO t_collate_index VALUES ('ab`x'), ('AB`~y'), ('aba'), ('/001/x'), ('/0010');
+CREATE INDEX idx_t_collate_index ON t_collate_index(a);
+\t on
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE 'ab`%';
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE 'ab`~%';
+-- A safe ASCII increment should avoid padding to the full column width.
+EXPLAIN (costs off)
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE '/001/%';
+SELECT /*+ no tablescan(t) */ count(*) FROM t_collate_index t WHERE a LIKE '/001/%';
+\t off
+DROP TABLE t_collate_index;
+
 -- test create table/alter table
 drop table if exists t_collate;
 create table t_collate(id int, f1 text collate "utf8mb4_general_ci");
@@ -272,6 +286,22 @@ select f1 from column_collate where f1 like 'A_\';-- error
 select f2 from column_collate where f2 like 'A_%';
 select f2 from column_collate where f2 like 'A%\'; -- error
 select f2 from column_collate where f2 like 'A_\';-- error
+
+-- Keep the escape when retrying a LIKE match after a percent wildcard.
+\pset format unaligned
+with samples(s) as (values ('aaa123'), ('aaa\123'), ('a\0\123'))
+select s,
+       s collate utf8mb4_general_ci like concat('%', '\\123', '%') as mb4_general,
+       s collate utf8mb4_unicode_ci like '%\\123%' as mb4_unicode,
+       s collate utf8_general_ci like '%\\123%' as utf8_general,
+       s collate utf8_unicode_ci like '%\\123%' as utf8_unicode
+from samples order by s collate "C";
+select 'a\' collate utf8mb4_general_ci like '%\\' as trailing_backslash,
+       '中文\123' collate utf8mb4_general_ci like '%_\\123' as after_wildcards,
+       'a%foo' collate utf8mb4_general_ci like '%\%FOO' as literal_percent,
+       'a%xxfoo' collate utf8mb4_general_ci like '%\%foo' as extra_chars,
+       'a_foo' collate utf8mb4_general_ci like '%\_foo' as literal_underscore;
+\pset format aligned
 
 -- test ilike
 select f1 from column_collate where f1 ilike 'A_%';

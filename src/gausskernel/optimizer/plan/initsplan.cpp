@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * initsplan.cpp
  *	  Target list, qualification, joininfo initialization routines
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -379,7 +389,7 @@ create_lateral_join_info(PlannerInfo *root)
     foreach(lc, root->placeholder_list) {
         PlaceHolderInfo *phinfo = (PlaceHolderInfo *) lfirst(lc);
         Relids      eval_at = phinfo->ph_eval_at;
-       
+
         if (phinfo->ph_lateral != NULL) {
             List *vars = pull_var_clause((Node *) phinfo->ph_var->phexpr,
                 PVC_RECURSE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS);
@@ -396,7 +406,7 @@ create_lateral_join_info(PlannerInfo *root)
                 } else if (IsA(node, PlaceHolderVar)) {
                     PlaceHolderVar *other_phv = (PlaceHolderVar *) node;
                     PlaceHolderInfo *other_phi;
-       
+
                     other_phi = find_placeholder_info(root, other_phv,
                                                       false);
                     if (!bms_is_subset(other_phi->ph_eval_at, eval_at))
@@ -431,12 +441,12 @@ create_lateral_join_info(PlannerInfo *root)
     for (rti = 1; rti < root->simple_rel_array_size; rti++) {
         RelOptInfo *brel = root->simple_rel_array[rti];
         Relids      lateral_referencers;
-       
+
         if (brel == NULL)
             continue;
         if (brel->reloptkind != RELOPT_BASEREL)
             continue;
-       
+
         /* Compute lateral_referencers using the finished lateral_info_list */
         lateral_referencers = NULL;
         foreach(lc, root->lateral_info_list) {
@@ -479,12 +489,12 @@ void add_lateral_info(PlannerInfo *root, Relids lhs, Relids rhs)
 {
     LateralJoinInfo *ljinfo;
     ListCell   *lc;
-    
+
     /* Sanity-check the input */
     Assert(!bms_is_empty(lhs));
     Assert(!bms_is_empty(rhs));
     Assert(!bms_overlap(lhs, rhs));
-    
+
     /*
      * The input is redundant if it has the same RHS and an LHS that is a
      * subset of an existing entry's.  If an existing entry has the same RHS
@@ -499,7 +509,7 @@ void add_lateral_info(PlannerInfo *root, Relids lhs, Relids rhs)
             bms_is_subset(lhs, ljinfo->lateral_lhs))
             return;
     }
-    
+
     /* Not there, so make a new entry */
     ljinfo = makeNode(LateralJoinInfo);
     ljinfo->lateral_lhs = bms_copy(lhs);
@@ -557,17 +567,22 @@ List* deconstruct_jointree(PlannerInfo* root, Relids* non_keypreserved)
     /* Shouldn't be any leftover quals */
     Assert(postponed_qual_list == NIL);
 
-    if (root->parse->commandType == CMD_DELETE ||
-    root->parse->commandType == CMD_UPDATE) {
+    if (root->parse->commandType == CMD_DELETE || root->parse->commandType == CMD_UPDATE) {
         Bitmapset* checkDuplicate = NULL;
         List* result2 = NIL;
         ListCell* lc = NULL;
         foreach (lc, result) {
-            RangeTblRef* rtf = (RangeTblRef*)lfirst(lc);
-            if (!bms_is_member(rtf->rtindex, checkDuplicate)) {
-                result2 = lappend(result2, rtf);
-                checkDuplicate = bms_add_member(checkDuplicate, rtf->rtindex);
+            Node* node = (Node*)lfirst(lc);
+
+            /* Deduplicate only top-level range table references, keeping sub-joinlists intact. */
+            if (IsA(node, RangeTblRef)) {
+                int rtindex = ((RangeTblRef*)node)->rtindex;
+                if (bms_is_member(rtindex, checkDuplicate)) {
+                    continue;
+                }
+                checkDuplicate = bms_add_member(checkDuplicate, rtindex);
             }
+            result2 = lappend(result2, node);
         }
         list_free(result);
         bms_free(checkDuplicate);
@@ -685,7 +700,7 @@ static void find_non_keypreservered_rels(PlannerInfo* root, HTAB* htab, Relids* 
         Oid relid = root->simple_rte_array[relidx]->relid;
         Relids jattrs = entry->attrs;
         Relation relation = relation_open(relid, AccessShareLock);
-        Assert(!RelationIsBucket(relation) && !RelationIsPartition(relation));
+        Assert(!RelationIsPartition(relation));
         /* Fast path if definitely no indexes */
         if (!RelationGetForm(relation)->relhasindex) {
             *non_keypreserved = bms_add_member(*non_keypreserved, relidx);
@@ -731,12 +746,12 @@ static void find_non_keypreservered_rels(PlannerInfo* root, HTAB* htab, Relids* 
                if (attrnum != 0) {
                    if (isKey && i < indexInfo->ii_NumIndexKeyAttrs) {
                        uindexattrs = bms_add_member(uindexattrs, attrnum);
-                   }    
+                   }
                    if (isPK) {
                        pkindexattrs = bms_add_member(pkindexattrs, attrnum);
                    }
                }
-            }    
+            }
             index_close(indexDesc, AccessShareLock);
             if ((!bms_is_empty(uindexattrs) && bms_is_subset(uindexattrs, jattrs)) ||
                 (!bms_is_empty(pkindexattrs) && bms_is_subset(pkindexattrs, jattrs))) { /* the rel is key-preserved*/
@@ -832,7 +847,7 @@ static void check_join_view_quals(PlannerInfo* root, List* quals, Relids* non_ke
                     ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION),
                             errmsg("Cannot sample a join view without a key-preserved table")));
                 }
-            } 
+            }
         }
         ReleaseVariableStats(leftvar);
         ReleaseVariableStats(rightvar);
@@ -1057,7 +1072,7 @@ static List* deconstruct_recurse(PlannerInfo* root, Node* jtnode,
         my_quals = NIL;
         foreach(l, child_postponed_quals) {
             PostponedQual *pq = (PostponedQual *) lfirst(l);
-            
+
             if (bms_is_subset(pq->relids, *qualscope)) {
                 my_quals = lappend(my_quals, pq->qual);
             } else {
@@ -1479,7 +1494,7 @@ void distribute_qual_to_rels(PlannerInfo* root, Node* clause, bool is_deduced, b
     if (!bms_is_subset(relids, qualscope))
     {
         PostponedQual *pq = (PostponedQual *) palloc(sizeof(PostponedQual));
-    
+
         Assert(root->hasLateralRTEs);   /* shouldn't happen otherwise */
         Assert(jointype == JOIN_INNER); /* mustn't postpone past outer join */
         Assert(!is_deduced);    /* shouldn't be deduced, either */
@@ -1728,7 +1743,7 @@ void distribute_qual_to_rels(PlannerInfo* root, Node* clause, bool is_deduced, b
      * full_join_clauses list doesn't require that, so it's not currently
      * worth complicating this routine's API to make it possible.)
      *
-     * If none of the above hold, pass it off to 
+     * If none of the above hold, pass it off to
      * distribute_restrictinfo_to_rels.
      *
      * In all cases, it's important to initialize the left_ec and right_ec
@@ -2175,7 +2190,7 @@ RestrictInfo* build_implied_join_equality(
         qualscope,        /* required_relids */
         NULL,             /* outer_relids */
         nullable_relids,  /* nullable_relids */
-        false); 
+        false);
 
     /* Set mergejoinability/hashjoinability flags */
     check_mergejoinable(restrictinfo);
@@ -2215,7 +2230,7 @@ static void check_mergejoinable(RestrictInfo* restrictinfo)
     opno = ((OpExpr*)clause)->opno;
     leftarg = (Node*)linitial(((OpExpr*)clause)->args);
     rightarg = (Node*)lsecond(((OpExpr*)clause)->args);
-    /* 
+    /*
      * For data of type set, using the merge join plan will result in inconsistent outcomes.
      */
     if (nodeTag(leftarg) == T_Var) {
@@ -2228,7 +2243,7 @@ static void check_mergejoinable(RestrictInfo* restrictinfo)
         Var* rightCol = (Var*)rightarg;
         if (type_is_set(rightCol->vartype)) {
             return;
-        }     
+        }
     }
     if (op_mergejoinable(opno, exprType(leftarg)) && !contain_volatile_functions((Node*)clause))
         restrictinfo->mergeopfamilies = get_mergejoin_opfamilies(opno);

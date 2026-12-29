@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * reorderbuffer.cpp
  *	openGauss logical replay/reorder buffer management
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2012-2014, PostgreSQL Global Development Group
  * Portions Copyright (c) 2021, openGauss Contributors
  *
@@ -2260,7 +2270,7 @@ static void ReorderBufferProcessTXN(
                         RelationClose(relation);
                         continue;
                     }
-                    
+
                     relrewrite = RelationGetRelrewriteOption(relation);
                     if (RelationIsLogicallyLogged(relation) &&
                         (!OidIsValid(relrewrite) || rb->output_rewrites)) {
@@ -2932,7 +2942,7 @@ void ReorderBufferAddInvalidations(LogicalDecodingContext *ctx, TransactionId xi
     change->data.inval.ninvalidations = nmsgs;
     change->data.inval.invalidations = (SharedInvalidationMessage *)
         palloc(sizeof(SharedInvalidationMessage) * nmsgs);
-    
+
     rc = memcpy_s(change->data.inval.invalidations,
                   sizeof(SharedInvalidationMessage) * nmsgs,
                   msgs,
@@ -4150,7 +4160,6 @@ static void ReorderBufferFillAttributes(ReorderBufferTXN *txn, TupleDesc desc, T
         struct varlena *reconstructed = NULL;
         dlist_iter it;
         Size data_done = 0;
-        int2 bucketid;
 
         /* system columns aren't toasted */
         if (attr->attnum < 0)
@@ -4173,7 +4182,7 @@ static void ReorderBufferFillAttributes(ReorderBufferTXN *txn, TupleDesc desc, T
         if (!VARATT_IS_EXTERNAL(varlena))
             continue;
 
-        VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, varlena, bucketid);
+        VARATT_EXTERNAL_GET_POINTER(toast_pointer, varlena);
 
         /*
          * Check whether the toast tuple changed, replace if so.
@@ -4320,7 +4329,7 @@ static void ReorderBufferToastReplace(ReorderBuffer *rb, ReorderBufferTXN *txn, 
      */
     RelationClose(toast_rel);
     pfree_ext(tmphtup);
- 
+
     for (int natt = 0; natt < desc->natts; natt++) {
         if (free[natt]) {
             pfree(DatumGetPointer(attrs[natt]));

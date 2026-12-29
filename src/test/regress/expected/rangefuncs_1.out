@@ -56,6 +56,7 @@ SELECT name, setting FROM pg_settings WHERE name LIKE 'enable%' ORDER BY name;
  enable_memory_limit               | on
  enable_mergejoin                  | on
  enable_mix_replication            | off
+ enable_multikey_group_sort        | off
  enable_nestloop                   | on
  enable_nodegroup_debug            | off
  enable_online_ddl_waitlock        | off

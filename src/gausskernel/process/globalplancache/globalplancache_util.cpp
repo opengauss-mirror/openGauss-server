@@ -1,16 +1,14 @@
 /*
-* Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
 *
-* openGauss is licensed under Mulan PSL v2.
-* You can use this software according to the terms and conditions of the Mulan PSL v2.
-* You may obtain a copy of Mulan PSL v2 at:
-*
-*          http://license.coscl.org.cn/MulanPSL2
-*
-* THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
-* EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
-* MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
-* See the Mulan PSL v2 for more details.
 * -------------------------------------------------------------------------
 *
 * globalplancache_util.cpp
@@ -126,6 +124,7 @@ GlobalPlanCache::FillEnvSignatures(GPCEnv *env)
     env->plainenv.env_signature2 |= u_sess->attr.attr_sql.enable_opfusion << 17;
     env->plainenv.env_signature2 |= u_sess->attr.attr_sql.enable_partition_opfusion << 18;
     env->plainenv.env_signature2 |= u_sess->attr.attr_sql.partition_iterator_elimination << 19;
+    env->plainenv.env_signature2 |= u_sess->attr.attr_sql.partition_page_estimation << 20;
 }
 
 void
@@ -134,7 +133,7 @@ GlobalPlanCache::EnvFill(GPCEnv *env, bool depends_on_role)
     /* We should only call this function if env is not NULL and it's not filled */
     Assert(env && !env->filled);
 
-    
+
     errno_t rc = memset_s(env, sizeof(GPCEnv), 0, sizeof(GPCEnv));
     securec_check(rc, "\0", "\0");
 
@@ -792,4 +791,3 @@ bool SPIParseEnableGPC(const Node *node)
     /* keep compiler quite */
     return false;
 }
-

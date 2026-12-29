@@ -1,5 +1,13 @@
 /*
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 2010-2013, PostgreSQL Global Development Group
  *
  *
@@ -390,7 +398,7 @@ static void WSDataWriteOnDummyStandby(const char *buf, uint32 nbytes)
         if (errno == 0) {
             errno = ENOSPC;
         }
-        ereport(PANIC, (errcode_for_file_access(), errmsg("could not write to data file %s buffer len %u, length %u: %s", 
+        ereport(PANIC, (errcode_for_file_access(), errmsg("could not write to data file %s buffer len %u, length %u: %s",
                                                             path, nbytes, nbytes, TRANSLATE_ERRNO)));
     }
 
@@ -791,7 +799,7 @@ void walrcvWriterMain(void)
         gstrace_tryblock_exit(true, oldTryCounter);
 
         // We need restore the signal mask of current thread
-        // 
+        //
         pthread_sigmask(SIG_SETMASK, &oldSigMask, NULL);
 
         /* Since not using PG_TRY, must reset error stack by hand */
@@ -887,7 +895,7 @@ void walrcvWriterMain(void)
     pgstat_report_appname("Wal Receive Writer");
     pgstat_report_activity(STATE_IDLE, NULL);
     if (g_instance.attr.attr_storage.enable_uwal) {
-        uwalRcvStateAlloc();        
+        uwalRcvStateAlloc();
     }
 
     /*

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * printtup.h
@@ -44,6 +56,8 @@ typedef struct {       /* Per-attribute information */
     Oid typoutput;     /* Oid for the type's text output fn */
     Oid typsend;       /* Oid for the type's binary output fn */
     bool typisvarlena; /* is it varlena (ie possibly toastable)? */
+    bool attisdropped; /* cached from TupleDesc: dropped attribute (per-column constant, hot-loop use) */
+    bool is_anyarray;  /* cached from TupleDesc: attribute type is ANYARRAY (per-column constant, hot-loop use) */
     int16 format;      /* format code for this column */
     FmgrInfo finfo;    /* Precomputed call info for output fn */
     int encoding;      /* The character set of the text type attribute, valid when different from server_encoding */
@@ -62,6 +76,7 @@ typedef struct {
 #ifndef ENABLE_MULTIPLE_NODES
     List* target_list; /* output target list item */
 #endif
+    bool has_binary_format; /* any column in binary format? (per-result-set constant, hot-loop use) */
 } DR_printtup;
 
 typedef struct {

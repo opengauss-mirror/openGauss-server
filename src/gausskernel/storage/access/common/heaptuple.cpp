@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * heaptuple.cpp
@@ -45,7 +56,6 @@
  * and we'd like to still refer to them via C struct offsets.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -409,7 +419,7 @@ Datum nocachegetattr(HeapTuple tuple, uint32 attnum, TupleDesc tupleDesc)
      * See the comments in heap_deform_tuple() for more information.
      */
     slow = heapToUHeap;
-    
+
     /* ----------------
      *	 Three cases:
      *
@@ -3596,14 +3606,19 @@ void heap_slot_store_heap_tuple(Tuple tup, TupleTableSlot* slot, Buffer buffer, 
 #endif
 
     /*
-     * Store the new tuple into the specified slot.
+     * Store the new tuple into the specified slot.  Merge the flag updates
+     * into a single read-modify-write to avoid redundant tts_flags accesses.
      */
-    slot->tts_flags &= ~TTS_FLAG_EMPTY;
-    if (should_free)
-        slot->tts_flags |= TTS_FLAG_SHOULDFREE;
-    else
-        slot->tts_flags &= ~TTS_FLAG_SHOULDFREE;
-    slot->tts_flags &= ~TTS_FLAG_SHOULDFREEMIN;
+    {
+        uint16 flags = slot->tts_flags;
+
+        flags &= ~(TTS_FLAG_EMPTY | TTS_FLAG_SHOULDFREE | TTS_FLAG_SHOULDFREEMIN);
+        if (should_free) {
+            flags |= TTS_FLAG_SHOULDFREE;
+        }
+
+        slot->tts_flags = flags;
+    }
     slot->tts_tuple = tuple;
     slot->tts_mintuple = NULL;
 

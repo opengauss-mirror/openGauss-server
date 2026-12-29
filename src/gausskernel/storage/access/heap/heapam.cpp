@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * heapam.cpp
  *	  heap access method code
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -104,7 +114,6 @@
 #include "vecexecutor/vectorbatch.h"
 #include "access/xlogproc.h"
 #include "access/multi_redo_api.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "gstrace/gstrace_infra.h"
 #include "gstrace/access_gstrace.h"
 #include "ddes/dms/ss_transaction.h"
@@ -461,7 +470,7 @@ void heapgetpage(TableScanDesc sscan, BlockNumber page, bool* has_cur_xact_write
         !use_neon_seqscan_prefetch &&
 #endif
         u_sess->attr.attr_storage.heap_bulk_read_size > 0
-        && ScanDirectionIsForward(scan->bulk_scan_direction) 
+        && ScanDirectionIsForward(scan->bulk_scan_direction)
         && page != scan->rs_base.rs_startblock
         && !(IsDefaultExtremeRtoMode() && RecoveryInProgress() && IsExtremeRtoRunning() && is_exrto_standby_read_worker())) {
         int maxBulkBlockCount = scan->rs_base.rs_nblocks - page;
@@ -469,7 +478,7 @@ void heapgetpage(TableScanDesc sscan, BlockNumber page, bool* has_cur_xact_write
             maxBulkBlockCount = Min(scan->rs_base.rs_strategy->ring_size, maxBulkBlockCount);
         }
         /* The entry of pre-read */
-        scan->rs_base.rs_cbuf = MultiReadBufferExtend(scan->rs_base.rs_rd, MAIN_FORKNUM, page, RBM_NORMAL, 
+        scan->rs_base.rs_cbuf = MultiReadBufferExtend(scan->rs_base.rs_rd, MAIN_FORKNUM, page, RBM_NORMAL,
             scan->rs_base.rs_strategy, maxBulkBlockCount, false);
     } else {
         scan->rs_base.rs_cbuf = ReadBufferExtended(scan->rs_base.rs_rd, MAIN_FORKNUM, page, RBM_NORMAL, scan->rs_base.rs_strategy);
@@ -561,7 +570,7 @@ void heapgetpage(TableScanDesc sscan, BlockNumber page, bool* has_cur_xact_write
     {
         LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
         PG_RE_THROW();
-    }      
+    }
     PG_END_TRY();
     LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
 
@@ -739,7 +748,7 @@ bool next_page(HeapScanDesc scan, ScanDirection dir, BlockNumber& page)
                     page = 0;
                 }
                 finished = (page == scan->rs_base.rs_startblock);
-                
+
                 // Currently rs_numblocks is only assigned in tidrangescan
                 if (!finished && scan->rs_base.rs_numblocks > 0) {
                     finished = scan->rs_base.rs_numblocks != InvalidBlockNumber ? --scan->rs_base.rs_numblocks == 0 : false;
@@ -1501,12 +1510,12 @@ static bool ScanOnePageForBatchMode(HeapScanDesc scan, Page& dp, BlockNumber& pa
         tuple->t_len = ItemIdGetLength(lpp);
         ItemPointerSet(&(tuple->t_self), page, lineoff);
         HeapTupleCopyBaseFromPage(tuple, dp);
-        
+
         /* if current tuple qualifies, return it */
         if (scan->rs_base.rs_key != NULL) {
             bool valid = false;
             HeapKeyTest(tuple, (scan->rs_tupdesc), scan->rs_base.rs_nkeys, scan->rs_base.rs_key, valid);
-    
+
             if (valid) {
                 scan->rs_base.rs_cindex = lineIndex;
                 rows++;
@@ -1520,7 +1529,7 @@ static bool ScanOnePageForBatchMode(HeapScanDesc scan, Page& dp, BlockNumber& pa
             scan->rs_base.rs_ctupRows = rows;
             return false;
         }
-    
+
         /* otherwise move to the next item on the page */
         --linesLeft;
         ++lineIndex;
@@ -1681,12 +1690,11 @@ Datum fastgetattr_with_dict(HeapTuple tup, int attnum, TupleDesc tupleDesc, bool
  *		expected to check whether the relkind is something it can handle.
  * ----------------
  */
-Relation relation_open(Oid relationId, LOCKMODE lockmode, int2 bucketId)
+Relation relation_open(Oid relationId, LOCKMODE lockmode)
 {
     Relation r;
 
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
-    Assert(bucketId < SegmentBktId);
     if (IsAbortedTransactionBlockState()) {
         force_backtrace_messages = true;
         ereport(ERROR,
@@ -1732,10 +1740,6 @@ Relation relation_open(Oid relationId, LOCKMODE lockmode, int2 bucketId)
     OnlineDDLRelationSetup(r);
     pgstat_initstats(r);
 
-    if (BUCKET_NODE_IS_VALID(bucketId)) {
-        Assert(RELATION_OWN_BUCKET(r));
-        r = bucketGetRelation(r, NULL, bucketId);
-    }
     return r;
 }
 
@@ -1877,22 +1881,13 @@ Relation relation_openrv_extended(
  */
 void relation_close(Relation relation, LOCKMODE lockmode)
 {
-    Relation rel = relation;
-    LockRelId relid;
-
-    if (RelationIsBucket(relation)) {
-        rel = relation->parent;
-        Assert(RELATION_OWN_BUCKET(rel));
-        bucketCloseRelation(relation);
-    }
-
-    Assert(PointerIsValid(rel));
+    Assert(PointerIsValid(relation));
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
 
-    relid = rel->rd_lockInfo.lockRelId;
+    LockRelId relid = relation->rd_lockInfo.lockRelId;
 
     /* The relcache does the real work... */
-    RelationClose(rel);
+    RelationClose(relation);
 
     if (lockmode != NoLock) {
         UnlockRelationId(&relid, lockmode);
@@ -1908,11 +1903,11 @@ void relation_close(Relation relation, LOCKMODE lockmode)
  *		storage.)
  * ----------------
  */
-Relation heap_open(Oid relationId, LOCKMODE lockmode, int2 bucketid)
+Relation heap_open(Oid relationId, LOCKMODE lockmode)
 {
     Relation r;
 
-    r = relation_open(relationId, lockmode, bucketid);
+    r = relation_open(relationId, lockmode);
     if (RelationIsIndex(r)) {
         ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is an index", RelationGetRelationName(r))));
     } else if (r->rd_rel->relkind == RELKIND_COMPOSITE_TYPE) {
@@ -2008,7 +2003,7 @@ TableScanDesc heap_beginscan(Relation relation, Snapshot snapshot, int nkeys, Sc
     uint32 flags = 0;
     if(!rangeScanInRedis.isRangeScanInRedis) {
         flags = SO_ALLOW_STRAT | SO_ALLOW_SYNC;
-    } 
+    }
     if (RelationIsPartitioned(relation)) {
         /*
          * If the table is a partition table, the current scan must be used by
@@ -2688,6 +2683,16 @@ bool heap_hot_search_buffer(ItemPointer tid, Relation relation, Buffer buffer, S
     Assert(TransactionIdIsValid(u_sess->utils_cxt.RecentGlobalXmin));
     Assert(BufferGetBlockNumber(buffer) == blkno);
 
+    /*
+     * Loop-invariant values: relation identity and snapshot type cannot
+     * change while walking one HOT chain.  Hoisting them out of the loop
+     * keeps the compiler from re-reading relation/snapshot fields after
+     * every store through heap_tuple (it cannot prove non-aliasing).
+     */
+    bool isMVCC = snapshot->satisfies == SNAPSHOT_MVCC;
+    Oid relid = RelationGetRelid(relation);
+    int2 bucketId = RelationGetBktid(relation);
+
     /* Scan through possible multiple members of HOT-chain */
     for (;;) {
         ItemId lp;
@@ -2718,9 +2723,9 @@ bool heap_hot_search_buffer(ItemPointer tid, Relation relation, Buffer buffer, S
          * MVCC snapshots need the correct tid to decide about the visibility.
          */
         heap_tuple->t_len = ItemIdGetLength(lp);
-        heap_tuple->t_bucketId = RelationGetBktid(relation);
+        heap_tuple->t_bucketId = bucketId;
         ItemPointerSet(&heap_tuple->t_self, blkno, offnum);
-        heap_tuple->t_tableOid = RelationGetRelid(relation);
+        heap_tuple->t_tableOid = relid;
         HeapTupleCopyBaseFromPage(heap_tuple, dp);
 #ifdef PGXC
         heap_tuple->t_xc_node_id = u_sess->pgxc_cxt.PGXCNodeIdentifier;
@@ -2752,7 +2757,7 @@ bool heap_hot_search_buffer(ItemPointer tid, Relation relation, Buffer buffer, S
          */
         if (!skip) {
             /* If it's visible per the snapshot, we must return it */
-            if (snapshot->satisfies == SNAPSHOT_MVCC) {
+            if (isMVCC) {
                 valid = HeapTupleSatisfiesMVCC(heap_tuple, snapshot, buffer, has_cur_xact_write);
             } else {
                 valid = HeapTupleSatisfiesVisibility(heap_tuple, snapshot, buffer, has_cur_xact_write);
@@ -3322,7 +3327,7 @@ Oid heap_insert(Relation relation, HeapTuple tup, CommandId cid, int options, Bu
         /*
          * If this is the single and first tuple on page, we can reinit the
          * page instead of restoring the whole thing.  Set flag, and hide
-         * buffer references from XLogInsert. Moreover, if page is already 
+         * buffer references from XLogInsert. Moreover, if page is already
          * compressed, should not init page, or lead to inconsistency.
          */
         if (ItemPointerGetOffsetNumber(&(heaptup->t_self)) == FirstOffsetNumber &&
@@ -4524,7 +4529,7 @@ int heap_multi_insert(Relation relation, Relation parent, HeapTuple* tuples, int
 
             /*
              * If the page was previously empty, we can reinit the page
-             * instead of restoring the whole thing. Moreover, if page is already 
+             * instead of restoring the whole thing. Moreover, if page is already
              * compressed, should not init page, or lead to inconsistency.
              */
             init = (ItemPointerGetOffsetNumber(&(heap_tuples[ndone]->t_self)) == FirstOffsetNumber &&
@@ -4774,7 +4779,7 @@ void heap_release_npu_cache(Relation relation)
         if (g_instance.npu_cxt.index_oid == indexId) {
             ReleaseIvfNpuContext(indexId);
             break;
-        } 
+        }
     }
 }
 
@@ -5026,7 +5031,7 @@ l1:
     }
 
     if (result != TM_Ok) {
-        Assert(result == TM_SelfModified || result == TM_Updated || 
+        Assert(result == TM_SelfModified || result == TM_Updated ||
             result == TM_Deleted || result == TM_BeingModified);
         Assert(!(tp.t_data->t_infomask & HEAP_XMAX_INVALID));
         Assert(result != TM_Updated ||
@@ -5233,7 +5238,7 @@ l1:
      * because we need to look at the contents of the tuple, but it's OK to
      * release the content lock on the buffer first.
      */
-    if (relation->rd_rel->relkind != RELKIND_RELATION && 
+    if (relation->rd_rel->relkind != RELKIND_RELATION &&
             relation->rd_rel->relkind != RELKIND_MATVIEW) {
         /* toast table entries should never be recursively toasted */
         Assert(!HeapTupleHasExternal(&tp));
@@ -5419,7 +5424,7 @@ TM_Result heap_update(Relation relation, Relation parentRelation, ItemPointer ot
             (errcode(ERRCODE_INVALID_TRANSACTION_STATE), errmsg("cannot update tuples during a parallel operation")));
     }
 
-    /*     
+    /*
      * Fetch the list of attributes to be checked for HOT update.  This is
      * wasted effort if we fail to update or have to put the new tuple on a
      * different page.	But we must compute the list before obtaining buffer
@@ -5435,7 +5440,7 @@ TM_Result heap_update(Relation relation, Relation parentRelation, ItemPointer ot
         /*
          * For partitioned table , we use the parent relation to calc hot_attrs.
          */
-        Assert(RELATION_IS_PARTITIONED(parentRelation) || RELATION_OWN_BUCKET(parentRelation));
+        Assert(RELATION_IS_PARTITIONED(parentRelation));
         hot_attrs = RelationGetIndexAttrBitmap(parentRelation, INDEX_ATTR_BITMAP_ALL);
         key_attrs = RelationGetIndexAttrBitmap(parentRelation, INDEX_ATTR_BITMAP_KEY);
         id_attrs = RelationGetIndexAttrBitmap(parentRelation, INDEX_ATTR_BITMAP_IDENTITY_KEY);
@@ -5737,7 +5742,7 @@ l2:
     }
 
     if (result != TM_Ok) {
-        Assert(result == TM_SelfModified || result == TM_Updated 
+        Assert(result == TM_SelfModified || result == TM_Updated
             || result == TM_Deleted || result == TM_BeingModified);
         Assert(!(oldtup.t_data->t_infomask & HEAP_XMAX_INVALID));
         Assert(result != TM_Updated ||
@@ -6253,7 +6258,7 @@ l2:
 
     return TM_Ok;
 }
-    
+
 static XLogRecPtr log_heap_new_cid_insert(xl_heap_new_cid *xlrec, int bucketid)
 {
     XLogRecPtr recptr;
@@ -6695,7 +6700,7 @@ static void CheckInfomaskCompatilibilty(TransactionId xid, uint16 infomask)
  *
  * See README.tuplock for a thorough explanation of this mechanism.
  */
-TM_Result heap_lock_tuple(Relation relation, HeapTuple tuple, Buffer* buffer, 
+TM_Result heap_lock_tuple(Relation relation, HeapTuple tuple, Buffer* buffer,
     CommandId cid, LockTupleMode mode, LockWaitPolicy waitPolicy, bool follow_updates, TM_FailureData *tmfd, bool allow_lock_self,
     int waitSec)
 {
@@ -6753,7 +6758,7 @@ TM_Result heap_lock_tuple(Relation relation, HeapTuple tuple, Buffer* buffer,
     Assert(ItemIdIsNormal(lp));
     if (unlikely(!ItemIdIsNormal(lp))) {
         UnlockReleaseBuffer(*buffer);
-        ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), 
+        ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
             errmsg("attempted to lock abnormal tuple ctid(%u,%d), rel:%u/%u/%u/%d",
                 ItemPointerGetBlockNumber(tid), tid->ip_posid, relation->rd_node.spcNode, relation->rd_node.dbNode,
                 relation->rd_node.relNode, relation->rd_node.bucketNode)));
@@ -7089,7 +7094,7 @@ l3:
                                      errmsg("could not obtain lock on row in relation \"%s\"",
                                             RelationGetRelationName(relation))));
                         break;
-                    
+
                 }
 
                 /*
@@ -9070,14 +9075,14 @@ static HeapTuple ExtractReplicaIdentity(Relation relation, HeapTuple tp, bool ke
  * Note: the NEWPAGE log record is used for both heaps and indexes, so do
  * not do anything that assumes we are touching a heap.
  */
-XLogRecPtr log_newpage(RelFileNode* rnode, ForkNumber forkNum, BlockNumber blkno, Page page, bool page_std, 
+XLogRecPtr log_newpage(RelFileNode* rnode, ForkNumber forkNum, BlockNumber blkno, Page page, bool page_std,
                        TdeInfo* tdeinfo)
 {
     int flags;
     XLogRecPtr recptr;
 
     if (IsSegmentFileNode(*rnode)) {
-        /* 
+        /*
          * Make sure extents in the segment are created before this xlog, otherwise Standby does not know where to
          * read the new page when replaying this xlog.
          */
@@ -9160,7 +9165,6 @@ XLogRecPtr log_logical_newcu(RelFileNode* rnode, ForkNumber forkNum, int attid, 
     xl_heap_logical_newpage xlrec;
     XLogRecPtr recptr;
 
-    Assert(!IsBucketFileNode(*rnode));
     /* NO ELOG(ERROR) from here till newpage op is logged */
     START_CRIT_SECTION();
 
@@ -9437,7 +9441,7 @@ static void heap_xlog_visible(XLogReaderState* record)
      * the visibility map bit does so before checking the page LSN, so any
      * bits that need to be cleared will still be cleared.
      */
-    if (XLogReadBufferForRedoExtended(record, HEAP_VISIBLE_VM_BLOCK_NUM, RBM_ZERO_ON_ERROR, false, &vmbuffer) == 
+    if (XLogReadBufferForRedoExtended(record, HEAP_VISIBLE_VM_BLOCK_NUM, RBM_ZERO_ON_ERROR, false, &vmbuffer) ==
         BLK_NEEDS_REDO) {
             char* maindata = XLogRecGetData(record);
         HeapXlogVisibleOperatorVmpage(&vmbuffer, (void *)maindata);
@@ -9759,7 +9763,7 @@ static void heap_xlog_multi_insert(XLogReaderState* record)
      * XXX: Don't do this if the page was restored from full page image. We
      * don't bother to update the FSM in that case, it doesn't need to be
      * totally accurate anyway.
-     * 
+     *
      * Skip segment-page relation, because FSM segment may have not been created yet.
      */
     if (action == BLK_NEEDS_REDO && freespace < BLCKSZ / 5) {
@@ -10049,56 +10053,11 @@ void heap3_redo(XLogReaderState* record)
     }
 }
 
-static HTAB* heap_bucketid_hashtbl_create()
-{
-    HASHCTL hashCtrl;
-    HTAB* hashtbl = NULL;
-    errno_t rc;
-
-    rc = memset_s(&hashCtrl, sizeof(hashCtrl), 0, sizeof(hashCtrl));
-    securec_check(rc, "", "");
-    hashCtrl.hcxt = (MemoryContext)CurrentMemoryContext;
-    hashCtrl.hash = tag_hash;
-    hashCtrl.keysize = sizeof(int4);
-    hashCtrl.entrysize = sizeof(int4);
-
-    hashtbl = hash_create("CopyFromFlushHashTable", 64, &hashCtrl, (HASH_CONTEXT | HASH_FUNCTION | HASH_ELEM));
-    return hashtbl;
-}
-
 static void heap_do_sync_disk(Relation rel)
 {
-    HTAB *hashtbl = NULL;
-    if (RELATION_CREATE_BUCKET(rel)) {
-        hashtbl = heap_bucketid_hashtbl_create();
-    }
-
-    FlushRelationBuffers(rel, hashtbl);
+    FlushRelationBuffers(rel);
     RelationOpenSmgr(rel);
-
-    if (hashtbl == NULL) {
-        smgrimmedsync(rel->rd_smgr, MAIN_FORKNUM);
-    } else {
-        HASH_SEQ_STATUS status;
-        int *bucketnode = NULL;
-        hash_seq_init(&status, hashtbl);
-        RelFileNode rd_node = rel->rd_node;
-        while ((bucketnode = (int4 *)hash_seq_search(&status)) != NULL) {
-            if (*bucketnode == InvalidBktId) {
-                continue;
-            }
-            rd_node.bucketNode = *bucketnode;
-            /* FlushRelationBuffers will have opened rd_smgr */
-#ifdef ENABLE_NEON
-            SMgrRelation oreln = smgropen(rd_node, InvalidBackendId, 0, rel->rd_rel->relpersistence);
-#else
-            SMgrRelation oreln = smgropen(rd_node, InvalidBackendId);
-#endif /* ENABLE_NEON */
-            smgrimmedsync(oreln, MAIN_FORKNUM);
-            smgrclose(oreln);
-        }
-        hash_destroy(hashtbl);
-    }
+    smgrimmedsync(rel->rd_smgr, MAIN_FORKNUM);
 }
 
 /*
@@ -10139,16 +10098,14 @@ void heap_sync_internal(Relation rel, Oid toastHeapOid, LOCKMODE lockmode)
  */
 void heap_sync(Relation rel, LOCKMODE lockmode)
 {
-    Assert(!RelationIsBucket(rel));
-    
     bool heapIsPartitioned = RELATION_IS_PARTITIONED(rel);
     LOCKMODE toastLockmode = (lockmode == NoLock) ? NoLock : AccessShareLock;
-    
+
     /* non-WAL-logged tables never need fsync */
     if (!RelationNeedsWAL(rel)) {
         return;
     }
-    
+
     if (!heapIsPartitioned) {
         heap_sync_internal(rel, rel->rd_rel->reltoastrelid, toastLockmode);
     } else {
@@ -10320,7 +10277,7 @@ Partition partitionOpenWithRetry(Relation relation, Oid partition_id, LOCKMODE l
  *			: on the partiiton already.)
  * Notes		:
  */
-Partition partitionOpen(Relation relation, Oid partitionOid, LOCKMODE lockmode, int2 bucket_id)
+Partition partitionOpen(Relation relation, Oid partitionOid, LOCKMODE lockmode)
 {
     Partition p;
 
@@ -10333,7 +10290,6 @@ Partition partitionOpen(Relation relation, Oid partitionOid, LOCKMODE lockmode, 
 
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
     Assert(PointerIsValid(relation));
-    Assert(bucket_id < SegmentBktId);
 
     Oid parentOid = partid_get_parentid(partitionOid);
     if (!OidIsValid(parentOid)) {
@@ -10418,9 +10374,6 @@ Partition partitionOpen(Relation relation, Oid partitionOid, LOCKMODE lockmode, 
 #ifdef PGXC
     }
 #endif
-    if (bucket_id != InvalidBktId) {
-        p = bucketGetPartition(p, bucket_id);
-    }
     return p;
 }
 
@@ -10628,15 +10581,9 @@ Partition PartitionOpenWithPartitionno(Relation relation, Oid partitionOid,
  * Notes: it is often sensible to hold a lock beyond partitionClose; in that case,
  * the lock is released automatically at xact end.
  */
-void partitionClose(Relation relation, Partition partition, LOCKMODE lockmode)
+void partitionClose(Relation relation, Partition part, LOCKMODE lockmode)
 {
     PartitionIdentifier* partID = NULL;
-    Partition part = partition;
-
-    if (PartitionIsBucket(partition)) {
-        part = partition->parent;
-        bucketClosePartition(partition);
-    }
     Assert(lockmode >= NoLock && lockmode < MAX_LOCKMODES);
     Assert(PointerIsValid(relation));
     Assert(PointerIsValid(part));
@@ -10815,9 +10762,16 @@ HeapTuple heapam_index_fetch_tuple(IndexScanDesc scan, bool *all_dead, bool* has
         }
 
         /*
-         * Prune page, but only if we weren't already on this page
+         * Prune page, but only if we weren't already on this page and the
+         * page is not all-visible.  An all-visible page contains only
+         * tuples visible to everyone, so there is nothing prunable and
+         * heap_page_prune_opt would fall through all its checks anyway;
+         * skipping the call saves the function-call overhead on this
+         * index-scan hot path.  (Any update/delete that could create a
+         * prunable tuple clears PD_ALL_VISIBLE first, so the flag can
+         * never hide prunable content.)
          */
-        if (prev_buf != scan->xs_cbuf)
+        if (prev_buf != scan->xs_cbuf && !PageIsAllVisible(BufferGetPage(scan->xs_cbuf)))
             heap_page_prune_opt(scan->heapRelation, scan->xs_cbuf);
     }
 
@@ -10872,13 +10826,13 @@ HeapTuple heapam_index_fetch_tuple(IndexScanDesc scan, bool *all_dead, bool* has
         scan->xs_continue_hot = !IsMVCCSnapshot(scan->xs_snapshot);
 
         pgstat_count_heap_fetch(scan->indexRelation);
-        
+
         return &scan->xs_ctup;
     }
-    
+
     /* We've reached the end of the HOT chain. */
     scan->xs_continue_hot = false;
-    
+
     /*
      * If we scanned a whole HOT chain and found only dead tuples, tell index
      * AM to kill its entry for that TID (this will take effect in the next
@@ -11041,18 +10995,18 @@ bool heap_getnextslot_tidrange(TableScanDesc sscan, ScanDirection direction, Tup
 Relation try_table_open(Oid relationId, LOCKMODE lockmode)
 {
     Relation r;
- 
+
     r = try_relation_open(relationId, lockmode);
- 
+
     if (!RelationIsValid(r))
         return NULL;
- 
+
     if (r->rd_rel->relkind == RELKIND_INDEX)
         ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is an index", RelationGetRelationName(r))));
     else if (r->rd_rel->relkind == RELKIND_COMPOSITE_TYPE)
         ereport(ERROR,
             (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is a composite type", RelationGetRelationName(r))));
- 
+
     return r;
 }
 #endif

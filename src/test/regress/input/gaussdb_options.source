@@ -1,3 +1,8 @@
 \! @abs_bindir@/gaussdb --single_node -p -D @abs_srcdir@/tmp_check/datanode1/ 2>&1| grep FATAL
 \! @abs_bindir@/gaussdb --single_node -D @abs_srcdir@/tmp_check/datanode1/ -p 2>&1| grep FATAL
 \! @abs_bindir@/gaussdb --single_node -p @portstring@s -D @abs_srcdir@/tmp_check/datanode1/ 2>&1| grep FATAL
+-- Check password constraints against the complete startup configuration.
+\! printf '%s\n' password_min_length=999 password_max_length=999 | @abs_bindir@/gaussdb --single_node -D @abs_builddir@/results -c config_file=/dev/stdin -C password_min_length 2>/dev/null
+\! printf '%s\n' password_max_length=6 password_min_length=6 | @abs_bindir@/gaussdb --single_node -D @abs_builddir@/results -c config_file=/dev/stdin -C password_max_length 2>/dev/null
+\! printf '%s\n' password_min_uppercase=33 password_max_length=64 | @abs_bindir@/gaussdb --single_node -D @abs_builddir@/results -c config_file=/dev/stdin -C password_min_uppercase 2>/dev/null
+\! printf '%s\n' password_min_length=65 password_max_length=64 | @abs_bindir@/gaussdb --single_node -D @abs_builddir@/results -c config_file=/dev/stdin -C password_min_length 2>&1 | grep -o 'FATAL:  password_min_length.*'

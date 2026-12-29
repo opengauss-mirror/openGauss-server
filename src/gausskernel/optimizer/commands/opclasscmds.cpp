@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * opclasscmds.cpp
  *
  *	  Routines for opclass (and opfamily) manipulation commands
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -397,7 +407,7 @@ ObjectAddress DefineOpClass(CreateOpClassStmt* stmt)
             /*
              * Create it ... again no need for more permissions ...
              */
-            ObjectAddress tmpAddr; 
+            ObjectAddress tmpAddr;
             tmpAddr = CreateOpFamily(stmt->amname, opcname, namespaceoid, amoid);
             opfamilyoid = tmpAddr.objectId;
         }
@@ -440,7 +450,7 @@ ObjectAddress DefineOpClass(CreateOpClassStmt* stmt)
                 }
 
                 if (item->order_family)
-                    sortfamilyOid = get_opfamily_oid(BTREE_AM_OID, item->order_family, false); 
+                    sortfamilyOid = get_opfamily_oid(BTREE_AM_OID, item->order_family, false);
                 else
                     sortfamilyOid = InvalidOid;
 
@@ -784,7 +794,7 @@ static void AlterOpFamilyAdd(
                 }
 
                 if (item->order_family)
-                    sortfamilyOid = get_opfamily_oid(BTREE_AM_OID, item->order_family, false); 
+                    sortfamilyOid = get_opfamily_oid(BTREE_AM_OID, item->order_family, false);
                 else
                     sortfamilyOid = InvalidOid;
 
@@ -856,7 +866,7 @@ static void AlterOpFamilyAdd(
     /* make information available to event triggers */
     EventTriggerCollectAlterOpFam(stmt, opfamilyoid,
                                   operators, procedures);
-    
+
 }
 
 /*
@@ -925,11 +935,11 @@ static void AlterOpFamilyDrop(
      */
     dropOperators(stmt->opfamilyname, amoid, opfamilyoid, operators);
     dropProcedures(stmt->opfamilyname, amoid, opfamilyoid, procedures);
- 
+
     /* make information available to event triggers */
     EventTriggerCollectAlterOpFam(stmt, opfamilyoid,
                                   operators, procedures);
-    
+
 }
 
 /*
@@ -1656,7 +1666,7 @@ char *
 get_am_name(Oid amOid)
 {
     HeapTuple   tup;
-    char       *result = NULL;    
+    char       *result = NULL;
     tup = SearchSysCache1(AMOID, ObjectIdGetDatum(amOid));
     if (HeapTupleIsValid(tup)) {
         result = pstrdup(NameStr(((Form_pg_am) GETSTRUCT(tup))->amname));
@@ -1681,7 +1691,7 @@ get_am_name(Oid amOid)
                               ObjectIdGetDatum(opcmethod),
                               CStringGetDatum(opcname),
                               ObjectIdGetDatum(opcnamespace)))
-                            
+
     {
         ereport(ERROR,
             (errcode(ERRCODE_DUPLICATE_OBJECT),
@@ -1713,7 +1723,7 @@ IsThereOpFamilyInNamespace(const char *opfname, Oid opfmethod,
                         opfname,
                         get_am_name(opfmethod),
                         get_namespace_name(opfnamespace))));
-        
+
 }
 
 /*

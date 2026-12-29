@@ -4,6 +4,9 @@
 -- ======================================================================================================================================
 create database postgresfdw_test_db_partition;
 \c postgresfdw_test_db_partition
+-- Use serial plans in this session and in new FDW loopback connections.
+set query_dop = 1;
+alter database postgresfdw_test_db_partition set query_dop = 1;
 set show_fdw_remote_plan = on;
 -- ======================================================================================================================================
 -- TEST-MODULE: create FDW objects
@@ -1440,7 +1443,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
  Aggregate
    Output: count(c3)
    ->  Foreign Scan on public.ft1 t1
-         Output: c3, c1, c2
+         Output: c3
          Filter: (t1.c1 = postgres_fdw_abs(t1.c2))
          Node ID: 1
          Remote SQL: SELECT "C 1", c2, c3 FROM "S 1"."T 1"
@@ -1529,7 +1532,7 @@ ALTER EXTENSION postgres_fdw ADD FUNCTION postgres_fdw_abs(int);
 ALTER EXTENSION postgres_fdw ADD OPERATOR === (int, int);
 ALTER SERVER loopback OPTIONS (ADD extensions 'postgres_fdw'); --nspt
 ERROR:  invalid option "extensions"
-HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
+HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, force_no_truncation, load_balance_hosts, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
 -- ... now they can be shipped
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = postgres_fdw_abs(t1.c2);
@@ -1538,7 +1541,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
  Aggregate
    Output: count(c3)
    ->  Foreign Scan on public.ft1 t1
-         Output: c3, c1, c2
+         Output: c3
          Filter: (t1.c1 = postgres_fdw_abs(t1.c2))
          Node ID: 1
          Remote SQL: SELECT "C 1", c2, c3 FROM "S 1"."T 1"
@@ -2482,11 +2485,11 @@ EXPLAIN (VERBOSE, COSTS OFF)
 SELECT t1.c1, ss.a, ss.b FROM (SELECT c1 FROM "S 1"."T 3" WHERE c1 = 50) t1 INNER JOIN (SELECT t2.c1, t3.c1 FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t2 FULL JOIN (SELECT c1 FROM ft5 WHERE c1 between 50 and 60) t3 ON (t2.c1 = t3.c1) WHERE t2.c1 IS NULL OR t2.c1 IS NOT NULL) ss(a, b) ON (TRUE) ORDER BY t1.c1, ss.a, ss.b FOR UPDATE OF t1;
                                                      QUERY PLAN                                                     
 --------------------------------------------------------------------------------------------------------------------
- Sort
+ LockRows
    Output: "T 3".c1, ft4.c1, ft5.c1, "T 3".ctid, "T 3".tableoid, ft4.*, ft5.*
-   Sort Key: ft4.c1, ft5.c1
-   ->  LockRows
+   ->  Sort
          Output: "T 3".c1, ft4.c1, ft5.c1, "T 3".ctid, "T 3".tableoid, ft4.*, ft5.*
+         Sort Key: ft4.c1, ft5.c1
          ->  Nested Loop
                Output: "T 3".c1, ft4.c1, ft5.c1, "T 3".ctid, "T 3".tableoid, ft4.*, ft5.*
                ->  Partitioned Index Scan using t3_pkey on "S 1"."T 3"
@@ -2913,8 +2916,7 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) FULL 
  20 |  0 | AAA020
 (10 rows)
 
-SET enable_memoize TO off; --nspt
-ERROR:  unrecognized configuration parameter "enable_memoize"
+SET enable_memoize TO off;
 -- right outer join + left outer join
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 RIGHT JOIN ft2 t2 ON (t1.c1 = t2.c1) LEFT JOIN ft4 t3 ON (t2.c1 = t3.c1) OFFSET 10 LIMIT 10;
@@ -2976,8 +2978,7 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 RIGHT JOIN ft2 t2 ON (t1.c1 = t2.c1) LEFT
  20 |  0 | AAA020
 (10 rows)
 
-RESET enable_memoize; --nspt
-ERROR:  unrecognized configuration parameter "enable_memoize"
+RESET enable_memoize;
 -- left outer join + right outer join
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT JOIN ft4 t3 ON (t2.c1 = t3.c1) OFFSET 10 LIMIT 10;
@@ -3171,7 +3172,7 @@ SELECT t1.c1, t2.c2, t1.c3 FROM ft1 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE
 
 ALTER SERVER loopback OPTIONS (ADD extensions 'postgres_fdw'); --nspt
 ERROR:  invalid option "extensions"
-HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
+HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, force_no_truncation, load_balance_hosts, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
 -- join two tables with FOR UPDATE clause
 -- tests whole-row reference for row marks
 EXPLAIN (VERBOSE, COSTS OFF)
@@ -3180,11 +3181,11 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t
 ---------------------------------------------------------------------------------------------------------------
  Limit
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-   ->  Sort
+   ->  LockRows
          Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-         Sort Key: t1.c3, t1.c1
-         ->  LockRows
+         ->  Sort
                Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
+               Sort Key: t1.c3, t1.c1
                ->  Hash Join
                      Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
                      Hash Cond: (t1.c1 = t2.c1)
@@ -3240,11 +3241,11 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t
 ------------------------------------------------------------------------------------------------------------------
  Limit
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-   ->  Sort
+   ->  LockRows
          Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-         Sort Key: t1.c3, t1.c1
-         ->  LockRows
+         ->  Sort
                Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
+               Sort Key: t1.c3, t1.c1
                ->  Hash Join
                      Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
                      Hash Cond: (t2.c1 = t1.c1)
@@ -3303,11 +3304,11 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t
 --------------------------------------------------------------------------------------------------------------
  Limit
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-   ->  Sort
+   ->  LockRows
          Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-         Sort Key: t1.c3, t1.c1
-         ->  LockRows
+         ->  Sort
                Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
+               Sort Key: t1.c3, t1.c1
                ->  Hash Join
                      Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
                      Hash Cond: (t1.c1 = t2.c1)
@@ -3363,11 +3364,11 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t
 -----------------------------------------------------------------------------------------------------------------
  Limit
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-   ->  Sort
+   ->  LockRows
          Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
-         Sort Key: t1.c3, t1.c1
-         ->  LockRows
+         ->  Sort
                Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
+               Sort Key: t1.c3, t1.c1
                ->  Hash Join
                      Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
                      Hash Cond: (t2.c1 = t1.c1)
@@ -3957,15 +3958,63 @@ SELECT t1c1, avg(t1c1 + t2c1) FROM (SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 
 (10 rows)
 
 -- join with lateral reference
-EXPLAIN (VERBOSE, COSTS OFF)       -- openGauss not support LATERAL
+-- The separate remote EXPLAIN cannot bind the outer row. Check the parameterized SQL here.
+set show_fdw_remote_plan = off;
+EXPLAIN (VERBOSE, COSTS OFF)
 SELECT t1."C 1" FROM "S 1"."T 1" t1, LATERAL (SELECT DISTINCT t2.c1, t3.c1 FROM ft1 t2, ft2 t3 WHERE t2.c1 = t3.c1 AND t2.c2 = t1.c2) q ORDER BY t1."C 1" OFFSET 10 LIMIT 10;
-ERROR:  syntax error at or near "SELECT"
-LINE 2: SELECT t1."C 1" FROM "S 1"."T 1" t1, LATERAL (SELECT DISTINC...
-                                                      ^
+                                                                             QUERY PLAN                                                                             
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit
+   Output: t1."C 1"
+   ->  Nested Loop
+         Output: t1."C 1"
+         ->  Partition Iterator
+               Output: t1."C 1", t1.c2, t1.c3, t1.c4, t1.c5, t1.c6, t1.c7, t1.c8
+               Iterations: 2
+               ->  Partitioned Index Scan using t1_pkey on "S 1"."T 1" t1
+                     Output: t1."C 1", t1.c2, t1.c3, t1.c4, t1.c5, t1.c6, t1.c7, t1.c8
+                     Selected Partitions:  1..2
+         ->  HashAggregate
+               Output: t2.c1, t3.c1
+               Group By Key: t2.c1, t3.c1
+               ->  Foreign Scan
+                     Output: t2.c1, t3.c1
+                     Relations: (public.ft1 t2) INNER JOIN (public.ft2 t3)
+                     Remote SQL: SELECT r1."C 1", r2."C 1" FROM ("S 1"."T 1" r1 INNER JOIN "S 1"."T 1" r2 ON (((r1."C 1" = r2."C 1")) AND ((r1.c2 = $1::integer))))
+(17 rows)
+
+set show_fdw_remote_plan = on;
 SELECT t1."C 1" FROM "S 1"."T 1" t1, LATERAL (SELECT DISTINCT t2.c1, t3.c1 FROM ft1 t2, ft2 t3 WHERE t2.c1 = t3.c1 AND t2.c2 = t1.c2) q ORDER BY t1."C 1" OFFSET 10 LIMIT 10;
-ERROR:  syntax error at or near "SELECT"
-LINE 1: SELECT t1."C 1" FROM "S 1"."T 1" t1, LATERAL (SELECT DISTINC...
-                                                      ^
+ C 1 
+-----
+   1
+   1
+   1
+   1
+   1
+   1
+   1
+   1
+   1
+   1
+(10 rows)
+
+-- Check that the remote scan binds a new value for each outer row.
+SELECT t1."C 1", count(*), min(q.inner_id), max(q.inner_id)
+FROM "S 1"."T 1" t1, LATERAL (
+    SELECT DISTINCT t2.c1 AS inner_id, t3.c1
+    FROM ft1 t2, ft2 t3
+    WHERE t2.c1 = t3.c1 AND t2.c2 = t1.c2
+) q
+WHERE t1."C 1" IN (1, 2, 10)
+GROUP BY t1."C 1" ORDER BY t1."C 1";
+ C 1 | count | min | max  
+-----+-------+-----+------
+   1 |   100 |   1 |  991
+   2 |   100 |   2 |  992
+  10 |   100 |  10 | 1000
+(3 rows)
+
 -- non-Var items in targetlist of the nullable rel of a join preventing
 -- push-down in some cases
 -- unable to push {ft1, ft2}
@@ -4445,7 +4494,6 @@ DROP ROLE regress_view_owner_partition;
 -- ======================================================================================================================================
 -- TEST-MODULE: Aggregate and grouping queries
 -- --------------------------------------
--- openGauss not support filter
 -- ======================================================================================================================================
 -- Simple aggregates
 explain (verbose, costs off)
@@ -5241,17 +5289,48 @@ select array_agg(distinct (t1.c1)%5 order by (t1.c1)%5 desc nulls last) from ft4
  {4,3,2,1,0}
 (2 rows)
 
---nspt FILTER within aggregate
--- openGauss not support FILTER within aggregate, leve a err case, make others run as normal
+-- Keep filtered aggregates local until the FDW can ship the predicate.
 explain (verbose, costs off)
 select sum(c1) filter (where c1 < 100 and c2 > 5) from ft1 group by c2 order by 1 nulls last;
-ERROR:  syntax error at or near "filter"
-LINE 2: select sum(c1) filter (where c1 < 100 and c2 > 5) from ft1 g...
-                       ^
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Sort
+   Output: (sum(c1) FILTER (WHERE ((c1 < 100) AND (c2 > 5)))), c2
+   Sort Key: (sum(ft1.c1) FILTER (WHERE ((ft1.c1 < 100) AND (ft1.c2 > 5))))
+   ->  HashAggregate
+         Output: sum(c1) FILTER (WHERE ((c1 < 100) AND (c2 > 5))), c2
+         Group By Key: ft1.c2
+         ->  Foreign Scan on public.ft1
+               Output: c2, c1
+               Node ID: 1
+               Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
+ 
+ FDW remote plans:
+ Node 1: EXPLAIN (VERBOSE ON, COSTS OFF) SELECT "C 1", c2 FROM "S 1"."T 1" 
+   Partition Iterator
+     Output: "C 1", c2
+     Iterations: 2
+     ->  Partitioned Seq Scan on "S 1"."T 1"
+           Output: "C 1", c2
+           Selected Partitions:  1..2
+ 
+(20 rows)
+
 select sum(c1) filter (where c1 < 100 and c2 > 5) from ft1 group by c2 order by 1 nulls last;
-ERROR:  syntax error at or near "filter"
-LINE 1: select sum(c1) filter (where c1 < 100 and c2 > 5) from ft1 g...
-                       ^
+ sum 
+-----
+ 510
+ 520
+ 530
+ 540
+    
+    
+    
+    
+    
+    
+(10 rows)
+
 explain (verbose, costs off)
 select sum(c1)/* filter (where c1 < 100 and c2 > 5)*/ from ft1 group by c2 order by 1 nulls last;
                                                           QUERY PLAN                                                           
@@ -6725,7 +6804,7 @@ EXECUTE st8;
 
 ALTER SERVER loopback OPTIONS (ADD extensions 'postgres_fdw');
 ERROR:  invalid option "extensions"
-HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
+HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, force_no_truncation, load_balance_hosts, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
 -- cleanup
 DEALLOCATE st1;
 DEALLOCATE st2;
@@ -8947,7 +9026,7 @@ DELETE FROM ft2
 DELETE FROM ft2 WHERE ft2.c1 > 2000;
 ALTER SERVER loopback OPTIONS (ADD extensions 'postgres_fdw');
 ERROR:  invalid option "extensions"
-HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
+HINT:  Valid options in this context are: service, connect_timeout, dbname, host, remote_nodename, hostaddr, port, localhost, localport, application_name, fencedUdfRPCMode, keepalives, keepalives_idle, keepalives_interval, keepalives_count, tcp_user_timeout, rw_timeout, sslmode, sslcompression, sslcert, sslkey, sslrootcert, sslcrl, requirepeer, krbsrvname, prototype, connection_info, connectionExtraInfo, target_session_attrs, force_no_truncation, load_balance_hosts, use_remote_estimate, fdw_startup_cost, fdw_tuple_cost, updatable
 -- Test that trigger on remote table works as expected
 CREATE OR REPLACE FUNCTION "S 1".F_BRTRIG() RETURNS trigger AS $$
 BEGIN

@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * localbuf.cpp
  *    local buffer manager. Fast buffer manager for temporary tables,
  *    which never need to be WAL-logged or checkpointed, etc.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994-5, Regents of the University of California
  *
@@ -89,7 +99,17 @@ void LocalBufferWrite(BufferDesc *bufHdr)
     PageSetChecksumInplace((Page)bufToWrite, bufHdr->tag.blockNum);
 
     /* And write... */
+    instr_time pgss_start;
+    bool pgssTiming = u_sess->instr_cxt.pgssUsage && u_sess->attr.attr_common.track_io_timing;
+    if (pgssTiming) {
+        INSTR_TIME_SET_CURRENT(pgss_start);
+    }
     smgrwrite(oreln, bufHdr->tag.forkNum, bufHdr->tag.blockNum, bufToWrite, false);
+    if (pgssTiming) {
+        instr_time end;
+        INSTR_TIME_SET_CURRENT(end);
+        INSTR_TIME_ACCUM_DIFF(u_sess->instr_cxt.pgssUsage->localBlkWriteTime, end, pgss_start);
+    }
 }
 
 void LocalBufferFlushForExtremRTO(BufferDesc *bufHdr)
@@ -283,7 +303,7 @@ BufferDesc *LocalBufferAlloc(SMgrRelation smgr, ForkNumber forkNum, BlockNumber 
     buf_desc->extra->seg_fileno = EXTENT_INVALID;
 
     *foundPtr = FALSE;
-    if (u_sess->storage_cxt.bulk_io_is_in_progress) {   
+    if (u_sess->storage_cxt.bulk_io_is_in_progress) {
         /* If not found, we record this buf */
         u_sess->storage_cxt.bulk_io_in_progress_buf[u_sess->storage_cxt.bulk_io_in_progress_count] = buf_desc;
         u_sess->storage_cxt.bulk_io_is_for_input[u_sess->storage_cxt.bulk_io_in_progress_count] = true;
@@ -321,7 +341,7 @@ void LimitAdditionalLocalPins(uint32* additional_pins)
  * Implementation of ExtendBufferedRelBy() for temporary buffers.
  */
 BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, uint32 flags, uint32 extend_by,
-                                   Buffer* buffers, uint32* extended_by)
+                                   uint32 pin_by, Buffer* buffers, uint32* extended_by)
 {
     BlockNumber first_block;
     instr_time io_start;
@@ -332,8 +352,16 @@ BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, u
         InitLocalBuffers();
     }
 
-    LimitAdditionalLocalPins(&extend_by);
-    for (uint32 i = 0; i < extend_by; i++) {
+    Assert(pin_by > 0 && pin_by <= extend_by);
+    /* flags is part of the shared-buffer API; local buffers have no extension lock. */
+    (void)flags;
+    if (pin_by == extend_by) {
+        LimitAdditionalLocalPins(&extend_by);
+    }
+    if (pin_by > extend_by) {
+        pin_by = extend_by;
+    }
+    for (uint32 i = 0; i < pin_by; i++) {
         BufferDesc* buf_hdr;
         Block buf_block;
 
@@ -353,7 +381,7 @@ BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, u
                                relpath(BMR_GET_SMGR(bmr)->smgr_rnode, fork), MaxBlockNumber)));
     }
 
-    for (uint32 i = 0; i < extend_by; i++) {
+    for (uint32 i = 0; i < pin_by; i++) {
         int victim_buf_id;
         BufferDesc* victim_buf_hdr;
         BufferTag tag;
@@ -406,10 +434,13 @@ BlockNumber ExtendBufferedRelLocal(BufferManagerRelation bmr, ForkNumber fork, u
     if (u_sess->attr.attr_common.track_io_timing) {
         pgstat_count_buffer_write_time(INSTR_TIME_GET_MICROSEC(io_time));
         INSTR_TIME_ADD(u_sess->instr_cxt.pg_buffer_usage->blk_write_time, io_time);
+        if (u_sess->instr_cxt.pgssUsage) {
+            INSTR_TIME_ADD(u_sess->instr_cxt.pgssUsage->localBlkWriteTime, io_time);
+        }
     }
     pgstatCountBlocksWriteTime4SessionLevel(INSTR_TIME_GET_MICROSEC(io_time));
 
-    for (uint32 i = 0; i < extend_by; i++) {
+    for (uint32 i = 0; i < pin_by; i++) {
         Buffer buf = buffers[i];
         BufferDesc* buf_hdr;
         uint64 buf_state;

@@ -1,17 +1,14 @@
-
 /*
- * Copyright (c) Huawei Technologies Co., Ltd. 2020-2020. All rights reserved.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  */
 
@@ -685,7 +682,7 @@ static void encap_history_memory_info(Tuplestorestate* tupStore, TupleDesc tupDe
 {
     int64 i = 0;
     int64 memctx_info_cnt = 0;
-    
+
     /* find alloc chunk info count */
     for (i = 0; i < buf->len; ++i) {
         if (buf->data[i] == '\n') {
@@ -793,4 +790,3 @@ Datum gs_get_history_memory_detail(PG_FUNCTION_ARGS)
 
     PG_RETURN_TEXT_P(NULL);
 }
-

@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  *
  * knl_session.cpp
@@ -232,7 +230,9 @@ void knl_u_executor_init(knl_u_executor_context* exec_cxt)
     exec_cxt->PortalHashTable = NULL;
     exec_cxt->unnamed_portal_count = 0;
     exec_cxt->need_track_resource = false;
+#ifdef ENABLE_MULTIPLE_NODES
     exec_cxt->RetryController = New(CurrentMemoryContext) StatementRetryController(CurrentMemoryContext);
+#endif
     exec_cxt->hasTempObject = false;
     exec_cxt->DfsDDLIsTopLevelXact = false;
     exec_cxt->could_cancel_redistribution = false;
@@ -281,6 +281,7 @@ static void knl_u_instrument_init(knl_u_instrument_context* instr_cxt)
     instr_cxt->obs_instr = NULL;
     instr_cxt->gs_query_id = (Qpid*)palloc0(sizeof(Qpid));
     instr_cxt->pg_buffer_usage = (BufferUsage*)palloc0(sizeof(BufferUsage));
+    instr_cxt->pgssUsage = NULL;
     instr_cxt->plan_size = 0;
 }
 
@@ -1135,8 +1136,10 @@ static void knl_u_storage_init(knl_u_storage_context* storage_cxt)
         storage_cxt->holdSessionLock[i] = false;
     }
     storage_cxt->twoPhaseCommitInProgress = false;
+#ifdef ENABLE_MULTIPLE_NODES
     storage_cxt->dumpHashbucketIdNum = 0;
     storage_cxt->dumpHashbucketIds = NULL;
+#endif
 
     /* session local buffer */
     storage_cxt->NLocBuffer = 0; /* until buffers are initialized */
@@ -1413,10 +1416,8 @@ static void knl_u_cache_init(knl_u_cache_context* cache_cxt)
 
     cache_cxt->PartitionIdCache = NULL;
     cache_cxt->PartRelCache = NULL;
-    cache_cxt->BucketIdCache = NULL;
     cache_cxt->PartRelCacheNeedEOXActWork = false;
     cache_cxt->PartCacheNeedEOXActWork = false;
-    cache_cxt->bucket_cache_need_eoxact_work = false;
     cache_cxt->cachedSequenceOidIsAutoInc = false;
     cache_cxt->dn_hash_table = NULL;
 }

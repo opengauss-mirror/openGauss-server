@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * seclabel.cpp
  *	  routines to support security label feature.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -299,7 +309,7 @@ void SetSecurityLabel(const ObjectAddress* object, const char* provider, const c
     errno_t rc = memset_s(nulls, sizeof(nulls), false, sizeof(nulls));
     securec_check(rc, "\0", "\0");
     rc = memset_s(replaces, sizeof(replaces), false, sizeof(replaces));
-    securec_check(rc, "\0", "\0");   
+    securec_check(rc, "\0", "\0");
     values[Anum_pg_seclabel_objoid - 1] = ObjectIdGetDatum(object->objectId);
     values[Anum_pg_seclabel_classoid - 1] = ObjectIdGetDatum(object->classId);
     values[Anum_pg_seclabel_objsubid - 1] = Int32GetDatum(object->objectSubId);

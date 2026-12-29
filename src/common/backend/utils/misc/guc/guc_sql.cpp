@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* --------------------------------------------------------------------
  * guc_sql.cpp
  *
@@ -207,6 +219,7 @@ static bool check_restrict_nonsystem_relation_kind(char **newval, void **extra, 
 static void assign_restrict_nonsystem_relation_kind(const char *newval, void *extra);
 static bool check_mmap_set(bool* newval, void** extra, GucSource source);
 static bool check_bm25_global_stat(char** newval, void** extra, GucSource source);
+static bool check_stream_noblock_memcopy_buffer_size(int* newval, void** extra, GucSource source);
 
 #ifndef ENABLE_MULTIPLE_NODES
 static void set_parallel_dop(bool newval, void *extra);
@@ -374,7 +387,7 @@ typedef struct format_behavior_compat_entry {
     const char *name; /* name of behavior compat entry */
     int flag;         /* bit flag position */
 } format_behavior_compat_entry;
- 
+
 static const struct format_behavior_compat_entry b_format_behavior_compat_options[B_FORMAT_OPT_MAX] = {
     {"set_session_transaction", B_FORMAT_OPT_ENABLE_SET_SESSION_TRANSACTION},
     {"enable_set_variables", B_FORMAT_OPT_ENABLE_SET_VARIABLES},
@@ -744,6 +757,22 @@ static void InitSqlConfigureNamesBool()
             NULL,
             NULL,
             NULL},
+        {{"enable_stream_noblock_memcopy",
+            PGC_USERSET,
+            NODE_ALL,
+            QUERY_TUNING_METHOD,
+            gettext_noop("Enables non-blocking tuple buffering for row-based local streams "
+                         "with one or more consumers."),
+            NULL},
+            &u_sess->attr.attr_sql.enable_stream_noblock_memcopy,
+#ifdef ENABLE_LITE_MODE
+            false,
+#else
+            true,
+#endif
+            NULL,
+            NULL,
+            NULL},
 #ifdef ENABLE_HTAP
         {{"enable_imcsscan",
             PGC_USERSET,
@@ -890,6 +919,17 @@ static void InitSqlConfigureNamesBool()
             NULL},
             &u_sess->attr.attr_sql.enable_sort,
             true,
+            NULL,
+            NULL,
+            NULL},
+        {{"enable_multikey_group_sort",
+            PGC_USERSET,
+            NODE_ALL,
+            QUERY_TUNING_METHOD,
+            gettext_noop("Enables grouped sorting of rows with equal key prefixes in 2- to 8-key in-memory sorts."),
+            NULL},
+            &u_sess->attr.attr_sql.enable_multikey_group_sort,
+            false,
             NULL,
             NULL,
             NULL},
@@ -1650,7 +1690,7 @@ static void InitSqlConfigureNamesBool()
             gettext_noop("Enables indexscan optimization."),
             NULL},
             &u_sess->attr.attr_common.enable_indexscan_optimization,
-            false,
+            true,
             NULL,
             NULL,
             NULL},
@@ -1911,7 +1951,7 @@ static void InitSqlConfigureNamesBool()
             gettext_noop("Enables partition table pages estimation in the case of pruning."),
             NULL},
             &u_sess->attr.attr_sql.partition_page_estimation,
-            false,
+            true,
             NULL,
             NULL,
             NULL},
@@ -1933,7 +1973,7 @@ static void InitSqlConfigureNamesBool()
             gettext_noop("Enables partition iterator elimination."),
             NULL},
             &u_sess->attr.attr_sql.partition_iterator_elimination,
-            false,
+            true,
             NULL,
             NULL,
             NULL},
@@ -2092,7 +2132,7 @@ static void InitSqlConfigureNamesBool()
             QUERY_TUNING_OTHER,
             gettext_noop("enable vector targetlist for row to vector."),
             NULL},
-            &u_sess->attr.attr_sql.enable_vector_targetlist, 
+            &u_sess->attr.attr_sql.enable_vector_targetlist,
             false,
             NULL,
             NULL,
@@ -2171,7 +2211,7 @@ static void InitSqlConfigureNamesBool()
             NULL,
             NULL}
     };
-        
+
     int num_of_bool_option = sizeof(localConfigureNamesBool) / sizeof(config_bool);
     for (int i = 0; i < num_of_bool_option - 1; i++) {
         if (strcasecmp(localConfigureNamesBool[i].gen.name, "enable_save_datachanged_timestamp") == 0 &&
@@ -2191,6 +2231,19 @@ static void InitSqlConfigureNamesBool()
 static void InitSqlConfigureNamesInt()
 {
     struct config_int localConfigureNamesInt[] = {
+        {{"stream_noblock_memcopy_buffer_size",
+            PGC_USERSET,
+            NODE_ALL,
+            QUERY_TUNING_OTHER,
+            gettext_noop("Sets the per-producer tuple buffer capacity for non-blocking local Stream sends."),
+            gettext_noop("The value must be a power of two.")},
+            &u_sess->attr.attr_sql.stream_noblock_memcopy_buffer_size,
+            128,
+            64,
+            8192,
+            check_stream_noblock_memcopy_buffer_size,
+            NULL,
+            NULL},
         {{"default_statistics_target",
             PGC_USERSET,
             NODE_ALL,
@@ -2684,6 +2737,7 @@ static void InitSqlConfigureNamesInt()
             NULL,
             NULL,
             NULL},
+#ifdef ENABLE_MULTIPLE_NODES
         {{"max_cn_temp_file_size",
             PGC_SIGHUP,
             NODE_DISTRIBUTE,
@@ -2698,6 +2752,7 @@ static void InitSqlConfigureNamesInt()
             NULL,
             NULL,
             NULL},
+#endif
         {{"table_skewness_warning_rows",
             PGC_USERSET,
             NODE_ALL,
@@ -3325,7 +3380,7 @@ static void InitSqlConfigureNamesReal()
             gettext_noop(
                 "Sets the planner's default estimation when limit rows is unknown."
                 "Negative value means using percentage of the left tree rows, whereas positive value "
-                "sets the estimation directly."), 
+                "sets the estimation directly."),
             NULL},
             &u_sess->attr.attr_sql.default_limit_rows,
             -10,
@@ -4203,6 +4258,16 @@ static bool check_bm25_global_stat(char** newval, void** extra, GucSource source
     return ValidateBm25GlobalStat(*newval);
 }
 
+static bool check_stream_noblock_memcopy_buffer_size(int* newval, void** extra, GucSource source)
+{
+    if ((*newval & (*newval - 1)) != 0) {
+        GUC_check_errmsg("stream_noblock_memcopy_buffer_size must be a power of two");
+        return false;
+    }
+
+    return true;
+}
+
 static bool check_statement_max_mem(int* newval, void** extra, GucSource source)
 {
     if ((*newval < 0) || (*newval > 0 && *newval < SIMPLE_THRESHOLD)) {
@@ -4345,7 +4410,7 @@ static bool check_b_format_behavior_compat_options(char **newval, void **extra, 
     List *elemlist = NULL;
     ListCell *cell = NULL;
     int start = 0;
- 
+
     /* Need a modifiable copy of string */
     rawstring = pstrdup(*newval);
     /* Parse string into list of identifiers */
@@ -4354,15 +4419,15 @@ static bool check_b_format_behavior_compat_options(char **newval, void **extra, 
         GUC_check_errdetail("invalid paramater for behavior compat information.");
         pfree(rawstring);
         list_free(elemlist);
- 
+
         return false;
     }
- 
+
     foreach(cell, elemlist)
     {
         const char *item = (const char *)lfirst(cell);
         bool nfound = true;
- 
+
         for (start = 0; start < B_FORMAT_OPT_MAX; start++) {
 #ifdef ENABLE_MULTIPLE_NODES
             if (b_format_forbid_distribute_parameter(item)) {
@@ -4386,13 +4451,13 @@ static bool check_b_format_behavior_compat_options(char **newval, void **extra, 
             return false;
         }
     }
- 
+
     pfree(rawstring);
     list_free(elemlist);
- 
+
     return true;
 }
- 
+
 /*
  * assign_b_format_behavior_compat_options: GUC assign_hook for distribute_test_param
  */
@@ -4409,25 +4474,25 @@ static void assign_b_format_behavior_compat_options(const char *newval, void *ex
     char *rawstring = NULL;
     List *elemlist = NULL;
     ListCell *cell = NULL;
- 
+
     rawstring = pstrdup(newval);
     (void)SplitIdentifierString(rawstring, ',', &elemlist);
- 
+
     u_sess->utils_cxt.b_format_behavior_compat_flags = 0;
     foreach(cell, elemlist)
     {
         for (start = 0; start < B_FORMAT_OPT_MAX; start++) {
             const char *item = (const char *)lfirst(cell);
- 
+
             if (strcmp(item, b_format_behavior_compat_options[start].name) == 0 &&
                 !(result & b_format_behavior_compat_options[start].flag))
                     result += b_format_behavior_compat_options[start].flag;
         }
     }
- 
+
     pfree(rawstring);
     list_free(elemlist);
- 
+
     u_sess->utils_cxt.b_format_behavior_compat_flags = result;
 
     /*
@@ -4467,7 +4532,7 @@ static bool check_d_format_behavior_compat_options(char **newval, void **extra, 
     List *elemlist = NULL;
     ListCell *cell = NULL;
     int start = 0;
- 
+
     /* Need a modifiable copy of string */
     rawstring = pstrdup(*newval);
     /* Parse string into list of identifiers */
@@ -4476,15 +4541,15 @@ static bool check_d_format_behavior_compat_options(char **newval, void **extra, 
         GUC_check_errdetail("invalid paramater for behavior compat information.");
         pfree(rawstring);
         list_free(elemlist);
- 
+
         return false;
     }
- 
+
     foreach(cell, elemlist)
     {
         const char *item = (const char *)lfirst(cell);
         bool nfound = true;
- 
+
         for (start = 0; start < D_FORMAT_OPT_MAX; start++) {
             if (strcmp(item, d_format_behavior_compat_options[start].name) == 0) {
                 nfound = false;
@@ -4498,13 +4563,13 @@ static bool check_d_format_behavior_compat_options(char **newval, void **extra, 
             return false;
         }
     }
- 
+
     pfree(rawstring);
     list_free(elemlist);
- 
+
     return true;
 }
- 
+
 /*
  * assign_d_format_behavior_compat_options: GUC assign_hook for distribute_test_param
  */
@@ -4527,25 +4592,25 @@ static void assign_d_format_behavior_compat_options(const char *newval, void *ex
     char *rawstring = NULL;
     List *elemlist = NULL;
     ListCell *cell = NULL;
- 
+
     rawstring = pstrdup(newval);
     (void)SplitIdentifierString(rawstring, ',', &elemlist);
- 
+
     u_sess->utils_cxt.d_format_behavior_compat_flags = 0;
     foreach(cell, elemlist)
     {
         for (start = 0; start < D_FORMAT_OPT_MAX; start++) {
             const char *item = (const char *)lfirst(cell);
- 
+
             if (strcmp(item, d_format_behavior_compat_options[start].name) == 0 &&
                 !(result & d_format_behavior_compat_options[start].flag))
                     result += d_format_behavior_compat_options[start].flag;
         }
     }
- 
+
     pfree(rawstring);
     list_free(elemlist);
- 
+
     u_sess->utils_cxt.d_format_behavior_compat_flags = result;
 }
 #ifdef ENABLE_MULTIPLE_NODES
@@ -4638,7 +4703,7 @@ static void assign_behavior_compat_options(const char* newval, void* extra)
         for (start = 0; start < OPT_MAX; start++) {
             const char* item = (const char*)lfirst(cell);
 
-            if (strcmp(item, behavior_compat_options[start].name) == 0 
+            if (strcmp(item, behavior_compat_options[start].name) == 0
                 && (result & behavior_compat_options[start].flag) == 0)
                 result += behavior_compat_options[start].flag;
         }
@@ -5055,7 +5120,7 @@ static bool IsValidUstoreAttrValues(const char* keyStr, char* value)
         return strlen(value) != 0;
 #endif
     } else if (strcasecmp(keyStr, "ustore_verify_level") == 0) {
-        return strcasecmp(value, "none") == 0 || strcasecmp(value, "fast") == 0 || strcasecmp(value, "complete") == 0 || 
+        return strcasecmp(value, "none") == 0 || strcasecmp(value, "fast") == 0 || strcasecmp(value, "complete") == 0 ||
             strcasecmp(value, "normal") == 0 || strcasecmp(value, "slow") == 0;
     } else if (strcasecmp(keyStr, "ustore_verify_module") == 0) {
         char *psave = NULL;
@@ -5373,7 +5438,7 @@ static bool check_restrict_nonsystem_relation_kind(char **newval, void **extra, 
                 break;
             }
         }
-        
+
         if (nfound) {
             GUC_check_errdetail("invalid restrict_nonsystem_relation_kind option \"%s\"", item);
             pfree(rawstring);

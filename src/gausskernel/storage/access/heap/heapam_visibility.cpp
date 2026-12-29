@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * heapam_visibility.c
@@ -1215,7 +1227,7 @@ recheck_xmax:
                     snapshot, hintstatus, false, buffer, &sync)) {
                 if (sync && (xmax != HeapTupleHeaderGetXmax(page, tuple))) {
                     goto recheck_xmax;
-                }    
+                }
                 return true; /* treat as still in progress */
             }
         }
@@ -1235,7 +1247,7 @@ recheck_xmax:
 static bool HeapTupleSatisfiesVersionMVCC(HeapTuple htup, Snapshot snapshot, Buffer buffer)
 {
     /*
-     * IMPORTANT: We distinguish the SNAPSHOT_MVCC and SNAPSHOT_VERSION_MVCC 
+     * IMPORTANT: We distinguish the SNAPSHOT_MVCC and SNAPSHOT_VERSION_MVCC
      *     with IsVersionMVCCSnapshot MACRO in HeapTupleSatisfiesMVCC implement.
      *     Here we define HeapTupleSatisfiesVersionMVCC to point the differences.
      */
@@ -1501,7 +1513,7 @@ bool HeapTupleIsSurelyDead(HeapTuple tuple, TransactionId OldestXmin)
      */
     if (tup->t_infomask & HEAP_XMAX_INVALID)
         return false;
-    
+
     /*
      * If the XMAX is just a lock, the tuple is still alive.
      */
@@ -1992,4 +2004,3 @@ void HeapTupleCheckVisible(Snapshot snapshot, HeapTuple tuple, Buffer buffer)
     }
     LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
 }
-

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * security_gs_ktool.cpp
@@ -122,7 +120,7 @@ static CmkemErrCode check_cmk_algo_validity(const char *cmk_algo)
 {
     char error_msg_buf[MAX_CMKEM_ERRMSG_BUF_SIZE] = {0};
     error_t rc = 0;
-    
+
     for (size_t i = 0; g_support_algo[i] != NULL; i++) {
         if (strcasecmp(cmk_algo, g_support_algo[i]) == 0) {
             return CMKEM_SUCCEED;
@@ -223,7 +221,7 @@ void push_cmk_to_cache(GsKtoolMgr *ktool, unsigned int cmk_id, const unsigned ch
     for (size_t i = 0; i < DEFAULT_CMK_CACHE_LEN; i++) {
         new_node->cmk_plain[i] = cmk_plian[i];
     }
-    
+
     if (cache_list->cmk_node_cnt < MAX_CMK_CACHE_NODE_CNT) {
         new_node->next = cache_list->first_cmk_node;
         cache_list->first_cmk_node = new_node;
@@ -286,7 +284,7 @@ bool get_cmk_from_cache(GsKtoolMgr *ktool, unsigned int cmk_id, unsigned char *c
                     cache_list->first_cmk_node = correct_cmk_node;
                     return true;
                 }
-                
+
                 cur_cmk_node = cur_cmk_node->next;
             }
         }

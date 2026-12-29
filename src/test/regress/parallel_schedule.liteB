@@ -227,6 +227,7 @@ test: pg_compatibility
 # test: gs_basebackup
 
 # autonomous transaction Test
+test: autonomous_deadlock
 #test: autonomous_transaction
 
 #test: partition for hash list

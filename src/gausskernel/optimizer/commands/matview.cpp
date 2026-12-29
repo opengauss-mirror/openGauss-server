@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * matview.c
@@ -437,7 +449,7 @@ static void ExecHandleIncIndex(TupleTableSlot *slot, Relation matview, HeapTuple
     estate->es_result_relation_info = relinfo;
     ExecOpenIndices(relinfo, false);
 
-    indexes = ExecInsertIndexTuples(slot, &(copy_tuple->t_self), estate, NULL, NULL, InvalidBktId, NULL, NULL);
+    indexes = ExecInsertIndexTuples(slot, &(copy_tuple->t_self), estate, NULL, NULL, NULL, NULL);
 
     ExecCloseIndices(relinfo);
     (void)MemoryContextSwitchTo(old_context);
@@ -1852,7 +1864,6 @@ static Oid create_mlog_table(Oid relid)
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         true);
 
     /* make the mlog relation visible, else heap_open will fail */
@@ -2082,7 +2093,6 @@ Oid create_matview_map(Oid matviewoid)
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         true);
 
     CommandCounterIncrement();
@@ -2643,11 +2653,6 @@ static void check_table(RangeTblEntry *rte, Oid *mv_groupid) {
         ereport(ERROR,
                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                         errmsg("relation \"%s\" is a system relation", rte->relname)));
-    }
-    if (rte->relhasbucket) {
-        ereport(ERROR,
-            (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmsg("relation \"%s\" has bucket", rte->relname)));
     }
     if (rte->orientation != REL_ROW_ORIENTED) {
         ereport(ERROR,

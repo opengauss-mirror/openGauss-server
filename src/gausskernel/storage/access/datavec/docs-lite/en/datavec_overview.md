@@ -48,10 +48,10 @@ For conversions between vector types and ordinary types, distance calculations, 
 
 - [IVFFLAT](./vector_index.md#ivfflat): inverted index
 - [IVF-PQ](./pq.md): PQ compressed inverted index
-- [IVF-RabitQ](./RabitQ.md): RabitQ compressed inverted index
+- [IVF-RabitQ](./rabitq.md): RabitQ compressed inverted index
 - [HNSW](./vector_index.md#hnsw): graph index
 - [HNSW-PQ](./pq.md): PQ compressed graph index
-- [HNSW-RabitQ](./RabitQ.md): RabitQ-compressed graph index
+- [HNSW-RabitQ](./rabitq.md): RabitQ-compressed graph index
 
 ## Ecosystem Integration
 

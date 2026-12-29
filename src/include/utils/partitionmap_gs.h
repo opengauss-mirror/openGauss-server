@@ -1,17 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
  * ---------------------------------------------------------------------------------------
  * 
  * partitionmap_gs.h
@@ -106,6 +103,8 @@ typedef struct RangePartitionMap {
     RangeElement* rangeElements;   /* array of RangeElement */
     Interval* intervalValue;       /* valid for interval partition */
     oidvector* intervalTablespace; /* valid for interval partition */
+    int lastFoundPartSeq;          /* index in rangeElements when lastFoundCount is positive */
+    int lastFoundCount;            /* zero on a cold map, capped at the lookup threshold */
 } RangePartitionMap;
 
 #define IS_NULL_CONST(x) (x->constisnull)
@@ -143,6 +142,8 @@ typedef struct ListPartitionMap {
     HTAB *ht;
     Oid   defaultPartRelOid;
     int   defaultPartSeqNo;
+    ListElementHashEntry *lastFoundEntry; /* last explicit key matched in this map's hash table */
+    int lastFoundCount;
 } ListPartitionMap;
 
 typedef struct HashPartitionMap {
@@ -168,7 +169,7 @@ extern char *PartKeyGetCstring(Const* c);
 void partitionRoutingForTuple(Relation rel, void *tuple, PartitionIdentifier *partIdentfier, bool canIgnore,
                               bool partExprKeyIsNull);
 void partitionRoutingForValue(Relation rel, Const **keyValue, int valueLen, bool topClosed, bool missIsOk,
-                              PartitionIdentifier *result);
+                              PartitionIdentifier *result, bool forTuple = false);
 
 /*
  * search >/>= keyValue partition if direction is true
@@ -246,14 +247,8 @@ typedef struct PruningBoundary {
  * hash table that index the fakeRelation cache
  */
 
-typedef struct partrelidcachekey {
-    Oid  partoid;
-    int4 bucketid;
-} PartRelIdCacheKey;
-
 typedef struct partrelidcacheent {
     Oid  partoid;
-    int4 bucketid;
     Relation reldesc;
     Partition partdesc;
 } PartRelIdCacheEnt;
@@ -266,7 +261,7 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
  * such as index search/ddl operation, just input INVALID_PARTITION_NO */
 #define searchFakeReationForPartitionOid(fakeRels, cxt, rel, partOid, partitionno, fakeRelation, partition, lmode) \
     do {                                                                                                           \
-        PartRelIdCacheKey _key = {partOid, -1};                                                                    \
+        Oid _key = (partOid);                                                                                  \
         Relation partParentRel = rel;                                                                              \
         Relation partRelForSubPart = NULL;                                                                         \
         if (PointerIsValid(partition)) {                                                                           \
@@ -298,14 +293,14 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
             if (!RelationIsValid(fakeRelation)) {                                                                  \
                 partition = PartitionOpenWithPartitionno(partParentRel, partOid, partitionno, lmode);              \
                 fakeRelation = partitionGetRelation(partParentRel, partition);                                     \
-                FakeRelationCacheInsert(fakeRels, fakeRelation, partition, -1);                                    \
+                FakeRelationCacheInsert(fakeRels, fakeRelation, partition);                                    \
             }                                                                                                      \
         } else {                                                                                                   \
             HASHCTL ctl;                                                                                           \
             errno_t errorno = EOK;                                                                                 \
             errorno = memset_s(&ctl, sizeof(ctl), 0, sizeof(ctl));                                                 \
             securec_check_c(errorno, "\0", "\0");                                                                  \
-            ctl.keysize = sizeof(PartRelIdCacheKey);                                                               \
+            ctl.keysize = sizeof(Oid);                                                                         \
             ctl.entrysize = sizeof(PartRelIdCacheEnt);                                                             \
             ctl.hash = tag_hash;                                                                                   \
             ctl.hcxt = cxt;                                                                                        \
@@ -313,43 +308,8 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
                                    HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT);                                      \
             partition = PartitionOpenWithPartitionno(partParentRel, partOid, partitionno, lmode);                  \
             fakeRelation = partitionGetRelation(partParentRel, partition);                                         \
-            FakeRelationCacheInsert(fakeRels, fakeRelation, partition, -1);                                        \
+            FakeRelationCacheInsert(fakeRels, fakeRelation, partition);                                        \
         }                                                                                                          \
-    } while (0)
-
-#define searchHBucketFakeRelation(fakeRels, cxt, rel, bucketid, fakeRelation)                                            \
-    do {                                                                                                                 \
-        PartRelIdCacheKey _key = {(rel->rd_id), bucketid};                                                               \
-        Partition partition;                                                                                             \
-        Relation  parentRel = rel;                                                                                       \
-        Assert(RELATION_OWN_BUCKET(rel));                                                                                \
-        if (bucketid == -1) {                                                                                            \
-            ereport(ERROR,                                                                                               \
-            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),	                                                                 \
-            errmsg("Invaild Oid when open hash bucket relation, the target bucket may not exist on current datanode"))); \
-        }                                                                                                                \
-        if (PointerIsValid(fakeRels)) {                                                                                  \
-            FakeRelationIdCacheLookup(fakeRels, _key, fakeRelation, partition);                                          \
-            if (!RelationIsValid(fakeRelation)) {                                                                        \
-                fakeRelation = bucketGetRelation(parentRel, NULL, bucketid);                                             \
-                FakeRelationCacheInsert(fakeRels, fakeRelation, NULL, bucketid);                                         \
-            }                                                                                                            \
-        } else {                                                                                                         \
-            HASHCTL ctl;                                                                                                 \
-            errno_t errorno = EOK;                                                                                       \
-            errorno = memset_s(&ctl, sizeof(ctl), 0, sizeof(ctl));                                                       \
-            securec_check_c(errorno, "\0", "\0");                                                                        \
-            ctl.keysize = sizeof(PartRelIdCacheKey);                                                                     \
-            ctl.entrysize = sizeof(PartRelIdCacheEnt);                                                                   \
-            ctl.hash = tag_hash;                                                                                         \
-            ctl.hcxt = cxt;                                                                                              \
-            fakeRels = hash_create("fakeRelationCache by OID",                                                           \
-                                    FAKERELATIONCACHESIZE,                                                               \
-                                    &ctl,                                                                                \
-                                    HASH_ELEM | HASH_FUNCTION | HASH_CONTEXT);                                           \
-            fakeRelation = bucketGetRelation(parentRel, NULL, bucketid);                                                 \
-            FakeRelationCacheInsert(fakeRels, fakeRelation, NULL, bucketid);                                             \
-        }                                                                                                                \
     } while (0)
 
 #define FakeRelationIdCacheLookup(CACHE, KEY, RELATION, PARTITION)                      \
@@ -365,11 +325,11 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
         }                                                                               \
     } while (0)
 
-#define FakeRelationCacheInsert(CACHE, RELATION, PARTITION, BUCKET)                                       \
+#define FakeRelationCacheInsert(CACHE, RELATION, PARTITION)                                               \
     do {                                                                                                  \
         PartRelIdCacheEnt* idhentry;                                                                      \
         bool found;                                                                                       \
-        PartRelIdCacheKey key={(RELATION->rd_id), BUCKET};                                                \
+        Oid key = (RELATION)->rd_id;                                                                      \
         idhentry = (PartRelIdCacheEnt*)hash_search(CACHE, (void*)&(key), HASH_ENTER, &found);             \
         /* used to give notice if found -- now just keep quiet */                                         \
         idhentry->reldesc = RELATION;                                                                     \
@@ -383,27 +343,23 @@ void getFakeReationForPartitionOid(HTAB **fakeRels, MemoryContext cxt, Relation 
         Relation parentRelation = NULL;                                                          \
         hash_seq_init(&status, (HTAB));                                                          \
         while ((idhentry = (PartRelIdCacheEnt *)hash_seq_search(&status)) != NULL) {             \
-            if (idhentry->bucketid == InvalidBktId) {                                            \
-                if (PartitionIsTableSubPartition(idhentry->partdesc)) {                          \
-                    Oid parentPartOid = idhentry->reldesc->parentId;                             \
-                    Oid grandParentRelOid = partid_get_parentid(parentPartOid);                  \
-                    Relation grandParentRel = relation_open(grandParentRelOid, NoLock);          \
-                    Partition parentPart = partitionOpen(grandParentRel, parentPartOid, NoLock); \
-                    Relation parentRelation = partitionGetRelation(grandParentRel, parentPart);  \
-                    releaseDummyRelation(&idhentry->reldesc);                                    \
-                    partitionClose(parentRelation, idhentry->partdesc, NoLock);                  \
-                    releaseDummyRelation(&parentRelation);                                       \
-                    partitionClose(grandParentRel, parentPart, NoLock);                          \
-                    relation_close(grandParentRel, NoLock);                                      \
-                } else {                                                                         \
-                    parentRelation = relation_open(idhentry->reldesc->parentId, NoLock);         \
-                    releaseDummyRelation(&idhentry->reldesc);                                    \
-                    partitionClose(parentRelation, idhentry->partdesc, NoLock);                  \
-                    relation_close(parentRelation, NoLock);                                      \
-                }                                                                                \
-            } else {                                                                             \
-                bucketCloseRelation(idhentry->reldesc);                                          \
-            }                                                                                    \
+            if (PartitionIsTableSubPartition(idhentry->partdesc)) {                          \
+                Oid parentPartOid = idhentry->reldesc->parentId;                             \
+                Oid grandParentRelOid = partid_get_parentid(parentPartOid);                  \
+                Relation grandParentRel = relation_open(grandParentRelOid, NoLock);          \
+                Partition parentPart = partitionOpen(grandParentRel, parentPartOid, NoLock); \
+                Relation parentRelation = partitionGetRelation(grandParentRel, parentPart);  \
+                releaseDummyRelation(&idhentry->reldesc);                                    \
+                partitionClose(parentRelation, idhentry->partdesc, NoLock);                  \
+                releaseDummyRelation(&parentRelation);                                       \
+                partitionClose(grandParentRel, parentPart, NoLock);                          \
+                relation_close(grandParentRel, NoLock);                                      \
+            } else {                                                                         \
+                parentRelation = relation_open(idhentry->reldesc->parentId, NoLock);         \
+                releaseDummyRelation(&idhentry->reldesc);                                    \
+                partitionClose(parentRelation, idhentry->partdesc, NoLock);                  \
+                relation_close(parentRelation, NoLock);                                      \
+            }                                                                                \
         }                                                                                        \
         hash_destroy((HTAB));                                                                    \
         (HTAB) = NULL;                                                                           \
@@ -432,8 +388,10 @@ typedef struct PruningResult {
     Param* paramArg;
     OpExpr* exprPart;
     Expr* expr;
-    /* This variable applies only to single-partition key range partition tables in PBE mode. */
+    /* At the root of a subpartitioned table, the PBE proof must cover both partition levels. */
     bool isPbeSinlePartition = false;
+    /* Planner only: fraction used to estimate pages for this selection, or -1 if not computed. */
+    double pageRatio;
 } PruningResult;
 
 extern bool ValueSatisfyLowBoudary(Const** partKeyValue, RangeElement* partition, Interval* intervalValue,
@@ -451,9 +409,6 @@ bool isPartKeyValuesInPartition(RangePartitionMap* partMap, Const** partKeyValue
 
 extern int comparePartitionKey(RangePartitionMap* partMap, Const** partkey_value, Const** partkey_bound, int partKeyNum);
 
-extern int lookupHBucketid(oidvector *buckets, int low, int2 bucket_id);
-
-extern int2 computeTupleBucketId(Relation rel, HeapTuple tuple);
 
 extern Oid GetNeedDegradToRangePartOid(Relation rel, Oid partOid);
 extern RangeElement* CopyRangeElementsWithoutBoundary(const RangeElement* src, int elementNum);

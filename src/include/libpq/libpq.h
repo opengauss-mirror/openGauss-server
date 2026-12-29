@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * libpq.h
@@ -74,10 +86,12 @@ extern int pq_putmessage_noblock(char msgtype, const char* s, size_t len);
 extern void pq_startcopyout(void);
 extern void pq_endcopyout(bool errorAbort);
 extern bool pq_select(int timeout_ms);
+#ifdef ENABLE_MULTIPLE_NODES
 extern void pq_abandon_sendbuffer(void);
 extern void pq_abandon_recvbuffer(void);
 extern void pq_resize_recvbuffer(int size);
 extern void pq_revert_recvbuffer(const char* data, int len);
+#endif
 /*
  * prototypes for functions in be-secure.c
  */
@@ -96,6 +110,7 @@ extern ssize_t secure_read(Port* port, void* ptr, size_t len);
 extern ssize_t secure_write(Port* port, void* ptr, size_t len);
 extern void PrintUnexpectedBufferContent(const char *buffer, int len);
 
+#ifdef ENABLE_MULTIPLE_NODES
 /*
  * interface for flushing sendbuffer to disk
  */
@@ -120,5 +135,6 @@ extern void pq_disk_enable_temp_file(void);
 extern void pq_disk_disable_temp_file(void);
 extern bool pq_disk_is_temp_file_enabled(void);
 extern bool pq_disk_is_temp_file_created(void);
+#endif
 
 #endif /* LIBPQ_H */

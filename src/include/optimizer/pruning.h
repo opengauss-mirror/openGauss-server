@@ -1,17 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
  * ---------------------------------------------------------------------------------------
  * 
  * pruning.h
@@ -90,6 +87,7 @@ PruningResult* partitionPruningForExpr(PlannerInfo* root, RangeTblEntry* rte, Re
 PruningResult* partitionPruningForRestrictInfo(
     PlannerInfo* root, RangeTblEntry* rte, Relation rel, List* restrictInfoList);
 PruningResult* PartitionPruningForPartitionList(RangeTblEntry* rte, Relation rel);
+extern bool PrunesToSingleSubpartition(const RelOptInfo* rel);
 extern PruningResult* copyPruningResult(PruningResult* srcPruningResult);
 extern Oid getPartitionOidFromSequence(Relation relation, int partSeq, int partitionno = 0);
 extern int varIsInPartitionKey(int attrNo, int2vector* partKeyAttrs, int partKeyNum);
@@ -104,4 +102,5 @@ extern SubPartitionPruningResult* GetSubPartitionPruningResult(List* selectedSub
     int partitionno);
 void MergePartitionListsForPruning(RangeTblEntry* rte, Relation rel, PruningResult* pruningRes);
 extern List* PartitionPseudoPredicate(PlannerInfo* root, RelOptInfo *rel, RangeTblEntry* rte);
+extern double get_partition_page_ratio(Relation relation, RelOptInfo* rel);
 #endif /* PRUNING_H_ */

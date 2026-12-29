@@ -1,12 +1,9 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -85,7 +82,7 @@ typedef struct {
     UBOldestXminSlot slots[UB_OLDEST_XMIN_SLOTS];
 } UBOldestXminBuffer;
 
-extern void UBOldestXminBufferInit(UBOldestXminBuffer *buf);
+extern bool UBOldestXminBufferInit(UBOldestXminBuffer *buf);
 extern bool UBOldestXminBufferSetSlot(UBOldestXminBuffer *buf, uint32 node_id, uint64 oldest_xmin);
 extern uint64 UBOldestXminBufferGetSlot(UBOldestXminBuffer *buf, uint32 node_id);
 extern size_t UBOldestXminBufferSize(void);

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeSortGroup.cpp
  *	  Routines to handle sorting of relations
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -40,13 +50,13 @@ typedef struct GroupNode {
     MinimalTuple tuple; /* the tuple itself, note that the first tuple is hold in SortGroupStatePriv.maincontext */
     Datum datum1;       /* value of first key column */
     bool isnull1;       /* is first key column NULL? */
-    
+
     int memTuplesSize;    /*current size of memTuples*/
     int memTuplesCap;     /*max capacity size of memTuples*/
     MinimalTuple *memTuples;  /*tuples belong to this group, when holding in memory*/
 
-    /* 
-     * when the used memory is greater than work_mem, 
+    /*
+     * when the used memory is greater than work_mem,
      * tuples need to be stored on LogicalTapeSet
      */
     int tapeNum;    /* which tapenum holds the tuple of this group */
@@ -67,14 +77,14 @@ typedef struct SkiplistNode {
 
 /* ----------------
  *    Skiplist
- * 
+ *
  * We use skiplist to perform group sort, each skiplist node holds a group
  * and each group holds all tuples in memory or LogicalTapeSet
- * 
+ *
  * The order of the grouping key in skiplist:
  *     header->forward[0] > header->forward[0]->forward[0] > ...  > tail
  *     top-N              > top-(N-1)                      > ...  > top-1
- * when we insert a new group into the skiplist, and then the length of the skiplist exceeds max_groups, 
+ * when we insert a new group into the skiplist, and then the length of the skiplist exceeds max_groups,
  * we will discatd one group that is not in the top-N groups. Discatds the head node is much easier than
  * discatds the tail node in skiplist, and that is whay we put the top-N groups into skiplist in such order.
  * ----------------
@@ -117,7 +127,7 @@ typedef struct SortGroupStatePriv {
     Skiplist skiplist;      /* skiplist holds top-N groups*/
 
     LogicalTapeSet *tapeset; /* logtape.c object for tapes in a temp file */
-    int *freeTape;           /* array of free tapenum in LogicalTapeSet*/     
+    int *freeTape;           /* array of free tapenum in LogicalTapeSet*/
     int freeTapeSize;        /*current size of freeTape*/
     int freeTapeCap;         /*max capacity size of freeTape*/
 
@@ -404,7 +414,7 @@ static void groupSortPutTupleslot(SortGroupStatePriv *state, TupleTableSlot *slo
             /* find the suitable node to insert*/
             groupNode = skiplistInsertGroupNode(skiplist, slot, state);
         }
-    } 
+    }
     else {
         groupNode = skiplistInsertGroupNode(skiplist, slot, state);
     }
@@ -412,7 +422,7 @@ static void groupSortPutTupleslot(SortGroupStatePriv *state, TupleTableSlot *slo
     if (!groupNode->group) {
         /*new group, create and init the groupNode->grou*/
         groupNode->group = createGroupNode(state, slot);
-    } 
+    }
     else {
         groupNodePutTupleSlot(state, groupNode->group, slot);
     }
@@ -638,7 +648,7 @@ static void writeMinimalTuple(LogicalTapeSet *lts, int tapenum, MinimalTuple tup
 
 /*
  * Wirte a MinimalTuple from current position
- * 
+ *
  * Returns NULL if no more tuples
  */
 static MinimalTuple readMinimalTuple(SortGroupStatePriv *state, TupleIter *iter)
@@ -904,13 +914,13 @@ static TupleTableSlot *ExecSortGroup(PlanState *pstate)
         outerNode = outerPlanState(node);
         tupDesc = ExecGetResultType(outerNode);
 
-        state = groupSortBegin(tupDesc, 
-                               plannode->numCols, 
-                               plannode->sortColIdx, 
+        state = groupSortBegin(tupDesc,
+                               plannode->numCols,
+                               plannode->sortColIdx,
                                plannode->sortOperators,
-                               plannode->collations, 
-                               plannode->nullsFirst, 
-                               node->bound, 
+                               plannode->collations,
+                               plannode->nullsFirst,
+                               node->bound,
                                u_sess->attr.attr_memory.work_mem);
         state->new_group_trigger = node->new_group_trigger;
         /*
@@ -990,7 +1000,7 @@ void ExecEndSortGroup(SortGroupState *node)
 /* ----------------------------------------------------------------
  *    dumpSortGroupState
  *
- * save the space used information into SortGroupState, 
+ * save the space used information into SortGroupState,
  * This information is used when EXPLAN ANALYZE.
  * ----------------------------------------------------------------
  */

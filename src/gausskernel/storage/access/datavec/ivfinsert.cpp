@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2024 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * ivfinsert.cpp
@@ -50,7 +48,7 @@ static void FindInsertPage(Relation index, Datum *values, BlockNumber *insertPag
     BlockNumber nextblkno = IVFFLAT_CHUNK_START_BLKNO + pqTableNblk + pqDisTableNblk + matrixNblk + otherNblk;
     FmgrInfo *procinfo;
     Oid collation;
-    
+
     Vector *transValue = NULL;
     Datum val = NULL;
     if (enableRabitQ) {
@@ -294,7 +292,7 @@ static void InsertTuple(Relation index, Datum *values, const bool *isnull, ItemP
         FmgrInfo *normprocinfo = IvfflatOptionalProcInfo(index, IVFFLAT_NORM_PROC);
         int funcType = GetFunctionType(procinfo, normprocinfo);
         ComputeVectorRBQCode(dim, transValue->x, rbqVec, centroid, funcType);
-        
+
         bytea *rbqdata = (bytea *)palloc(rbqDataSize(dim, refineSQ8) + VARHDRSZ);
         SET_VARSIZE(rbqdata, rbqDataSize(dim, refineSQ8) + VARHDRSZ);
 

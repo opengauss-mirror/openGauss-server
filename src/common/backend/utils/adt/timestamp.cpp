@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * timestamp.c
@@ -367,9 +379,9 @@ Datum input_timestamp_in(char* str, Oid typioparam, int32 typmod, bool can_ignor
             AdjustTimestampForTypmod(&result, typmod);
             PG_RETURN_TIMESTAMP(result);
         }
-        
+
     }
-    
+
     if (TimestampTypeCheck(str, can_ignore, tm, result, fsec, dterr)){
         PG_RETURN_TIMESTAMP(GetCurrentTimestamp());
     }
@@ -928,7 +940,7 @@ Datum timestamptz_in(PG_FUNCTION_ARGS)
 
         case DTK_INVALID:
             ereport(ERROR,
-                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), 
+                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
                     errmsg("date/time value \"%s\" is no longer supported", str)));
             break;
 
@@ -1402,7 +1414,7 @@ Datum interval_support(PG_FUNCTION_ARGS)
             if (noop)
                 ret = relabel_to_typmod(source, new_typmod);
         }
-    }   
+    }
 
     PG_RETURN_POINTER(ret);
 }
@@ -1657,7 +1669,7 @@ Datum new_time(PG_FUNCTION_ARGS)
     Timestamp dt = PG_GETARG_TIMESTAMP(0);
     text *timezone1 = PG_GETARG_TEXT_PP(1);
     text *timezone2 = PG_GETARG_TEXT_PP(2);
-    
+
     Timestamp result = DirectFunctionCall2(
         timestamptz_zone, PointerGetDatum(timezone2),
         timestamp_zone_for_new_time(timezone1, dt));
@@ -4971,6 +4983,33 @@ Datum timestamp_zone(PG_FUNCTION_ARGS)
     PG_RETURN_TIMESTAMP(result);
 }
 
+static void check_interval_zone_month(const Interval* zone)
+{
+    if (zone->month != 0)
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+                errmsg("interval time zone \"%s\" must not specify month",
+                    DatumGetCString(DirectFunctionCall1(interval_out, PointerGetDatum(zone))))));
+}
+
+static inline int interval_zone_offset(const Interval* zone)
+{
+    check_interval_zone_month(zone);
+
+#ifdef HAVE_INT64_TIMESTAMP
+    int64 tzsecs = -(zone->time / USECS_PER_SEC);
+    bool valid = tzsecs >= -PG_INT32_MAX && tzsecs <= PG_INT32_MAX;
+#else
+    double tzsecs = -zone->time;
+    bool valid = IsValidTimeZoneOffset(tzsecs);
+#endif
+    if (!valid)
+        ereport(ERROR,
+            (errcode(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE), errmsg("time zone displacement out of range")));
+
+    return (int)tzsecs;
+}
+
 /* timestamp_izone()
  * Encode timestamp type with specified time interval as time zone.
  */
@@ -4978,27 +5017,10 @@ Datum timestamp_izone(PG_FUNCTION_ARGS)
 {
     Interval* zone = PG_GETARG_INTERVAL_P(0);
     TimestampTz timestamp = timestamp2timestamptz(PG_GETARG_TIMESTAMP(1));
-    Timestamp result;
-    int tz;
-
     if (TIMESTAMP_NOT_FINITE(timestamp))
         PG_RETURN_TIMESTAMP(timestamp);
 
-    if (zone->month != 0)
-        ereport(ERROR,
-            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                errmsg("interval time zone \"%s\" must not specify month",
-                    DatumGetCString(DirectFunctionCall1(interval_out, PointerGetDatum(zone))))));
-
-#ifdef HAVE_INT64_TIMESTAMP
-    tz = -(zone->time / USECS_PER_SEC);
-#else
-    tz = -zone->time;
-#endif
-
-    result = dt2local(timestamp, tz);
-
-    PG_RETURN_TIMESTAMP(result);
+    PG_RETURN_TIMESTAMP(dt2local(timestamp, interval_zone_offset(zone)));
 } /* timestamp_izone() */
 
 /* timestamp_timestamptz()
@@ -5120,27 +5142,10 @@ Datum timestamptz_izone(PG_FUNCTION_ARGS)
 {
     Interval* zone = PG_GETARG_INTERVAL_P(0);
     TimestampTz timestamp = PG_GETARG_TIMESTAMPTZ(1);
-    Timestamp result;
-    int tz;
-
     if (TIMESTAMP_NOT_FINITE(timestamp))
         PG_RETURN_TIMESTAMP(timestamp);
 
-    if (zone->month != 0)
-        ereport(ERROR,
-            (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-                errmsg("interval time zone \"%s\" must not specify month",
-                    DatumGetCString(DirectFunctionCall1(interval_out, PointerGetDatum(zone))))));
-
-#ifdef HAVE_INT64_TIMESTAMP
-    tz = -(zone->time / USECS_PER_SEC);
-#else
-    tz = -zone->time;
-#endif
-
-    result = dt2local(timestamp, tz);
-
-    PG_RETURN_TIMESTAMP(result);
+    PG_RETURN_TIMESTAMP(dt2local(timestamp, interval_zone_offset(zone)));
 }
 
 /* generate_series_timestamp()

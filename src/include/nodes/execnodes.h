@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * execnodes.h
@@ -327,7 +339,6 @@ typedef struct JunkFilter {
     AttrNumber jf_xc_node_id;
     AttrNumber jf_xc_wholerow;
     AttrNumber jf_xc_part_id;
-    AttrNumber jf_xc_bucket_id;	
     List* jf_primary_keys;
 #endif
     bool jf_cleanMapIsConsecutive;
@@ -570,7 +581,6 @@ typedef struct ResultRelInfo {
     List** ri_ConstraintExprs;
     JunkFilter* ri_junkFilter;
     AttrNumber ri_partOidAttNum;
-    AttrNumber ri_bucketIdAttNum;	
     ProjectionInfo* ri_projectReturning;
 
     /* for running MERGE on this result relation */
@@ -631,8 +641,6 @@ typedef struct BloomFilterControl {
     filter::BloomFilter** bfarray; /* bloom filter array. */
     int array_size;                /* bloom filter array size. */
 } BloomFilterControl;
-
-#define InvalidBktId  (-1)    /* invalid hash-bucket id */
 
 typedef struct EStateFuncCache
 {
@@ -831,7 +839,6 @@ typedef struct ExecAuxRowMark {
     ExecRowMark* rowmark;  /* related entry in es_rowMarks */
     AttrNumber ctidAttNo;  /* resno of ctid junk attribute, if any */
     AttrNumber toidAttNo;  /* resno of tableoid junk attribute, if any */
-    AttrNumber tbidAttNo;  /* resno of bucketid junk attribute, if any */
     AttrNumber wholeAttNo; /* resno of whole-row junk attribute, if any */
 } ExecAuxRowMark;
 
@@ -1381,10 +1388,6 @@ typedef struct DomainConstraintState {
     ExprState	   *check_expr;		/* for CHECK, a boolean expression */
 } DomainConstraintState;
 
-typedef struct HbktScanSlot {
-    int currSlot;
-} HbktScanSlot;
-
 /* ----------------------------------------------------------------
  *				 Executor State Trees
  *
@@ -1459,7 +1462,6 @@ typedef struct PlanState {
 
     int64 ps_rownum;    /* store current rownum */
     List* targetlist;           /* target list to be computed at this node */
-    HbktScanSlot hbktScanSlot;
     bool vectorized;  // is vectorized?
 
     bool earlyFreed;                 /* node memory already freed? */
@@ -2172,7 +2174,6 @@ typedef struct BitmapHeapScanState {
     int prefetch_pages;
     int prefetch_target;
     GPIScanDesc gpi_scan;  /* global partition index scan use information */
-    CBIScanDesc cbi_scan;  /* for crossbucket index scan */
 } BitmapHeapScanState;
 
 /* ----------------
@@ -2772,6 +2773,7 @@ typedef struct SortState {
     bool sort_Done;       /* sort completed yet? */
     bool bounded_Done;    /* value of bounded we did the sort with */
     bool datumSort;       /* Datum sort instead of tuple sort? */
+    bool usedMultikeyGroupSort; /* at least one equal group loaded a later key */
     int64 bound_Done;     /* value of bound we did the sort with */
     void* tuplesortstate; /* private state of tuplesort.c */
     struct SortSupportData* presortedKeys; /* comparators for the input's ordered prefix */

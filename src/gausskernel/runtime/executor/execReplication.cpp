@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * execReplication.cpp
@@ -509,10 +521,10 @@ static bool RelationFindReplTupleSeq(Relation rel, LockTupleMode lockmode, Tuple
     while (true) {
         retry = false;
         found = false;
-        scan_handler_tbl_rescan(scan, NULL, targetRel);
 
-        /* Try to find the tuple */
-        while ((scantuple = scan_handler_tbl_getnext(scan, ForwardScanDirection, targetRel)) != NULL) {
+        /* Restart the scan and look for the tuple. */
+        scan_handler_tbl_rescan(scan, NULL);
+        while ((scantuple = scan_handler_tbl_getnext(scan, ForwardScanDirection)) != NULL) {
             if (!tuple_equals_slot(desc, scantuple, searchslot, eq)) {
                 continue;
             }
@@ -637,15 +649,15 @@ void ExecSimpleRelationInsert(EState *estate, TupleTableSlot *slot, FakeRelation
 
     CheckIndexDisableValid(resultRelInfo, estate);
 
-    /* OK, store the tuple and create index entries for it */
+    /* Store the tuple. */
     (void)tableam_tuple_insert(targetRel, tuple, GetCurrentCommandId(true), 0, NULL);
+
+    /* Insert index entries before firing AFTER ROW INSERT triggers. */
     if (resultRelInfo->ri_NumIndices > 0) {
         ItemPointer pTSelf = tableam_tops_get_t_self(rel, tuple);
-        recheckIndexes =
-            ExecInsertIndexTuples(slot, pTSelf, estate, targetRel, relAndPart->part, InvalidBktId, NULL, NULL);
+        recheckIndexes = ExecInsertIndexTuples(slot, pTSelf, estate, targetRel, relAndPart->part, NULL, NULL);
     }
-    /* AFTER ROW INSERT Triggers */
-    ExecARInsertTriggers(estate, resultRelInfo, relAndPart->partOid, InvalidBktId, (HeapTuple)tuple, recheckIndexes);
+    ExecARInsertTriggers(estate, resultRelInfo, relAndPart->partOid, (HeapTuple)tuple, recheckIndexes);
 
     list_free_ext(recheckIndexes);
 
@@ -687,7 +699,7 @@ void ExecSimpleRelationUpdate(EState *estate, EPQState *epqstate, TupleTableSlot
 
     /* BEFORE ROW UPDATE Triggers */
     if (resultRelInfo->ri_TrigDesc && resultRelInfo->ri_TrigDesc->trig_update_before_row) {
-        slot = ExecBRUpdateTriggers(estate, epqstate, resultRelInfo, relAndPart->partOid, InvalidBktId, NULL,
+        slot = ExecBRUpdateTriggers(estate, epqstate, resultRelInfo, relAndPart->partOid, NULL,
             searchSlotTid, slot);
         if (slot == NULL) {
             /* "do nothing" */
@@ -747,7 +759,7 @@ void ExecSimpleRelationUpdate(EState *estate, EPQState *epqstate, TupleTableSlot
             exec_index_tuples_state.conflict = NULL;
             exec_index_tuples_state.rollbackIndex = false;
             recheckIndexes = tableam_tops_exec_update_index_tuples(slot, oldslot, targetRelation, NULL, tuple,
-                searchSlotTid, exec_index_tuples_state, InvalidBktId, modifiedIdxAttrs);
+                searchSlotTid, exec_index_tuples_state, modifiedIdxAttrs);
         }
     } else {
         /* rowMovement, delete origin tuple and insert new */
@@ -771,7 +783,7 @@ void ExecSimpleRelationUpdate(EState *estate, EPQState *epqstate, TupleTableSlot
         if (resultRelInfo->ri_NumIndices > 0) {
             ItemPointer pTSelf = tableam_tops_get_t_self(rel, tuple);
             recheckIndexes = ExecInsertIndexTuples(slot, pTSelf, estate, newTupleInfo.partRel,
-                newTupleInfo.part, InvalidBktId, NULL, NULL);
+                newTupleInfo.part, NULL, NULL);
         }
     }
 
@@ -780,7 +792,7 @@ void ExecSimpleRelationUpdate(EState *estate, EPQState *epqstate, TupleTableSlot
     }
 
     /* AFTER ROW UPDATE Triggers */
-    ExecARUpdateTriggers(estate, resultRelInfo, relAndPart->partOid, InvalidBktId, relAndPart->partOid,
+    ExecARUpdateTriggers(estate, resultRelInfo, relAndPart->partOid, relAndPart->partOid,
         searchSlotTid, (HeapTuple)tuple, NULL, recheckIndexes);
 
     list_free(recheckIndexes);
@@ -821,7 +833,7 @@ void ExecSimpleRelationDelete(EState *estate, EPQState *epqstate, TupleTableSlot
     /* BEFORE ROW INSERT Triggers */
     if (resultRelInfo->ri_TrigDesc && resultRelInfo->ri_TrigDesc->trig_delete_before_row) {
         skip_tuple =
-            !ExecBRDeleteTriggers(estate, epqstate, resultRelInfo, relAndPart->partOid, InvalidBktId, NULL, tid);
+            !ExecBRDeleteTriggers(estate, epqstate, resultRelInfo, relAndPart->partOid, NULL, tid);
         if (skip_tuple) {
             return;
         }
@@ -849,7 +861,7 @@ void ExecSimpleRelationDelete(EState *estate, EPQState *epqstate, TupleTableSlot
     }
 
     /* AFTER ROW DELETE Triggers */
-    ExecARDeleteTriggers(estate, resultRelInfo, relAndPart->partOid, InvalidBktId, NULL, tid);
+    ExecARDeleteTriggers(estate, resultRelInfo, relAndPart->partOid, NULL, tid);
 
     /* delete tuple from mlog of matview */
     if (rel != NULL && rel->rd_mlogoid != InvalidOid) {

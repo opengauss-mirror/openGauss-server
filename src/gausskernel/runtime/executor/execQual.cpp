@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
 *
 * execQual.cpp
 *	  Routines to evaluate qualification and targetlist expressions
 *
-* Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
 * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
 * Portions Copyright (c) 1994, Regents of the University of California
 *
@@ -41,6 +51,8 @@
 #include "access/tupconvert.h"
 #include "access/tableam.h"
 #include "catalog/pg_type.h"
+#include "catalog/pg_proc.h"
+#include "catalog/objectaccess.h"
 #include "commands/typecmds.h"
 #include "commands/sequence.h"
 #include "executor/exec/execdebug.h"
@@ -1170,7 +1182,7 @@ static Datum ExecEvalRownum(RownumState* exprstate, ExprContext* econtext, bool*
 }
 
 /*----------------------------------------------------------------
-* find_uservar_in_expr: A recursive function 
+* find_uservar_in_expr: A recursive function
 * For UserSetElemnt like @var := sin(@var), already remember root
 * as Sin's exprState, and this function is used to find wheter @var
 * is used in here.
@@ -1280,7 +1292,7 @@ static void find_uservar_in_expr(ExprState *root, char *return_name, bool *if_us
             InfiniteTestState* parent = (InfiniteTestState*)root;
             find_uservar_in_expr(parent->arg,return_name, if_use);
         } break;
-        case T_SubPlanState: 
+        case T_SubPlanState:
             break;
         default: {
             ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmodule(MOD_DFS),
@@ -1290,7 +1302,7 @@ static void find_uservar_in_expr(ExprState *root, char *return_name, bool *if_us
 }
 
 
-static char* CStringFromDatum(Oid typeoid, Datum d) 
+static char* CStringFromDatum(Oid typeoid, Datum d)
 {
     bool isVarlena;
     Oid outOid = InvalidOid;
@@ -1382,7 +1394,7 @@ static Datum ExecEvalParamExec(ExprState* exprstate, ExprContext* econtext, bool
 
    if (isDone != NULL)
        *isDone = ExprSingleResult;
-    
+
     if (u_sess->parser_cxt.in_userset) {
         u_sess->parser_cxt.has_set_uservar = true;
     }
@@ -1757,6 +1769,7 @@ static void init_fcache(
    aclresult = pg_proc_aclcheck(foid, definer, ACL_EXECUTE);
    if (aclresult != ACLCHECK_OK)
        aclcheck_error(aclresult, ACL_KIND_PROC, get_func_name(foid));
+    InvokeFunctionExecuteHook(foid);
 
    /*
     * Safety check on nargs.  Under normal circumstances this should never
@@ -5315,15 +5328,15 @@ static Datum ExecEvalNanTest(NanTestState* nstate, ExprContext* econtext, bool* 
     if (isDone && *isDone == ExprEndResult)
         return result; /* nothing to check */
 
-    /* 
-     * Evaluate value IS [NOT] NAN. 
+    /*
+     * Evaluate value IS [NOT] NAN.
      * if number value is NAN and without NOT, return true, else false; if with NOT, the result is reversed;
      * if charater string is 'NAN'、'INF'(ignore case) or others which can't cast to float8, throw errors;
      * Especially for NULL, no matter IS_NAN or IS_NOT_NAN all return NULL.
      */
 
     if (*isNull) {
-        return (Datum)0; 
+        return (Datum)0;
     }
 
     val = DatumGetFloat8(result);
@@ -5370,15 +5383,15 @@ static Datum ExecEvalInfiniteTest(InfiniteTestState* nstate, ExprContext* econte
     if (isDone && *isDone == ExprEndResult)
         return result; /* nothing to check */
 
-    /* 
-     * Evaluate value IS [NOT] INFINITE. 
+    /*
+     * Evaluate value IS [NOT] INFINITE.
      * if number value is INFINITE and without NOT, return true, else false; if with NOT, the result is reversed;
      * if charater string is 'INF'、'NAN' (ignore case) or others which can't cast to float8, thrown errors;
      * Especially for NULL, no matter IS_INFINITE or IS_NOT_INFINITE all return NULL.
      */
 
     if (*isNull) {
-        return (Datum)0; 
+        return (Datum)0;
     }
 
     val = DatumGetFloat8(result);
@@ -5860,7 +5873,7 @@ static Datum ExecEvalCoerceViaIO(CoerceViaIOState* iostate, ExprContext* econtex
         u_sess->parser_cxt.fmt_str = iostate->fmtstr;
         u_sess->parser_cxt.nls_fmt_str = iostate->nlsfmtstr;
     }
-   
+
     result = InputFunctionCall(&iostate->infunc, string, iostate->intypioparam, -1);
 
     /* The input function cannot change the null/not-null status */
@@ -6049,7 +6062,7 @@ static Datum ExecEvalCursorExpression(CursorExpressionState* state, ExprContext*
     const char* portal_name;
     MemoryContext oldContext;
     CursorExpression* cursor_expression = state->cursor_expression;
-    PlannedStmt* portal_plan_stmt = NULL; 
+    PlannedStmt* portal_plan_stmt = NULL;
     if (isDone != NULL) {
         *isDone = ExprSingleResult;
     }
@@ -6075,7 +6088,7 @@ static Datum ExecEvalCursorExpression(CursorExpressionState* state, ExprContext*
         "SELECT", /* cursor's query is always a SELECT */
         list_make1(portal_plan_stmt),
         NULL);
-             
+
     PortalStart(portal, econtext->ecxt_param_list_info, 0, GetActiveSnapshot());
 
     int state_param_number = list_length(state->param);
@@ -6893,7 +6906,7 @@ ExprState* ExecInitExprByRecursionInternal(Expr* node, PlanState* parent)
                 pstate->encoding = get_valid_charset_by_collation(argcollation);
             }
             pstate->arg = ExecInitExpr(pkey->arg, parent);
-            
+
             state = (ExprState*)pstate;
         } break;
         case T_UserSetElem: {
@@ -7071,59 +7084,68 @@ bool ExecQual(List* qual, ExprContext* econtext, bool resultForNull){
 }
 bool ExecQualByRecursion(List* qual, ExprContext* econtext, bool resultForNull)
 {
-   bool result = false;
-   MemoryContext oldContext;
-   ListCell* l = NULL;
+    bool result = false;
+    MemoryContext oldContext;
+    ListCell* l = NULL;
 
-   /*
-    * debugging stuff
-    */
-   EV_printf("ExecQual: qual is ");
-   EV_nodeDisplay(qual);
-   EV_printf("\n");
+    /*
+     * debugging stuff
+     */
+    EV_printf("ExecQual: qual is ");
+    EV_nodeDisplay(qual);
+    EV_printf("\n");
 
-   /*
-    * Run in short-lived per-tuple context while computing expressions.
-    */
-   oldContext = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
+    /*
+     * Run in short-lived per-tuple context while computing expressions.
+     * Skip the switch (and the matching switch back below) when we are
+     * already in the per-tuple context: this function runs once per tuple
+     * scanned, so the redundant pair of switches is measurable on hot scans.
+     */
+    if (unlikely(CurrentMemoryContext != econtext->ecxt_per_tuple_memory)) {
+        oldContext = MemoryContextSwitchTo(econtext->ecxt_per_tuple_memory);
+    } else {
+        oldContext = NULL;
+    }
 
-   /*
-    * Evaluate the qual conditions one at a time.	If we find a FALSE result,
-    * we can stop evaluating and return FALSE --- the AND result must be
-    * FALSE.  Also, if we find a NULL result when resultForNull is FALSE, we
-    * can stop and return FALSE --- the AND result must be FALSE or NULL in
-    * that case, and the caller doesn't care which.
-    *
-    * If we get to the end of the list, we can return TRUE.  This will happen
-    * when the AND result is indeed TRUE, or when the AND result is NULL (one
-    * or more NULL subresult, with all the rest TRUE) and the caller has
-    * specified resultForNull = TRUE.
-    */
-   result = true;
+    /*
+     * Evaluate the qual conditions one at a time.	If we find a FALSE result,
+     * we can stop evaluating and return FALSE --- the AND result must be
+     * FALSE.  Also, if we find a NULL result when resultForNull is FALSE, we
+     * can stop and return FALSE --- the AND result must be FALSE or NULL in
+     * that case, and the caller doesn't care which.
+     *
+     * If we get to the end of the list, we can return TRUE.  This will happen
+     * when the AND result is indeed TRUE, or when the AND result is NULL (one
+     * or more NULL subresult, with all the rest TRUE) and the caller has
+     * specified resultForNull = TRUE.
+     */
+    result = true;
 
-   foreach (l, qual) {
-       ExprState* clause = (ExprState*)lfirst(l);
-       Datum expr_value;
-       bool isNull = false;
+    foreach (l, qual) {
+        ExprState* clause = (ExprState*)lfirst(l);
+        Datum expr_value;
+        bool isNull = false;
 
-       expr_value = ExecEvalExpr(clause, econtext, &isNull, NULL);
+        expr_value = ExecEvalExpr(clause, econtext, &isNull, NULL);
 
-       if (isNull) {
-           if (resultForNull == false) {
-               result = false; /* treat NULL as FALSE */
-               break;
-           }
-       } else {
-           if (!DatumGetBool(expr_value)) {
-               result = false; /* definitely FALSE */
-               break;
-           }
-       }
-   }
+        if (isNull) {
+            if (resultForNull == false) {
+                result = false; /* treat NULL as FALSE */
+                break;
+            }
+        } else {
+            if (!DatumGetBool(expr_value)) {
+                result = false; /* definitely FALSE */
+                break;
+            }
+        }
+    }
 
-   MemoryContextSwitchTo(oldContext);
+    if (unlikely(oldContext != NULL)) {
+        MemoryContextSwitchTo(oldContext);
+    }
 
-   return result;
+    return result;
 }
 
 template<bool resultForNull>
@@ -7830,25 +7852,25 @@ bool IsJoinExprNull(List *joinExpr, ExprContext *econtext)
 {
     ListCell *lc;
     bool joinkeys_null = true;
- 
+
     Assert(joinExpr != nullptr);
- 
+
     foreach(lc, joinExpr) {
         ExprState *keyexpr = (ExprState *) lfirst(lc);
         bool isNull = false;
- 
+
         /*
          * Evaluate the current join attribute value of the tuple
          */
         ExecEvalExpr(keyexpr, econtext, &isNull, NULL);
- 
+
         if (!isNull) {
             /* Found at least one non-null join expression, we're done */
             joinkeys_null = false;
             break;
         }
     }
- 
+
     return joinkeys_null;
 }
 
@@ -7998,7 +8020,7 @@ static Datum GetPriorValue(TupleTableSlot *slot, ExprState *exprstate, ExprConte
 
     /*
      * When the number of '/' characters is less than SPLIT_COUNT,
-     * it means that there is only the current node on the path 
+     * it means that there is only the current node on the path
      * from the root to the current node, that is, the current node
      * does not have a parent node, so it should be null at this time.
      */

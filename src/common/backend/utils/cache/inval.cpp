@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * inval.c
@@ -538,7 +550,6 @@ static void ThreadInvalidSmgr(SharedInvalidationMessage* msg)
 static void ThreadInvalidHbktSmgr(SharedInvalidationMessage* msg)
 {
     RelFileNodeBackend rnode;
-    /* Hash bucket table is always regular relations */
     rnode.backend = InvalidBackendId;
     RelFileNodeCopy(rnode.node, msg->hbksm.rnode, (int) msg->hbksm.bucketId);
     smgrclosenode(rnode);
@@ -666,7 +677,6 @@ static void LocalExecuteInvalidationMessage(SharedInvalidationMessage* msg)
     } else if (msg->id == SHAREDINVALHBKTSMGR_ID) {
         RelFileNodeBackend rnode;
 
-        /* Hash bucket table is always regular relations  */
         rnode.backend = InvalidBackendId;
         RelFileNodeCopy(rnode.node, msg->hbksm.rnode, (int) msg->hbksm.bucketId);
         smgrclosenode(rnode);
@@ -1273,7 +1283,7 @@ void CommandEndInvalidationMessages(void)
         &inval_cxt->transInvalInfo->CurrentCmdInvalidMsgs, GlobalExecuteSharedInvalidMessages);
     ProcessInvalidationMessages(
         &inval_cxt->transInvalInfo->CurrentCmdInvalidMsgs, LocalExecuteThreadAndSessionInvalidationMessage);
-    
+
     /* WAL Log per-command invalidation messages for wal_level=logical */
     if (XLogLogicalInfoActive()) {
         LogLogicalInvalidations();

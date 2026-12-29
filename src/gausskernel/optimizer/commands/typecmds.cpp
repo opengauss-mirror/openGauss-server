@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * typecmds.cpp
  *	  Routines for SQL commands that manipulate types (and domains).
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -1992,7 +2002,7 @@ static Oid findRangeSubOpclass(List* opcname, Oid subtype)
     Oid opInputType;
 
     if (opcname != NIL) {
-        opcid = get_opclass_oid(BTREE_AM_OID, opcname, false); 
+        opcid = get_opclass_oid(BTREE_AM_OID, opcname, false);
 
         /*
          * Verify that the operator class accepts this datatype. Note we will
@@ -2006,7 +2016,7 @@ static Oid findRangeSubOpclass(List* opcname, Oid subtype)
                         NameListToString(opcname),
                         format_type_be(subtype))));
     } else {
-        opcid = GetDefaultOpClass(subtype, BTREE_AM_OID); 
+        opcid = GetDefaultOpClass(subtype, BTREE_AM_OID);
         if (!OidIsValid(opcid)) {
             /* We spell the error message identically to GetIndexOpClass */
             ereport(ERROR,
@@ -2144,13 +2154,13 @@ static ObjectAddress ReplaceTableOfType(Oid oldTypeOid, Oid refTypeOid)
     pg_type_desc = heap_open(TypeRelationId, RowExclusiveLock);
     typtuple = SearchSysCacheCopy1(TYPEOID, ObjectIdGetDatum(oldTypeOid));
     if (!HeapTupleIsValid(typtuple)) {
-        ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED), 
+        ereport(ERROR, (errcode(ERRCODE_CACHE_LOOKUP_FAILED),
             errmsg("cache lookup failed for type %u", oldTypeOid)));
     }
     typform = (Form_pg_type)GETSTRUCT(typtuple);
     if (typform->typtype != TYPTYPE_TABLEOF) {
         tableam_tops_free_tuple(typtuple);
-        ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), 
+        ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE),
             errmsg("type already exists but not a table of type")));
     }
     old_elemtype = typform->typelem;
@@ -2266,7 +2276,7 @@ ObjectAddress DefineTableOfType(const TableOfTypeStmt* stmt, Oid typbasetype)
                 erraction("check type name")));
     }
 #endif
-    
+
     HeapTuple type_tup = SearchSysCache1(TYPEOID, ObjectIdGetDatum(typeOid));
     if (!HeapTupleIsValid(type_tup)) {
         ereport(ERROR,
@@ -2564,7 +2574,7 @@ static void MakeDefaultParamConstructMethod(CompositeTypeStmt* stmt, Oid typoid)
 
     if (stmt->typevar->schemaname)
         typ = lcons(makeString(stmt->typevar->schemaname), typ);
-    
+
     FunctionParameter *self = makeNode(FunctionParameter);
     self->name = pstrdup("self");
     self->argType = makeTypeNameFromNameList(typ);
@@ -2663,7 +2673,7 @@ void DefineObjectTypeMethodSpec(CompositeTypeStmt* stmt, Oid typoid, char** mapO
 
     if (stmt->typevar->schemaname)
         typ = lcons(makeString(stmt->typevar->schemaname), typ);
-    
+
     /* 1. Find methods of super type. Constructor method cannot be inheritate */
     if (NULL != stmt->supertype) {
         /* Get Oid of super type */
@@ -2773,7 +2783,7 @@ void DefineObjectTypeMethodSpec(CompositeTypeStmt* stmt, Oid typoid, char** mapO
                 ereport(ERROR,
                         (errcode(ERRCODE_MAP_METHOD_PARAMETER),
                         errmsg("ORDER methods must be declared without any parameters other than (optional) SELF")));
-                
+
             if ((((NULL != firstparam->name) && (strcmp(firstparam->name, "self") == 0))
                     && (list_length(submethod->parameters) !=2)) ||
                 (((NULL == firstparam->name) || (strcmp(firstparam->name, "self") != 0))
@@ -3131,7 +3141,7 @@ void DefineObjectTypeBody(CompositeTypeStmt* stmt)
         replaces[Anum_pg_object_type_mapmethod-1] = true;
         values[Anum_pg_object_type_mapmethod-1] = ObjectIdGetDatum(mapid);
         isnull[Anum_pg_object_type_mapmethod-1] = false;
-        
+
         replaces[Anum_pg_object_type_ordermethod-1] = true;
         values[Anum_pg_object_type_ordermethod-1] = ObjectIdGetDatum(orderid);
         isnull[Anum_pg_object_type_ordermethod-1] = false;
@@ -3247,12 +3257,12 @@ static bool is_same_function(HeapTuple proctup, TupleDesc tupdesc, CreateFunctio
     if (!isSameTypeMethodArgList(param, method->parameters, method->funcname)) {
         return false;
     }
-    
+
     /* Compare option */
     compute_attributes_sql_style((const List*)method->options, &as_clause, &language, &isWindowFunc, &volatility,
         &isStrict, &security, &isLeakProof, &proconfig, &procost, &prorows,
         &fenced, &shippable, &package, &isPipelined, &partInfo, &resultCache);
-    
+
     /* Validate language */
     langtup = SearchSysCache1(LANGOID, ObjectIdGetDatum(proc->prolang));
     if (!HeapTupleIsValid(langtup))
@@ -3336,7 +3346,7 @@ static List* MergeObjectTypeAttributes(List* schema, Oid supertypeid, int32 typm
         /* Ignore dropped columns in the parent */
         if (attribute->attisdropped)
             continue;
-        
+
         /* Now, create a new inherited column */
         def = makeNode(ColumnDef);
         def->colname = pstrdup(attributeName);
@@ -3644,7 +3654,7 @@ static Oid SubTypeInheritBaseType(CompositeTypeStmt* stmt)
     if (stmt->issubtype) {
         if (NULL == stmt->supertype)
             return InvalidOid;
-        
+
         /* 1.Check if supertype exists */
         typeNamespace = RangeVarGetAndCheckCreationNamespace(stmt->supertype, NoLock, NULL, RELKIND_COMPOSITE_TYPE);
         RangeVarAdjustRelationPersistence(stmt->supertype, typeNamespace);
@@ -5138,9 +5148,9 @@ ObjectAddress AlterTypeNamespace(List* names, const char* newschema, ObjectType 
     objsMoved = new_object_addresses();
     oldNspOid = AlterTypeNamespace_oid(typeOid, nspOid, objsMoved);
     free_object_addresses(objsMoved);
-    
+
     ObjectAddressSet(myself, TypeRelationId, typeOid);
-    
+
     return myself;
 }
 
@@ -5401,8 +5411,8 @@ static void CheckTypeMatch(Oid funcOid, bool isInputFunc, int16 typlen, bool typ
         ereport(ERROR,
             (errcode(ERRCODE_DATATYPE_MISMATCH),
                 errmsg("%s %s mismatch the type", funcMsg, format_type_be(realTypeOid)),
-                errdetail("attribute typbyval %s mismatch passedbyvalue %s", 
-                    isByValue ? "true" : "false", 
+                errdetail("attribute typbyval %s mismatch passedbyvalue %s",
+                    isByValue ? "true" : "false",
                     typbyval ? "true" : "false")));
     }
 }

@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * gs_bbox.cpp
@@ -368,13 +366,11 @@ void assign_bbox_coredump(const bool newval, void* extra)
 
 #if defined(__aarch64__)
     /*
-     * UB handler must be the outermost SIGBUS handler.
-     * It will recover inside UB protected regions, and chain to BBOX
-     * (or coredump) handler for faults outside protected regions.
-     * Re-register here because BBOX's install_signal() above may have
-     * overwritten it (e.g. on SIGHUP config reload).
+     * install_signal() replaced the UB handler; restore it with the same startup
+     * prerequisites. Do not use ENABLE_UB: it drops after the first SIGBUS.
      */
-    if (ENABLE_UB) {
+    if (g_instance.attr.attr_storage.dms_attr.enable_ub &&
+        g_instance.attr.attr_storage.dms_attr.enable_ub_ha && !IsInitdb) {
         (void)register_sigbus_handler();
     }
 #endif
@@ -459,4 +455,3 @@ int CheckFilenameValid(const char* inputEnvValue)
     }
     return RET_OK;
 }
-

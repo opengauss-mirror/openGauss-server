@@ -4,7 +4,15 @@
  *	  openGauss heap access method definitions.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -274,9 +282,9 @@ typedef struct TM_FailureData
  */
 
 /* in heap/heapam.c */
-extern Relation relation_open(Oid relationId, LOCKMODE lockmode, int2 bucketId=-1);
+extern Relation relation_open(Oid relationId, LOCKMODE lockmode);
 extern Partition partitionOpenWithRetry(Relation relation, Oid partitionId, LOCKMODE lockmode,  const char * stmt);
-extern Partition partitionOpen(Relation relation, Oid partitionId, LOCKMODE lockmode, int2 bucketId=-1);
+extern Partition partitionOpen(Relation relation, Oid partitionId, LOCKMODE lockmode);
 extern void partitionClose(Relation relation, Partition partition, LOCKMODE lockmode);
 extern Partition tryPartitionOpen(Relation relation, Oid partitionId, LOCKMODE lockmode);
 extern Partition PartitionOpenWithPartitionno(Relation relation, Oid partitionOid,
@@ -286,15 +294,10 @@ extern Relation relation_openrv(const RangeVar* relation, LOCKMODE lockmode);
 extern Relation relation_openrv_extended(const RangeVar* relation, LOCKMODE lockmode, bool missing_ok,
     bool isSupportSynonym = false, StringInfo detailInfo = NULL);
 extern void relation_close(Relation relation, LOCKMODE lockmode);
-#define bucketCloseRelation(bucket)  releaseDummyRelation(&(bucket))
-extern Relation bucketGetRelation(Relation rel, Partition part, int2 bucketId);
-extern Relation heap_open(Oid relationId, LOCKMODE lockmode, int2 bucketid=-1);
+extern Relation heap_open(Oid relationId, LOCKMODE lockmode);
 extern Relation heap_openrv(const RangeVar *relation, LOCKMODE lockmode);
 extern Relation HeapOpenrvExtended(const RangeVar* relation, LOCKMODE lockmode, bool missing_ok,
     bool isSupportSynonym = false, StringInfo detailInfo = NULL);
-extern Partition bucketGetPartition(Partition part, int2 bucketid);
-extern void bucketClosePartition(Partition bucket);
-extern void HeapShrinkRelation(Relation relation);
 
 #define heap_close(r,l)  relation_close(r,l)
 

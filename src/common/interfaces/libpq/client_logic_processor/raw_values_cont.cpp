@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * raw_values_cont.cpp
@@ -335,7 +333,7 @@ bool RawValues::get_unprocessed_data(const RawValuesList *raw_values_list, const
     for (size_t i = 0; i < raw_values_list->size(); i++) {
         RawValue *raw_value = raw_values_list->at(i);
         errno_t rc = EOK;
-        if (raw_value == NULL || raw_value->m_processed_data == NULL || 
+        if (raw_value == NULL || raw_value->m_processed_data == NULL ||
             raw_value->m_processed_data_size <= 3) {
             return false;
         }

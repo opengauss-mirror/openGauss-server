@@ -1,22 +1,20 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
- * 
+ *
  * pgxc_slice.cpp
  *  system catalog table that storing slice information for list/range distributed table.
- * 
- * 
+ *
+ *
  * IDENTIFICATION
  *        src/common/backend/catalog/pgxc_slice.cpp
  *
@@ -101,7 +99,7 @@ static void GetDistribColsTzFlag(DistributeBy *distributeby, TupleDesc desc, boo
     int i = 0;
     char *colname = NULL;
     ListCell *cell = NULL;
-    
+
     foreach (cell, distributeby->colname) {
         colname = strVal(lfirst(cell));
         isTimestampTz[i] = false;
@@ -156,7 +154,7 @@ static void AddNewTupleForSlice(Oid relid, const RangePartitionDefState *sliceDe
     values[Anum_pgxc_slice_relid - 1] = ObjectIdGetDatum(relid);
     nulls[Anum_pgxc_slice_referenceoid - 1] = true;
     values[Anum_pgxc_slice_sindex - 1] = UInt32GetDatum(sindex);
-    
+
     nulls[Anum_pgxc_slice_interval - 1] = true;
     nulls[Anum_pgxc_slice_transitboundary - 1] = true;
     nulls[Anum_pgxc_slice_transitno - 1] = true;
@@ -179,7 +177,7 @@ static void AddNewTupleForSlice(Oid relid, const RangePartitionDefState *sliceDe
 static void PreprocessDefaultSlice(ListSliceDefState *listslice, int len)
 {
     List* firstboundary = (List *)linitial(listslice->boundaries);
-    List* newboundary = NIL; 
+    List* newboundary = NIL;
     Const* m = NULL;
     int i;
 
@@ -303,6 +301,6 @@ void RemovePgxcSlice(Oid relid)
         simple_heap_delete(relation, &tup->t_self);
     }
     ReleaseSysCacheList(slicelist);
-    
+
     heap_close(relation, RowExclusiveLock);
 }

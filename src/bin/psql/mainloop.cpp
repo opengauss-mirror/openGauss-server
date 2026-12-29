@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
+/*
  * psql - the PostgreSQL interactive terminal
  *
  * Copyright (c) 2000-2012, PostgreSQL Global Development Group
@@ -103,7 +115,7 @@ static void SetSessionTimeout(const char* session_timeout)
 
 static void JudgeEndStateInBFormat(const char* inputLine, bool &is_b_format, char* delimiter_name, bool is_new_lines, bool reset_check_after_reconn = false)
 {
-    /* Convert inputLine to lowercase */ 
+    /* Convert inputLine to lowercase */
     char *inputLine_temp = pg_strdup(inputLine);
     inputLine_temp = pg_strtolower(inputLine_temp);
 
@@ -121,12 +133,12 @@ static void JudgeEndStateInBFormat(const char* inputLine, bool &is_b_format, cha
         is_just_two_check = false;
         return;
     }
-    
+
     if (!is_just_one_check) {
         res = PQexec(pset.db, "show sql_compatibility");
         if (res != NULL && PQresultStatus(res) == PGRES_TUPLES_OK) {
             is_b_format = strcmp (PQgetvalue(res, 0, 0), "B") == 0;
-        }   
+        }
         PQclear(res);
         res = NULL;
         is_just_one_check = true;
@@ -141,7 +153,7 @@ static void JudgeEndStateInBFormat(const char* inputLine, bool &is_b_format, cha
             res = PQexec(pset.db, "show delimiter_name");
             if (res != NULL && PQresultStatus(res) == PGRES_TUPLES_OK) {
                 rc = strcpy_s(delimiter_name, DELIMITER_LENGTH, PQgetvalue(res, 0, 0));
-                securec_check_c(rc, "\0", "\0"); 
+                securec_check_c(rc, "\0", "\0");
             }
             PQclear(res);
             res = NULL;
@@ -149,7 +161,7 @@ static void JudgeEndStateInBFormat(const char* inputLine, bool &is_b_format, cha
         }
     } else if (strcmp(delimiter_name,";") != 0) {
         rc = strcpy_s(delimiter_name, DELIMITER_LENGTH, ";");
-        securec_check_c(rc, "\0", "\0"); 
+        securec_check_c(rc, "\0", "\0");
     }
 
     if (tokenPtr != NULL || tokenPtr1 != NULL) {
@@ -240,7 +252,7 @@ static char* get_correct_str(char*str, const char *delimiter_name, bool is_new_l
                     if (!quoted && ((is_spec_type ^ is_spec) || *temp_pos == ';'))
                         break;
                     *start++ = *temp_pos;
-                    if ((!quoted && *temp_pos == ' ') || (quoted && *temp_pos == quoted_type)) 
+                    if ((!quoted && *temp_pos == ' ') || (quoted && *temp_pos == quoted_type))
                         break;
                 }
             } else {
@@ -251,13 +263,13 @@ static char* get_correct_str(char*str, const char *delimiter_name, bool is_new_l
         *start = '\0';
         char* deliResult = (char *) pg_malloc(deliSlen);
         rc = sprintf_s(deliResult, deliSlen, "%s \"%s\"", deliResultTemp, delimiter_name);
-        securec_check_ss_c(rc, "", ""); 
+        securec_check_ss_c(rc, "", "");
         free(str_temp);
         str_temp =NULL;
         free(deliResultTemp);
         deliResultTemp =NULL;
         return deliResult;
-    } 
+    }
     free(str_temp);
     str_temp =NULL;
 
@@ -286,11 +298,11 @@ static char* get_correct_str(char*str, const char *delimiter_name, bool is_new_l
             if (in == special_str) {
                  special_str = 0;
             } else if (!special_str && JudgeQuteType(in)) {
-                special_str = (char)in; 
+                special_str = (char)in;
             }
             *temp++ = *pos;
         }
-    }   
+    }
     *temp = '\0';
     return result;
 }
@@ -946,4 +958,3 @@ int MainLoop(FILE* source, char* querystring)
  * uncooperative about that, so we can't compile psqlscan.c on its own.
  */
 #include "psqlscan.inc"
-

@@ -4,7 +4,15 @@
  *	  openGauss relation scan descriptor definitions.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -98,24 +106,6 @@ typedef struct HeapScanDescData {
 
 #define SizeofHeapScanDescData (offsetof(HeapScanDescData, rs_ctbuf_hdr) + SizeofHeapTupleHeader)
 
-struct ScanState;
-
-/*
- * The ScanDescData for hash-bucket table
- */
-typedef struct HBktTblScanDescData {
-    // !! rs_rd MUST BE FIRST MEMBER !!
-    Relation rs_rd;
-
-    struct ScanState* scanState;
-    oidvector* hBktList;  /* hash bucket list that used to scan */
-    int      curr_slot;
-    Relation currBktRel;
-    TableScanDesc currBktScan;
-} HBktTblScanDescData;
-
-typedef struct HBktTblScanDescData* HBktTblScanDesc;
-
 struct IndexFetchTableData;
 /*
  * We use the same IndexScanDescData structure for both amgettuple-based
@@ -131,7 +121,6 @@ typedef struct IndexScanDescData {
     bool isUpsert;
     UstoreUndoScanDesc xc_undo_scan;
     GPIScanDesc xs_gpi_scan; /* global partition index scan use information */
-    CBIScanDesc xs_cbi_scan; /* global bucket index scan use information */
     Snapshot xs_snapshot;   /* snapshot to see */
     int numberOfKeys;       /* number of index qualifier conditions */
     int numberOfOrderBys;   /* number of ordering operators */
@@ -139,7 +128,6 @@ typedef struct IndexScanDescData {
     ScanKey orderByData;    /* array of ordering op descriptors */
     bool xs_want_itup;      /* caller requests index tuples */
     bool xs_want_ext_oid;   /* global partition index need partition oid */
-    bool xs_want_bucketid;  /* global bucket index need bucket id */
     bool xs_want_xid;       /* partition local index merge need xid as well */
 
     /* signaling to index AM about killing index tuples */
@@ -219,22 +207,6 @@ typedef struct ParallelIndexScanDescData {
  */
 #define IndexScanNeedSwitchPartRel(scan) \
     ((scan)->xs_want_ext_oid && GPIScanCheckPartOid((scan)->xs_gpi_scan, (scan)->heapRelation->rd_id))
-
-typedef struct HBktIdxScanDescData {
-    // !! rs_rd MUST BE FIRST MEMBER !!
-    Relation rs_rd;  /* heap relation descriptor */
-
-    Relation idx_rd;  /* index relation descriptor */
-    bool isUpsert;
-    struct ScanState* scanState;
-    oidvector* hBktList;
-    int      curr_slot;
-    Relation currBktHeapRel;
-    Relation currBktIdxRel;
-    IndexScanDescData* currBktIdxScan;
-} HBktIdxScanDescData;
-
-typedef HBktIdxScanDescData* HBktIdxScanDesc;
 
 /* Struct for heap-or-index scans of system tables */
 typedef struct SysScanDescData {

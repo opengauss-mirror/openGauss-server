@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * crbuf.cpp
  *    cr pool buffer manager. Fast buffer manager for UHeap/UBtree CR pages,
  *    which never need to be WAL-logged or checkpointed, etc.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994-5, Regents of the University of California
  *
@@ -237,7 +247,7 @@ uint32 CRBufTableHashCode(BufferTag *tagPtr)
 /*
  * CRBufTableLookup
  *       Lookup the given BufferTag; return buffer ID, or -1 if not found
- * 
+ *
  * Caller must hold at least share lock on BufMappingLock for tag's partition
  */
 int CRBufTableLookup(BufferTag *tag, uint32 hashcode)
@@ -256,7 +266,7 @@ int CRBufTableLookup(BufferTag *tag, uint32 hashcode)
 /* CRBufTableInsert
  *      Insert a hashtable entry for given tag and buffer ID,
  *      unless an entry already exists for that tag
- * 
+ *
  * Returns -1 on successful insertion. If a conflicting entry exists
  * already, returns the buffer ID in that entry.
  */
@@ -280,7 +290,7 @@ int CRBufTableInsert(BufferTag *tag, uint32 hashcode, int bufId)
 /*
  * CRBufTableRemove
  *      Delete the hashtable entry for given tag (which must exist)
- * 
+ *
  * Caller must hold exclusive lock on BufMappingLock for tag's partition
  */
 void CRBufTableRemove(BufferTag *tag, uint32 hashcode)
@@ -449,7 +459,7 @@ CRBufferDesc *ReadCRBuffer(Relation reln, BlockNumber block_num, CommitSeqNo csn
     Assert(t_thrd.storage_cxt.CRSharedBufHash != NULL);
     hashcode = CRBufTableHashCode(&new_tag);
     hashbucket_lock = CRBufMappingPartitionLock(hashcode);
-    
+
     LWLockAcquire(hashbucket_lock, LW_SHARED);
     buf_id = CRBufTableLookup(&new_tag, hashcode);
     if (buf_id >= 0) {
@@ -853,7 +863,7 @@ static void ParseSpecialData(const char* buffer)
     PageHeader page = (PageHeader)buffer;
 
     UBTPCRPageOpaque uPCRopaque;
-    
+
     uPCRopaque = (UBTPCRPageOpaque)PageGetSpecialPointer(page);
 
     ereport(DEBUG5, (errmodule(MOD_PCR),
@@ -897,7 +907,7 @@ static void ParseUBTreeDataPage(const char* buffer, int blkno)
         return;
     }
 
-    nline = UBTPCRPageGetMaxOffsetNumber((Page)page); 
+    nline = UBTPCRPageGetMaxOffsetNumber((Page)page);
     for (i = FirstOffsetNumber; i <= nline; i++) {
         lp = UBTreePCRGetRowPtr(page, i);
         if (ItemIdIsUsed(lp)) {

@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * namespace.cpp
@@ -809,7 +821,7 @@ Oid RelnameGetRelid(const char* relname, StringInfo detailInfo)
         ereport(DEBUG2, (errmodule(MOD_SCHEMA), errmsg("RelnameGetRelid search path:%s", str)));
         pfree(str);
     }
- 
+
     list_free_ext(tempActiveSearchPath);
 
     /* Not found in path */
@@ -850,7 +862,7 @@ char* RelnameGetRelidExtended(const char* relname, Oid* relOid, Oid* refSynOid, 
     /* log detail info of searching path if MOD_SCHEMA is on */
     if (relOid != NULL && !OidIsValid(*relOid) && module_logging_is_on(MOD_SCHEMA)) {
         AddSchemaSearchPathInfo(tempActiveSearchPath, detailInfo);
-    }    
+    }
     list_free_ext(tempActiveSearchPath);
 
     /* return checking details. */
@@ -1200,7 +1212,7 @@ static FuncCandidateList FuncnameAddCandidates(FuncCandidateList resultList, Hea
         if (!isNull) {
             allArgTypes = (oidvector *)PG_DETOAST_DATUM(argTypes);
             proNargs = allArgTypes->dim1;
-            
+
             // For compatiable with the non-A special cases, for example function with out
             // param can't be called by SQL in A, but some of these are stilled called by
             // such as gsql in SQL.
@@ -1380,7 +1392,7 @@ static FuncCandidateList FuncnameAddCandidates(FuncCandidateList resultList, Hea
     newResult->refSynOid = refSynOid;
     newResult->allArgNum = allArgNum;
 
-    Oid* proargtypes = NULL;	
+    Oid* proargtypes = NULL;
 #ifndef ENABLE_MULTIPLE_NODES
     if (!enable_outparam_override || allArgTypes == NULL) {
         if (!includeOut || arr == NULL) {
@@ -1482,7 +1494,7 @@ static FuncCandidateList FuncnameAddCandidates(FuncCandidateList resultList, Hea
                  * Prefer the one that's earlier in the search path.
                  */
                 preference = pathPos - prevResult->pathpos;
-            } else if ((variadic && prevResult->nvargs == 0) || (prevResult->packageOid != InvalidOid 
+            } else if ((variadic && prevResult->nvargs == 0) || (prevResult->packageOid != InvalidOid
                                  && newResult->packageOid == InvalidOid)) {
                 /*
                  * With variadic functions we could have, for example,
@@ -1491,7 +1503,7 @@ static FuncCandidateList FuncnameAddCandidates(FuncCandidateList resultList, Hea
                  * on efficiency grounds.
                  */
                 preference = 1;
-            } else if ((!variadic && prevResult->nvargs > 0) || (prevResult->packageOid == InvalidOid 
+            } else if ((!variadic && prevResult->nvargs > 0) || (prevResult->packageOid == InvalidOid
                                   && newResult->packageOid != InvalidOid)) {
                 preference = -1;
             } else {
@@ -1631,7 +1643,7 @@ FuncCandidateList FuncnameGetCandidates(List* names, int nargs, List* argnames, 
         include_out = true;
     }
 #endif
-	
+
     if (OidIsValid(u_sess->plsql_cxt.running_pkg_oid)) {
         caller_pkg_oid = u_sess->plsql_cxt.running_pkg_oid;
     } else if (OidIsValid(u_sess->plsql_cxt.running_func_oid)) {
@@ -1646,9 +1658,8 @@ FuncCandidateList FuncnameGetCandidates(List* names, int nargs, List* argnames, 
     /* check for caller error */
     Assert(nargs >= 0 || !(expand_variadic || expand_defaults));
 
-
-    /* deconstruct the name list */
-    DeconstructQualifiedName(names, &schemaname, &funcname, &pkgname, &typname);
+    /* PL/pgSQL also probes non-function names here while collecting dependencies. */
+    DeconstructQualifiedName(names, &schemaname, &funcname, &pkgname, &typname, !func_create);
     if (schemaname != NULL) {
         // if this function called by ProcedureCreate(A db style), ignore usage right.
         if (func_create)
@@ -3243,7 +3254,8 @@ bool TSConfigIsVisible(Oid cfgid)
  * *nspname_p is set to NULL if there is no explicit schema name.
  */
 
-void DeconstructQualifiedName(const List* names, char** nspname_p, char** objname_p, char **pkgname_p, char** typname_p)
+void DeconstructQualifiedName(const List* names, char** nspname_p, char** objname_p, char** pkgname_p,
+    char** typname_p, bool checkCatalog)
 {
     char* catalogname = NULL;
     char* schemaname = NULL;
@@ -3261,7 +3273,7 @@ void DeconstructQualifiedName(const List* names, char** nspname_p, char** objnam
                 schemaname = strVal(linitial(names));
                 if (nspname_p != NULL) {
                     nspoid = get_namespace_oid(schemaname, true);
-                }   
+                }
                 pkgname = strVal(linitial(names));
                 if (!OidIsValid(PackageNameGetOid(pkgname, nspoid))) {
                     pkgname = strVal(lsecond(names));
@@ -3297,28 +3309,42 @@ void DeconstructQualifiedName(const List* names, char** nspname_p, char** objnam
             break;
         case 3:
             {
-                /* schemaname.pkgname.objname */
-                objname = strVal(lthird(names));
-                pkgname = strVal(lsecond(names));
                 schemaname = strVal(linitial(names));
-                if (nspname_p != NULL) {
-                    nspoid = get_namespace_oid(schemaname, true);
+                pkgname = strVal(lsecond(names));
+                objname = strVal(lthird(names));
+
+                /* Only an object type can qualify a method call. */
+                nspoid = LookupNamespaceNoError(schemaname);
+                if (OidIsValid(nspoid)) {
+                    Oid typeOid = get_typeoid(nspoid, pkgname);
+                    if (OidIsValid(typeOid) && (!checkCatalog || get_typtype(typeOid) == TYPTYPE_ABSTRACT_OBJECT)) {
+                        typname = pkgname;
+                        break;
+                    }
                 }
-                typname = strVal(lsecond(names));
-                if (nspoid != InvalidOid &&
-                    SearchSysCacheExists2(TYPENAMENSP, PointerGetDatum(typname), ObjectIdGetDatum(nspoid))) {
-                    /* schemaname.typname.objname */
-                    objname = strVal(lthird(names));
-                    schemaname = strVal(linitial(names));
-                } else {
-                    typname = NULL;
-                }
-                /* catalogname.schemaname.objname */
-                if (typname == NULL && !OidIsValid(PackageNameGetOid(pkgname, nspoid))) {
-                    catalogname = strVal(linitial(names));
-                    schemaname = strVal(lsecond(names));
-                    pkgname = NULL;
+                /* An invalid namespace would make PackageNameGetOid search the entire path. */
+                if ((OidIsValid(nspoid) || !checkCatalog) && OidIsValid(PackageNameGetOid(pkgname, nspoid))) {
                     break;
+                }
+
+                /* A missing package in a local schema is an ordinary function lookup miss. */
+                if (checkCatalog && OidIsValid(nspoid) && !OidIsValid(LookupNamespaceNoError(pkgname)) &&
+                    !OidIsValid(get_database_oid(schemaname, true))) {
+                    break;
+                }
+
+                /* A probe may still resolve the name as package.record.field or schema.table.column. */
+                catalogname = schemaname;
+                schemaname = pkgname;
+                pkgname = NULL;
+                if (checkCatalog) {
+                    char* dbname = get_and_check_db_name(u_sess->proc_cxt.MyDatabaseId, true);
+                    if (strcmp(catalogname, dbname) != 0) {
+                        ereport(ERROR,
+                            (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+                                errmsg("cross-database references are not implemented: %s", NameListToString(names))));
+                    }
+                    pfree_ext(dbname);
                 }
             }
             break;
@@ -3363,12 +3389,12 @@ bool IsPackageFunction(List* funcname)
     bool isNull = false;
     bool result = false;
     Oid namespaceId = InvalidOid;
-    char *pkgname = NULL;   
-    bool isFirstFunction = true; 
+    char *pkgname = NULL;
+    bool isFirstFunction = true;
     bool isSynonymPkg = false;
 
     /* deconstruct the name list */
-    DeconstructQualifiedName(funcname, &schemaname, &func_name, &pkgname);
+    DeconstructQualifiedName(funcname, &schemaname, &func_name, &pkgname, NULL, true);
 
     if (schemaname != NULL) {
         namespaceId = LookupExplicitNamespace(schemaname);
@@ -3757,13 +3783,13 @@ Oid get_namespace_oid(const char* nspname, bool missing_ok)
     Oid oid = InvalidOid;
 
     oid = GetSysCacheOid1(NAMESPACENAME, CStringGetDatum(nspname));
-    if (!OidIsValid(oid) && !missing_ok) {     
+    if (!OidIsValid(oid) && !missing_ok) {
         if (enable_plpgsql_undefined_not_check_nspoid()) {
             ereport(LOG, (errmodule(MOD_PLSQL),
              (ERRCODE_UNDEFINED_SCHEMA), errmsg("%s does not exist. Ignore it.", nspname)));
              return oid;
         }
-        char message[MAXSTRLEN]; 
+        char message[MAXSTRLEN];
         errno_t rc = sprintf_s(message, MAXSTRLEN, "schema \"%s\" does not exist", nspname);
         if (strlen(nspname) > MAXSTRLEN) {
             ereport(ERROR, (errcode(ERRCODE_UNDEFINED_SCHEMA), errmsg("The schema name exceeds the maximum length.")));
@@ -3958,16 +3984,16 @@ static void ValidateNamespace(Oid namespaceOid)
                 (errcode(ERRCODE_INVALID_SCHEMA_NAME), errmsg("Namespace %u is not found.", namespaceOid)));
         } else {
             if (strncmp(namespaceName, "pg_temp", strlen("pg_temp")) == 0) {
-                /* 
-                 * In this case, most likely, there is a datanode restarted and 
+                /*
+                 * In this case, most likely, there is a datanode restarted and
                  * the u_sess->catalog_cxt.myTempNamespace is set invalid.
                  */
                 ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_SCHEMA_NAME), 
+                    (errcode(ERRCODE_INVALID_SCHEMA_NAME),
                     errmsg("Current temp namespace %s is invalid.", namespaceName)));
             } else {
                 ereport(ERROR,
-                    (errcode(ERRCODE_INVALID_SCHEMA_NAME), 
+                    (errcode(ERRCODE_INVALID_SCHEMA_NAME),
                     errmsg("Unexpected namespace %s, should be pg_catalog.", namespaceName)));
             }
         }
@@ -4548,19 +4574,19 @@ void recomputeNamespacePath(StringInfo error_info)
     Oid firstOid = InvalidOid;
     MemoryContext oldcxt;
 
-    ereport(DEBUG2, (errmodule(MOD_SCHEMA), errmsg("Recomputing namespacePath with namespace_search_path:%s", 
+    ereport(DEBUG2, (errmodule(MOD_SCHEMA), errmsg("Recomputing namespacePath with namespace_search_path:%s",
                         u_sess->attr.attr_common.namespace_search_path)));
 
     /* if sql advisor online model is running, we can't recompute search path. */
     if (u_sess->adv_cxt.isJumpRecompute) {
-        ereport(DEBUG2, (errmodule(MOD_SCHEMA), 
+        ereport(DEBUG2, (errmodule(MOD_SCHEMA),
                 errmsg("recomputeNamespacePath is skipped because isJumpRecompute is on.")));
         return;
     }
 
     /* Do nothing if an override search spec is active. */
     if (u_sess->catalog_cxt.overrideStack && u_sess->catalog_cxt.overrideStackValid) {
-        ereport(DEBUG2, (errmodule(MOD_SCHEMA), 
+        ereport(DEBUG2, (errmodule(MOD_SCHEMA),
                 errmsg("recomputeNamespacePath is skipped because overrideStack is valid.")));
         return;
     }
@@ -4569,7 +4595,7 @@ void recomputeNamespacePath(StringInfo error_info)
     if (u_sess->catalog_cxt.baseSearchPathValid && u_sess->catalog_cxt.namespaceUser == roleid) {
         if (module_logging_is_on(MOD_SCHEMA)) {
             char* str = nodeToString(u_sess->catalog_cxt.baseSearchPath);
-            ereport(DEBUG2, (errmodule(MOD_SCHEMA), 
+            ereport(DEBUG2, (errmodule(MOD_SCHEMA),
                     errmsg("recomputeNamespacePath is skipped because baseSearchPath(%s) is valid.", str)));
             pfree(str);
         }
@@ -5595,7 +5621,7 @@ void SetTempFromSearchPath(List* namelist)
          * delete it when quitting, just leave it behind and it will
          * be deleted by it's owner.
          */
-        if (!(OidIsValid(u_sess->catalog_cxt.myTempNamespace) && 
+        if (!(OidIsValid(u_sess->catalog_cxt.myTempNamespace) &&
                 nspid == u_sess->catalog_cxt.myTempNamespace)) {
             u_sess->catalog_cxt.deleteTempOnQuiting = false;
         }
@@ -5891,8 +5917,10 @@ static void CheckTempTblAlias()
 
     if (result) {
         return;
+#ifdef ENABLE_MULTIPLE_NODES
     } else if (STMT_RETRY_ENABLED) {
         // do noting for now, if query retry is on, just to skip validateTempRelation here
+#endif
     } else if (!validateTempNamespace(u_sess->catalog_cxt.myTempNamespace)) {
         ereport(ERROR,
             (errcode(ERRCODE_INVALID_TEMP_OBJECTS),

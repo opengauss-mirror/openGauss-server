@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /*-------------------------------------------------------------------------
  *
  * show.c: show backup information.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 2009-2011, NIPPON TELEGRAPH AND TELEPHONE CORPORATION
  * Portions Copyright (c) 2015-2019, Postgres Professional
  *
@@ -162,7 +172,7 @@ do_show(const char *instance_name, time_t requested_backup_id, bool show_archive
             show_instance(instance, requested_backup_id, false);
 
         show_instance_end();
-        
+
         InstanceFree(instance);
 
         return 0;
@@ -190,7 +200,7 @@ pretty_size(int64 size, char *buf, size_t len)
     int64     limit = 10 * 1024;
     int64     limit2 = limit * 2 - 1;
     errno_t   rc = 0;
-    
+
     if (len == 0) {
         return;
     }

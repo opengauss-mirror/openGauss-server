@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * jit_plan_sp_expr.cpp
@@ -386,11 +384,11 @@ static JitVisitResult VisitStmtListQueries(List* body, JitFunctionQueryVisitor* 
             case PLPGSQL_STMT_ROLLBACK:
                 MOT_LOG_TRACE("Unsupported ROLLBACK statement");
                 return JitVisitResult::JIT_VISIT_ERROR;
-                
+
             case PLPGSQL_STMT_PIPE_ROW:
                 MOT_LOG_TRACE("Unsupported PIPE ROW statement");
                 return JitVisitResult::JIT_VISIT_ERROR;
-                
+
             default:
                 MOT_LOG_TRACE("Unsupported unknown statement: %u", stmt->cmd_type);
                 return JitVisitResult::JIT_VISIT_ERROR;

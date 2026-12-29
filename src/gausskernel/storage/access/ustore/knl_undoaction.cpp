@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * knl_undoaction.cpp
  * undo action aka rollback action for UStore
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -102,7 +112,7 @@ bool VerifyAndDoUndoActions(TransactionId fullXid, UndoRecPtr fromUrecptr, UndoR
      * them in order of reloid and block number then apply them together
      * page-wise. Repeat this until we get invalid undo record pointer.
      */
-     
+
     int preRetCode = 0;
     Oid preReloid = InvalidOid;
     Oid prePartitionoid = InvalidOid;
@@ -123,7 +133,7 @@ bool VerifyAndDoUndoActions(TransactionId fullXid, UndoRecPtr fromUrecptr, UndoR
         if (!IS_VALID_UNDO_REC_PTR(urecPtr)) {
             break;
         }
-            
+
         /*
          * Fetch multiple undo record in bulk.
          * This will return a URecVector which contains an array of UndoRecords.
@@ -216,7 +226,7 @@ bool VerifyAndDoUndoActions(TransactionId fullXid, UndoRecPtr fromUrecptr, UndoR
         DELETE_EX(ubtreeUrecvec);
         DELETE_EX(urecvec);
     } while (true);
-    
+
     return true;
 }
 
@@ -392,9 +402,9 @@ int UHeapUndoActions(URecVector *urecvec, int startIdx, int endIdx, TransactionI
         return ROLLBACK_OK_NOEXIST;
     }
 
-    /* 
-     * When a transaction does a DDL, it is possible that either relid/partitionoid maps to the 
-     * old relfilenode during rollback and hence it does not match the 
+    /*
+     * When a transaction does a DDL, it is possible that either relid/partitionoid maps to the
+     * old relfilenode during rollback and hence it does not match the
      * relfilenode in the undorecord anymore. But we know we need to do the rollback
      * on the relfilenode pointed to by the undorecord because that's where we did the operation.
      * In this case, we need to find the correct relid that maps to this relfilenode.
@@ -434,7 +444,7 @@ int UHeapUndoActions(URecVector *urecvec, int startIdx, int endIdx, TransactionI
         elog(LOG, "relation is already truncated.");
         return ROLLBACK_OK_NOEXIST;
     }
-    
+
     Buffer buffer = ReadBuffer(relationData.relation, blkno);
     LockBuffer(buffer, BUFFER_LOCK_EXCLUSIVE);
     Page page = BufferGetPage(buffer);
@@ -580,7 +590,7 @@ int UHeapUndoActions(URecVector *urecvec, int startIdx, int endIdx, TransactionI
                 /* Store the page offsets where we start and end updating tuples */
                 RowPtr *rp = UPageGetRowPtr(page, undorecord->Offset());
                 if (rp->offset < xlogCopyStartOffset) {
-                    Assert(rp->offset > SizeOfUHeapPageHeaderData); 
+                    Assert(rp->offset > SizeOfUHeapPageHeaderData);
                     xlogCopyStartOffset = rp->offset;
                 }
                 if (rp->offset + rp->len > xlogCopyEndOffset) {
@@ -1081,7 +1091,7 @@ void UHeapUndoActionsCloseRelation(UndoRelationData *relationData)
 
 bool UHeapUndoActionsFindRelidByRelfilenode(RelFileNode *relfilenode, Oid *reloid, Oid *partitionoid)
 {
-    /* Find the relid mapped to the relfilenode data. 
+    /* Find the relid mapped to the relfilenode data.
      * On a partition table, this relid is the parent id, so we need to search
      * for the correct partitionoid after we get the parent id.
     */

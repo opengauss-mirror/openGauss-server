@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  * worker.cpp
  * 	   PostgreSQL logical replication worker (apply)
  *
- * Portions Copyright (c) 2021 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2012-2016, PostgreSQL Global Development Group
  *
  * IDENTIFICATION
@@ -76,6 +86,7 @@
 #include "replication/snapbuild.h"
 #include "replication/walreceiver.h"
 #include "replication/worker_internal.h"
+#include "replication/applyparallelworker.h"
 
 #include "rewrite/rewriteHandler.h"
 
@@ -122,11 +133,13 @@ typedef struct StreamSubXactInfo {
     TransactionId xid;
     int fileno;
     off_t offset;
+    uint64 expectedBytes;
 } StreamSubXactInfo;
 
 typedef struct StreamXidHashEntry {
     TransactionId xid;
     SharedFileSet *fileset;
+    uint64 expectedBytes;
     StreamSubXactInfo *subxacts;
     int nsubxacts;
     int maxsubxacts;
@@ -136,7 +149,7 @@ typedef struct StreamXidHashEntry {
 static const char *STREAM_CHANGE_FILE_NAME = "changes";
 
 static void send_feedback(XLogRecPtr recvpos, bool force, bool requestReply);
-static void store_flush_position(XLogRecPtr remote_lsn);
+static void store_flush_position(XLogRecPtr remote_lsn, XLogRecPtr local_lsn = InvalidXLogRecPtr);
 static void reread_subscription(void);
 static void ApplyWorkerProcessMsg(char type, StringInfo s, XLogRecPtr *lastRcv);
 static void apply_dispatch(StringInfo s);
@@ -372,7 +385,7 @@ static void slot_store_data(TupleTableSlot *slot, LogicalRepRelMapEntry *rel, Lo
                 /* Trouble if it didn't eat the whole buffer */
                 if (colvalue->cursor != colvalue->len) {
                     ereport(ERROR, (errcode(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                        errmsg("incorrect binary data format in logical replication column %d", 
+                        errmsg("incorrect binary data format in logical replication column %d",
                         remoteattnum + 1)));
                 }
                 slot->tts_isnull[i] = false;
@@ -491,7 +504,7 @@ static void slot_modify_data(TupleTableSlot *slot, TupleTableSlot *srcslot, Logi
                 slot->tts_values[i] = (Datum) 0;
                 slot->tts_isnull[i] = true;
             }
-            
+
             errarg.remote_attnum = -1;
         }
     }
@@ -541,6 +554,9 @@ static void process_new_sub_oids()
         Oid relid = lfirst_oid(lc);
         if (OidIsValid(relid)) {
             char *relname = get_rel_name(relid);
+            /* A streamed CREATE TABLE may have been rolled back to a savepoint. */
+            if (relname == NULL)
+                continue;
             Oid relnamespace = get_rel_namespace(relid);
             char *command = deparse_newpub_command("table", relname, relnamespace);
             if (command) {
@@ -595,6 +611,19 @@ static void apply_handle_commit(StringInfo s)
     apply_finish_commit(&commit_data);
 }
 
+static void ApplyResetConflictState()
+{
+    if (t_thrd.applyworker_cxt.curWorker->needCheckConflict) {
+        t_thrd.applyworker_cxt.curWorker->needCheckConflict = false;
+        MemoryContext oldctx = MemoryContextSwitchTo(INSTANCE_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_DEFAULT));
+        pthread_mutex_lock(&g_instance.subIdsLock);
+        g_instance.needCheckConflictSubIds = list_delete_oid(g_instance.needCheckConflictSubIds,
+            t_thrd.applyworker_cxt.curWorker->subid);
+        pthread_mutex_unlock(&g_instance.subIdsLock);
+        MemoryContextSwitchTo(oldctx);
+    }
+}
+
 static void apply_finish_commit(LogicalRepCommitData *commit_data)
 {
     Assert(commit_data->commit_lsn == t_thrd.applyworker_cxt.remoteFinalLsn);
@@ -617,15 +646,7 @@ static void apply_finish_commit(LogicalRepCommitData *commit_data)
     /* Process any tables that are being synchronized in parallel. */
     process_syncing_tables(commit_data->end_lsn);
 
-    if (t_thrd.applyworker_cxt.curWorker->needCheckConflict) {
-        t_thrd.applyworker_cxt.curWorker->needCheckConflict = false;
-        MemoryContext oldctx = MemoryContextSwitchTo(INSTANCE_GET_MEM_CXT_GROUP(MEMORY_CONTEXT_DEFAULT));
-        pthread_mutex_lock(&g_instance.subIdsLock);
-        g_instance.needCheckConflictSubIds = list_delete_oid(g_instance.needCheckConflictSubIds,
-            t_thrd.applyworker_cxt.curWorker->subid);
-        pthread_mutex_unlock(&g_instance.subIdsLock);
-        MemoryContextSwitchTo(oldctx);
-    }
+    ApplyResetConflictState();
 
     if (t_thrd.applyworker_cxt.isSkipTransaction) {
         StopSkippingChanges();
@@ -696,7 +717,7 @@ static Oid GetRelationIdentityOrPK(Relation rel)
 /*
  * Find the tuple in a table using any unique index and returns the conflicting
  * index's oid, if any conflict found.
- * 
+ *
  * *originslot* contains the old tuple during UPDATE, if conflict with it which
  * to be updated, ignore it.
  */
@@ -947,7 +968,7 @@ static void check_relation_updatable(LogicalRepRelMapEntry *rel)
 
     ereport(ERROR,
         (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("logical replication target relation \"%s.%s\" has "
-        "neither REPLICA IDENTIY index nor PRIMARY "
+        "neither REPLICA IDENTITY index nor PRIMARY "
         "KEY and published relation does not have "
         "REPLICA IDENTITY FULL",
         rel->remoterel.nspname, rel->remoterel.relname)));
@@ -1112,7 +1133,7 @@ static void apply_handle_update(StringInfo s)
                     /* first delete the conflict tuple */
                     EvalPlanQualSetSlot(&epqstate, conflictLocalSlot);
                     ExecSimpleRelationDelete(estate, &epqstate, conflictLocalSlot, &fakeRelInfo);
-                    
+
                     EvalPlanQualSetSlot(&epqstate, remoteslot);
                     /* Do the actual update. */
                     ExecSimpleRelationUpdate(estate, &epqstate, localslot, remoteslot, &fakeRelInfo);
@@ -1400,7 +1421,7 @@ handle_create_table(Node *command)
     commandTag = CreateCommandTag((Node *) command);
     cstmt = (CreateStmt *) command;
     rv = cstmt->relation;
-    
+
     if (nodeTag(command) == T_CreateStmt) {
         cstmt = (CreateStmt*)command;
         rv = cstmt->relation;
@@ -1710,6 +1731,7 @@ static void ApplyStreamingReset(bool closeStreamFile)
 
 static void apply_streaming_cleanup(int code, Datum arg)
 {
+    ParallelApplyShutdown();
     ApplyStreamingReset(true);
 }
 
@@ -1741,6 +1763,7 @@ static void stream_track_subxact(StreamXidHashEntry *entry, TransactionId xid)
     entry->subxacts[entry->nsubxacts].xid = xid;
     BufFileTell((BufFile *)t_thrd.applyworker_cxt.streamFile,
         &entry->subxacts[entry->nsubxacts].fileno, &entry->subxacts[entry->nsubxacts].offset);
+    entry->subxacts[entry->nsubxacts].expectedBytes = entry->expectedBytes;
     entry->nsubxacts++;
 }
 
@@ -1755,6 +1778,7 @@ static void stream_write_change(char action, TransactionId xid, StringInfo s)
         BufFileWrite(file, &action, sizeof(action)) != sizeof(action) ||
         BufFileWrite(file, &s->data[s->cursor], s->len - s->cursor) != (size_t)(s->len - s->cursor))
         ereport(ERROR, (errcode_for_file_access(), errmsg("could not write streamed transaction data: %m")));
+    entry->expectedBytes += sizeof(len) + (uint64)len;
 }
 
 static void apply_handle_stream_start(StringInfo s)
@@ -1780,6 +1804,7 @@ static void apply_handle_stream_start(StringInfo s)
             ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION),
                 errmsg("duplicate first segment for streamed transaction %lu", t_thrd.applyworker_cxt.streamXid)));
         entry->xid = t_thrd.applyworker_cxt.streamXid;
+        entry->expectedBytes = 0;
         entry->subxacts = NULL;
         entry->nsubxacts = 0;
         entry->maxsubxacts = 0;
@@ -1846,12 +1871,14 @@ static void apply_handle_stream_abort(StringInfo s)
             errmsg("streamed transaction file for %lu does not exist", abort_data.xid)));
     BufFileTruncate(file, entry->subxacts[i].fileno, entry->subxacts[i].offset);
     BufFileClose(file);
+    entry->expectedBytes = entry->subxacts[i].expectedBytes;
     entry->nsubxacts = i;
     entry->lastSubxid = InvalidTransactionId;
 }
 
-static void apply_streamed_changes(BufFile *file, char **data, int *bufferSize)
+static void apply_streamed_changes(BufFile *file, const StreamXidHashEntry *entry, char **data, int *bufferSize)
 {
+    uint64 remaining = entry->expectedBytes;
     bool hasMore = true;
 
     while (hasMore) {
@@ -1860,10 +1887,16 @@ static void apply_streamed_changes(BufFile *file, char **data, int *bufferSize)
         int len;
         size_t nread = BufFileRead(file, &len, sizeof(len));
         if (nread == 0) {
+            if (remaining != 0) {
+                ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+                    errmsg("unexpected end of streamed transaction %lu", entry->xid),
+                    errdetail("Expected %lu bytes, read %lu bytes.", entry->expectedBytes,
+                        entry->expectedBytes - remaining)));
+            }
             hasMore = false;
             continue;
         }
-        if (nread != sizeof(len) || len <= 0)
+        if (nread != sizeof(len) || len <= 0 || sizeof(len) + (uint64)len > remaining)
             ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("invalid streamed transaction record")));
         if (len > *bufferSize) {
             MemoryContext oldctx = MemoryContextSwitchTo(u_sess->top_transaction_mem_cxt);
@@ -1873,6 +1906,7 @@ static void apply_streamed_changes(BufFile *file, char **data, int *bufferSize)
         }
         if (BufFileRead(file, *data, len) != (size_t)len)
             ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED), errmsg("incomplete streamed transaction record")));
+        remaining -= sizeof(len) + (uint64)len;
         StringInfoData change = {*data, len, len, 0};
         MemoryContext oldctx = MemoryContextSwitchTo(t_thrd.applyworker_cxt.messageContext);
         apply_dispatch(&change);
@@ -1908,11 +1942,192 @@ static void apply_handle_stream_commit(StringInfo s)
         ereport(ERROR, (errcode_for_file_access(), errmsg("could not rewind streamed transaction file: %m")));
     data = (char *)palloc(bufferSize);
     MemoryContextSwitchTo(oldctx);
-    apply_streamed_changes(file, &data, &bufferSize);
+    apply_streamed_changes(file, entry, &data, &bufferSize);
     BufFileClose(file);
     pfree(data);
     apply_finish_commit(&commit_data);
     stream_cleanup(xid);
+}
+
+/* Only READY tables can be applied before the transaction's final LSN is known. */
+bool ParallelApplyCanStart()
+{
+    if (u_sess->attr.attr_storage.max_parallel_apply_workers_per_subscription == 0 ||
+        t_thrd.applyworker_cxt.inRemoteTransaction || IsTransactionState()) {
+        return false;
+    }
+    AcceptInvalidationMessages();
+    if (!t_thrd.applyworker_cxt.mySubscriptionValid) {
+        reread_subscription();
+        MemoryContextSwitchTo(t_thrd.applyworker_cxt.messageContext);
+    }
+    Subscription *sub = t_thrd.applyworker_cxt.mySubscription;
+    if (!sub->parallel || !XLogRecPtrIsInvalid(sub->skiplsn)) {
+        return false;
+    }
+    if (RefreshSyncingTableStates()) {
+        CommitTransactionCommand();
+        MemoryContextSwitchTo(t_thrd.applyworker_cxt.messageContext);
+    }
+    return t_thrd.applyworker_cxt.mySubscriptionValid &&
+        t_thrd.applyworker_cxt.tableStatesState == TABLESYNC_CACHE_VALID && t_thrd.applyworker_cxt.tableStates == NIL;
+}
+
+void ParallelApplyFinishCommit(XLogRecPtr remoteEnd, XLogRecPtr localEnd)
+{
+    ApplyResetConflictState();
+    store_flush_position(remoteEnd, localEnd);
+    process_syncing_tables(remoteEnd);
+    process_new_sub_oids();
+    pgstat_report_activity(STATE_IDLE, NULL);
+}
+
+static void ParallelApplySavepoint(TransactionId xid)
+{
+    if (xid == t_thrd.applyworker_cxt.streamXid) {
+        return;
+    }
+    ListCell *cell;
+    foreach (cell, t_thrd.applyworker_cxt.parallelApplySubxacts) {
+        if (*(TransactionId *)lfirst(cell) == xid)
+            return;
+    }
+    char name[NAMEDATALEN];
+    errno_t rc = snprintf_s(name, sizeof(name), sizeof(name) - 1, "pg_sp_%u_%lu",
+        t_thrd.applyworker_cxt.mySubscription->oid, xid);
+    if (rc == -1) {
+        securec_check_ss(rc, "", "");
+    }
+    DefineSavepoint(name);
+    CommitTransactionCommand();
+    MemoryContext old = MemoryContextSwitchTo(t_thrd.applyworker_cxt.applyContext);
+    TransactionId *saved = (TransactionId *)palloc(sizeof(TransactionId));
+    *saved = xid;
+    t_thrd.applyworker_cxt.parallelApplySubxacts = lappend(t_thrd.applyworker_cxt.parallelApplySubxacts, saved);
+    MemoryContextSwitchTo(old);
+}
+
+void ParallelApplyProcessMessage(StringInfo s)
+{
+    char action = pq_getmsgbyte(s);
+    if (action == LOGICAL_REP_MSG_STREAM_START) {
+        bool first;
+        TransactionId xid = logicalrep_read_stream_start(s, &first);
+        if (t_thrd.applyworker_cxt.inStreamedTransaction ||
+            (first && t_thrd.applyworker_cxt.inRemoteTransaction) ||
+            (!first && xid != t_thrd.applyworker_cxt.streamXid))
+            ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION), errmsg("invalid parallel stream start")));
+        if (first) {
+            ensure_transaction();
+            BeginTransactionBlock();
+            CommitTransactionCommand();
+            t_thrd.applyworker_cxt.inRemoteTransaction = true;
+            t_thrd.applyworker_cxt.streamXid = xid;
+        }
+        t_thrd.applyworker_cxt.inStreamedTransaction = true;
+        pgstat_report_activity(STATE_RUNNING, NULL);
+        return;
+    }
+    if (action == LOGICAL_REP_MSG_STREAM_STOP) {
+        if (!t_thrd.applyworker_cxt.inStreamedTransaction)
+            ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION), errmsg("parallel stream stop out of order")));
+        logicalrep_read_stream_stop(s);
+        t_thrd.applyworker_cxt.inStreamedTransaction = false;
+        return;
+    }
+    if (action == LOGICAL_REP_MSG_STREAM_COMMIT) {
+        LogicalRepCommitData commit;
+        TransactionId xid = logicalrep_read_stream_commit(s, &commit);
+        if (t_thrd.applyworker_cxt.inStreamedTransaction || xid != t_thrd.applyworker_cxt.streamXid)
+            ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION), errmsg("invalid parallel stream commit")));
+        u_sess->reporigin_cxt.originTs = commit.committime;
+        u_sess->reporigin_cxt.originLsn = commit.end_lsn;
+        EndTransactionBlock();
+        CommitTransactionCommand();
+        t_thrd.applyworker_cxt.curWorker->needCheckConflict = false;
+        list_free_deep(t_thrd.applyworker_cxt.parallelApplySubxacts);
+        t_thrd.applyworker_cxt.parallelApplySubxacts = NIL;
+        t_thrd.applyworker_cxt.streamXid = InvalidTransactionId;
+        t_thrd.applyworker_cxt.inRemoteTransaction = false;
+        /* CREATE TABLE notifications belong to the worker that applied the DDL. */
+        process_new_sub_oids();
+        pgstat_report_stat(false);
+        pgstat_report_activity(STATE_IDLE, NULL);
+        return;
+    }
+    if (action == LOGICAL_REP_MSG_STREAM_ABORT) {
+        LogicalRepStreamAbortData data;
+        logicalrep_read_stream_abort(s, &data);
+        if (t_thrd.applyworker_cxt.inStreamedTransaction || data.xid != t_thrd.applyworker_cxt.streamXid)
+            ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION), errmsg("invalid parallel stream abort")));
+        if (data.xid == data.subxid) {
+            AbortOutOfAnyTransaction();
+            list_free_ext(t_thrd.applyworker_cxt.subNewOids);
+            list_free_deep(t_thrd.applyworker_cxt.parallelApplySubxacts);
+            t_thrd.applyworker_cxt.parallelApplySubxacts = NIL;
+            t_thrd.applyworker_cxt.streamXid = InvalidTransactionId;
+            t_thrd.applyworker_cxt.inRemoteTransaction = false;
+            pgstat_report_activity(STATE_IDLE, NULL);
+        } else {
+            int index = 0;
+            ListCell *cell;
+            foreach (cell, t_thrd.applyworker_cxt.parallelApplySubxacts) {
+                if (*(TransactionId *)lfirst(cell) == data.subxid) {
+                    char name[NAMEDATALEN];
+                    errno_t rc = snprintf_s(name, sizeof(name), sizeof(name) - 1, "pg_sp_%u_%lu",
+                        t_thrd.applyworker_cxt.mySubscription->oid, data.subxid);
+                    if (rc == -1) {
+                        securec_check_ss(rc, "", "");
+                    }
+                    RollbackToSavepoint(name, false);
+                    CommitTransactionCommand();
+                    for (int n = index; n < list_length(t_thrd.applyworker_cxt.parallelApplySubxacts); n++)
+                        pfree(list_nth(t_thrd.applyworker_cxt.parallelApplySubxacts, n));
+                    t_thrd.applyworker_cxt.parallelApplySubxacts =
+                        list_truncate(t_thrd.applyworker_cxt.parallelApplySubxacts, index);
+                    break;
+                }
+                index++;
+            }
+        }
+        return;
+    }
+    if (!t_thrd.applyworker_cxt.inStreamedTransaction)
+        ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION), errmsg("parallel change outside stream segment")));
+    if (action == 'O') {
+        apply_handle_origin(s);
+        return;
+    }
+    TransactionId xid = pq_getmsgint64(s);
+    if (!TransactionIdIsValid(xid))
+        ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION), errmsg("invalid parallel change xid")));
+    ParallelApplySavepoint(xid);
+    switch (action) {
+        case 'R':
+            apply_handle_relation(s);
+            break;
+        case 'Y':
+            apply_handle_type(s);
+            break;
+        case 'I':
+            apply_handle_insert(s);
+            break;
+        case 'U':
+            apply_handle_update(s);
+            break;
+        case 'D':
+            apply_handle_delete(s);
+            break;
+        case 'T':
+            apply_handle_truncate(s);
+            break;
+        case LOGICAL_REP_MSG_DDL:
+            apply_handle_ddl(s);
+            break;
+        default:
+            ereport(ERROR, (errcode(ERRCODE_PROTOCOL_VIOLATION),
+                errmsg("invalid parallel change type %c", action)));
+    }
 }
 
 /*
@@ -1949,6 +2164,9 @@ static void apply_streamed_message(StringInfo s, char action)
 
 static void apply_dispatch(StringInfo s)
 {
+    if (ParallelApplyDispatch(s)) {
+        return;
+    }
     char action = pq_getmsgbyte(s);
 
     if (t_thrd.applyworker_cxt.inStreamedTransaction) {
@@ -2067,7 +2285,7 @@ static void get_flush_position(XLogRecPtr *write, XLogRecPtr *flush, bool *have_
 /*
  * Store current remote/local lsn pair in the tracking list.
  */
-static void store_flush_position(XLogRecPtr remote_lsn)
+static void store_flush_position(XLogRecPtr remote_lsn, XLogRecPtr local_lsn)
 {
     FlushPosition *flushpos;
 
@@ -2076,7 +2294,7 @@ static void store_flush_position(XLogRecPtr remote_lsn)
 
     /* Track commit lsn  */
     flushpos = (FlushPosition *)palloc(sizeof(FlushPosition));
-    flushpos->local_end = t_thrd.xlog_cxt.XactLastCommitEnd;
+    flushpos->local_end = XLogRecPtrIsInvalid(local_lsn) ? t_thrd.xlog_cxt.XactLastCommitEnd : local_lsn;
     flushpos->remote_end = remote_lsn;
 
     dlist_push_tail(&t_thrd.applyworker_cxt.lsnMapping, &flushpos->node);
@@ -2241,7 +2459,7 @@ static void LogicalRepApplyLoop(XLogRecPtr last_received)
         }
 
         if (!t_thrd.applyworker_cxt.inRemoteTransaction &&
-            !t_thrd.applyworker_cxt.inStreamedTransaction) {
+            !t_thrd.applyworker_cxt.inStreamedTransaction && t_thrd.applyworker_cxt.parallelApplyCurrent == NULL) {
             /*
              * If we didn't get any transactions for a while there might be
              * unconsumed invalidation messages in the queue, consume them now.
@@ -2430,7 +2648,8 @@ static void reread_subscription(void)
     */
     if (strcmp(newsub->name, t_thrd.applyworker_cxt.mySubscription->name) != 0 ||
         newsub->binary != t_thrd.applyworker_cxt.mySubscription->binary ||
-        newsub->streaming != t_thrd.applyworker_cxt.mySubscription->streaming) {
+        newsub->streaming != t_thrd.applyworker_cxt.mySubscription->streaming ||
+        newsub->parallel != t_thrd.applyworker_cxt.mySubscription->parallel) {
             ereport(LOG, (errmsg("logical replication apply worker for subscription \"%s\" "
                 "will restart because of a parameter change", t_thrd.applyworker_cxt.mySubscription->name)));
             proc_exit(0);
@@ -2438,7 +2657,7 @@ static void reread_subscription(void)
 
     /* !slotname should never happen when enabled is true. */
     Assert(newsub->slotname);
-    
+
     /* Check for other changes that should never happen too. */
     if (newsub->dbid != t_thrd.applyworker_cxt.mySubscription->dbid) {
         elog(ERROR, "subscription %u changed unexpectedly", t_thrd.applyworker_cxt.curWorker->subid);
@@ -2568,7 +2787,12 @@ void ApplyWorkerMain()
 
         AbortOutOfAnyTransaction();
         /* ResourceOwner has closed stream files, so only discard stale handles and state here. */
+        ParallelApplyShutdown();
         ApplyStreamingReset(false);
+        if (AM_PARALLEL_APPLY_WORKER ||
+            (t_thrd.applyworker_cxt.mySubscription != NULL && t_thrd.applyworker_cxt.mySubscription->parallel)) {
+            proc_exit(1);
+        }
 
         /* Now we can allow interrupts again */
         RESUME_INTERRUPTS();
@@ -2623,7 +2847,8 @@ void ApplyWorkerMain()
     t_thrd.applyworker_cxt.applyContext =
         AllocSetContextCreate(TopMemoryContext, "ApplyContext", ALLOCSET_DEFAULT_SIZES);
     if (!t_thrd.applyworker_cxt.streamCleanupRegistered) {
-        on_proc_exit(apply_streaming_cleanup, (Datum)0);
+        /* Parallel apply shutdown still needs the PGPROC released by ProcKill. */
+        on_shmem_exit(apply_streaming_cleanup, (Datum)0);
         t_thrd.applyworker_cxt.streamCleanupRegistered = true;
     }
     StartTransactionCommand();
@@ -2686,10 +2911,17 @@ void ApplyWorkerMain()
         originid = replorigin_by_name(originname, true);
         if (!OidIsValid(originid))
             originid = replorigin_create(originname);
-        replorigin_session_setup(originid);
+        replorigin_session_setup(originid, t_thrd.applyworker_cxt.curWorker->leaderPid);
         u_sess->reporigin_cxt.originId = originid;
         origin_startpos = replorigin_session_get_progress(false);
         CommitTransactionCommand();
+
+        if (AM_PARALLEL_APPLY_WORKER) {
+            CacheRegisterThreadSyscacheCallback(SUBSCRIPTIONRELMAP, invalidate_syncing_table_states, (Datum)0);
+            pgstat_report_appname("ParallelApplyWorker");
+            ParallelApplyMain();
+            proc_exit(0);
+        }
 
         if (!AttemptConnectPublisher(t_thrd.applyworker_cxt.mySubscription->conninfo, myslotname, true)) {
             ereport(ERROR, (errcode(ERRCODE_CONNECTION_FAILURE), errmsg("Failed to connect to publisher.")));

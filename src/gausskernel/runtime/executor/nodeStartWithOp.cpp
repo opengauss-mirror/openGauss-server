@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeStartWithOp.cpp
  *	  routines to handle StartWithOp operator a.w.k. START WITH ... CONNECT BY
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -442,7 +452,7 @@ static List* peekNextLevel(TupleTableSlot* startSlot, PlanState* outerNode, int 
     int32 next_level = dfs_state->cur_level + next_step;
     Datum next_rownum = 0;
     next_rownum = Int32GetDatum(dfs_state->cur_rownum + next_step);
-    
+
     markSWLevelBegin(swnode);
     for (;;) {
         srcSlot = ExecProcNode(outerNode);
@@ -465,7 +475,7 @@ static List* peekNextLevel(TupleTableSlot* startSlot, PlanState* outerNode, int 
         } else if (*is_leaf) {
             *is_leaf = false;
         }
-        
+
         queue = lappend(queue, newSlot);
     }
     markSWLevelEnd(swnode, list_length(queue));
@@ -569,7 +579,7 @@ TupleTableSlot* DeformRUSlot(TupleTableSlot* ru_slot, StartWithOpState *node, Tu
     } else {
         dst_slot = node->sw_workingSlot;
     }
-    
+
     ExecClearTuple(dst_slot);
     for (int i = 0; i < dst_slot->tts_tupleDescriptor->natts; i++) {
         dst_slot->tts_isnull[i] = true;
@@ -870,7 +880,7 @@ void ExecReScanStartWithOp(StartWithOpState *state)
     if (state->dfs_state) {
         DfsResetState(state->dfs_state);
     }
-    
+
     PlanState* outer_plan = outerPlanState(state);
 
     (void)ExecClearTuple(state->ps.ps_ResultTupleSlot);
@@ -1262,7 +1272,7 @@ static bool DfsPredictLeafState(TupleTableSlot *src_slot, int32 predict_level, D
     return current_is_leaf;
 }
 
-/* 
+/*
  * --------------------------------------------------------------------------------------
  * @Brief: Helper function to output column value in string format, caller need to free
  *         the return string
@@ -1272,7 +1282,7 @@ static const char *GetCurrentValue(TupleTableSlot *srcslot, AttrNumber attnum)
 {
     TupleTableSlot* slot = MakeSingleTupleTableSlot(srcslot->tts_tupleDescriptor);
     slot = ExecCopySlot(slot, srcslot);
-    
+
     TupleDesc tupDesc = slot->tts_tupleDescriptor;
     HeapTuple tup = ExecFetchSlotTuple(slot);
     bool isnull = true;

@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * nodeLockRows.cpp
  *	  Routines to handle FOR UPDATE/FOR SHARE row locking
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -50,10 +60,8 @@ static TupleTableSlot* ExecLockRows(PlanState* state)
     PlanState* outer_plan = NULL;
     bool epq_started = false;
     ListCell* lc = NULL;
-    int2 bucket_id = InvalidOid;
     Relation target_rel = NULL;
     Partition target_part = NULL;
-    Relation bucket_rel = NULL;
     bool orig_early_free = false;
     bool orig_early_deinit = false;
     bool multi_modify = false;
@@ -100,6 +108,14 @@ lnext:
     if (TupIsNull(slot))
         return NULL;
 
+    /* EPQ tuples from a previous join match must not stand in for this match's rows. */
+    if (node->lr_epqstate.estate != NULL) {
+        foreach (lc, node->lr_arowMarks) {
+            ExecAuxRowMark* aerm = (ExecAuxRowMark*)lfirst(lc);
+            EvalPlanQualSetTuple(&node->lr_epqstate, aerm->rowmark->rti, NULL);
+        }
+    }
+
     /*
      * Attempt to lock the source tuple(s).  (Note we only have locking
      * rowmarks in lr_arowMarks.)
@@ -125,6 +141,11 @@ lnext:
 
         target_part = NULL;
 
+        /* A null-extended target of a multi-table join has no tuple to lock. */
+        if (multi_modify) {
+            ItemPointerSetInvalid(&(erm->curCtid));
+        }
+
         /* if child rel, must check whether it produced this row */
         if (erm->rti != erm->prti) {
             Oid table_oid;
@@ -140,7 +161,7 @@ lnext:
                             errmsg("tableoid is NULL when try to lock current row.")));
                 }
             }
-            
+
             table_oid = DatumGetObjectId(datum);
             if (table_oid != RelationGetRelid(erm->relation)) {
                 /* this child is inactive right now */
@@ -149,21 +170,6 @@ lnext:
             }
         }
 
-        if (RELATION_OWN_BUCKET(erm->relation)) {
-            Datum bucket_datum;
-            bucket_datum = ExecGetJunkAttribute(slot, aerm->tbidAttNo, &isNull);
-            if (isNull) {
-                if (multi_modify) {
-                    continue;
-                } else {
-                    ereport(ERROR,
-                        (errcode(ERRCODE_NULL_JUNK_ATTRIBUTE),
-                            errmsg("bucketid is NULL when try to lock current row.")));
-                }
-            }
-            bucket_id = DatumGetObjectId(bucket_datum);
-            Assert(bucket_id != InvalidBktId);
-        }
         /* for partitioned table */
         if (PointerIsValid(erm->relation->partMap)) {
             Oid tblid = InvalidOid;
@@ -206,10 +212,6 @@ lnext:
         tuple.t_self = *((ItemPointer)DatumGetPointer(datum));
         tuple.t_data = &tbuf.hdr;
 
-        bucket_rel = target_rel;
-        if (RELATION_OWN_BUCKET(target_rel)) {
-            searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, target_rel, bucket_id, bucket_rel);
-        }
         /* okay, try to lock the tuple */
         switch (erm->markType) {
             case ROW_MARK_EXCLUSIVE:
@@ -231,15 +233,13 @@ lnext:
         }
 
         /* Need to merge the ustore logic with AM logic */
-        test = tableam_tuple_lock(bucket_rel, &tuple, &buffer, 
-                                      estate->es_output_cid, lock_mode, erm->waitPolicy, &tmfd,
+        test = tableam_tuple_lock(target_rel, &tuple, &buffer, estate->es_output_cid, lock_mode, erm->waitPolicy, &tmfd,
 #ifdef ENABLE_MULTIPLE_NODES
-                                  false, false, false, estate->es_snapshot, NULL, true,
+            false, false, false, estate->es_snapshot, NULL, true,
 #else
-                                  false, true, false, estate->es_snapshot, NULL, true,
+            false, true, false, estate->es_snapshot, NULL, true,
 #endif
-                                  false, InvalidTransactionId,
-                                  erm->waitSec);
+            false, InvalidTransactionId, erm->waitSec);
         ReleaseBuffer(buffer);
 
         switch (test) {
@@ -263,7 +263,7 @@ lnext:
                 /* got the lock successfully */
                 break;
 
-             case TM_Updated:
+            case TM_Updated: {
                 if (IsolationUsesXactSnapshot())
                     ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
                             errmsg("could not serialize access due to concurrent update")));
@@ -279,7 +279,13 @@ lnext:
                 }
 
                 /* updated, so fetch and lock the updated version */
-                copy_tuple = tableam_tuple_lock_updated(estate->es_output_cid, bucket_rel, lock_mode, &tmfd.ctid, tmfd.xmax, estate->es_snapshot, true);
+                bool wouldBlock = false;
+                copy_tuple = tableam_tuple_lock_updated(estate->es_output_cid, target_rel, lock_mode, &tmfd.ctid,
+                    tmfd.xmax, estate->es_snapshot, true, erm->waitPolicy, erm->waitSec, &wouldBlock);
+                if (wouldBlock) {
+                    /* SKIP LOCKED must not be mistaken for a partition row movement. */
+                    goto lnext;
+                }
                 if (copy_tuple == NULL) {
                     /* Tuple was deleted, so don't return it */
                     if (rowMovement) {
@@ -303,14 +309,27 @@ lnext:
                  */
                 if (!epq_started) {
                     EvalPlanQualBegin(&node->lr_epqstate, estate);
+                    /*
+                     * A reused EPQ state can still contain tuples from the previous join row.
+                     * Start each locking target empty so that an unmatched target stays empty
+                     * and the second pass only skips tuples fetched for this row.
+                     */
+                    if (multi_modify) {
+                        ListCell* lc_epq = NULL;
+                        foreach (lc_epq, node->lr_arowMarks) {
+                            ExecAuxRowMark* epq_aerm = (ExecAuxRowMark*)lfirst(lc_epq);
+                            EvalPlanQualSetTuple(&node->lr_epqstate, epq_aerm->rowmark->rti, NULL);
+                        }
+                    }
                     epq_started = true;
                 }
-                
+
                 /* Store target tuple for relation's scan node */
                 EvalPlanQualSetTuple(&node->lr_epqstate, erm->rti, copy_tuple);
 
                 /* Continue loop until we have all target tuples */
                 break;
+            }
 
             case TM_Deleted:
                 if (IsolationUsesXactSnapshot())
@@ -364,9 +383,9 @@ lnext:
 
             target_part = NULL;
 
-            /* ignore non-active child tables */
+            /* Ignore inactive children and null-extended targets of multi-table joins. */
             if (!ItemPointerIsValid(&(erm->curCtid))) {
-                Assert(erm->rti != erm->prti); /* check it's child table */
+                Assert(erm->rti != erm->prti || multi_modify);
                 continue;
             }
 
@@ -406,13 +425,7 @@ lnext:
             tuple.t_self = erm->curCtid;
             /* Must set a private data buffer for heap_fetch */
             tuple.t_data = &tbuf.hdr;
-            bucket_rel = target_rel;
-            if (RELATION_OWN_BUCKET(target_rel)) {
-                bucket_id = computeTupleBucketId(target_rel, &tuple);
-                searchHBucketFakeRelation(estate->esfRelations, estate->es_query_cxt, target_rel, bucket_id, bucket_rel);
-            }
-
-            if (!tableam_tuple_fetch(bucket_rel, SnapshotAny, &tuple, &buffer, false, NULL))
+            if (!tableam_tuple_fetch(target_rel, SnapshotAny, &tuple, &buffer, false, NULL))
                 ereport(ERROR,
                     (errcode(ERRCODE_FETCH_DATA_FAILED), errmsg("failed to fetch tuple for EvalPlanQual recheck")));
 

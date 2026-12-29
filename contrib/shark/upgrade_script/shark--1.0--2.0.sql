@@ -1908,6 +1908,8 @@ CREATE CAST(smalldatetime AS sys.VARBINARY)
     WITH FUNCTION sys.smalldatetime_varbinary(smalldatetime, integer, boolean) AS ASSIGNMENT;
 
 -- Add support for varbinary and binary with operators
+set search_path = 'sys';
+
 -- Support equals
 CREATE FUNCTION sys.varbinary_eq(leftarg sys.varbinary, rightarg sys.varbinary)
 RETURNS boolean
@@ -2006,7 +2008,6 @@ DEFAULT FOR TYPE sys.varbinary USING btree AS
 -- varbinary.sql end
 
 -- sql_variant
-set search_path = 'sys';
 create type sys.sql_variant;
 CREATE OR REPLACE FUNCTION sys.sql_variantin(cstring)
  RETURNS sys.sql_variant

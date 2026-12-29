@@ -646,8 +646,8 @@ CREATE TABLE ledgernsp.hashbucket_table (a int, b text) WITH (hashbucket = on) D
 ERROR:  Un-support feature
 DETAIL:  The distributed capability is not supported currently.
 CREATE TABLE ledgernsp.hashbucket_table (a int, b text) WITH (hashbucket = on); --test hashbucket
-NOTICE:  hashbucket table need segment storage, set segment to on by default
-ERROR:  The table hashbucket_table do not support hash bucket
+ERROR:  Un-support feature
+DETAIL:  The distributed capability is not supported currently.
 CREATE TABLE ledgernsp.list_table (a int, b text, c text) DISTRIBUTE BY LIST(a) --test list partition
 (
     slice s1 values (100),

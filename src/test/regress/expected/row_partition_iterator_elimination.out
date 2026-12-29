@@ -130,13 +130,13 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 order by 
 (7 rows)
 
 explain(costs off, verbose on) select count(a) from test_hash_ht where a = 30;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
-         Output: a, b, c, d
-         Filter: (test_hash_ht.a = 30)
+   ->  Partitioned Index Only Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
+         Output: a
+         Index Cond: (test_hash_ht.a = 30)
          Selected Partitions:  17
 (6 rows)
 
@@ -164,13 +164,13 @@ explain(costs off, verbose on) select * from test_range_pt where a = 30 order by
 (7 rows)
 
 explain(costs off, verbose on) select count(a) from test_range_pt where a = 30;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_range_pt
-         Output: a, b, c, d
-         Filter: (test_range_pt.a = 30)
+   ->  Partitioned Index Only Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt
+         Output: a
+         Index Cond: (test_range_pt.a = 30)
          Selected Partitions:  3
 (6 rows)
 
@@ -347,13 +347,13 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 order by 
 (7 rows)
 
 explain(costs off, verbose on) select count(a) from test_hash_ht where a = 30;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
-         Output: a, b, c, d
-         Filter: (test_hash_ht.a = 30)
+   ->  Partitioned Index Only Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
+         Output: a
+         Index Cond: (test_hash_ht.a = 30)
          Selected Partitions:  17
 (6 rows)
 
@@ -381,13 +381,13 @@ explain(costs off, verbose on) select * from test_range_pt where a = 30 order by
 (7 rows)
 
 explain(costs off, verbose on) select count(a) from test_range_pt where a = 30;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_range_pt
-         Output: a, b, c, d
-         Filter: (test_range_pt.a = 30)
+   ->  Partitioned Index Only Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt
+         Output: a
+         Index Cond: (test_range_pt.a = 30)
          Selected Partitions:  3
 (6 rows)
 
@@ -572,13 +572,13 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 order by 
 (7 rows)
 
 explain(costs off, verbose on) select count(a) from test_hash_ht where a = 30;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
-         Output: a, b, c, d
-         Filter: (test_hash_ht.a = 30)
+   ->  Partitioned Index Only Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
+         Output: a
+         Index Cond: (test_hash_ht.a = 30)
          Selected Partitions:  17
 (6 rows)
 
@@ -606,13 +606,13 @@ explain(costs off, verbose on) select * from test_range_pt where a = 30 order by
 (7 rows)
 
 explain(costs off, verbose on) select count(a) from test_range_pt where a = 30;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_range_pt
-         Output: a, b, c, d
-         Filter: (test_range_pt.a = 30)
+   ->  Partitioned Index Only Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt
+         Output: a
+         Index Cond: (test_range_pt.a = 30)
          Selected Partitions:  3
 (6 rows)
 
@@ -1131,44 +1131,44 @@ explain(costs off, verbose on) select count(t1.a) from test_hash_ht t1 join test
 (17 rows)
 
 explain(costs off, verbose on) select * from test_hash_ht t1 join test_range_pt t2 on t1.b = t2.b where t1.a = 5 and t2.a = 5 order by 1,2,3,4;
-                                                      QUERY PLAN                                                       
------------------------------------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
  Sort
    Output: t1.a, t1.b, t1.c, t1.d, t2.a, t2.b, t2.c, t2.d
    Sort Key: t1.b, t1.c, t1.d
    ->  Hash Join
          Output: t1.a, t1.b, t1.c, t1.d, t2.a, t2.b, t2.c, t2.d
-         Hash Cond: (t1.b = t2.b)
-         ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht t1
-               Output: t1.a, t1.b, t1.c, t1.d
-               Index Cond: (t1.a = 5)
-               Selected Partitions:  12
-         ->  Hash
+         Hash Cond: (t2.b = t1.b)
+         ->  Partitioned Index Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt t2
                Output: t2.a, t2.b, t2.c, t2.d
-               ->  Partitioned Index Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt t2
-                     Output: t2.a, t2.b, t2.c, t2.d
-                     Index Cond: (t2.a = 5)
-                     Selected Partitions:  1
+               Index Cond: (t2.a = 5)
+               Selected Partitions:  1
+         ->  Hash
+               Output: t1.a, t1.b, t1.c, t1.d
+               ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht t1
+                     Output: t1.a, t1.b, t1.c, t1.d
+                     Index Cond: (t1.a = 5)
+                     Selected Partitions:  12
 (16 rows)
 
 explain(costs off, verbose on) select count(t1.b) from test_hash_ht t1 join test_range_pt t2 on t1.b = t2.b where t1.a = 5 and t2.a = 5;
-                                                      QUERY PLAN                                                       
------------------------------------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(t1.b)
    ->  Hash Join
          Output: t1.b
-         Hash Cond: (t1.b = t2.b)
-         ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht t1
-               Output: t1.a, t1.b, t1.c, t1.d
-               Index Cond: (t1.a = 5)
-               Selected Partitions:  12
+         Hash Cond: (t2.b = t1.b)
+         ->  Partitioned Index Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt t2
+               Output: t2.a, t2.b, t2.c, t2.d
+               Index Cond: (t2.a = 5)
+               Selected Partitions:  1
          ->  Hash
-               Output: t2.b
-               ->  Partitioned Index Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt t2
-                     Output: t2.b
-                     Index Cond: (t2.a = 5)
-                     Selected Partitions:  1
+               Output: t1.b
+               ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht t1
+                     Output: t1.b
+                     Index Cond: (t1.a = 5)
+                     Selected Partitions:  12
 (15 rows)
 
 select * from test_hash_ht where a = 30 order by 1,2,3,4;
@@ -1499,18 +1499,15 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 order by 
 (10 rows)
 
 explain(costs off, verbose on) select count(a) from test_hash_ht where a = 30;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Bitmap Heap Scan on row_partition_iterator_elimination.test_hash_ht
-         Output: a, b, c, d
-         Recheck Cond: (test_hash_ht.a = 30)
+   ->  Partitioned Index Only Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
+         Output: a
+         Index Cond: (test_hash_ht.a = 30)
          Selected Partitions:  17
-         ->  Partitioned Bitmap Index Scan on idx_hash_local
-               Index Cond: (test_hash_ht.a = 30)
-               Selected Partitions:  17
-(9 rows)
+(6 rows)
 
 explain(costs off, verbose on) select count(b) from test_hash_ht where a = 30;
                                       QUERY PLAN                                       
@@ -1752,18 +1749,15 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 order by 
 (10 rows)
 
 explain(costs off, verbose on) select count(a) from test_hash_ht where a = 30;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Bitmap Heap Scan on row_partition_iterator_elimination.test_hash_ht
-         Output: a, b, c, d
-         Recheck Cond: (test_hash_ht.a = 30)
+   ->  Partitioned Index Only Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
+         Output: a
+         Index Cond: (test_hash_ht.a = 30)
          Selected Partitions:  17
-         ->  Partitioned Bitmap Index Scan on idx_hash_local
-               Index Cond: (test_hash_ht.a = 30)
-               Selected Partitions:  17
-(9 rows)
+(6 rows)
 
 explain(costs off, verbose on) select count(b) from test_hash_ht where a = 30;
                                       QUERY PLAN                                       
@@ -2013,18 +2007,15 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 order by 
 (10 rows)
 
 explain(costs off, verbose on) select count(a) from test_hash_ht where a = 30;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(a)
-   ->  Partitioned Bitmap Heap Scan on row_partition_iterator_elimination.test_hash_ht
-         Output: a, b, c, d
-         Recheck Cond: (test_hash_ht.a = 30)
+   ->  Partitioned Index Only Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
+         Output: a
+         Index Cond: (test_hash_ht.a = 30)
          Selected Partitions:  17
-         ->  Partitioned Bitmap Index Scan on idx_hash_local
-               Index Cond: (test_hash_ht.a = 30)
-               Selected Partitions:  17
-(9 rows)
+(6 rows)
 
 explain(costs off, verbose on) select count(b) from test_hash_ht where a = 30;
                                       QUERY PLAN                                       
@@ -2292,17 +2283,17 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 order by 
 (11 rows)
 
 explain(costs off, verbose on) select count(a) from test_hash_ht where a = 30;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
  Row Adapter
    Output: (count(a))
    ->  Vector Aggregate
          Output: count(a)
-         ->  Vector Adapter(type: BATCH MODE)
+         ->  Vector Adapter
                Output: a
-               Filter: (test_hash_ht.a = 30)
-               ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
+               ->  Partitioned Index Only Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
                      Output: a
+                     Index Cond: (test_hash_ht.a = 30)
                      Selected Partitions:  17
 (10 rows)
 
@@ -2338,17 +2329,17 @@ explain(costs off, verbose on) select * from test_range_pt where a = 30 order by
 (11 rows)
 
 explain(costs off, verbose on) select count(a) from test_range_pt where a = 30;
-                                         QUERY PLAN                                         
---------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
  Row Adapter
    Output: (count(a))
    ->  Vector Aggregate
          Output: count(a)
-         ->  Vector Adapter(type: BATCH MODE)
+         ->  Vector Adapter
                Output: a
-               Filter: (test_range_pt.a = 30)
-               ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_range_pt
+               ->  Partitioned Index Only Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt
                      Output: a
+                     Index Cond: (test_range_pt.a = 30)
                      Selected Partitions:  3
 (10 rows)
 
@@ -2827,22 +2818,19 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 order by 
 (14 rows)
 
 explain(costs off, verbose on) select count(a) from test_hash_ht where a = 30;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
  Row Adapter
    Output: (count(a))
    ->  Vector Aggregate
          Output: count(a)
          ->  Vector Adapter
                Output: a
-               ->  Partitioned Bitmap Heap Scan on row_partition_iterator_elimination.test_hash_ht
+               ->  Partitioned Index Only Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
                      Output: a
-                     Recheck Cond: (test_hash_ht.a = 30)
+                     Index Cond: (test_hash_ht.a = 30)
                      Selected Partitions:  17
-                     ->  Partitioned Bitmap Index Scan on idx_hash_local
-                           Index Cond: (test_hash_ht.a = 30)
-                           Selected Partitions:  17
-(13 rows)
+(10 rows)
 
 explain(costs off, verbose on) select count(b) from test_hash_ht where a = 30;
                                             QUERY PLAN                                             
@@ -3135,9 +3123,9 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 and ctid 
    InitPlan 1 (returns $2)
      ->  Limit
            Output: row_partition_iterator_elimination.test_hash_ht.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
+           ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
                  Output: row_partition_iterator_elimination.test_hash_ht.ctid
-                 Filter: (row_partition_iterator_elimination.test_hash_ht.a = 30)
+                 Index Cond: (row_partition_iterator_elimination.test_hash_ht.a = 30)
                  Selected Partitions:  17
 (12 rows)
 
@@ -3149,16 +3137,16 @@ explain(costs off, verbose on) select * from (select * from test_hash_ht where a
    InitPlan 1 (returns $2)
      ->  Limit
            Output: row_partition_iterator_elimination.test_hash_ht.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
+           ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
                  Output: row_partition_iterator_elimination.test_hash_ht.ctid
-                 Filter: (row_partition_iterator_elimination.test_hash_ht.a = 5)
+                 Index Cond: (row_partition_iterator_elimination.test_hash_ht.a = 5)
                  Selected Partitions:  12
    InitPlan 2 (returns $5)
      ->  Limit
            Output: row_partition_iterator_elimination.test_range_pt.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_range_pt
+           ->  Partitioned Index Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt
                  Output: row_partition_iterator_elimination.test_range_pt.ctid
-                 Filter: (row_partition_iterator_elimination.test_range_pt.a = 5)
+                 Index Cond: (row_partition_iterator_elimination.test_range_pt.a = 5)
                  Selected Partitions:  1
    ->  Partitioned Tid Scan on row_partition_iterator_elimination.test_hash_ht
          Output: row_partition_iterator_elimination.test_hash_ht.a, row_partition_iterator_elimination.test_hash_ht.b, row_partition_iterator_elimination.test_hash_ht.c, row_partition_iterator_elimination.test_hash_ht.d
@@ -3202,9 +3190,9 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 and ctid 
    InitPlan 1 (returns $2)
      ->  Limit
            Output: row_partition_iterator_elimination.test_hash_ht.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
+           ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
                  Output: row_partition_iterator_elimination.test_hash_ht.ctid
-                 Filter: (row_partition_iterator_elimination.test_hash_ht.a = 30)
+                 Index Cond: (row_partition_iterator_elimination.test_hash_ht.a = 30)
                  Selected Partitions:  17
 (12 rows)
 
@@ -3216,16 +3204,16 @@ explain(costs off, verbose on) select * from (select * from test_hash_ht where a
    InitPlan 1 (returns $2)
      ->  Limit
            Output: row_partition_iterator_elimination.test_hash_ht.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
+           ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
                  Output: row_partition_iterator_elimination.test_hash_ht.ctid
-                 Filter: (row_partition_iterator_elimination.test_hash_ht.a = 5)
+                 Index Cond: (row_partition_iterator_elimination.test_hash_ht.a = 5)
                  Selected Partitions:  12
    InitPlan 2 (returns $5)
      ->  Limit
            Output: row_partition_iterator_elimination.test_range_pt.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_range_pt
+           ->  Partitioned Index Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt
                  Output: row_partition_iterator_elimination.test_range_pt.ctid
-                 Filter: (row_partition_iterator_elimination.test_range_pt.a = 5)
+                 Index Cond: (row_partition_iterator_elimination.test_range_pt.a = 5)
                  Selected Partitions:  1
    ->  Partitioned Tid Scan on row_partition_iterator_elimination.test_hash_ht
          Output: row_partition_iterator_elimination.test_hash_ht.a, row_partition_iterator_elimination.test_hash_ht.b, row_partition_iterator_elimination.test_hash_ht.c, row_partition_iterator_elimination.test_hash_ht.d
@@ -3269,9 +3257,9 @@ explain(costs off, verbose on) select * from test_hash_ht where a = 30 and ctid 
    InitPlan 1 (returns $2)
      ->  Limit
            Output: row_partition_iterator_elimination.test_hash_ht.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
+           ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
                  Output: row_partition_iterator_elimination.test_hash_ht.ctid
-                 Filter: (row_partition_iterator_elimination.test_hash_ht.a = 30)
+                 Index Cond: (row_partition_iterator_elimination.test_hash_ht.a = 30)
                  Selected Partitions:  17
 (12 rows)
 
@@ -3283,16 +3271,16 @@ explain(costs off, verbose on) select * from (select * from test_hash_ht where a
    InitPlan 1 (returns $2)
      ->  Limit
            Output: row_partition_iterator_elimination.test_hash_ht.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_hash_ht
+           ->  Partitioned Index Scan using idx_hash_local on row_partition_iterator_elimination.test_hash_ht
                  Output: row_partition_iterator_elimination.test_hash_ht.ctid
-                 Filter: (row_partition_iterator_elimination.test_hash_ht.a = 5)
+                 Index Cond: (row_partition_iterator_elimination.test_hash_ht.a = 5)
                  Selected Partitions:  12
    InitPlan 2 (returns $5)
      ->  Limit
            Output: row_partition_iterator_elimination.test_range_pt.ctid
-           ->  Partitioned Seq Scan on row_partition_iterator_elimination.test_range_pt
+           ->  Partitioned Index Scan using idx_range_local on row_partition_iterator_elimination.test_range_pt
                  Output: row_partition_iterator_elimination.test_range_pt.ctid
-                 Filter: (row_partition_iterator_elimination.test_range_pt.a = 5)
+                 Index Cond: (row_partition_iterator_elimination.test_range_pt.a = 5)
                  Selected Partitions:  1
    ->  Partitioned Tid Scan on row_partition_iterator_elimination.test_hash_ht
          Output: row_partition_iterator_elimination.test_hash_ht.a, row_partition_iterator_elimination.test_hash_ht.b, row_partition_iterator_elimination.test_hash_ht.c, row_partition_iterator_elimination.test_hash_ht.d

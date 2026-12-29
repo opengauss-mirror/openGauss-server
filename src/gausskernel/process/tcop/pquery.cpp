@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * pquery.cpp
  *	  POSTGRES process query command code
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -1373,7 +1383,7 @@ bool PortalRun(
      */
     t_thrd.log_cxt.error_context_stack = app_errcontext_callback.previous;
     t_thrd.log_cxt.print_exception_stack = false;
-        
+
     decrease_instr_portal_nesting_level();
     gstrace_exit(GS_TRC_ID_PortalRun);
     u_sess->pcache_cxt.cur_stmt_name = old_stmt_name;
@@ -1797,7 +1807,7 @@ static void PortalRunUtility(Portal portal, Node* utilityStmt, bool isTopLevel, 
 #endif /* PGXC */
         completionTag,
 			isTopLevel ? PROCESS_UTILITY_TOPLEVEL : PROCESS_UTILITY_QUERY);
-        
+
 
     if (proutility_cxt.parse_tree != NULL && nodeTag(proutility_cxt.parse_tree) == T_ExplainStmt && ((ExplainStmt*)proutility_cxt.parse_tree)->planinfo != NULL) {
         ((ExplainStmt*)utilityStmt)->planinfo = ((ExplainStmt*)proutility_cxt.parse_tree)->planinfo;
@@ -1841,7 +1851,7 @@ static void PortalRunMulti(
     AssertEreport(PortalIsValid(portal), MOD_EXECUTOR, "portal not valid");
 
     bool force_local_snapshot = false;
-    
+
     if (portal->cplan != NULL) {
         /* copy over the single_shard_stmt into local variable force_local_snapshot */
         force_local_snapshot = portal->cplan->single_shard_stmt;

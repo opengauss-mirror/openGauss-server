@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * instrument.h
@@ -14,6 +26,7 @@
 #define INSTRUMENT_H
 
 #include "portability/instr_time.h"
+#include "executor/pgss_instrument.h"
 #include "nodes/pg_list.h"
 #include "nodes/plannodes.h"
 #include "lib/stringinfo.h"
@@ -264,6 +277,7 @@ typedef struct Instrumentation {
     double nfiltered2;                /* # tuples removed by "other" quals OR
                                        * # tuples updated by MERGE */
     BufferUsage bufusage;             /* Total buffer usage */
+    PgssInstrumentation* pgssUsage;   /* optional statement-only instrumentation */
     CPUUsage cpuusage_start;          /* CPU usage at start */
     CPUUsage cpuusage;                /* Total CPU usage */
     SortHashInfo sorthashinfo;        /* Sort/hash operator perf data*/

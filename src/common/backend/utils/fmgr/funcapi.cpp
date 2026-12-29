@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * funcapi.c
@@ -405,7 +417,7 @@ TypeFuncClass get_expr_result_type(Node* expr, Oid* resultTypeId, TupleDesc* res
     TypeFuncClass result;
 
     if (expr && IsA(expr, FuncExpr)) {
-        result = internal_get_result_type(((FuncExpr*)expr)->funcid, expr, NULL, resultTypeId, resultTupleDesc, 
+        result = internal_get_result_type(((FuncExpr*)expr)->funcid, expr, NULL, resultTypeId, resultTupleDesc,
             resultTypeId_orig);
 
         /* A_FORMAT return param seperation */
@@ -525,7 +537,7 @@ static TypeFuncClass internal_get_result_type(Oid funcid, Node* call_expr, Retur
      */
     bool isNull = false;
     Datum datum = SysCacheGetAttr(PROCOID, tp, Anum_pg_proc_prokind, &isNull);
-    bool isPipelinedFunc = isNull ? false : PROC_IS_PIPELINED(CharGetDatum(datum)); 
+    bool isPipelinedFunc = isNull ? false : PROC_IS_PIPELINED(CharGetDatum(datum));
     if (IsPolymorphicType(rettype) || isPipelinedFunc) {
         Oid newrettype = exprType(call_expr);
         if (newrettype == InvalidOid) {/* this probably should not happen */
@@ -1386,8 +1398,8 @@ TupleDesc build_function_result_tupdesc_d(Datum proallargtypes, Datum proargmode
         Assert(argmodes[i] == PROARGMODE_OUT || argmodes[i] == PROARGMODE_INOUT || argmodes[i] == PROARGMODE_TABLE);
         outargtypes[numoutargs] = argtypes[i];
         /*
-         * if any OUT arguments are client-logic arguments, then 
-         * 1. read the original data types from gs_cl_proc into the argtypes_orig array 
+         * if any OUT arguments are client-logic arguments, then
+         * 1. read the original data types from gs_cl_proc into the argtypes_orig array
          * 2. initialize the outargtypes_orig array that we are building in parallel to the outargtypes array
          * if funcid == 0 then there is no need to check the original data types
          */

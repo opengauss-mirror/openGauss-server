@@ -1,12 +1,9 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
@@ -136,8 +133,11 @@ extern void DeinitStreamContext();
 extern void gs_memory_init_entry(StreamSharedContext* sharedContext, int consumerNum, int producerNum);
 extern bool ScanMemoryStream(StreamState* node);
 extern bool gs_memory_recv(StreamState* node);
-extern void gs_memory_send(
-    TupleTableSlot* tuple, VectorBatch* batchsrc, StreamSharedContext* sharedContext, int nthChannel, int nthRow);
+extern bool gs_memory_send(TupleTableSlot* tuple, VectorBatch* batchsrc, StreamSharedContext* sharedContext,
+    int nthChannel, int nthRow, bool wait = true, StreamTupleBufferPool* tupleBufferPool = NULL);
+extern bool sendByMemoryNonBlocking(TupleTableSlot* tuple, VectorBatch* batchsrc,
+    StreamSharedContext* sharedContext, int nthChannel, int nthRow, bool wait = true,
+    StreamTupleBufferPool* tupleBufferPool = NULL);
 extern void gs_memory_disconnect(StreamSharedContext* sharedContext, int nthChannel);
 extern void gs_message_by_memory(StringInfo buf, StreamSharedContext* sharedContext, int nthChannel);
 extern void gs_memory_send_finish(StreamSharedContext* sharedContext, int connNum);

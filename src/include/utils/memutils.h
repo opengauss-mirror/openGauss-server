@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * memutils.h
@@ -157,8 +169,7 @@ extern void opt_MemoryContextReset(MemoryContext context);
 extern void opt_MemoryContextDelete(MemoryContext context);
 extern void opt_MemoryContextDeleteChildren(MemoryContext context, List* context_list = NULL);
 extern void opt_MemoryContextDestroyAtThreadExit(MemoryContext context);
-#define opt_MemoryContextResetAndDeleteChildren(context) \
-    opt_MemoryContextReset(context)
+extern void opt_MemoryContextResetAndDeleteChildren(MemoryContext context);
 extern void opt_MemoryContextSetParent(MemoryContext context, MemoryContext new_parent);
 #ifdef MEMORY_CONTEXT_CHECKING
 extern void opt_MemoryContextCheck(MemoryContext context, bool own_by_session);

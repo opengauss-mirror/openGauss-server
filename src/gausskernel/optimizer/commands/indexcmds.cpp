@@ -1,9 +1,19 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * indexcmds.cpp
  *	  openGauss define and remove index code.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2010-2012 Postgres-XC Development Group
@@ -117,7 +127,6 @@ static bool CheckIndexMethodConsistency(HeapTuple indexTuple, Relation indexRela
 static bool CheckSimpleAttrsConsistency(HeapTuple tarTuple, const int16* currAttrsArray, int currKeyNum);
 static int AttrComparator(const void* a, const void* b);
 static void AddIndexColumnForGpi(IndexStmt* stmt);
-static void AddIndexColumnForCbi(IndexStmt* stmt);
 static void CheckIndexParamsNumber(IndexStmt* stmt);
 static bool CheckIdxParamsOwnPartKey(Relation rel, const List* indexParams);
 static bool CheckWhetherForbiddenFunctionalIdx(Oid relationId, Oid namespaceId, List* indexParams);
@@ -471,17 +480,6 @@ static bool CheckIndexIncludingParams(IndexStmt* stmt)
             }
         }
     }
-    /* For crossbucket index, tablebucketid will be added automatically in AddIndexColumnForCbi, so remove the count */
-    if (stmt->crossbucket) {
-        foreach (cell, stmt->indexIncludingParams) {
-            IndexElem* param = (IndexElem*)lfirst(cell);
-            if (param->name && strcmp(param->name, "tablebucketid") == 0) {
-                nparams--;
-                break;
-            }
-        }
-    }
-
     return (nparams > 0);
 }
 
@@ -751,7 +749,6 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
     ObjectAddress address;
     StdRdOptions* index_relopts;
     int8 indexsplitMethod = INDEXSPLIT_NO_DEFAULT;
-    int crossbucketopt = -1;
     List *subPartTspList = NULL;
     List *subPartitionIndexDef = NULL;
     List *subPartitionOidList = NULL;
@@ -962,36 +959,6 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
                     "global partition index not support on work version num less than %u.", SUPPORT_GPI_VERSION_NUM)));
     }
 
-    if (RELATION_HAS_BUCKET(rel)) {
-        /* determine the crossbucket option */
-        stmt->crossbucket = get_crossbucket_option(&stmt->options, stmt->isGlobal, stmt->accessMethod, &crossbucketopt);
-        if (concurrent) {
-            ereport(ERROR, (errmodule(MOD_INDEX), errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmsg("cannot CREATE INDEX CONCURRENTLY on hash bucket table."),
-                errdetail("CREATE INDEX CONCURRENTLY on hash bucket table is not supported on the current version."),
-                errcause("CREATE INDEX CONCURRENTLY on hash bucket table on the current version."),
-                erraction("Do not CREATE INDEX CONCURRENTLY on hash bucket table on the current version.")));
-        }
-
-    }
-
-    if (stmt->crossbucket) {
-        if (stmt->whereClause != NULL) {
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmsg("cross-bucket index does not support WHERE clause")));
-        }
-
-        if (pg_strcasecmp(stmt->accessMethod, DEFAULT_INDEX_TYPE) != 0 && (crossbucketopt > 0)) {
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmsg("cross-bucket index only supports btree access method")));
-        }
-
-        if (concurrent) {
-            ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                errmsg("cannot create CONCURRENTLY cross-bucket index")));
-        }
-    }
-
     /*
      * normal table does not support local partitioned index
      */
@@ -1035,11 +1002,6 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
     /* Add special index columns tableoid to global partition index. */
     if (stmt->isGlobal) {
         AddIndexColumnForGpi(stmt);
-    }
-
-    /* Add special index columns tablebucketid to crossbucket index. */
-    if (stmt->crossbucket) {
-        AddIndexColumnForCbi(stmt);
     }
 
     if (strcmp(stmt->accessMethod, "ubtree") != 0 && CheckIndexIncludingParams(stmt)) {
@@ -1482,6 +1444,8 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
         }
     }
 
+    /* Reject retired index options before converting them to catalog reloptions. */
+    CheckCreateIndexHashBucketOptions(stmt->options);
     /*
      * Parse AM-specific options, convert to text array form, validate.
      */
@@ -1489,12 +1453,6 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
 
     index_relopts = (StdRdOptions *)index_reloptions(amoptions, amhandler, reloptions, true);
     if (index_relopts != NULL && (strcmp(accessMethodName, "btree") == 0)) {
-        /* check if the table supports to create crossbucket index */
-        if (is_contain_crossbucket(stmt->options) && !RELATION_HAS_BUCKET(rel) && !skip_build) {
-            ereport(ERROR,
-                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("Could not create cross-bucket index for non-hashbucket table.")));
-        }
         /* Set the page split method */
         if (RelationIsIndexsplitMethodInsertpt(index_relopts)) {
             indexsplitMethod = INDEXSPLIT_NO_INSERTPT;
@@ -1558,18 +1516,6 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
         }
     }
 
-    if (stmt->crossbucket) {
-        if (PointerIsValid(indexInfo->ii_ExclusionOps)) {
-            ereport(ERROR,
-                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("cross-bucket index does not support EXCLUDE constraints")));
-        }
-        if (PointerIsValid(indexInfo->ii_Expressions)) {
-            ereport(ERROR,
-                (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    errmsg("cross-bucket index does not support EXPRESSION")));
-        }
-    }
 
 #ifdef PGXC
     /* Check if index is safely shippable */
@@ -1671,7 +1617,7 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
     }
 
     IndexCreateExtraArgs extra;
-    SetIndexCreateExtraArgs(&extra, stmt->oldPSortOid, stmt->isPartitioned, stmt->isGlobal, stmt->crossbucket);
+    SetIndexCreateExtraArgs(&extra, stmt->oldPSortOid, stmt->isPartitioned, stmt->isGlobal);
 
     if (stmt->internal_flag) {
 #ifdef ENABLE_MOT
@@ -1838,7 +1784,6 @@ ObjectAddress DefineIndex(Oid relationId, IndexStmt* stmt, Oid indexRelationId, 
             Relation pg_partition_rel = NULL;
             int indexnum = 0;
             indexInfo->ii_BrokenHotChain = false;
-            partExtra.crossbucket = stmt->crossbucket;
 
             if (!RelationIsSubPartitioned(rel)) {
                 if (!PointerIsValid(partitionIndexdef)) {
@@ -5234,7 +5179,6 @@ void addIndexForPartition(Relation partitionedRelation, Oid partOid)
 
         PartIndexCreateExtraArgs partExtraArg;
         partExtraArg.existingPSortOid = InvalidOid;
-        partExtraArg.crossbucket = RelationIsCrossBucketIndex(indexRel);
 
         partIndexOid = partition_index_create(indexPartitionName,
             InvalidOid,
@@ -5636,24 +5580,6 @@ static void AddIndexColumnForGpi(IndexStmt* stmt)
     stmt->indexIncludingParams = lappend(stmt->indexIncludingParams, iparam);
 }
 
-/* Set the internal index column bucketid for crossbucket index */
-static void AddIndexColumnForCbi(IndexStmt* stmt)
-{
-    ListCell* cell = NULL;
-    foreach (cell, stmt->indexIncludingParams) {
-        IndexElem* param = (IndexElem*)lfirst(cell);
-        if (param->name && strcmp(param->name, "tablebucketid") == 0) {
-            return;
-        }
-    }
-    IndexElem* iparam = makeNode(IndexElem);
-    iparam->name = pstrdup("tablebucketid");
-    iparam->expr = NULL;
-    iparam->indexcolname = NULL;
-    iparam->collation = NIL;
-    iparam->opclass = NIL;
-    stmt->indexIncludingParams = lappend(stmt->indexIncludingParams, iparam);
-}
 static void CheckIndexParamsNumber(IndexStmt* stmt) {
     if (list_length(stmt->indexParams) <= 0) {
         ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("must specify at least one column")));
@@ -5662,19 +5588,10 @@ static void CheckIndexParamsNumber(IndexStmt* stmt) {
         ereport(ERROR,
             (errcode(ERRCODE_TOO_MANY_COLUMNS), errmsg("cannot use more than %d columns in an index", INDEX_MAX_KEYS)));
     }
-    if (stmt->isGlobal && stmt->crossbucket && (list_length(stmt->indexParams) > GLOBAL_CROSSBUCKET_INDEX_MAX_KEYS)) {
-        ereport(ERROR,
-            (errcode(ERRCODE_TOO_MANY_COLUMNS),
-                errmsg("cannot use more than %d columns in a global cross-bucket index",
-                    GLOBAL_CROSSBUCKET_INDEX_MAX_KEYS)));
-    } else if (stmt->isGlobal && (list_length(stmt->indexParams) > INDEX_MAX_KEYS - 1)) {
+    if (stmt->isGlobal && (list_length(stmt->indexParams) > INDEX_MAX_KEYS - 1)) {
         ereport(ERROR,
             (errcode(ERRCODE_TOO_MANY_COLUMNS),
                 errmsg("cannot use more than %d columns in an global partition index", INDEX_MAX_KEYS - 1)));
-    } else if (stmt->crossbucket && (list_length(stmt->indexParams) > INDEX_MAX_KEYS - 1)) {
-        ereport(ERROR,
-            (errcode(ERRCODE_TOO_MANY_COLUMNS),
-                errmsg("cannot use more than %d columns in a cross-bucket index", INDEX_MAX_KEYS - 1)));
     }
 }
 

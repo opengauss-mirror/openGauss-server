@@ -1,17 +1,16 @@
-/* ---------------------------------------------------------------------------------------
- *
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ */
+/* ---------------------------------------------------------------------------------------
+ *
  * ---------------------------------------------------------------------------------------
  *
  * parallel_reorderbuffer.cpp
@@ -518,7 +517,6 @@ void ToastTupleSplicing(Datum *attrs, TupleDesc desc, bool *isnull, TupleDesc to
         struct varlena *reconstructed = NULL;
         dlist_iter it;
         Size data_done = 0;
-        int2 bucketid;
 
         /* system columns aren't toasted */
         if (attr->attnum < 0)
@@ -542,7 +540,7 @@ void ToastTupleSplicing(Datum *attrs, TupleDesc desc, bool *isnull, TupleDesc to
         if (!VARATT_IS_EXTERNAL(varlena))
             continue;
 
-        VARATT_EXTERNAL_GET_POINTER_B(toast_pointer, varlena, bucketid);
+        VARATT_EXTERNAL_GET_POINTER(toast_pointer, varlena);
 
         /*
          * Check whether the toast tuple changed, replace if so.
@@ -567,7 +565,7 @@ void ToastTupleSplicing(Datum *attrs, TupleDesc desc, bool *isnull, TupleDesc to
             ParallelReorderBufferChange *cchange = NULL;
             ReorderBufferTupleBuf *ctup = NULL;
             Pointer chunk = NULL;
-            
+
             cchange = dlist_container(ParallelReorderBufferChange, node, it.cur);
             ctup = cchange->data.tp.newtuple;
             if (isHeap) {
@@ -606,7 +604,7 @@ void ToastTupleSplicing(Datum *attrs, TupleDesc desc, bool *isnull, TupleDesc to
         rc = memset_s(&redirect_pointer, sizeof(redirect_pointer), 0, sizeof(redirect_pointer));
         securec_check(rc, "", "");
         redirect_pointer.pointer = reconstructed;
-    
+
         SET_VARTAG_EXTERNAL(new_datum, VARTAG_INDIRECT);
         rc = memcpy_s(VARDATA_EXTERNAL(new_datum), sizeof(redirect_pointer), &redirect_pointer,
             sizeof(redirect_pointer));
@@ -716,9 +714,9 @@ bool ToastTupleReplace(ParallelReorderBuffer *rb, Relation relation, ParallelReo
         } else {
             tmphtup = (HeapTuple)UHeapFormTuple(desc, attrs, isnull);
         }
-    
+
         Assert(ReorderBufferTupleBufData(newtup) == newtup->tuple.t_data);
-    
+
         rc = memcpy_s(newtup->tuple.t_data, newtup->alloc_tuple_size, tmphtup->t_data, tmphtup->t_len);
         securec_check(rc, "", "");
         newtup->tuple.t_len = tmphtup->t_len;
@@ -1447,7 +1445,7 @@ static void ParallelCheckPrepare(StringInfo out, logicalLog *change, ParallelDec
     }
     *oldCtxPtr = MemoryContextSwitchTo(pdata->context);
 }
-    
+
 /*
  * Parallel decoding check whether this batch should be sent.
  */
@@ -1842,7 +1840,7 @@ void ParallelReorderBufferAssignChild(ParallelReorderBuffer *prb, TransactionId 
     dlist_push_tail(&txn->subtxns, &subtxn->node);
     txn->nsubtxns++;
 }
- 
+
 void ParallelReorderBufferChildAssignment(ParallelReorderBuffer *prb, logicalLog *logChange)
 {
     for (int i = 0; i < logChange->nsubxacts; i++) {

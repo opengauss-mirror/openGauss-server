@@ -1,10 +1,20 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * indextuple.cpp
  *	   This file contains index tuple accessor and mutator routines,
  *	   as well as various tuple utilities.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -60,19 +70,6 @@ Oid index_getattr_tableoid(Relation irel, IndexTuple itup)
 
     return tableoid;
 }
-int2 index_getattr_bucketid(Relation irel, IndexTuple itup)
-{
-    Datum val = 0;
-    int2 bucketid = InvalidBktId;
-
-    Assert(RelationIsIndex(irel));
-
-    if (index_findattr(irel, itup, BucketIdAttributeNumber, &val)) {
-        bucketid = DatumGetInt16(val);
-    }
-
-    return bucketid;
-}
 
 /* ----------------
  *		index_form_tuple
@@ -113,7 +110,7 @@ IndexTuple index_form_tuple(TupleDesc tuple_descriptor, Datum* values, const boo
     uint32 toastTarget = TOAST_INDEX_TARGET;
     if (tuple_descriptor->td_tam_ops == TableAmUstore) {
         toastTarget = UTOAST_INDEX_TARGET;
-    }   
+    }
     for (i = 0; i < attributeNum; i++) {
         Form_pg_attribute att = &tuple_descriptor->attrs[i];
 
@@ -614,4 +611,3 @@ IndexTuple UBTreeIndexTruncateTuple(TupleDesc tupleDescriptor, IndexTuple olditu
 
     return newitup;
 }
-

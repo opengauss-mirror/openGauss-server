@@ -5,6 +5,7 @@
 # usecases for improving coverage 
 # --------------------------
 test: vec_hashjoin1 single_node_rangetypes db4ai_explain_model test_ustore_toast ustore_ddl ts_utf8 test_ustore_update test_ustore_index
+test: ustore_unique_memory
 test: sqlldr/gs_loader_basic cgin_test create_index_gist hw_user rowlevelsecurity query_self_tuning hw_partition_llt
 test: psql
 test: parse_xlog
@@ -29,6 +30,7 @@ test: hw_createtbl_llt
 test: split_partition
 test: upsert_prepare
 test: upsert_001 upsert_002 upsert_003 upsert_008 upsert_009 upsert_010
+test: ustore_upsert_rr
 test: upsert_grammer_test_01 upsert_unlog_test upsert_tmp_test
 test: upsert_grammer_test_02 upsert_restriction upsert_composite
 test: upsert_trigger_test upsert_explain upsert_where upsert_where_sublink
@@ -192,7 +194,7 @@ test: boolean name oid bit txid uuid numeric_hide_tailing_zero rawlike to_char d
 # ----------
 #test: lseg box path polygon circle date time timetz timestamptz abstime reltime inet
 #test: interval
-test: tinterval macaddr tstypes comments ignore_double_quotes
+test: tinterval macaddr tstypes comments ignore_double_quotes log10
 #test: point timestamp
 
 # ----------
@@ -252,6 +254,7 @@ test: aggregates_hypothetical
 # test sql by pass
 test: bypass_simplequery_support
 test: bypass_preparedexecute_support
+test: opfusion_epq
 test: sqlbypass_partition
 test: sqlbypass_partition_prepare
 

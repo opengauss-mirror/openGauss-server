@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * cbmwriter.cpp
@@ -120,7 +118,7 @@ void CBMWriterMain(void)
     }
     MemoryContextSwitchTo(g_instance.comm_cxt.cbm_cxt.cbmTopContext);
     pg_atomic_write_u32(&g_instance.comm_cxt.cbm_cxt.skipIncomingRequest, CBM_ACCEPT_TASK);
-    
+
     /*
      * If an exception is encountered, processing resumes here.
      */
@@ -196,7 +194,7 @@ void CBMWriterMain(void)
     if (!CreateCBMReaderWorkers()) {
         ereport(ERROR, (errmsg("Can not start CBM Writer when all reader worker init failed.")));
     }
-    
+
     /* We should wait for all CBM reader create success. */
     while (!t_thrd.cbm_cxt.shutdown_requested && !CheckCBMReaderWorkersStatus()) {
         pg_usleep(10000);
@@ -212,7 +210,7 @@ void CBMWriterMain(void)
 
         pgstat_report_activity(STATE_RUNNING, NULL);
 
-        /* 
+        /*
          * Process any requests or signals received recently.
          */
         if (t_thrd.cbm_cxt.got_SIGHUP) {
@@ -250,7 +248,7 @@ void CBMWriterMain(void)
             /* Normal exit from the walwriter is here */
             proc_exit(0); /* done */
         }
-        
+
         WaitAndCheckCBMReaderWorkReboot(CBM_THREAD_NORMAL, true, t_thrd.cbm_cxt.shutdown_requested);
 
         /* Main work function under CBM Writer */
@@ -263,7 +261,7 @@ void CBMWriterMain(void)
         /* Emergency bailout if postmaster has died.  This is to avoid the
          * necessity for manual cleanup of all postmaster children.
          */
-        if (rc & WL_POSTMASTER_DEATH) { 
+        if (rc & WL_POSTMASTER_DEATH) {
             g_instance.proc_base->cbmwriterLatch = NULL;
             gs_thread_exit(1);
         }
@@ -393,11 +391,11 @@ void CBMReaderMain(void)
      */
     gs_signal_setmask(&t_thrd.libpq_cxt.UnBlockSig, NULL);
     (void)gs_signal_unblock_sigusr2();
-    /* 
+    /*
      * Advertise our latch that backends can use to wake us up while we're
      * sleeping.
      */
-    
+
     /* CBM Reader set NORMAL STATE, begin to work. */
     pg_atomic_write_u32(&t_thrd.cbm_cxt.CBMReaderStatus->workState, CBM_THREAD_NORMAL);
     /*

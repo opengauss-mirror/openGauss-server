@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  *	  GB18030 <--> UTF8
@@ -210,12 +222,12 @@ Datum gb18030_2022_to_utf8(PG_FUNCTION_ARGS)
     int len = PG_GETARG_INT32(4);
     // check whether the conversion relationship between two character sets exists.
     CHECK_ENCODING_CONVERSION_ARGS(PG_GB18030_2022, PG_UTF8);
- 
+
     LocalToUtf(src, len, dest, LUmapGB18030, lengthof(LUmapGB18030), NULL, 0, conv_18030_to_utf8, PG_GB18030_2022);
- 
+
     PG_RETURN_VOID();
 }
- 
+
 // convert the UTF8 code to the GB18030-2022 code.
 Datum utf8_to_gb18030_2022(PG_FUNCTION_ARGS)
 {
@@ -224,8 +236,8 @@ Datum utf8_to_gb18030_2022(PG_FUNCTION_ARGS)
     int len = PG_GETARG_INT32(4);
     // check whether the conversion relationship between two character sets exists.
     CHECK_ENCODING_CONVERSION_ARGS(PG_UTF8, PG_GB18030_2022);
- 
+
     UtfToLocal(src, len, dest, ULmapGB18030, lengthof(ULmapGB18030), NULL, 0, conv_utf8_to_18030, PG_GB18030_2022);
- 
+
     PG_RETURN_VOID();
 }

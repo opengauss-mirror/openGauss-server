@@ -49,10 +49,10 @@ WHERE
 ORDER BY a.TRANSACTION_ID ASC LIMIT 1000 OFFSET 0;
                                                                                                                   QUERY PLAN                                                                                                                   
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=23586.85..23589.35 rows=1000 width=2644)
-   ->  Sort  (cost=23586.85..23930.24 rows=137356 width=2644)
+ Limit  (cost=23462.85..23465.35 rows=1000 width=2644)
+   ->  Sort  (cost=23462.85..23806.24 rows=137356 width=2644)
          Sort Key: a.transaction_id
-         ->  Nested Loop  (cost=0.00..16055.76 rows=137356 width=2644)
+         ->  Nested Loop  (cost=0.00..15931.76 rows=137356 width=2644)
                ->  Partitioned Index Scan using txn_inv_transactions_t_n6 on txn_inv_transactions_t a  (cost=0.00..8.28 rows=55233 width=1604)
                      Index Cond: ((transaction_date >= 'Fri Apr 01 00:00:00 2022'::timestamp without time zone) AND (transaction_date <= 'Sat Apr 30 23:59:59 2022'::timestamp without time zone) AND ((route_group_id)::text = '1031'::text))
                      Filter: ((delete_flag = 'N'::bpchar) AND ((organization_code)::text = 'MY1'::text))

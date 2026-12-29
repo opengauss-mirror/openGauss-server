@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * execMain.cpp
@@ -26,7 +37,6 @@
  * 	before ExecutorEnd.  This can be omitted only in case of EXPLAIN,
  * 	which should also omit ExecutorRun.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  * Portions Copyright (c) 2021, openGauss Contributors
@@ -479,7 +489,7 @@ void ExecutorRun(QueryDesc *queryDesc, ScanDirection direction, long count)
     }
     exec_explain_plan(queryDesc);
     if (u_sess->attr.attr_resource.use_workload_manager &&
-        u_sess->attr.attr_resource.resource_track_level == RESOURCE_TRACK_OPERATOR && 
+        u_sess->attr.attr_resource.resource_track_level == RESOURCE_TRACK_OPERATOR &&
         queryDesc != NULL && queryDesc->plannedstmt != NULL &&
         queryDesc->plannedstmt->is_stream_plan && u_sess->exec_cxt.need_track_resource) {
 #ifdef STREAMPLAN
@@ -552,8 +562,8 @@ void ExecutorRun(QueryDesc *queryDesc, ScanDirection direction, long count)
         }
     }
 
-    /* 
-     * Record the number of rows affected into the session, but only support 
+    /*
+     * Record the number of rows affected into the session, but only support
      * DML statement now
      */
     if(queryDesc!=NULL && queryDesc->estate!=NULL){
@@ -1333,10 +1343,14 @@ void InitPlan(QueryDesc *queryDesc, int eflags)
                 resultRelationOid = getrelid(resultRelationIndex, rangeTable);
                 resultRelation = heap_open(resultRelationOid, RowExclusiveLock);
                 /* check if modifytable's related temp table is valid */
+#ifdef ENABLE_MULTIPLE_NODES
                 if (STMT_RETRY_ENABLED) {
                     // do noting for now, if query retry is on, just to skip validateTempRelation here
                 } else
                     validateTempRelation(resultRelation);
+#else
+                validateTempRelation(resultRelation);
+#endif
 
                 InitResultRelInfo(resultRelInfo, resultRelation, resultRelationIndex, estate->es_instrument);
                 resultRelInfo++;
@@ -1458,7 +1472,7 @@ void InitPlan(QueryDesc *queryDesc, int eflags)
 
     /* deprecated: explain_info_hashtbl/collected_info_hashtbl
      * set false disable data insertion into the hash table.
-     * deprecated function: 
+     * deprecated function:
      * - pg_stat_get_wlm_realtime_operator_info
      * - pg_stat_get_wlm_realtime_ec_operator_info
      * - pg_stat_get_wlm_ec_operator_info
@@ -2646,7 +2660,7 @@ static const char *ExecRelCheck(ResultRelInfo *resultRelInfo, TupleTableSlot *sl
             foreach (l, qual) {
                 ExprState *clause = (ExprState*)lfirst(l);
                 if(expression_tree_walker((Node *)clause->expr, (bool(*)())check_modify_varattno_walker, (void *)&chk_context)) {
-                    ereport(ERROR, 
+                    ereport(ERROR,
                             (errmodule(MOD_EXECUTOR), errcode(ERRCODE_CHECK_VIOLATION),
                                 errmsg("forbid DML because relation \"%s\" violates check constraint \"%s\"",
                                     RelationGetRelationName(rel), check[i].ccname)));
@@ -2752,7 +2766,7 @@ void CheckDisableValidateConstr(ResultRelInfo *resultRelInfo)
     int i = 0;
     for (; i < ncheck; i++) {
         if (check[i].ccdisable == check[i].cctype) {
-            ereport(ERROR, 
+            ereport(ERROR,
                 (errmodule(MOD_EXECUTOR), errcode(ERRCODE_CHECK_VIOLATION),
                     errmsg("forbid DML because relation \"%s\" violates check constraint \"%s\"",
                         RelationGetRelationName(rel), check[i].ccname)));
@@ -2834,7 +2848,7 @@ bool ExecConstraints(ResultRelInfo *resultRelInfo, TupleTableSlot *slot, EState 
     }
     /* client_min_messages < NOTICE show error details. */
     if (client_min_messages < NOTICE) {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errmodule(MOD_EXECUTOR), errcode(ERRCODE_CHECK_VIOLATION),
                 errmsg("new row for relation \"%s\" violates check constraint \"%s\"",
                     RelationGetRelationName(rel), failed),
@@ -2842,7 +2856,7 @@ bool ExecConstraints(ResultRelInfo *resultRelInfo, TupleTableSlot *slot, EState 
                 errcause("some rows copy failed"),
                 erraction("check table definition")));
     } else {
-        ereport(ERROR, 
+        ereport(ERROR,
             (errmodule(MOD_EXECUTOR), errcode(ERRCODE_CHECK_VIOLATION),
                 errmsg("new row for relation \"%s\" violates check constraint \"%s\"",
                     RelationGetRelationName(rel), failed),
@@ -3090,15 +3104,6 @@ ExecAuxRowMark *ExecBuildAuxRowMark(ExecRowMark *erm, List *targetlist)
             }
         }
 
-        if (RELATION_OWN_BUCKET(erm->relation)) {
-            rc = snprintf_s(resname, sizeof(resname), sizeof(resname) - 1, "tablebucketid%u", erm->rowmarkId);
-            securec_check_ss(rc, "\0", "\0");
-            aerm->tbidAttNo = ExecFindJunkAttributeInTlist(targetlist, resname);
-            if (!AttributeNumberIsValid(aerm->tbidAttNo)) {
-                ereport(ERROR, (errcode(ERRCODE_NULL_JUNK_ATTRIBUTE),
-                    errmsg("could not find bucketid junk %s column when build RowMark", resname)));
-            }
-        }
         /* always need ctid for real relations */
         rc = snprintf_s(resname, sizeof(resname), sizeof(resname) - 1, "ctid%u", erm->rowmarkId);
         securec_check_ss(rc, "\0", "\0");
@@ -3275,15 +3280,16 @@ TupleTableSlot *EvalPlanQual(EState *estate, EPQState *epqstate, Relation relati
  * 	*tid - t_ctid from the outdated tuple (ie, next updated version)
  * 	priorXmax - t_xmax from the outdated tuple
  *
- * Returns a palloc'd copy of the newest tuple version, or NULL if we find
- * that there is no newest version (ie, the row was deleted not updated).
+ * Returns a palloc'd copy of the newest tuple version, or NULL if the row
+ * was deleted or skipped. Set wouldBlock, if supplied, for a skipped lock.
  * If successful, we have locked the newest tuple version, so caller does not
  * need to worry about it changing anymore.
  *
  * Note: properly, lockmode should be declared as enum LockTupleMode,
  * but we use "int" to avoid having to include heapam.h in executor.h.
  */
-HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, ItemPointer tid, TransactionId priorXmax)
+HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, ItemPointer tid, TransactionId priorXmax,
+    LockWaitPolicy waitPolicy, int waitSec, bool* wouldBlock)
 {
     HeapTuple copyTuple = NULL;
     HeapTupleData tuple;
@@ -3351,18 +3357,22 @@ HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, Item
             }
 
             /*
-             * If tuple is being updated by other transaction then we have to
-             * wait for its commit/abort.
+             * SnapshotDirty.xmax can also identify a compatible row locker.
+             * For NOWAIT and SKIP LOCKED let tableam_tuple_lock below check
+             * the actual conflict before deciding whether to fail or skip.
              */
             if (TransactionIdIsValid(SnapshotDirty.xmax)) {
-                ReleaseBuffer(buffer);
-
-                if (!u_sess->attr.attr_common.allow_concurrent_tuple_update)
+                if (!u_sess->attr.attr_common.allow_concurrent_tuple_update) {
+                    ReleaseBuffer(buffer);
                     ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
                         errmsg("abort transaction due to concurrent update"),
                         errhint("Try to turn on GUC allow_concurrent_tuple_update if concurrent update is expected.")));
-                XactLockTableWait(SnapshotDirty.xmax);
-                continue; /* loop back to repeat heap_fetch */
+                }
+                if (waitPolicy == LockWaitBlock) {
+                    ReleaseBuffer(buffer);
+                    XactLockTableWait(SnapshotDirty.xmax, false, waitSec);
+                    continue; /* loop back to repeat heap_fetch */
+                }
             }
 
             /*
@@ -3385,13 +3395,20 @@ HeapTuple heap_lock_updated(CommandId cid, Relation relation, int lockmode, Item
             /*
              * This is a live tuple, so now try to lock it.
              */
-            test = tableam_tuple_lock(relation, &tuple, &buffer, 
-                                      cid, (LockTupleMode)lockmode, LockWaitBlock, &tmfd,
-                                      false, false, false,InvalidSnapshot, NULL, false);
+            test = tableam_tuple_lock(relation, &tuple, &buffer, cid, (LockTupleMode)lockmode, waitPolicy, &tmfd,
+                false, false, false, InvalidSnapshot, NULL, false, false, InvalidTransactionId, waitSec);
             /* We now have two pins on the buffer, get rid of one */
             ReleaseBuffer(buffer);
 
             switch (test) {
+                case TM_WouldBlock:
+                    ReleaseBuffer(buffer);
+                    Assert(waitPolicy == LockWaitSkip);
+                    if (wouldBlock != NULL) {
+                        *wouldBlock = true;
+                    }
+                    return NULL;
+
                 case TM_SelfCreated:
                     ReleaseBuffer(buffer);
                     ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
@@ -3765,7 +3782,6 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
         bool isNull = false;
         HeapTupleData tuple;
         Oid tableoid = InvalidOid;
-        int2 bucketid = InvalidBktId;
 
         if (RowMarkRequiresRowShareLock(erm->markType)) {
             ereport(ERROR,
@@ -3810,13 +3826,6 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
                 tableoid = DatumGetObjectId(datum);
             }
 
-            if (RELATION_OWN_BUCKET(erm->relation)) {
-                datum = ExecGetJunkAttribute(epqstate->origslot, aerm->tbidAttNo, &isNull);
-                if (isNull) {
-                    continue;
-                }
-                bucketid = DatumGetObjectId(datum);
-            }
             /* fetch the tuple's ctid */
             datum = ExecGetJunkAttribute(epqstate->origslot, aerm->ctidAttNo, &isNull);
             /* non-locked rels could be on the inside of outer joins */
@@ -3829,7 +3838,7 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
             tuple.t_data = &tbuf.hdr;
 
             if (RELATION_IS_PARTITIONED(erm->relation)) {
-                Partition p = partitionOpen(erm->relation, tableoid, NoLock, bucketid);
+                Partition p = partitionOpen(erm->relation, tableoid, NoLock);
                 Relation fakeRelation = partitionGetRelation(erm->relation, p);
 
                 Snapshot snapshot = tableam_eval_planqual_fetch_snapshot(fakeRelation, epqstate);
@@ -3843,20 +3852,14 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
                 releaseDummyRelation(&fakeRelation);
                 partitionClose(erm->relation, p, NoLock);
             } else {
-                Relation fakeRelation = erm->relation;
-                if (RELATION_OWN_BUCKET(erm->relation)) {
-                    Assert(bucketid != InvalidBktId);
-                    fakeRelation = bucketGetRelation(erm->relation, NULL, bucketid);
-                }
+                Snapshot snapshot = tableam_eval_planqual_fetch_snapshot(erm->relation, epqstate);
 
-                Snapshot snapshot = tableam_eval_planqual_fetch_snapshot(fakeRelation, epqstate);
-
-                if (!tableam_tuple_fetch(fakeRelation, snapshot, &tuple, &buffer, true, NULL)) {
+                if (!tableam_tuple_fetch(erm->relation, snapshot, &tuple, &buffer, true, NULL)) {
                     Page page = BufferGetPage(buffer);
                     ItemPointer tid = &tuple.t_self;
                     OffsetNumber offnum = ItemPointerGetOffsetNumber(tid);
                     if (offnum < FirstOffsetNumber || offnum >
-                            tableam_tops_page_get_max_offsetnumber(fakeRelation, page)) {
+                            tableam_tops_page_get_max_offsetnumber(erm->relation, page)) {
                         ereport(LOG, (errcode(ERRCODE_FETCH_DATA_FAILED),
                             errmsg("out of range items")));
                     } else {
@@ -3866,10 +3869,6 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
                     ReleaseBuffer(buffer);
                     ereport(ERROR, (errcode(ERRCODE_FETCH_DATA_FAILED),
                         errmsg("failed to fetch tuple")));
-                }
-
-                if (RELATION_OWN_BUCKET(erm->relation)) {
-                    bucketCloseRelation(fakeRelation);
                 }
             }
 
@@ -3899,7 +3898,7 @@ void EvalPlanQualFetchRowMarks(EPQState *epqstate)
                     data[i] = ExecGetJunkAttribute(epqstate->origslot, aerm->wholeAttNo + i, &null[i]);
                     attrs[i] = &epqstate->origslot->tts_tupleDescriptor->attrs[aerm->wholeAttNo - 1 + i];
                 }
-                
+
                 tupdesc = CreateTupleDesc(erm->numAttrs, false, attrs);
                 tupdesc->natts = erm->numAttrs;
                 tupdesc->tdhasoid = false;

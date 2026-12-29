@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * var.cpp
@@ -9,7 +20,6 @@
  * contains variables.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -76,8 +86,8 @@ typedef struct {
     bool recurse_aggref;       /* mark wheather go into Aggref */
     bool isCopy;               /* mark if copy non-leaf nodes */
     bool replace_first_only;   /* mark if replace the first target only or all targets */
-    uint32 replace_count;      /* counter of how many targets have been replaced (only available on single 
-                                * node replace, not for list) 
+    uint32 replace_count;      /* counter of how many targets have been replaced (only available on single
+                                * node replace, not for list)
                                 */
 } replace_node_clause_context;
 
@@ -201,11 +211,11 @@ static bool pull_varnos_walker(Node* node, pull_varnos_context* context)
          */
         PlaceHolderVar* phv = (PlaceHolderVar*)node;
         pull_varnos_context subcontext;
-        
+
         subcontext.varnos = NULL;
         subcontext.sublevels_up = context->sublevels_up;
         (void) pull_varnos_walker((Node *) phv->phexpr, &subcontext);
-        
+
         if (phv->phlevelsup == context->sublevels_up) {
             subcontext.varnos = bms_int_members(subcontext.varnos,
                                                 phv->phrels);
@@ -321,7 +331,7 @@ pull_vars_walker(Node *node, pull_vars_context *context)
    if (IsA(node, PlaceHolderVar))
    {
        PlaceHolderVar *phv = (PlaceHolderVar *) node;
-   
+
        if (phv->phlevelsup == (Index)context->sublevels_up)
            context->vars = lappend(context->vars, phv);
        /* we don't want to look into the contained expression */

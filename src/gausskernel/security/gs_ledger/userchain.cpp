@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * userchain.cpp
@@ -80,7 +78,7 @@ void create_hist_relation(Relation rel, Datum reloptions, CreateStmt *mainTblStm
                                         InvalidOid, InvalidOid, rel->rd_rel->relowner, chain_desc, NIL, 'r',
                                         (rel->rd_rel->relpersistence == 't') ? 'u' : rel->rd_rel->relpersistence,
                                         shared_relation, false, true, 0, ONCOMMIT_NOOP, reloptions, false, true,
-                                        NULL, REL_CMPRS_NOT_SUPPORT, NULL, false);
+                                        NULL, REL_CMPRS_NOT_SUPPORT, false);
 
     /* make the history chain relation visible, else heap_open will fail */
     CommandCounterIncrement();

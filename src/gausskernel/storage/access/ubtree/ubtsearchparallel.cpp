@@ -1,17 +1,15 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * ---------------------------------------------------------------------------------------
  *
  * ubtsearchparallel.cpp
@@ -606,9 +604,6 @@ void UBTreeScanSetTupleAndGPIOid(IndexScanDesc ubt_scan)
     if (ubt_scan->xs_want_ext_oid && GPIScanCheckPartOid(ubt_scan->xs_gpi_scan, curr_item->partitionOid)) {
         GPISetCurrPartOid(ubt_scan->xs_gpi_scan, curr_item->partitionOid);
     }
-    if (ubt_scan->xs_want_bucketid && cbi_scan_need_change_bucket(ubt_scan->xs_cbi_scan, curr_item->bucketid)) {
-        cbi_set_bucketid(ubt_scan->xs_cbi_scan, curr_item->bucketid);
-    }
 }
 
 /*
@@ -682,7 +677,7 @@ bool UBTreeParallelFirstExecScan(IndexScanDesc ubt_scan, ScanDirection dir, Bloc
 bool UBTreeParallelFirst(IndexScanDesc ubt_scan, ScanDirection dir)
 {
     Relation ubt_rel = ubt_scan->indexRelation;
-    BlockNumber real_blocks = RelationGetNumberOfBlocksInFork(ubt_rel, MAIN_FORKNUM, false);
+    BlockNumber real_blocks = RelationGetNumberOfBlocksInFork(ubt_rel, MAIN_FORKNUM);
     if (real_blocks <= 1) {
         return false;
     }
@@ -807,11 +802,11 @@ bool UBTreeParallelSteppage(IndexScanDesc ubt_scan, ScanDirection dir)
                               &ubt_so->currPos,
                               offsetof(BTScanPosData, items[1]) + ubt_so->currPos.lastItem * sizeof(BTScanPosItem));
         securec_check(rc, "", "");
-        if (ubt_so->markTuples) {
-            rc = memcpy_s(ubt_so->markTuples, (size_t)ubt_so->currPos.nextTupleOffset, ubt_so->currTuples,
-                          (size_t)ubt_so->currPos.nextTupleOffset);
+        if (ubt_so->markTuples && ubt_so->currPos.nextTupleOffset > 0) {
+            rc = memcpy_s(ubt_so->markTuples, BLCKSZ, ubt_so->currTuples, (size_t)ubt_so->currPos.nextTupleOffset);
             securec_check(rc, "", "");
         }
+        UBTreeMarkSelfModifiedItup(ubt_so);
         ubt_so->markPos.itemIndex = ubt_so->markItemIndex;
         ubt_so->markItemIndex = -1;
     }

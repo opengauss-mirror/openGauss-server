@@ -1,19 +1,17 @@
 /*
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- * Portions Copyright (c) 1996-2013, PostgreSQL Global Development Group
- * Portions Copyright (c) 1994, Regents of the University of California
- * Portions Copyright (c) 2021, openGauss Contributors
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ * Portions Copyright (c) 1996-2013, PostgreSQL Global Development Group
+ * Portions Copyright (c) 1994, Regents of the University of California
+ * Portions Copyright (c) 2021, openGauss Contributors
+ *
  * -------------------------------------------------------------------------
  *
  * cstore_ctlg.cpp
@@ -253,7 +251,11 @@ bool CreateDeltaTable(Relation rel, Datum reloptions, bool isPartition, CreateSt
         NIL,
         relkind,
         // @Temp Table. for cstore temp table, we set the delta table unlogged, just like unlogged cstore table.
+#ifdef ENABLE_MULTIPLE_NODES
         (rel->rd_rel->relpersistence == 't' && u_sess->attr.attr_common.max_query_retry_times == 0)
+#else
+        (rel->rd_rel->relpersistence == 't')
+#endif
             ? 'u'
             : rel->rd_rel->relpersistence,
         shared_relation,
@@ -266,7 +268,6 @@ bool CreateDeltaTable(Relation rel, Datum reloptions, bool isPartition, CreateSt
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         false,
         NULL,
         HEAP_DISK,
@@ -420,7 +421,11 @@ bool CreateCUDescTable(Relation rel, Datum reloptions, bool isPartition)
         NIL,
         relkind,
         // @Temp Table. for cstore temp table, we set the delta table unlogged, just like unlogged cstore table.
+#ifdef ENABLE_MULTIPLE_NODES
         (rel->rd_rel->relpersistence == 't' && u_sess->attr.attr_common.max_query_retry_times == 0)
+#else
+        (rel->rd_rel->relpersistence == 't')
+#endif
             ? 'u'
             : rel->rd_rel->relpersistence,
         shared_relation,
@@ -433,7 +438,6 @@ bool CreateCUDescTable(Relation rel, Datum reloptions, bool isPartition)
         true,
         NULL,
         REL_CMPRS_NOT_SUPPORT,
-        NULL,
         false);
 
     Assert(cudesc_relid != InvalidOid);

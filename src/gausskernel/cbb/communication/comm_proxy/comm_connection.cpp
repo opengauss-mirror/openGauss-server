@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * comm_connection.cpp
@@ -245,7 +243,7 @@ void comm_init_api_hook()
     int rc = memset_s(g_comm_api_hooks_pre, sizeof(CommApiCheckHookPre) * sockreq_max,
                     '\0', sizeof(CommApiCheckHookPre) * sockreq_max);
     securec_check(rc, "\0", "\0");
-    
+
     g_comm_api_hooks_pre[sockreq_socket] = comm_socket_check_hook_pre;
     g_comm_api_hooks_pre[sockreq_setsockopt] = comm_setsockopt_check_hook_pre;
     g_comm_api_hooks_pre[sockreq_getsockopt] = comm_getsockopt_check_hook_pre;
@@ -275,7 +273,7 @@ void comm_init_api_hook()
 static int comm_socket_check_hook_pre(void *param, CommConnType* type)
 {
     CommSocketInvokeParam *api_param = (CommSocketInvokeParam *)param;
-    if (api_param->s_domain == AF_UNIX || 
+    if (api_param->s_domain == AF_UNIX ||
         api_param->s_domain == AF_LOCAL ||
         api_param->s_domain == AF_INET6) {
         *type = CommConnKernel;

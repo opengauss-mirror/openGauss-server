@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * portalcmds.cpp
@@ -9,7 +20,6 @@
  * storage management for portals (but doesn't run any queries in them).
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -466,7 +476,7 @@ void PersistHoldablePortal(Portal portal, bool is_rollback)
         /* GetUserIdAndSecContext is cheap enough that no harm in a wasted call */
         GetUserIdAndSecContext(&saveUserid, &saveSecContext);
         SetOldUserId(saveUserid, false);
-        SetUserIdAndSecContext(portal->cursorHoldUserId, 
+        SetUserIdAndSecContext(portal->cursorHoldUserId,
             portal->cursorHoldSecRestrictionCxt | SECURITY_LOCAL_USERID_CHANGE | SENDER_LOCAL_USERID_CHANGE);
     }
     PG_TRY();
@@ -552,7 +562,7 @@ void PersistHoldablePortal(Portal portal, bool is_rollback)
 
         /*
          * This code, previously used only in cursor hold mode, is reused when we add commit/rollback features;
-         * distributed or single nodes will call tuplestore_rescan to rewind the active read pointer to start, 
+         * distributed or single nodes will call tuplestore_rescan to rewind the active read pointer to start,
          * but singlenode needs to call tuplestore_advance separately to mark the data that has been read before the
          * deletion
          */

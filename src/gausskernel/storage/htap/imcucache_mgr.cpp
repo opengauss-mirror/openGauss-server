@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2024 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  * imcucache_mgr.cpp
  *      routines to support IMColStore
@@ -231,7 +229,7 @@ void IMCUDataCacheMgr::BaseCacheCU(CU* srcCU, CU* slotCU)
     slotCU->m_inCUCache = true;
     slotCU->m_numericIntLike = srcCU->m_numericIntLike;
 }
- 
+
 void IMCUDataCacheMgr::CacheCU(CU* srcCU, CU* slotCU)
 {
     slotCU->m_srcBuf = srcCU->m_srcBuf;
@@ -240,7 +238,7 @@ void IMCUDataCacheMgr::CacheCU(CU* srcCU, CU* slotCU)
     slotCU->m_offset = srcCU->m_offset;
     BaseCacheCU(srcCU, slotCU);
 }
- 
+
 bool IMCUDataCacheMgr::CacheBorrowMemCU(CU* srcCU, CU* slotCU, CUDesc* cuDescPtr)
 {
     errno_t rc = EOK;

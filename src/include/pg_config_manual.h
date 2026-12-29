@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* ------------------------------------------------------------------------
  * openGauss manual configuration settings
  *
@@ -51,7 +63,6 @@
  * Changing this requires an initdb.
  */
 #define INDEX_MAX_KEYS 32
-#define GLOBAL_CROSSBUCKET_INDEX_MAX_KEYS (INDEX_MAX_KEYS - 2)
 
 /*
  * Set the upper and lower bounds of sequence values.

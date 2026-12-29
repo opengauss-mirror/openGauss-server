@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * storage.cpp
@@ -25,6 +37,7 @@
 #include "access/cstore_am.h"
 #include "access/visibilitymap.h"
 #include "access/multi_redo_api.h"
+#include "access/transam.h"
 #include "access/xact.h"
 #include "access/xlog.h"
 #include "access/xloginsert.h"
@@ -36,7 +49,6 @@
 #include "catalog/storage.h"
 #include "catalog/storage_gtt.h"
 #include "catalog/storage_xlog.h"
-#include "catalog/pg_hashbucket_fn.h"
 #include "catalog/pg_tablespace.h"
 #include "commands/tablespace.h"
 #include "commands/verify.h"
@@ -110,10 +122,6 @@ extern int64 calculate_relation_size(RelFileNode* rfn, BackendId backend, ForkNu
 extern bool find_tmptable_cache_key(Oid relNode);
 extern void make_tmptable_cache_key(Oid relNode);
 
-static inline bool cbi_is_dummy_rel(Relation rel)
-{
-    return (PointerIsValid(rel) && !OidIsValid(rel->rd_id) && IsCreatingCrossBucketIndex(rel));
-}
 
 /* before creating storage and inserting into the pending
  * delete list, we first set the right backend and check
@@ -124,11 +132,15 @@ static void StorageSetBackendAndLogged(_in_ char relpersistence, _out_ BackendId
     switch (relpersistence) {
         case RELPERSISTENCE_TEMP:
             *backend = InvalidBackendId;
+#ifdef ENABLE_MULTIPLE_NODES
             if (STMT_RETRY_ENABLED) {
                 *needs_wal = true;
             } else {
                 *needs_wal = false;
             }
+#else
+            *needs_wal = false;
+#endif
             break;
         case RELPERSISTENCE_GLOBAL_TEMP:
             *backend = BackendIdForTempRelations;
@@ -186,14 +198,30 @@ void InsertStorageIntoPendingList(_in_ const RelFileNode* rnode, _in_ AttrNumber
     }
 }
 
-void RelationCreateStorageInternal(RelFileNode rnode, char relpersistence, Oid ownerid, Relation rel = NULL)
+/*
+ * RelationCreateStorage
+ *      Create physical storage for a relation.
+ *
+ * Create the underlying disk file storage for the relation. This only
+ * creates the main fork; additional forks are created lazily by the
+ * modules that need them.
+ *
+ * This function is transactional. The creation is WAL-logged, and if the
+ * transaction aborts later on, the storage will be destroyed.
+ */
+void RelationCreateStorage(RelFileNode rnode, char relpersistence, Oid ownerid, Relation rel)
 {
     SMgrRelation srel;
     BackendId backend;
     bool needs_wal = false;
     bool found = false;
     HTAB *unlink_rel_hashtbl = g_instance.bgwriter_cxt.unlink_rel_hashtbl;
-   
+
+    if (IsSegmentFileNode(rnode)) {
+        ereport(LOG, (errmodule(MOD_SEGMENT_PAGE), errmsg("Relation Create Storage, rnode %u/%u/%u/%u",
+            rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode)));
+    }
+
     /*
      * Look up unlink_rel_hashtbl with target rnode, and if this key already exists in the hash table,
      * we must invalidate by oursevles
@@ -201,7 +229,7 @@ void RelationCreateStorageInternal(RelFileNode rnode, char relpersistence, Oid o
     LWLockAcquire(g_instance.bgwriter_cxt.rel_hashtbl_lock, LW_SHARED);
     (void)hash_search(unlink_rel_hashtbl, (void *)&rnode, HASH_FIND, &found);
     LWLockRelease(g_instance.bgwriter_cxt.rel_hashtbl_lock);
-    
+
     if (found) {
         drop_rel_all_forks_buffers();
     }
@@ -219,43 +247,11 @@ void RelationCreateStorageInternal(RelFileNode rnode, char relpersistence, Oid o
     }
 
     /* Add the relation to the list of stuff to delete at abort */
-    if (!IsBucketFileNode(rnode)) {
-        InsertStorageIntoPendingList(&rnode, InvalidAttrNumber, backend, ownerid, false, false, rel);
-    }
+    InsertStorageIntoPendingList(&rnode, InvalidAttrNumber, backend, ownerid, false, false, rel);
 
     /* remember global temp table storage info to localhash */
     if (rel && relpersistence == RELPERSISTENCE_GLOBAL_TEMP) {
         remember_gtt_storage_info(rnode, rel);
-    }
-}
-
-/*
- * RelationCreateStorage
- *      Create physical storage for a relation.
- *
- * Create the underlying disk file storage for the relation. This only
- * creates the main fork; additional forks are created lazily by the
- * modules that need them.
- *
- * This function is transactional. The creation is WAL-logged, and if the
- * transaction aborts later on, the storage will be destroyed.
- */
-void RelationCreateStorage(RelFileNode rnode, char relpersistence, Oid ownerid, Oid bucketOid, Relation rel)
-{
-    if (IsSegmentFileNode(rnode)) {
-        bool newcbi = (rel != NULL) && rel->newcbi;
-        ereport(LOG, (errmodule(MOD_SEGMENT_PAGE), errmsg("Relation Create Storage, rnode %u/%u/%u/%u, "
-                "bucketOid: %u, rel->newcbi: %d",
-                rnode.spcNode, rnode.dbNode, rnode.relNode, rnode.bucketNode, bucketOid, newcbi)));
-    }
-    if (BUCKET_OID_IS_VALID(bucketOid) && !(rel != NULL && IsCreatingCrossBucketIndex(rel))) {
-        BucketCreateStorage(rnode, bucketOid, ownerid);
-    } else {
-        if (cbi_is_dummy_rel(rel)) {
-            /* dummy relation */
-            rel = NULL;
-        }
-        RelationCreateStorageInternal(rnode, relpersistence, ownerid, rel);
     }
 }
 
@@ -276,26 +272,6 @@ void CStoreRelCreateStorage(RelFileNode* rnode, AttrNumber attrnum, char relpers
 
     /* Add the relation to the list of stuff to delete at abort */
     InsertStorageIntoPendingList(rnode, attrnum, backend, ownerid, false);
-}
-
-void BucketCreateStorage(RelFileNode rnode, Oid bucketOid, Oid ownerid)
-{
-    RelFileNodeBackend newrnode;
-    oidvector* bucketlist = searchHashBucketByOid(bucketOid);
-
-    newrnode.node = rnode;
-    newrnode.backend = InvalidBackendId;
-
-    ereport(LOG, (errmodule(MOD_SEGMENT_PAGE), errmsg("Bucket Create Storage, bucket dim: %d", bucketlist->dim1)));
-    /* create file storage for each bucket relation */
-    for (int i = 0; i < bucketlist->dim1; i++) {
-        newrnode.node.bucketNode = (int16)bucketlist->values[i];
-        RelationCreateStorageInternal(newrnode.node, RELPERSISTENCE_PERMANENT, ownerid);
-        smgrclosenode(newrnode);
-    }
-
-    /* Add the relation to the list of stuff to delete at abort */
-    InsertStorageIntoPendingList(&rnode, InvalidAttrNumber, InvalidBackendId, ownerid, false);
 }
 
 /*
@@ -408,7 +384,7 @@ void DropPartStorage(
         if (result) {
             cudesc_valid_oids = lappend_oid(cudesc_valid_oids, cudesc_oid);
             cudesc_valid_part_id = lappend_oid(cudesc_valid_part_id, tscudesc.cudesc->cu_id);
-            ereport(DEBUG3, (errmsg("DropPartStorage, partition_oid=%u, cudesc oid=%d, part_id= %u", 
+            ereport(DEBUG3, (errmsg("DropPartStorage, partition_oid=%u, cudesc oid=%d, part_id= %u",
                 partition_id, cudesc_oid, tscudesc.cudesc->cu_id)));
         } else {
             ereport(WARNING, (errmsg("DropPartStorage failed, cudesc oid=%u", cudesc_oid)));
@@ -862,7 +838,7 @@ static inline bool smgrCheckPendingNumberOverHashThreshold(bool isCommit)
             }
         }
     }
-    
+
     return false;
 }
 
@@ -921,15 +897,15 @@ void smgrDoDropBufferUsingHashTbl(bool isCommit)
                             rnodes[rnode_len++] = pending->relnode;
                         }
                     }
-                } 
-            } 
+                }
+            }
         }
     }
 
     if (ENABLE_DMS && SS_PRIMARY_MODE && rnode_len > 0) {
         SSBCastDropRelAllBuffer(rnodes, rnode_len);
     }
-    
+
     /* At least one relnode founded */
     if (enter_cnt > 0) {
         DropRelFileNodeAllBuffersUsingHash(relfilenode_hashtbl);
@@ -961,7 +937,7 @@ static bool ContainsSegmentTable(bool isCommit)
             if (!IsValidColForkNum(pending->forknum) && IsSegmentFileNode(pending->relnode)) {
                 found = true;
                 return found;
-            } 
+            }
         }
     }
     return found;
@@ -1252,7 +1228,7 @@ void smgr_redo_create(RelFileNode rnode, ForkNumber forkNum, char *data)
     LWLockAcquire(g_instance.bgwriter_cxt.rel_hashtbl_lock, LW_SHARED);
     (void)hash_search(unlink_rel_hashtbl, (void *)&rnode, HASH_FIND, &found);
     LWLockRelease(g_instance.bgwriter_cxt.rel_hashtbl_lock);
-    
+
     if (found) {
         drop_rel_all_forks_buffers();
     }

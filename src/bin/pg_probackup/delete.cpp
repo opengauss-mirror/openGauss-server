@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /*-------------------------------------------------------------------------
  *
  * delete.c: delete backup files.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 2009-2013, NIPPON TELEGRAPH AND TELEPHONE CORPORATION
  * Portions Copyright (c) 2015-2019, Postgres Professional
  *
@@ -156,7 +166,7 @@ bool is_retention_set(bool *retention_is_set)
                 /* At least one retention policy is active */
                 *retention_is_set = true;
     }
-    
+
     return true;
 }
 
@@ -194,7 +204,7 @@ void do_retention(void)
 
     if(!is_retention_set(&retention_is_set))
         return;
-    
+
     if (retention_is_set && backup_list_is_empty)
         elog(WARNING, "Backup list is empty, retention purge and merge are problematic");
 
@@ -232,7 +242,7 @@ void do_retention(void)
     parray_free(to_purge_list);
 }
 
-void evaluate_backups(parray *backup_list, parray *redundancy_full_backup_list, 
+void evaluate_backups(parray *backup_list, parray *redundancy_full_backup_list,
                       int *cur_full_backup_num, time_t days_threshold, parray *to_purge_list)
 {
     for (int i = (int) parray_num(backup_list) - 1; i >= 0; i--)
@@ -318,7 +328,7 @@ void get_keep_list(parray *backup_list, parray *to_keep_list, parray *to_purge_l
         /* Do not keep invalid backups by retention
         * Turns out it was not a very good idea - [Issue #114]
         */
-      
+
 
         /* only incremental backups should be in keep list */
         if (backup->backup_mode == BACKUP_MODE_FULL)
@@ -412,7 +422,7 @@ do_retention_internal(parray *backup_list, parray *to_keep_list, parray *to_purg
     }
 
     elog(INFO, "Evaluate backups by retention");
-    evaluate_backups(backup_list, redundancy_full_backup_list, &cur_full_backup_num, 
+    evaluate_backups(backup_list, redundancy_full_backup_list, &cur_full_backup_num,
                      days_threshold, to_purge_list);
 
     /* sort keep_list and purge list */
@@ -428,7 +438,7 @@ do_retention_internal(parray *backup_list, parray *to_keep_list, parray *to_purg
     * PAGE
     * FULL
     */
-    get_keep_list(backup_list, to_keep_list, to_purge_list);    
+    get_keep_list(backup_list, to_keep_list, to_purge_list);
 
     /* Message about retention state of backups
     * TODO: message is ugly, rewrite it to something like show table in stdout.
@@ -834,7 +844,7 @@ do_retention_wal(bool dry_run)
                     tlinfo, instance_config.xlog_seg_size, dry_run);
         }
     }
-    
+
     if (tli_list)
     {
         parray_walk(tli_list, timelineInfoFree);
@@ -908,13 +918,13 @@ delete_backup_files(pgBackup *backup)
     return;
 }
 
-void do_sanity(XLogSegNo FirstToDeleteSegNo, XLogSegNo OldestToKeepSegNo, 
+void do_sanity(XLogSegNo FirstToDeleteSegNo, XLogSegNo OldestToKeepSegNo,
                timelineInfo *tlinfo, uint32 xlog_seg_size, bool purge_all,
                char *first_to_del_str, char *oldest_to_keep_str)
 {
     size_t      wal_size_logical = 0;
     char        wal_pretty_size[20];
-    
+
     if (OldestToKeepSegNo > FirstToDeleteSegNo)
     {
         wal_size_logical = (OldestToKeepSegNo - FirstToDeleteSegNo) * xlog_seg_size;

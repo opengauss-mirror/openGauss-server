@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * prepunion.cpp
@@ -17,7 +28,6 @@
  * append relations, and thenceforth share code with the UNION ALL case.
  *
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 1996-2012, PostgreSQL Global Development Group
  * Portions Copyright (c) 1994, Regents of the University of California
  *
@@ -2363,7 +2373,7 @@ void parallel_setop(PlannerInfo* root, Plan* plan, bool isunionall)
 
 /*
  * @Description: After the sublink is pulled, the can_push flag of the
- *      parent query and subquery changes and needs to be re-marked. 
+ *      parent query and subquery changes and needs to be re-marked.
  *
  * @in parent - Parent query.
  * @in child - Child query.
@@ -2407,7 +2417,7 @@ bool check_base_rel_in_fromlist(Query *parse, Node *jtnode)
         {
             return check_base_rel_in_fromlist(parse, (Node *) lfirst(lc));
         }
-        
+
     } else if (IsA(jtnode, JoinExpr)) {
         JoinExpr *j = (JoinExpr *) jtnode;
         bool left_has_base_rel = false;
@@ -2422,7 +2432,7 @@ bool check_base_rel_in_fromlist(Query *parse, Node *jtnode)
                 (errmodule(MOD_OPT),
                  errcode(ERRCODE_UNRECOGNIZED_NODE_TYPE),
                  errmsg("unrecognized node type: %d", (int) nodeTag(jtnode))));
-        
+
         return false;
     }
 
@@ -2450,7 +2460,7 @@ UNIONALL_SHIPPING_TYPE precheck_shipping_union_all(Query *subquery, Node *setOp)
 
         if (larg_shippihg_state == rarg_shippihg_state) {
             return (larg_shippihg_state == SHIPPING_ALL) ? SHIPPING_ALL : SHIPPING_NONE;
-            
+
         } else {
             return SHIPPING_PARTIAL;
         }

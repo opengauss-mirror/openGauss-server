@@ -1,8 +1,18 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /*-------------------------------------------------------------------------
  *
  * configure.c: - manage backup catalog.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Copyright (c) 2017-2019, Postgres Professional
  *
  *-------------------------------------------------------------------------
@@ -326,7 +336,7 @@ do_set_config(bool missing_ok)
         bucket_name = getBucketName();
         no_exist = !oss->ObjectExists(bucket_name, path);
     }
-    
+
     if (!missing_ok && !fileExists(path, FIO_LOCAL_HOST) && no_exist) {
         elog(ERROR, "Configuration file \"%s\" doesn't exist", path);
     }

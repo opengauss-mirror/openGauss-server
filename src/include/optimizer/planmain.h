@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * planmain.h
@@ -54,12 +66,15 @@ extern bool get_number_of_groups(PlannerInfo* root, RelOptInfo* final_rel, doubl
 extern void update_tuple_fraction(PlannerInfo* root, RelOptInfo* final_rel, double* numdistinct);
 
 extern void generate_cheapest_and_sorted_path(PlannerInfo* root, RelOptInfo* final_rel, Path** cheapest_path, 
-    Path** sorted_path, double* num_groups, bool has_groupby, bool has_limit);
+    Path** sorted_path, double* num_groups, bool has_groupby, bool has_limit, bool consider_explicit_sort = true);
 
 /*
  * prototypes for plan/planagg.c
  */
 extern void preprocess_minmax_aggregates(PlannerInfo* root, List* tlist);
+extern bool needs_partition_minmax_cost(const RelOptInfo* rel);
+extern bool is_unbounded_partition_indexscan(const Path* path);
+extern Path* get_cheapest_partition_minmax_path(PlannerInfo* root, RelOptInfo* rel);
 extern Plan* optimize_minmax_aggregates(
     PlannerInfo* root, List* tlist, const AggClauseCosts* aggcosts, Path* best_path);
 

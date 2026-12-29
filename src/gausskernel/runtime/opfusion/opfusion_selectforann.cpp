@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2020 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * opfusion_selectforann.cpp
@@ -58,7 +56,7 @@ void SelectForAnnFusion::InitGlobals()
         Limit* limit = (Limit*)m_global->m_planstmt->planTree;
         if (limit->limitCount != NULL && IsA(limit->limitCount, Const) && !((Const*)limit->limitCount)->constisnull) {
             m_c_global->m_limitCount = DatumGetInt64(((Const*)limit->limitCount)->constvalue);
-        } else if (limit->limitCount != NULL && 
+        } else if (limit->limitCount != NULL &&
             (IsA(limit->limitCount, Param) || IsA(limit->limitCount, FuncExpr))) {
             reInitLimit = true;
             nodeLimitCount = limit->limitCount;
@@ -83,7 +81,7 @@ void SelectForAnnFusion::InitLocals(ParamListInfo params)
     initParams(params);
     m_local.m_receiver = NULL;
     m_local.m_isInsideRec = true;
-    
+
     Node* node = NULL;
     if (IsA(m_global->m_planstmt->planTree, Limit)) {
         node = JudgePlanIsPartIterator(m_global->m_planstmt->planTree->lefttree);
@@ -98,7 +96,8 @@ void SelectForAnnFusion::InitLocals(ParamListInfo params)
         MemoryContextSwitchTo(old_context);
     }
     m_local.m_reslot = NULL;
-    if (reInitLimit) {
+    /* Constant LIMITs also need to reach the index scan for RBQ reordering. */
+    if (reInitLimit || m_c_global->m_limitCount >= 0) {
         ((AnnIndexScanFusion*)(m_local.m_scan))->SetUseLimit();
     }
 }

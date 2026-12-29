@@ -1,3 +1,15 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
+
 /* -------------------------------------------------------------------------
  *
  * pseudotypes.c
@@ -264,10 +276,10 @@ event_trigger_in(PG_FUNCTION_ARGS)
     ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
              errmsg("cannot accept a value of type event_trigger")));
- 
+
     PG_RETURN_VOID();           /* keep compiler quiet */
 }
- 
+
 /*
  * event_trigger_out - output routine for pseudo-type event_trigger.
  */
@@ -277,10 +289,10 @@ event_trigger_out(PG_FUNCTION_ARGS)
     ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
              errmsg("cannot display a value of type event_trigger")));
- 
+
     PG_RETURN_VOID();           /* keep compiler quiet */
 }
- 
+
 /*
  * language_handler_in		- input routine for pseudo-type LANGUAGE_HANDLER.
  */
@@ -472,7 +484,7 @@ Datum pg_node_tree_send(PG_FUNCTION_ARGS)
 {
     return textsend(fcinfo);
 }
- 
+
 /*
  * pg_ddl_command_in   - input routine for type PG_DDL_COMMAND.
  *
@@ -488,10 +500,10 @@ pg_ddl_command_in(PG_FUNCTION_ARGS)
     ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
              errmsg("cannot accept a value of type %s", "pg_ddl_command")));
- 
+
     PG_RETURN_VOID();           /* keep compiler quiet */
 }
- 
+
 /*
  * pg_ddl_command_out      - output routine for type PG_DDL_COMMAND.
  *
@@ -503,11 +515,11 @@ pg_ddl_command_out(PG_FUNCTION_ARGS)
     ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
              errmsg("cannot output a value of type %s", "pg_ddl_command")));
- 
+
     PG_RETURN_VOID();
 }
- 
- 
+
+
 /*
  * pg_ddl_command_recv     - binary input routine for type PG_DDL_COMMAND.
  */
@@ -517,10 +529,10 @@ pg_ddl_command_recv(PG_FUNCTION_ARGS)
     ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
              errmsg("cannot accept a value of type %s", "pg_ddl_command")));
-    
+
     PG_RETURN_VOID();
 }
- 
+
 /*
  * pg_ddl_command_send     - binary output routine for type PG_DDL_COMMAND.
  */
@@ -530,7 +542,7 @@ pg_ddl_command_send(PG_FUNCTION_ARGS)
     ereport(ERROR,
             (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
              errmsg("cannot output a value of type %s", "pg_ddl_command")));
- 
+
     PG_RETURN_VOID();
 }
 

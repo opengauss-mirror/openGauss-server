@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2021 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * -------------------------------------------------------------------------
  *
  * barrier_preparse.cpp
@@ -328,7 +326,7 @@ void BarrierPreParseMain(void)
     /* Init preparse information*/
     g_instance.csn_barrier_cxt.preparseStartLocation = InvalidXLogRecPtr;
     g_instance.csn_barrier_cxt.preparseEndLocation = InvalidXLogRecPtr;
-    
+
     /*
      * Reset some signals that are accepted by postmaster but not here
      */
@@ -502,9 +500,9 @@ Datum gs_get_preparse_location(PG_FUNCTION_ARGS)
     values[0] = LsnGetTextDatum(preparseStartLocation);
     values[1] = LsnGetTextDatum(preparseEndLocation);
     values[2] = LsnGetTextDatum(lastValidRecord);
-    
+
     tuple = heap_form_tuple(tupdesc, values, nulls);
     result = HeapTupleGetDatum(tuple);
-    
+
    PG_RETURN_DATUM(result);
 }

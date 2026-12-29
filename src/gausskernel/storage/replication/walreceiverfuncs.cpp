@@ -1,3 +1,14 @@
+/*
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
+ * You can use this software according to the terms and conditions of the Mulan PSL v2.
+ * You may obtain a copy of Mulan PSL v2 at:
+ *          http://license.coscl.org.cn/MulanPSL2
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
+ * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
+ * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
+ * See the Mulan PSL v2 for more details.
+ */
 /* -------------------------------------------------------------------------
  *
  * walreceiverfuncs.cpp
@@ -6,7 +17,6 @@
  * with the walreceiver process. Functions implementing walreceiver itself
  * are in walreceiver.c.
  *
- * Portions Copyright (c) 2020 Huawei Technologies Co.,Ltd.
  * Portions Copyright (c) 2010-2012, PostgreSQL Global Development Group
  *
  *
@@ -218,7 +228,7 @@ static void SetWalRcvConninfo(ReplConnTarget conn_target)
             t_thrd.walreceiverfuncs_cxt.WalReplIndex++;
             break;
         }
-        
+
         /* remove any '%zone' part from an IPv6 address string */
         ipNoZone = remove_ipv6_zone(conninfo->remotehost, ipNoZoneData, IP_LEN);
         if (connNode.conn_mode == SPECIFY_CONNECTION &&
@@ -428,7 +438,7 @@ static void set_rcv_slot_name(const char *slotname)
     SpinLockAcquire(&hashmdata->mutex);
     replIdx = hashmdata->current_repl;
     SpinLockRelease(&hashmdata->mutex);
-    if ((IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE || SS_DISASTER_MAIN_STANDBY_NODE)       
+    if ((IS_SHARED_STORAGE_STANDBY_CLUSTER_STANDBY_MODE || SS_DISASTER_MAIN_STANDBY_NODE)
             && replIdx >= MAX_REPLNODE_NUM) {
         replIdx = replIdx - MAX_REPLNODE_NUM;
     }
@@ -704,7 +714,7 @@ void RequestXLogStreaming(XLogRecPtr *recptr, const char *conninfo, ReplConnTarg
         set_rcv_slot_name(slotname);
         SpinLockAcquire(&walrcv->mutex);
     }
-    
+
     walrcv->startTime = now;
 
     /*

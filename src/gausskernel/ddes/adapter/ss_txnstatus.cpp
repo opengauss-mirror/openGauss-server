@@ -1,16 +1,14 @@
 /*
- * Copyright (c) 2022 Huawei Technologies Co.,Ltd.
- *
- * openGauss is licensed under Mulan PSL v2.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * openGauss-server is licensed under Mulan PSL v2.
  * You can use this software according to the terms and conditions of the Mulan PSL v2.
  * You may obtain a copy of Mulan PSL v2 at:
- *
  *          http://license.coscl.org.cn/MulanPSL2
- *
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND,
  * EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT,
  * MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
  * See the Mulan PSL v2 for more details.
+ *
  * ---------------------------------------------------------------------------------------
  *
  * ss_txnstatus.cpp
@@ -81,7 +79,7 @@ static TxnStatusEntry* dequeueLRUEntry(LRUQueue* queue)
         queue->head = queue->tail = NULL;
     } else {
         queue->tail = temp->prev;
-        queue->tail->next = NULL;   
+        queue->tail->next = NULL;
     }
     queue->usedCount--;
 
@@ -92,7 +90,7 @@ static TxnStatusEntry* dequeueLRUEntry(LRUQueue* queue)
     return temp;
 }
 
-/* 
+/*
  * Internal function, caller does eviction in advance if necessary.
  * Caller validates entry's TxnStatus values.
  */
@@ -158,7 +156,7 @@ uint32 XidHashCode(const TransactionId *xid)
  * Init TxnStatusLRU.
  */
 static void initTxnStatusLRU(uint32 size)
-{   
+{
     bool lruInited = false;
     uint32 lruSize = size / NUM_TXNSTATUS_CACHE_PARTITIONS;
     ereport(DEBUG1, (errmodule(MOD_SS_TXNSTATUS),
@@ -236,7 +234,7 @@ int TxnStatusCacheInsert(const TransactionId *xid, uint32 hashcode, CommitSeqNo 
     LRUQueue* queue = &t_thrd.dms_cxt.SSTxnStatusLRU[queueId];
     bool triggered = LRUGetUsage(queue) * 1.0 / LRUGetMax(queue) >= TXNSTATUS_CACHE_LRU_FFACTOR;
 
-    /* 
+    /*
      * Trigger LRU-based entry eviction on-demand: peek tail, rm hash, and then rm LRU.
      * Concurrency would occur were multiple xid insertions happen to evict the same xid,
      * subpartition of which is lockfree, resulting in either the 2nd eviction failure during
@@ -256,7 +254,7 @@ int TxnStatusCacheInsert(const TransactionId *xid, uint32 hashcode, CommitSeqNo 
                     (uint64)evictEntry->xid, queueId)));
         }
     }
-    
+
     /*
      * refer or insert an entry associated with this xid
      */
