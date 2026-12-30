@@ -304,14 +304,14 @@ bool ParseReplConnInfo(const char* ConnInfoList, int* InfoLength, ReplConnInfo* 
     char* ptr = NULL;
     int parsed = 0;
     int iplen = 0;
-    char tmp_localhost[IP_LEN] = {0};
+    char tmp_localhost[REPL_HOST_LEN] = {0};
     char cascadeToken[IP_LEN] = {0};
     char crossRegionToken[IP_LEN] = {0};
     int tmp_localport = 0;
-    char tmp_remotehost[IP_LEN] = {0};
+    char tmp_remotehost[REPL_HOST_LEN] = {0};
     int tmp_remoteport = 0;
     int tmp_remotenodeid = 0;
-    char tmp_remoteuwalhost[IP_LEN] = {0};
+    char tmp_remoteuwalhost[REPL_HOST_LEN] = {0};
     int tmp_remoteuwalport = 0;
     int cascadeLen = strlen("iscascade");
     int corssRegionLen = strlen("isCrossRegion");
@@ -351,13 +351,13 @@ bool ParseReplConnInfo(const char* ConnInfoList, int* InfoLength, ReplConnInfo* 
 
         token = strtok_r(ReplStr, ",", &p);
         while (token != NULL) {
-            rc = memset_s(tmp_localhost, IP_LEN, 0, sizeof(tmp_localhost));
+            rc = memset_s(tmp_localhost, sizeof(tmp_localhost), 0, sizeof(tmp_localhost));
             securec_check_c(rc, "\0", "\0");
 
-            rc = memset_s(tmp_remotehost, IP_LEN, 0, sizeof(tmp_remotehost));
+            rc = memset_s(tmp_remotehost, sizeof(tmp_remotehost), 0, sizeof(tmp_remotehost));
             securec_check_c(rc, "\0", "\0");
 
-            rc = memset_s(tmp_remoteuwalhost, IP_LEN, 0, sizeof(tmp_remoteuwalhost));
+            rc = memset_s(tmp_remoteuwalhost, sizeof(tmp_remoteuwalhost), 0, sizeof(tmp_remoteuwalhost));
             securec_check_c(rc, "\0", "\0");
 
             /* localhost */
@@ -381,10 +381,11 @@ bool ParseReplConnInfo(const char* ConnInfoList, int* InfoLength, ReplConnInfo* 
                 pNext++;
             }
 
-            rc = strncpy_s(tmp_localhost, IP_LEN, iter, iplen);
+            iplen = (iplen >= REPL_HOST_LEN) ? (REPL_HOST_LEN - 1) : iplen;
+            rc = strncpy_s(tmp_localhost, REPL_HOST_LEN, iter, iplen);
             securec_check_c(rc, "", "");
 
-            tmp_localhost[IP_LEN - 1] = '\0';
+            tmp_localhost[iplen] = '\0';
 
             /* localport */
             iter = strstr(token, "localport");
@@ -422,10 +423,11 @@ bool ParseReplConnInfo(const char* ConnInfoList, int* InfoLength, ReplConnInfo* 
                 iplen++;
                 pNext++;
             }
-            rc = strncpy_s(tmp_remotehost, IP_LEN, iter, iplen);
+            iplen = (iplen >= REPL_HOST_LEN) ? (REPL_HOST_LEN - 1) : iplen;
+            rc = strncpy_s(tmp_remotehost, REPL_HOST_LEN, iter, iplen);
             securec_check_c(rc, "", "");
 
-            tmp_remotehost[IP_LEN - 1] = '\0';
+            tmp_remotehost[iplen] = '\0';
 
             /* remoteport */
             iter = strstr(token, "remoteport");
@@ -470,10 +472,11 @@ bool ParseReplConnInfo(const char* ConnInfoList, int* InfoLength, ReplConnInfo* 
                         iplen++;
                         pNext++;
                     }
-                    rc = strncpy_s(tmp_remoteuwalhost, IP_LEN, iter, iplen);
+                    iplen = (iplen >= REPL_HOST_LEN) ? (REPL_HOST_LEN - 1) : iplen;
+                    rc = strncpy_s(tmp_remoteuwalhost, REPL_HOST_LEN, iter, iplen);
                     securec_check(rc, "", "");
 
-                    tmp_remoteuwalhost[IP_LEN - 1] = '\0';
+                    tmp_remoteuwalhost[iplen] = '\0';
                 }
             }
 
@@ -519,22 +522,22 @@ bool ParseReplConnInfo(const char* ConnInfoList, int* InfoLength, ReplConnInfo* 
             }
 
             /* copy the valus from tmp */
-            rc = strncpy_s(repl->localhost, IP_LEN, tmp_localhost, IP_LEN - 1);
+            rc = strncpy_s(repl->localhost, REPL_HOST_LEN, tmp_localhost, REPL_HOST_LEN - 1);
             securec_check_c(rc, "", "");
 
-            repl->localhost[IP_LEN - 1] = '\0';
+            repl->localhost[REPL_HOST_LEN - 1] = '\0';
             repl->localport = tmp_localport;
 
-            rc = strncpy_s(repl->remotehost, IP_LEN, tmp_remotehost, IP_LEN - 1);
+            rc = strncpy_s(repl->remotehost, REPL_HOST_LEN, tmp_remotehost, REPL_HOST_LEN - 1);
             securec_check_c(rc, "", "");
 
-            repl->remotehost[IP_LEN - 1] = '\0';
+            repl->remotehost[REPL_HOST_LEN - 1] = '\0';
             repl->remoteport = tmp_remoteport;
 
-            rc = strncpy_s(repl->remoteuwalhost, IP_LEN, tmp_remoteuwalhost, IP_LEN - 1);
+            rc = strncpy_s(repl->remoteuwalhost, REPL_HOST_LEN, tmp_remoteuwalhost, REPL_HOST_LEN - 1);
             securec_check_c(rc, "", "");
 
-            repl->remoteuwalhost[IP_LEN - 1] = '\0';
+            repl->remoteuwalhost[REPL_HOST_LEN - 1] = '\0';
             repl->remoteuwalport = tmp_remoteuwalport;
             repl->remotenodeid = tmp_remotenodeid;
 
@@ -1132,7 +1135,7 @@ int IsBeginWith(const char *str1, char *str2)
 }
 
 bool SsIsSkipPath(const char* dirname)
-{   
+{
     if (!ss_instance_config.dss.enable_dss) {
         return false;
     }
@@ -1209,7 +1212,7 @@ static void DeleteSubDataDir(const char* dirname)
                 continue;
             if (is_dss_file(dirname) && SsIsSkipPath(de->d_name))
                 continue;
-            
+
             rc = memset_s(fullpath, MAXPGPATH, 0, MAXPGPATH);
             securec_check_c(rc, "", "");
             /* others */
@@ -1321,11 +1324,11 @@ static void DeleteSubDataDir(const char* dirname)
                     strcmp(de->d_name, "disc_readonly_test") == 0 || strcmp(de->d_name, ssl_cert_file) == 0 ||
                     strcmp(de->d_name, ssl_key_file) == 0 || strcmp(de->d_name, ssl_ca_file) == 0 ||
                     strcmp(de->d_name, ssl_crl_file) == 0 || strcmp(de->d_name, ssl_cipher_file) == 0 ||
-                    strcmp(de->d_name, ssl_rand_file) == 0 || 
+                    strcmp(de->d_name, ssl_rand_file) == 0 ||
 #ifdef USE_TASSL
                     strcmp(de->d_name, ssl_enc_cert_file) == 0 || strcmp(de->d_name, ssl_enc_key_file) == 0 ||
                     strcmp(de->d_name, ssl_enc_cipher_file) == 0 || strcmp(de->d_name, ssl_enc_rand_file) == 0 ||
-#endif 
+#endif
                     strcmp(de->d_name, "rewind_lable") == 0 || strcmp(de->d_name, "gs_gazelle.conf") == 0 ||
                     (g_is_obsmode && strcmp(de->d_name, "base.tar.gz") == 0) ||
                     (g_is_obsmode && strcmp(de->d_name, "pg_hba.conf") == 0)||
@@ -1333,7 +1336,7 @@ static void DeleteSubDataDir(const char* dirname)
                     (IS_CROSS_CLUSTER_BUILD && strcmp(de->d_name, "pg_hba.conf") == 0) ||
                     strcmp(de->d_name, "pg_hba.conf.old") == 0)
                     continue;
-                
+
                 /* Skip paxos index files for building process will write them */
                 if (enableDCF && ((strcmp(de->d_name, "paxosindex") == 0) ||
                     (strcmp(de->d_name, "paxosindex.backup") == 0)))
@@ -1375,7 +1378,7 @@ void delete_datadir(const char* dirname)
         pg_log(PG_WARNING, _("input parameter is NULL.\n"));
         exit(1);
     }
-    
+
     nRet = snprintf_s(fullpath, MAXPGPATH, sizeof(fullpath) - 1, "%s/pg_tblspc", dirname);
     securec_check_ss_c(nRet, "", "");
 
@@ -1579,7 +1582,7 @@ void get_slot_name(char* slotname, size_t len)
             int repl_arr_length = 0;
             bool parseOk = ParseReplConnInfo(conninfo_global[g_replconn_idx], &repl_arr_length, &repl_conn_info);
             if (parseOk) {
-                errorno = snprintf_s(slotname, len, len - 1, "%s_%s_%d", pgxcnodename, repl_conn_info.localhost, 
+                errorno = snprintf_s(slotname, len, len - 1, "%s_%s_%d", pgxcnodename, repl_conn_info.localhost,
                     repl_conn_info.localport);
                 securec_check_ss_c(errorno, "", "");
             }
@@ -1628,7 +1631,7 @@ bool GetPaxosValue(const char *filename)
     }
 
     if ((optlines = readfile(filename)) != nullptr) {
-        line_index = find_gucoption((const char**)optlines, 
+        line_index = find_gucoption((const char**)optlines,
                                     paxosPara, nullptr, nullptr, &optvalue_off, &optvalue_len);
         if (INVALID_LINES_IDX != line_index) {
             if (strcmp("true\n", optlines[line_index] + optvalue_off) == 0 ||
