@@ -54,7 +54,11 @@
 
 DECLARE_LOGGER(LlvmHelpers, JitExec)
 
-struct NumericEquals : public std::binary_function<Datum, Datum, bool> {
+// C++17 统一适配（2026-11-25）：std::binary_function 在 C++17 已从标准库移除，以内联 typedef 等价替换基类
+struct NumericEquals {
+    using first_argument_type = Datum;
+    using second_argument_type = Datum;
+    using result_type = bool;
     inline bool operator()(const Datum& lhs, const Datum& rhs) const
     {
         Datum res = DirectFunctionCall2(numeric_eq, lhs, rhs);
@@ -62,7 +66,10 @@ struct NumericEquals : public std::binary_function<Datum, Datum, bool> {
     }
 };
 
-struct NumericHash : public std::unary_function<Datum, size_t> {
+// C++17 统一适配（2026-11-25）：std::unary_function 在 C++17 已从标准库移除，以内联 typedef 等价替换基类
+struct NumericHash {
+    using argument_type = Datum;
+    using result_type = size_t;
     inline size_t operator()(const Datum& arg) const
     {
         Numeric num = DatumGetNumeric(arg);
@@ -84,7 +91,11 @@ struct NumericHash : public std::unary_function<Datum, size_t> {
     }
 };
 
-struct VarcharEquals : public std::binary_function<Datum, Datum, bool> {
+// C++17 统一适配：同 NumericEquals
+struct VarcharEquals {
+    using first_argument_type = Datum;
+    using second_argument_type = Datum;
+    using result_type = bool;
     inline bool operator()(const Datum& lhs, const Datum& rhs) const
     {
         Datum res = DirectFunctionCall2(bpchareq, lhs, rhs);
@@ -92,7 +103,10 @@ struct VarcharEquals : public std::binary_function<Datum, Datum, bool> {
     }
 };
 
-struct VarcharHash : public std::unary_function<Datum, size_t> {
+// C++17 统一适配：同 NumericHash
+struct VarcharHash {
+    using argument_type = Datum;
+    using result_type = size_t;
     inline size_t operator()(const Datum& arg) const
     {
         bytea* text = DatumGetByteaP(arg);

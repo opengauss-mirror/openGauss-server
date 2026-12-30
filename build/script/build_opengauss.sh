@@ -72,7 +72,13 @@ while [ $# -gt 0 ]; do
                 echo "no given binarylib directory values"
                 exit 1
             fi
-            binarylib_dir=$2
+            # 校验并归一化为绝对路径：cmake_compile.sh 后续 cd 到独立构建目录执行 cmake，
+            # 并将本值 export 为 THIRD_BIN_PATH（$ENV{THIRD_BIN_PATH} 消费），相对路径会错位
+            if [ ! -d "$2" ]; then
+                echo "binarylib directory does not exist: $2"
+                exit 1
+            fi
+            binarylib_dir=$(realpath "$2")
             shift 2
             ;;
         -pkg)

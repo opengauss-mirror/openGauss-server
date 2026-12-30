@@ -70,8 +70,10 @@ if("$ENV{GCC_VERSION}" STREQUAL "")
     execute_process(COMMAND gcc --version OUTPUT_VARIABLE GCC_VERSION_INFO OUTPUT_STRIP_TRAILING_WHITESPACE)
     string(REPLACE "\n" ";" GCC_VERSION_INFO_TMP ${GCC_VERSION_INFO})
     list(GET GCC_VERSION_INFO_TMP 0 GCC_VERSION_INFO_FIRSTLINE)
-    string(REPLACE " " ";" GCC_VERSION_INFO_LIST ${GCC_VERSION_INFO_FIRSTLINE})
-    list(POP_BACK GCC_VERSION_INFO_LIST GCC_VERSION)
+    # 容器化适配（与上游差异）：本工具链 banner 形如 "gcc (GCC) 14.3.1 20250523"，
+    # 上游按空格切分取最后一个字段，拿到的是编译日期 20250523，版本号识别直接失效；
+    # 改为从首行提取第一个 x.y.z 版本号
+    string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" GCC_VERSION "${GCC_VERSION_INFO_FIRSTLINE}")
 else()
     set(GCC_VERSION $ENV{GCC_VERSION})
 endif()
@@ -85,6 +87,13 @@ elseif("${GCC_VERSION}" STREQUAL "10.3.1")
 elseif("${GCC_VERSION}" STREQUAL "10.3.0")
     set(GCC_VERSION_LIT 10.3)
     set(LIBSTD_SUB_VERSION 28)
+elseif("${GCC_VERSION}" STREQUAL "14.3.1")
+    # 容器化适配（与上游差异）：openEuler fork gcc-14 分支自报 14.3.1，GNU 官方包自报 14.3.0；
+    # 上游只映射 7.3/10.3，14.3 未映射会让 GCC_VERSION_LIT 为空、GCC_LIB_PATH 退化成
+    # buildtools/gcc/gcc（不存在），install 阶段拷不到 libgcc_s / libgomp / libstdc++
+    set(GCC_VERSION_LIT 14.3)
+elseif("${GCC_VERSION}" STREQUAL "14.3.0")
+    set(GCC_VERSION_LIT 14.3)
 endif()
 
 if("$ENV{BUILD_TUPLE}" STREQUAL "")

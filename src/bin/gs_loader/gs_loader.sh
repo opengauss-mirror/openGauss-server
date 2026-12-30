@@ -1038,7 +1038,7 @@ function main()
         load_one_datafile "${loader_datafiles[$i]}" "${loader_badfiles[$i]}" "${loader_discardfiles[$i]}"
     done
 
-    gs_loader_table_name=$(cat ${gs_loader_file_tmp}|grep "\COPY" | awk '{print $2}')
+    gs_loader_table_name=$(cat ${gs_loader_file_tmp}|grep "COPY" | awk '{print $2}')
 
     end_time=$(date "+%Y-%m-%d %H:%M:%S.%3N")
 

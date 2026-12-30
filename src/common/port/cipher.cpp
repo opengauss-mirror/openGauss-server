@@ -1357,13 +1357,14 @@ char* SEC_decodeBase64(const char* pucInBuf, GS_UINT32* pulOutBufLen)
     }
     bio = BIO_push(b64, bio);
 
-    *pulOutBufLen = BIO_read(bio, out_str, in_len);
-    if (*pulOutBufLen <= 0) {
+    int readLen = BIO_read(bio, out_str, in_len);
+    if (readLen <= 0) {
         OPENSSL_free(out_str);
         out_str = NULL;
         BIO_free_all(bio);
         return NULL;
     }
+    *pulOutBufLen = (GS_UINT32)readLen;
     out_str[*pulOutBufLen] = '\0';
 
     BIO_free_all(bio);

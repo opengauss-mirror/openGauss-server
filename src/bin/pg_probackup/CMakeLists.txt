@@ -22,6 +22,9 @@ set(TGT_probackup_INC ${ZLIB_INCLUDE_PATH} ${LZ4_INCLUDE_PATH} ${ZSTD_INCLUDE_PA
 set(probackup_DEF_OPTIONS ${MACRO_OPTIONS} -DFRONTEND -DGS_PROBACKUP_BUILD -DHAVE_LIBZ)
 set(probackup_COMPILE_OPTIONS ${PROTECT_OPTIONS} ${BIN_SECURE_OPTIONS} ${OS_OPTIONS} ${WARNING_OPTIONS} ${OPTIMIZE_OPTIONS} ${CHECK_OPTIONS})
 set(probackup_LINK_OPTIONS ${BIN_LINK_OPTIONS})
+# aws-sdk-cpp 1.11.712 的 libaws-cpp-sdk-core.so 依赖 aws-crt-cpp 等动态库（DT_NEEDED），
+# ld 解析 DT_NEEDED 只查 -rpath-link/-rpath，不查 -L
+list(APPEND probackup_LINK_OPTIONS "-Wl,-rpath-link,${AWSSDK_LIB_PATH}")
 set(probackup_LINK_LIBS libpgcommon.a libelog.a libpgport.a -lcrypt -ldl -lm -lssl -lcrypto -l${SECURE_C_CHECK} -lrt -lz -lminiunz -llz4 -lpq -lpagecompression -lzstd -laws-cpp-sdk-core -laws-cpp-sdk-s3)
 if(NOT "${ENABLE_LITE_MODE}" STREQUAL "ON")
     list(APPEND probackup_LINK_LIBS -lgssapi_krb5_gauss -lgssrpc_gauss -lkrb5_gauss -lkrb5support_gauss -lk5crypto_gauss -lcom_err_gauss)

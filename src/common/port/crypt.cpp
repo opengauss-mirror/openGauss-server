@@ -1275,7 +1275,9 @@ extern char* __bcrypt(const char*, const char*);   /* XXX */
 #ifdef WIN32
 char* crypt(const char* key, const char* setting)
 #else
-char* crypt(const char* key, const char* setting) throw()
+// C++17 统一适配（2026-11-25）：移除 throw() 动态异常规格——C++17 已弃用且与 port.h 无异常规格声明失配；
+// 头文件为 C/C++ 双语，不能加 noexcept，两侧统一为无异常规格声明
+char* crypt(const char* key, const char* setting)
 #endif /* WIN32 */
 {
     char* encp = NULL;

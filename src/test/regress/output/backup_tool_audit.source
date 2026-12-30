@@ -37,6 +37,6 @@ create database gs_dump_audit;
 \! GAUSSLOG=@abs_bindir@/audit; rm -rf $GAUSSLOG
 -- gs_dump with password
 \! export GAUSSLOG=@abs_bindir@/audit; @abs_bindir@/gs_dump "postgresql://asdasd" >/dev/null 2>&1
-\! GAUSSLOG=@abs_bindir@/audit; grep -rc "\[FAILURE\].*gs_dump postgresql:\/\/\*\*\*\*\*\*" $GAUSSLOG/bin/gs_dump/audit*
+\! GAUSSLOG=@abs_bindir@/audit; grep -rc "\[FAILURE\].*gs_dump postgresql://\*\*\*\*\*\*" $GAUSSLOG/bin/gs_dump/audit*
 1
 \! GAUSSLOG=@abs_bindir@/audit; rm -rf $GAUSSLOG

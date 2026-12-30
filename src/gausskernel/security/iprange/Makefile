@@ -60,7 +60,7 @@ uninstall:
 	rm -f '$(DESTDIR)$(libdir)/libiprange.a'
 
 libiprange.so: $(OBJS)
-	$(CXX) -std=c++11  $(CPPFLAGS) -fPIC -shared -c iprange.cpp -o $(target)
+	$(CXX) -std=$(GAUSS_CXX_STD)  $(CPPFLAGS) -fPIC -shared -c iprange.cpp -o $(target)
 
 iprange: libiprange.so
 	mv *.so $(top_builddir)/../distribute/test/ut/lib

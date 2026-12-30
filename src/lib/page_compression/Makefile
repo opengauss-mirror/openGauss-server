@@ -35,8 +35,8 @@ ifneq "$(MAKECMDGOALS)" "clean"
   endif
 endif
 
-override CPPFLAGS := $(filter-out -fPIE, $(CPPFLAGS)) -fPIC -DFRONTEND -I. -I$(LZ4_INCLUDE_PATH) -std=c++14 # backend/utils/errcodes.h
-override CFLAGS := $(filter-out -fPIE, $(CFLAGS)) -fPIC -DFRONTEND -I. -I$(LZ4_INCLUDE_PATH) -std=c++14 # backend/utils/errcodes.h
+override CPPFLAGS := $(filter-out -fPIE, $(CPPFLAGS)) -fPIC -DFRONTEND -I. -I$(LZ4_INCLUDE_PATH) -std=$(GAUSS_CXX_STD) # backend/utils/errcodes.h
+override CFLAGS := $(filter-out -fPIE, $(CFLAGS)) -fPIC -DFRONTEND -I. -I$(LZ4_INCLUDE_PATH) -std=$(GAUSS_CXX_STD) # backend/utils/errcodes.h
 
 OBJS = PageCompression.o
 

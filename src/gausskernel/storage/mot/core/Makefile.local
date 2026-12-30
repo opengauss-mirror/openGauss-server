@@ -12,6 +12,8 @@
 # MERCHANTABILITY OR FIT FOR A PARTICULAR PURPOSE.
 # See the Mulan PSL v2 for more details.
 # ---------------------------------------------------------------------------------------
+# C++17 统一适配（2026-11-26）：MOT 独立标准开关（gnu 方言，asm 扩展需要），?= 允许命令行覆盖
+GAUSS_MOT_CXX_STD ?= gnu++17
 #
 # Makefile.local
 #     Makefile for the MOT storage engine core components
@@ -71,15 +73,20 @@ endif
 PLATFORM_ARCH = $(shell uname -m)
 ifeq ($(PLATFORM_ARCH),aarch64)
 	ifeq ($(findstring __ARM_NO_LSE,$(CFLAGS)),)
-		#CFLAGS += -std=gnu++11 -march=armv8.2-a+crc -Wall -Wextra -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
-		CFLAGS += -std=gnu++11 -march=armv8.2-a+crc -w -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
+		#CFLAGS += -std=$(GAUSS_MOT_CXX_STD) -march=armv8.2-a+crc -Wall -Wextra -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
+		CFLAGS += -std=$(GAUSS_MOT_CXX_STD) -march=armv8.2-a+crc -w -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
 	else
-		CFLAGS += -std=gnu++11 -march=armv8-a+crc -w -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
+		CFLAGS += -std=$(GAUSS_MOT_CXX_STD) -march=armv8-a+crc -w -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
 	endif
 else
-	#CFLAGS += -std=gnu++11 -march=native -mcx16 -Wall -Wextra -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
-	CFLAGS += -std=gnu++11 -mcx16 -w -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
+	#CFLAGS += -std=$(GAUSS_MOT_CXX_STD) -march=native -mcx16 -Wall -Wextra -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
+	CFLAGS += -std=$(GAUSS_MOT_CXX_STD) -mcx16 -w -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC
 endif
+
+# C++17 适配（2026-11-26）：与 cmake 通道 mot/core/CMakeLists.txt 同一垫片头——MOT 源码
+# 裸用 find/find_if/for_each，gnu++17 下失去旧头链的全局名注入（runbook §7.3.4），
+# 经 -include 前置包含注入 using 声明；LDFLAGS 经下方 += $(CFLAGS) 同步带上
+CFLAGS += -include $(top_srcdir)/src/gausskernel/storage/mot/mot_cxx17_compat.h
 
 CFLAGS += $(INCLUDE)
 CFLAGS += -g
@@ -133,9 +140,9 @@ ifeq ($(ISOLATION), yes)
 endif
 
 ifeq ($(PLATFORM_ARCH),aarch64)
-	LDFLAGS = -Wall -L. -pthread -lrt -std=gnu++11 -latomic
+	LDFLAGS = -Wall -L. -pthread -lrt -std=$(GAUSS_MOT_CXX_STD) -latomic
 else
-	LDFLAGS = -Wall -L. -L../libs -pthread -lrt -std=gnu++11 -latomic
+	LDFLAGS = -Wall -L. -L../libs -pthread -lrt -std=$(GAUSS_MOT_CXX_STD) -latomic
 endif
 
 ifeq ($(ALLOCATOR),jemalloc)

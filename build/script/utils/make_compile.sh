@@ -14,10 +14,14 @@
 #######################################################################
 function gaussdb_pkg_pre_clean()
 {
-    if [ -d "$BUILD_DIR" ]; then
+    # 增量编译（与上游唯一差异）：SERVER_INCREMENTAL=1 时保留上次的安装目录
+    # mppdb_temp_install，全量模式仍按上游先清空
+    if [ "${SERVER_INCREMENTAL:-0}" != "1" ] && [ -d "$BUILD_DIR" ]; then
         rm -rf $BUILD_DIR
     fi
-    if [ -d "$LOG_FILE" ]; then
+    # 上游此处的 -d 判据永远不成立（日志是文件不是目录），导致 makemppdb_pkg.log
+    # 跨轮次不断追加，旧轮次的报错会混进本轮日志；改为 -f，每轮构建从空日志开始
+    if [ -f "$LOG_FILE" ]; then
         rm -rf $LOG_FILE
     fi
 }
@@ -149,7 +153,36 @@ function install_gaussdb()
         die "the product mode can only be opengauss, lite, finance!"
     fi
 
-    #configure
+    # 增量编译（与上游唯一差异）：SERVER_INCREMENTAL=1 且上次 configure 的结果仍有效
+    # （src/Makefile.global 存在且已注入 gcc14 降级项）时，跳过 make distclean 与 configure。
+    # 仅用于“改代码后重编”；改 configure 参数、公共头文件或编译选项时必须全量。
+    # 额外校验 pg_config.h 已带 ENABLE_MOT：3+1 门禁共用一套 MOT 产物，缺该宏说明
+    # 上次是无 MOT 构建（如从 --disable-mot 切换而来），必须重新 configure 全量重编
+    incremental_skip_config=0
+    if [ "${SERVER_INCREMENTAL:-0}" = "1" ] && [ -f src/Makefile.global ] \
+        && grep -q -- '^[[:space:]]*mywarningflags=.*-Wno-error=template-id-cdtor' src/Makefile.global \
+        && grep -q -- '^#define ENABLE_MOT' src/include/pg_config.h 2>/dev/null; then
+        incremental_skip_config=1
+        echo "Incremental build: skip make distclean and configure." >> "$LOG_FILE" 2>&1
+    fi
+
+    # datavec AVX-512 分派绕行（源码零修改，与 cmake 通道同一逃生门）：
+    # x86_64 + gcc>=11 时 halfvec.h 启用 USE_DISPATCH，但 TARGET_AVX512_POPCOUNT 属性
+    # 在 openGauss 导入时丢失，datavec/bitutils.cpp 编译必报 "target specific option
+    # mismatch"；用源码自带的 DISABLE_DISPATCH 关闭分派，退回标量 popcount（功能不变）。
+    # 注意不能靠 export CXXFLAGS：Makefile.global 中 "CXXFLAGS = @CFLAGS@"，只取
+    # configure 的 CFLAGS，env CXXFLAGS 不参与，故在 configure 生成后改文件（见下）
+    avx_escape=0
+    if [ "$(uname -m)" = "x86_64" ]; then
+        gcc_major=$(gcc -dumpversion | cut -d. -f1)
+        if [ "${gcc_major}" -ge 11 ]; then
+            avx_escape=1
+            echo "DISABLE_DISPATCH enabled (x86_64 + gcc${gcc_major}: kernel datavec AVX-512 dispatch is broken, fallback to scalar popcount)" >> "$LOG_FILE" 2>&1
+        fi
+    fi
+
+    #configure（块内缩进保持上游原样，以缩小与上游的 diff）
+    if [ "${incremental_skip_config}" = "0" ]; then
     make distclean -sj >> "$LOG_FILE" 2>&1
 
     echo "Begin configure." >> "$LOG_FILE" 2>&1
@@ -178,6 +211,10 @@ function install_gaussdb()
         GAUSSDB_EXTRA_FLAGS=" "
 
         if [[ "$PLATFORM_ARCH"x == "x86_64"x || "$PLATFORM_ARCH"x == "aarch64"x ]] ; then
+            # 3+1 门禁共用一套构建产物：A/B/C 三分片与 M（MOT 专项，parallel_schedule20）
+            # 都跑在这一套产物上，故 MOT 必须编入（与社区 master 的 ENABLE_MOT_SERVER=ON 对齐）。
+            # mot/without_mot_server 期望基于无 MOT 构建的 "mot_server does not exist" 等输出，
+            # 本套产物下该用例需按门禁剔除口径单独处理，不能靠关闭 MOT 换取它通过——关闭后 M 路整批失败。
             extra_config_opt+=" --enable-mot --enable-bbox --enable-htap"
         fi
         
@@ -238,18 +275,55 @@ function install_gaussdb()
     fi
     echo "End configure" >> "$LOG_FILE" 2>&1
 
+    # gcc 14 兼容（与上游唯一差异）：内核大量 TU 直接 include binarylibs 中的 llvm 12.0.1 头文件，
+    # LLVM 12 早于 gcc 13/14 的头文件自包含清理与告警升级，下列告警在 -Werror 下会中断编译，
+    # 此处统一降级为 warning（仅这些已知项，其余 -Werror 语义不变）。
+    # 必须并入 mywarningflags 定义末尾，不能追加 CXXFLAGS：codegen 等 4 个子目录的 Makefile
+    # 会在 include 之后再 override mywarningflags 并 append 到 CXXFLAGS 末尾，使 -Werror
+    # 位于降级项之后重新生效（gcc 按顺序处理，后者覆盖前者）
+    if ! grep -q -- '^[[:space:]]*mywarningflags=.*-Wno-error=template-id-cdtor' src/Makefile.global; then
+        sed -i 's|^\([[:space:]]*mywarningflags=.*\)$|\1 -Wno-error=template-id-cdtor -Wno-error=dangling-reference -Wno-error=array-bounds -Wno-error=return-local-addr -Wno-error=deprecated-declarations -Wno-error=enum-int-mismatch|' src/Makefile.global
+        echo "Add gcc14 llvm12 warning downgrade flags into mywarningflags of src/Makefile.global" >> "$LOG_FILE" 2>&1
+    fi
+    fi  # incremental_skip_config
+
+    # 把 DISABLE_DISPATCH 追加进生成后的 Makefile.global（CXXFLAGS 由 @CFLAGS@ 展开，
+    # env 无法注入）；datavec/Makefile 用 "override CXXFLAGS := ... $(CXXFLAGS)" 继承，
+    # 能作用到 bitutils.cpp；grep 守卫使增量构建重跑时不会重复追加
+    if [ "${avx_escape}" = "1" ] && [ -f src/Makefile.global ] \
+        && ! grep -q -- '^CXXFLAGS = .*DISABLE_DISPATCH' src/Makefile.global; then
+        sed -i 's/^CXXFLAGS = /CXXFLAGS = -DDISABLE_DISPATCH /' src/Makefile.global
+        echo "Append -DDISABLE_DISPATCH to CXXFLAGS in src/Makefile.global" >> "$LOG_FILE" 2>&1
+    fi
+
     echo "Begin make install MPPDB server" >> "$LOG_FILE" 2>&1
-    make clean >> "$LOG_FILE" 2>&1
+    # 失败时自动提取错误摘要（与 cmake_compile.sh dump_build_errors 同款）
+    dump_build_errors() {
+        echo "===== [auto] build error summary begin =====" >> "$LOG_FILE" 2>&1
+        grep -nE 'error[^a-zA-Z]|Error [0-9]|undefined reference|collect2|fatal|No such file|cannot find' \
+            "$LOG_FILE" 2>/dev/null \
+            | grep -vE 'warning|Werror=|Built target|Building CXX|Building C|/error/|utils_error|_error\.dir' \
+            | tail -30 >> "$LOG_FILE" 2>&1
+        echo "===== [auto] build error summary end =====" >> "$LOG_FILE" 2>&1
+    }
+    # 增量编译：跳过 make clean，由 make 按时间戳判断需重编的对象
+    if [ "${SERVER_INCREMENTAL:-0}" = "1" ]; then
+        echo "Incremental build: skip make clean." >> "$LOG_FILE" 2>&1
+    else
+        make clean >> "$LOG_FILE" 2>&1
+    fi
 
     export GAUSSHOME=${BUILD_DIR}
     export LD_LIBRARY_PATH=${BUILD_DIR}/lib:${BUILD_DIR}/lib/postgresql:${LD_LIBRARY_PATH}
-    make -sj 20 >> "$LOG_FILE" 2>&1
-    make install -sj 8 >> "$LOG_FILE" 2>&1
+    # 容器化适配（与上游唯一差异）：并行度由 SERVER_JOBS 控制，未设置时保持上游的 20
+    make -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
+    make install -sj ${SERVER_JOBS:-8} >> "$LOG_FILE" 2>&1
     if [ $? -ne 0 ]; then
         make install >> "$LOG_FILE" 2>&1
         if [ $? -ne 0 ]; then
             make install >> "$LOG_FILE" 2>&1
             if [ $? -ne 0 ]; then
+                dump_build_errors
                 die "make install failed."
             fi
         fi
@@ -257,8 +331,8 @@ function install_gaussdb()
     
     cd "$ROOT_DIR/contrib/pg_upgrade_support"
     make clean >> "$LOG_FILE" 2>&1
-    make -sj >> "$LOG_FILE" 2>&1
-    make install -sj >> "$LOG_FILE" 2>&1
+    make -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
+    make install -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
     echo "End make install MPPDB" >> "$LOG_FILE" 2>&1
 
     ASSESSMENT_DIR=$ROOT_DIR/contrib/assessment
@@ -328,20 +402,20 @@ function install_gaussdb()
 
     cd "$XLOG_DUMP_DIR"
     make clean >> "$LOG_FILE" 2>&1
-    make -sj >> "$LOG_FILE" 2>&1
-    make install -sj >> "$LOG_FILE" 2>&1
+    make -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
+    make install -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
     echo "End make install xlog_dump" >> "$LOG_FILE" 2>&1
 
     cd "$PAGE_HACK_DIR"
     make clean >> "$LOG_FILE" 2>&1
-    make -sj >> "$LOG_FILE" 2>&1
-    make install -sj >> "$LOG_FILE" 2>&1
+    make -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
+    make install -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
     echo "End make install pagehack" >> "$LOG_FILE" 2>&1
 
     cd "$ARCH_CLEAN_DIR"
     make clean >> "$LOG_FILE" 2>&1
-    make -sj >> "$LOG_FILE" 2>&1
-    make install -sj >> "$LOG_FILE" 2>&1
+    make -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
+    make install -sj ${SERVER_JOBS:-20} >> "$LOG_FILE" 2>&1
     echo "End make install archivecleanup" >> "$LOG_FILE" 2>&1
 
     chmod 444 ${BUILD_DIR}/bin/cluster_guc.conf

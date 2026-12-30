@@ -22,6 +22,8 @@ declare not_optimized=''
 declare config_file=''
 declare product_mode='opengauss'
 declare extra_config_opt=''
+declare build_with_tassl=''
+declare cmake_opt_val=''
 
 declare -a DEPENDENCIES_YUM_COMMON=(
     "libedit-devel"
@@ -40,6 +42,7 @@ declare -a DEPENDENCIES_YUM_COMMON=(
     "patch"
     "readline-devel"
     "openblas-devel"
+    "perl-IPC-Cmd"
     "which"
     "python3"
 )
@@ -51,6 +54,26 @@ declare -a DEPENDENCIES_YUM_CENTOS7=(
 
 declare -a DEPENDENCIES_YUM_EULER=(
     "dkms"
+)
+
+# apt(Ubuntu/Debian) 与 DEPENDENCIES_YUM_COMMON 对齐的等价包名
+declare -a DEPENDENCIES_APT=(
+    "libedit-dev"
+    "libxml2-dev"
+    "liblz4-dev"
+    "libnuma-dev"
+    "unixodbc-dev"
+    "make"
+    "binutils"
+    "libaio-dev"
+    "flex"
+    "bison"
+    "libncurses-dev"
+    "libc6-dev"
+    "patch"
+    "libreadline-dev"
+    "libopenblas-dev"
+    "python3"
 )
 
 declare missing_deps=()
@@ -65,7 +88,7 @@ function print_help()
     echo "Usage: $0 [OPTION]
     -h|--help                         show help information
     -m|--version_mode                 this values of paramenter is debug, release, memcheck or mini, the default value is release
-    -3rd|--binarylib_dir              the parent directory of binarylibs
+    -3rd|--binarylib_dir              the directory of third party binarylibs (binarylibs root)
     -pkg|--package                    (deprecated option)package the project,by default, only compile the project
     -wrap|--wrap_binaries             wrop up the project binaries. By default, only compile the project
     -nopt|--not_optimized             on kunpeng platform, like 1616 version, without LSE optimized
@@ -146,7 +169,12 @@ check_dependencies() {
 
         if [ "$pkg_manager" == "yum" ]; then
             echo -e "\nPlease install the missing dependencies using:" >&2
-            echo "sudo yum install -y ${missing_deps[*]}" >&2
+            if printf '%s\n' "${missing_deps[@]}" | grep -q '^epel-release$'; then
+                # openblas-devel 依赖 EPEL 源：须先启用 epel-release 再装其余（同一 yum 事务无法解析）
+                echo "sudo yum install -y epel-release && sudo yum install -y ${missing_deps[*]}" >&2
+            else
+                echo "sudo yum install -y ${missing_deps[*]}" >&2
+            fi
         elif [ "$pkg_manager" == "apt" ]; then
             echo -e "\nPlease install the missing dependencies using:" >&2
             echo "sudo apt-get install -y ${missing_deps[*]}" >&2
@@ -179,7 +207,13 @@ while [ $# -gt 0 ]; do
                 echo "no given binarylib directory values"
                 exit 1
             fi
-            build_binarylib_dir=$2
+            # 提前校验并归一化为绝对路径：本脚本随后 cd build/script，下游 cmake 在独立构建
+            # 目录执行并按 $ENV{THIRD_BIN_PATH} 消费，相对路径在不同 CWD 下解析不一致
+            if [ ! -d "$2" ]; then
+                echo "binarylib directory does not exist: $2"
+                exit 1
+            fi
+            build_binarylib_dir=$(realpath "$2")
             shift 2
             ;;
         -nopt|--not_optimized)
@@ -249,7 +283,7 @@ ROOT_DIR=$(cd $(dirname "${BASH_SOURCE[0]}") && pwd)
 echo "ROOT_DIR : $ROOT_DIR"
 cd build/script
 chmod a+x build_opengauss.sh
-./build_opengauss.sh -m ${build_version_mode} -3rd ${build_binarylib_dir} ${not_optimized} -pkg server ${build_with_tassl} -pm ${product_mode} ${extra_config_opt} -bs ${block_size} ${build_by_cmake} ${cmake_opt_val}
+./build_opengauss.sh -m ${build_version_mode} -3rd "${build_binarylib_dir}" ${not_optimized} -pkg server ${build_with_tassl} -pm ${product_mode} ${extra_config_opt} -bs ${block_size} ${build_by_cmake} ${cmake_opt_val}
 if [ $? -ne 0 ]; then
     echo "build_opengauss.sh failed, aborting."
     exit 1
@@ -258,9 +292,9 @@ fi
 if [ "${wrap_binaries}"X = "YES"X ]; then
     chmod a+x package_opengauss.sh
     if [ X$config_file = "X" ];then
-        ./package_opengauss.sh -3rd ${build_binarylib_dir} -m ${build_version_mode} -pm ${product_mode}
+        ./package_opengauss.sh -3rd "${build_binarylib_dir}" -m ${build_version_mode} -pm ${product_mode}
     else
-        ./package_opengauss.sh -3rd ${build_binarylib_dir} -m ${build_version_mode} -f ${config_file} -pm ${product_mode}
+        ./package_opengauss.sh -3rd "${build_binarylib_dir}" -m ${build_version_mode} -f ${config_file} -pm ${product_mode}
     fi
 fi
 exit 0

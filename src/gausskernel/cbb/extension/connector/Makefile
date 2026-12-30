@@ -39,6 +39,6 @@ include $(top_builddir)/src/Makefile.global
 endif
 
 odbc.o:
-	$(CC) $(CXXFLAGS) $(CPPFLAGS) -std=c++11 -c odbc.cpp
+	$(CC) $(CXXFLAGS) $(CPPFLAGS) -std=$(GAUSS_CXX_STD) -c odbc.cpp
 
 include $(top_srcdir)/src/gausskernel/common.mk
