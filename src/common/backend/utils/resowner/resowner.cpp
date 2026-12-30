@@ -2222,6 +2222,11 @@ void ResourceOwnerForgetPartitionMapRef(ResourceOwner owner, PartitionMap* partm
 
 void ResourceOwnerRememberGMemContext(ResourceOwner owner, MemoryContext memcontext)
 {
+    /* owner can be NULL when called from a thread without an active transaction */
+    if (owner == NULL) {
+        return;
+    }
+
     Assert(owner->nglobalMemContext < owner->maxGlobalMemContexts);
     owner->globalMemContexts[owner->nglobalMemContext] = memcontext;
     owner->nglobalMemContext++;
@@ -2229,6 +2234,11 @@ void ResourceOwnerRememberGMemContext(ResourceOwner owner, MemoryContext memcont
 
 void ResourceOwnerForgetGMemContext(ResourceOwner owner, MemoryContext memcontext)
 {
+    /* owner can be NULL when called from a thread without an active transaction */
+    if (owner == NULL) {
+        return;
+    }
+
     MemoryContext* gMemContexts = owner->globalMemContexts;
     int num = owner->nglobalMemContext - 1;
 
@@ -2251,6 +2261,11 @@ void ResourceOwnerForgetGMemContext(ResourceOwner owner, MemoryContext memcontex
 
 void ResourceOwnerEnlargeGMemContext(ResourceOwner owner)
 {
+    /* owner can be NULL when called from a thread without an active transaction */
+    if (owner == NULL) {
+        return;
+    }
+
     int newmax;
 
     if (owner->nglobalMemContext < owner->maxGlobalMemContexts)
