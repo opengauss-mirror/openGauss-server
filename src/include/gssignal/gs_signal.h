@@ -44,7 +44,8 @@ typedef enum GsSignalCheckType {
     SIGNAL_CHECK_NONE,
     SIGNAL_CHECK_EXECUTOR_STOP,
     SIGNAL_CHECK_STREAM_STOP,
-    SIGNAL_CHECK_SESS_KEY
+    SIGNAL_CHECK_SESS_KEY,
+    SIGNAL_CHECK_BACKTRACE
 } GsSignalCheckType;
 
 /* the struct of signal check */

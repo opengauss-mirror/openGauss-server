@@ -86,15 +86,22 @@ NON_EXEC_STATIC void stack_perf_main()
     u_sess->proc_cxt.MyProcPort->SessionStartTime = GetCurrentTimestamp();
     pgstat_report_appname("stack perf");
     pgstat_report_activity(STATE_RUNNING, NULL);
+    bool need_cleanup = false;
     if (g_instance.stat_cxt.print_stack_flag) {
         g_instance.stat_cxt.print_stack_flag = false;
+        g_instance.stat_cxt.stack_perf_start = false;
         print_all_stack();
-    } else {
+        need_cleanup = true;
+    } else if (gs_stack_request_pending()) {
         get_stack_and_write_result();
+    } else {
+        ereport(LOG, (errmsg("No pending stack request, stack perf worker exits.")));
     }
-    /* After printing stack, we should notify the postmaster clean backends again. */
-    ereport(LOG, (errmsg("All stack has been print, now we should terminate Backends again.")));
-    SendPostmasterSignal(PMSIGNAL_CLEAN_BACKENDS);
+    if (need_cleanup) {
+        /* Only a completed switchover full-stack request requires backend cleanup. */
+        ereport(LOG, (errmsg("All stack has been print, now we should terminate Backends again.")));
+        SendPostmasterSignal(PMSIGNAL_CLEAN_BACKENDS);
+    }
     pgstat_report_activity(STATE_IDLE, NULL);
     proc_exit(0);
 }

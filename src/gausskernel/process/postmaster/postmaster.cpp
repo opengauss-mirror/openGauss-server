@@ -4806,7 +4806,7 @@ static int ServerLoop(void)
 #endif
         )
             g_instance.pid_cxt.PercentilePID = initialize_util_thread(PERCENTILE_WORKER);
-        if (g_instance.stat_cxt.stack_perf_start) {
+        if (g_instance.stat_cxt.stack_perf_start && g_instance.pid_cxt.StackPerfPID == 0) {
             g_instance.pid_cxt.StackPerfPID = initialize_util_thread(STACK_PERF_WORKER);
             g_instance.stat_cxt.stack_perf_start = false;
         }
@@ -8809,6 +8809,8 @@ static void reaper(SIGNAL_ARGS)
 
             if (!EXIT_STATUS_0(exitstatus))
                 LogChildExit(LOG, _("perf stack process"), pid, exitstatus);
+            /* A stack request may have arrived while this worker was exiting. */
+            check_and_process_gs_stack();
             continue;
         }
 
