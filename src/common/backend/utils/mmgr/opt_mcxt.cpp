@@ -225,6 +225,10 @@ MemoryContext opt_MemoryContextCreate(MemoryContext node, NodeTag tag,
     opt_TagMemoryContextSessionId(node, parent);
 
     if (parent) {
+        const bool shared = MemoryContextIsShared(parent);
+        if (shared)
+            MemoryContextLock(parent);
+
         node->parent = parent;
         node->nextchild = parent->firstchild;
         if (parent->firstchild != NULL)
@@ -233,6 +237,9 @@ MemoryContext opt_MemoryContextCreate(MemoryContext node, NodeTag tag,
 
         node->allowInCritSection = parent->allowInCritSection;
         node->level = parent->level + 1;
+
+        if (shared)
+            MemoryContextUnlock(parent);
     } else {
         node->nextchild = NULL;
         node->allowInCritSection = false;
