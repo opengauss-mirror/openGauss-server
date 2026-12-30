@@ -8186,7 +8186,9 @@ bool InsertTdeInfoToCache(RelFileNode rnode, TdeInfo *tde_info)
     if (tde_info->algo == TDE_ALGO_NONE) {
         return false;
     }
-
+    ereport(DEBUG1, (
+        errmsg("[TDEBuferCache] insert relation RelFileNode %u/%u/%u into TDE buffer cache",
+                rnode.spcNode, rnode.dbNode, rnode.relNode)));
     result = TDE::TDEBufferCache::get_instance().insert_cache(rnode, tde_info);
     return result;
 }

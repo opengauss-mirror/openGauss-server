@@ -870,6 +870,8 @@ static void rebuild_relation(
     t_thrd.storage_cxt.EnlargeDeadlockTimeout = true;
     LockRelationOid(tableOid, AccessExclusiveLock);
 
+    ereport(LOG,
+        (errmsg("[TDEBufferCache] cluster vacuum full %u", tableOid)));
     /*
      * Swap the physical files of the target and transient tables, then
      * rebuild the target's indexes and throw away the transient table.
