@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
 # openGauss-server is licensed under Mulan PSL v2.
 # You can use this software according to the terms and conditions of the Mulan PSL v2.
@@ -19,50 +19,49 @@
 #
 #-------------------------------------------------------------------------
 
+import argparse
 import sys
 
-usage  = "usage:\n"
-usage += "python dump_memory_summary.py [--count] abc.log or\n"
-usage += "cat *.log | python dump_memory_summary.py [--count]"
-sort_by_count = False
-if len(sys.argv) == 1:
-  fd = sys.stdin
-elif len(sys.argv) == 2:
-  if sys.argv[1] == "--count":
-    fd = sys.stdin
-    sort_by_count = True
-  else:
-    fd = open(sys.argv[1])
-elif len(sys.argv) == 3:
-  if sys.argv[1] == "--count":
-    sort_by_count = True
-    fd = open(sys.argv[2])
-  else:
-    print usage
-    exit(1)
-else:
-  print usage
-  exit(1)
+
+def summarize(lines, sort_by_count):
+    summary = {}
+    for lineno, line in enumerate(lines, 1):
+        # ENABLE_MEMORY_CHECK dumps put a context label before each group of allocations.
+        if line.startswith("context : "):
+            continue
+        try:
+            pos, size, req_size = line.rsplit(",", 2)
+            size, req_size = int(size), int(req_size)
+        except ValueError as exc:
+            raise ValueError("line {}: {}".format(lineno, exc)) from exc
+        totals = summary.setdefault(pos, [0, 0, 0])
+        totals[0] += size
+        totals[1] += req_size
+        totals[2] += 1
+
+    sort_column = 2 if sort_by_count else 0
+    rows = sorted(summary.items(), key=lambda item: item[1][sort_column], reverse=True)
+    print("POSITION                      SIZE           REQUESTED_SIZE    COUNT")
+    for pos, (size, req_size, count) in rows:
+        print("%-29s %-14d %-17d %-15d" % (pos, size, req_size, count))
 
 
-summary = {}
-for line in fd:
-  pos, size, req_size = line.split(',')
-  id = pos
-  if id not in summary.keys():
-    summary[id] = [0, 0, 0]
-  summary[id][0] += int(size)
-  summary[id][1] += int(req_size)
-  summary[id][2] += 1
+def main():
+    parser = argparse.ArgumentParser(
+        description="Summarize memory dumps by allocation position.", allow_abbrev=False
+    )
+    parser.add_argument("--count", action="store_true", help="sort by allocation count instead of size")
+    parser.add_argument("logfile", nargs="?", help="memory dump file (default: standard input)")
+    args = parser.parse_args()
+    if args.logfile is None:
+        summarize(sys.stdin, args.count)
+    else:
+        with open(args.logfile) as logfile:
+            summarize(logfile, args.count)
 
-# [pos, [size, req_size, count]]
-size_sort = summary.items()
-if sort_by_count == True:
-  size_sort.sort(cmp=lambda x,y: cmp(x[1][2], y[1][2]))
-else:
-  size_sort.sort(cmp=lambda x,y: cmp(x[1][0], y[1][0]))
-size_sort.reverse()
 
-print "POSITION                      SIZE           REQUESTED_SIZE    COUNT"
-for pos, ss in size_sort:
-  print "%-30s%-15lu%-18lu%-15d" % (pos, ss[0], ss[1], ss[2])
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))
